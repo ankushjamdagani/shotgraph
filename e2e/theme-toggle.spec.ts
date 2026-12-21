@@ -64,7 +64,7 @@ test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
 
       // Verify remaining settings tabs exist
       await expect(page.locator('button:has-text("General Specs")')).toBeVisible();
-      await expect(page.locator('button:has-text("Typography")')).toBeVisible();
+      await expect(page.locator('button:has-text("Typography")')).toHaveCount(0);
       await expect(page.locator('button:has-text("AI Providers")')).toBeVisible();
   });
 });

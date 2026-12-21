@@ -49,7 +49,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
         success: true,
         reply: 'Try raising the personal stakes in the opening scene.',
         suggestion: {
-          title: 'Opening beat',
+          title: 'Opening image',
           targetField: 'notes',
           previewText: 'She checks the locked drawer before leaving.',
         },
@@ -161,7 +161,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 
   // Exercise mocked Writing Partner Insert + Dismiss on Idea
-  await page.getByLabel('Ask anything', { exact: true }).fill('Suggest an opening beat for notes.');
+  await page.getByLabel('Ask anything', { exact: true }).fill('Suggest an opening image for notes.');
   await page.getByRole('button', { name: 'Send to writing partner', exact: true }).click();
   await expect(page.getByText('She checks the locked drawer before leaving.')).toBeVisible();
   await page.getByRole('button', { name: 'Insert', exact: true }).click();
@@ -177,7 +177,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   await captureStage('01-idea');
 
-  // 3. Switch to Story, add a beat, and autosave
+  // 3. Switch to Story, write a synopsis, and autosave
   await page.getByRole('button', { name: 'Start story', exact: true }).click();
   await page.getByRole('button', { name: 'Suggest endings' }).click();
   await page
@@ -185,9 +185,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     .getByRole('button', { name: choices[2] })
     .click();
   await expect(page.getByLabel('Ending payoff')).toHaveValue(choices[2]);
-  await page.getByRole('button', { name: 'Add beat', exact: true }).first().click();
-  await page.getByLabel('Beat title', { exact: true }).first().fill('The Reversed Chime');
-  await page.getByLabel('Beat summary', { exact: true }).first().fill('Midnight strikes twice in reverse.');
+  await page.getByLabel('Synopsis', { exact: true }).first().fill('Midnight strikes twice in reverse.');
 
   await page.waitForTimeout(1200);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
@@ -244,7 +242,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');
   expect(storyNode?.artifacts?.payoff).toBe(choices[2]);
-  expect(storyNode?.artifacts?.beats?.[0]?.title).toBe('The Reversed Chime');
+  expect(storyNode?.artifacts?.synopsis).toBe('Midnight strikes twice in reverse.');
   expect(scriptNode?.artifacts?.scenes?.[0]?.slugline).toContain('WATCH WORKSHOP');
   expect(scriptNode?.artifacts?.scenes?.[0]?.elements?.[0]?.description).toContain('Brass gears');
 });
@@ -347,25 +345,46 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(ideaDialog).toBeVisible();
   await expect(ideaDialog.getByText('Format & Mood')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  const format = page.getByRole('button', { name: 'Format & Mood', exact: true });
-  await expect(format).toHaveAttribute('aria-expanded', 'true');
-  await format.click();
-  await expect(page.getByLabel('Aspect Ratio')).toBeHidden();
-  await expect(format).toContainText(/\d+:\d+/);
+  const brief = page.getByRole('button', {name:'Edit creative brief', exact:true});
+  await brief.click();
+  const dialog = page.getByRole('dialog', {name:'Creative brief'});
+  await expect(dialog.getByLabel('Aspect Ratio')).toHaveCount(0);
+  await dialog.getByLabel('Genre').fill('Mystery');
+  await dialog.getByLabel('Target duration (seconds)').fill('90');
+  await dialog.getByRole('button', {name:'Save brief'}).click();
+  await expect(brief).toContainText('Mystery');
+  await expect(brief).toContainText('90s');
   await expect(page.locator('#write-idea-payoff')).toHaveCount(0);
   await expect(page.locator('#write-idea-format-notes')).toHaveCount(0);
-  await format.click();
-  await expect(page.getByLabel('Aspect Ratio')).toBeVisible();
 
-  // Story actions popover
+  // Script drafting requires a synopsis
   await page.getByRole('button', { name: 'Start story', exact: true }).click();
-  await page.getByRole('button', { name: 'Story actions', exact: true }).click();
-  const storyDialog = page.getByRole('dialog', { name: 'Story actions' });
-  await expect(storyDialog).toBeVisible();
-  await expect(storyDialog.getByRole('tab')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Story beats' })).toBeVisible();
-  await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
+  const draftScript = page.locator('[data-writing-editor="story"]').getByRole('button', { name: 'Draft script' });
+  await expect(draftScript).toBeDisabled();
+  await page.getByLabel('Synopsis', { exact: true }).fill('A train arrives, then disappears.');
+  await expect(draftScript).toBeEnabled();
+
+  const storyBrief = page.getByRole('button', { name: 'Edit story brief' });
+  await expect(storyBrief).toContainText('Mystery');
+  await storyBrief.click();
+  const storyFields = page.getByRole('dialog', { name: 'Story brief' });
+  const structure = storyFields.getByRole('combobox', { name: 'Structure' });
+  await expect(structure).toHaveValue('three_act');
+  await structure.selectOption({ label: 'Slow Burn' });
+  await storyFields.getByLabel('Genre').fill('Comedy');
+  await storyFields.getByRole('button', { name: 'Save brief' }).click();
+  await expect(storyBrief).toContainText('Comedy');
+  await expect(brief).toContainText('Mystery');
+  await brief.click();
+  await dialog.getByLabel('Genre').fill('Adventure');
+  await dialog.getByRole('button', {name:'Save brief'}).click();
+  await expect(brief).toContainText('Adventure');
+  await expect(storyBrief).toContainText('Slow Burn');
+  await storyBrief.click();
+  await expect(structure).toHaveValue('slow_burn');
+  await storyFields.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue('A train arrives, then disappears.');
+  await expect(storyBrief).toContainText('Comedy');
 
   // Script actions popover
   await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
@@ -414,8 +433,7 @@ test('one document branches a passage, compares, previews and activates without 
   const premise = page.getByLabel('Premise', { exact: true });
   await expect(premise).toHaveValue('Arthur boards.');
   await click('Start story');
-  await page.getByRole('button', { name: 'Add beat', exact: true }).first().click();
-  await page.getByLabel('Beat summary').first().fill('At the station');
+  await page.getByLabel('Synopsis').first().fill('At the station');
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
   await click('Start screenplay');
   await click('Add first scene');
@@ -440,7 +458,16 @@ test('one document branches a passage, compares, previews and activates without 
   const stories = page.getByRole('group', { name: 'Story variants' });
   const scripts = page.getByRole('group', { name: 'Screenplay variants' });
   await expect(page.getByRole('button', { name: 'Switch draft' })).toHaveCount(0);
+  await expect(stories.getByRole('button').first()).toHaveText('New story');
+  await expect(scripts.getByRole('button').first()).toHaveText('New screenplay');
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toContainText('Preview');
+  const reminder = page.getByText('Idea updated · Your story is unchanged');
+  await reminder.click();
+  await click('Preview AI review prompt');
+  await expect(page.getByLabel('Ask anything', { exact: true })).toHaveValue(/Review the story/);
+  await click('Dismiss reminder');
+  await expect(reminder).toHaveCount(0);
+  await expect(premise).toHaveValue('Before sunrise');
   expect((await snapshot()).activeScriptId).toBe(before.activeScriptId);
   await click('Explore idea');
   await expect(page.getByText(branchQuestion)).toBeVisible();
@@ -452,6 +479,7 @@ test('one document branches a passage, compares, previews and activates without 
     )
     .toBe(true);
   await page.getByLabel('Action line 1').fill('He runs.');
+  await click('Selected story actions');
   await click('Compare stories');
   await expect(page.getByRole('dialog')).toContainText('He runs.');
   await expect(page.getByRole('dialog')).toContainText('He waits.');
@@ -483,6 +511,7 @@ test('one document branches a passage, compares, previews and activates without 
     'true',
   );
   await expect(page.getByRole('button', { name: 'Add first scene' })).toBeVisible();
+  await click('Selected screenplay actions');
   await click('Compare screenplays');
   await expect(page.getByRole('dialog')).toContainText('He runs.');
   await click('Close drafts');
@@ -494,7 +523,12 @@ test('one document branches a passage, compares, previews and activates without 
     'aria-pressed',
     'true',
   );
-  await click('New direction');
+  await expect(page.locator('[data-writing-editor="story"]')).not.toContainText('Explore story directions');
+  await click('New story');
+  await click('Explore story directions');
+  await expect(page.getByRole('button', {name: 'Generate directions'})).toBeVisible();
+  await click('Back to new story');
+  await click('Write from scratch');
   await page.getByLabel('Story name').fill('The warning');
   await click('Create story');
   await expect(scripts).toHaveCount(0);
@@ -513,9 +547,14 @@ test('one document branches a passage, compares, previews and activates without 
   await outline.getByText('Dawn', { exact: true }).last().click();
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
-  await click('Branch story');
+  await click('New story');
+  await click('Duplicate current story');
   await page.getByLabel('Draft name', { exact: true }).fill('Alternate ending');
-  await click('Create branch');
+  const variation = page.getByRole('dialog', {name:'Name variant'});
+  await variation.getByLabel('Genre').fill('Noir');
+  await variation.getByLabel('Target duration (seconds)').fill('80');
+  await click('Save variation');
+  await expect(page.getByRole('button',{name:'Edit story brief'})).toContainText('Noir');
   await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -532,14 +571,28 @@ test('one document branches a passage, compares, previews and activates without 
   await click('Show all');
   await click('Open story Dawn');
   const saved = await snapshot();
+  expect(saved.nodes[active.activeStoryId].creativeBrief).toEqual(active.nodes[active.activeStoryId].creativeBrief);
   expect(saved.nodes[active.activeStoryId].artifacts.writingIdea).toBeUndefined();
   expect(Object.values(saved.nodes)).toContainEqual(
     expect.objectContaining({
       stage: 'story',
       versionLabel: 'Alternate ending',
+      creativeBrief: expect.objectContaining({genre:'Noir', durationSec:80}),
       artifacts: expect.objectContaining({
         writingIdea: expect.objectContaining({ pitch: 'The last train leaves.' }),
       }),
     }),
   );
+
+  const synopsis = 'Arthur misses his train and walks home.';
+  await page.route('**/api/ai/story-directions', (route) =>
+    route.fulfill({ json: { success: true, directions: [{ title: 'The long walk', story: synopsis }] } }),
+  );
+  await click('New story');
+  await click('Explore story directions');
+  await click('Generate directions');
+  await click('Use this direction');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue(synopsis);
+  await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
 });

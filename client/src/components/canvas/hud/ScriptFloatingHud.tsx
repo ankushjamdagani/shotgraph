@@ -1,3 +1,4 @@
+import { STORY_STRUCTURE_LABELS } from '../../../../../server/src/domain/story';
 import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
 import { useScreenplayNavigation } from './ScreenplayNavigation';
@@ -356,10 +357,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     const parentNode = resolveStoryParent();
     const premise = parentNode?.prompt?.trim() || '';
-    const synopsis = parentNode?.artifacts?.synopsis?.trim() || parentNode?.artifacts?.textContent?.trim() || '';
-    const context = synopsis || premise;
-    if (!context) {
-      toast.warning('Connect a Story node with a premise or synopsis before drafting.');
+    const synopsis = (parentNode?.artifacts?.synopsis ?? parentNode?.artifacts?.textContent ?? '').trim();
+    if (!synopsis) {
+      toast.warning('Connect a Story node with a synopsis before drafting.');
       return;
     }
 
@@ -375,8 +375,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         .map((b) => project.assets?.[b.assetId])
         .filter((a): a is NonNullable<typeof a> => Boolean(a && a.category === 'character')),
     );
-    const fullSynopsis = [
-      synopsis,
+    const storyContext = [
+      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],
+      parentNode?.artifacts?.angle ? `Creative angle: ${parentNode.artifacts.angle}` : '',
       parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',
     ]
       .filter(Boolean)
@@ -399,8 +400,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelName: writeAction.model?.modelName,
       input: {
         direction: describeTreatment(effectiveTreatment(project, node)),
-        premise: (premise || context).slice(0, 4000),
-        ...(fullSynopsis ? { synopsis: fullSynopsis.slice(0, 8000) } : {}),
+        premise: (premise || synopsis).slice(0, 4000),
+        synopsis,
+        storyContext,
         ...(storyCharacters.length ? { characters: storyCharacters } : {}),
         title: project.name,
         mode: project.projectIntent?.mode ?? 'narrative_film',
@@ -411,8 +413,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       // Trace-only: which node/field each input came from.
       contextSources: {
         direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(script)' },
-        premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent' },
-        synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent + artifacts.payoff' },
+        premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
+        synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
         characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },
         title: { stage: 'project', path: 'project.name' },
         mode: { stage: 'project', path: 'project.projectIntent.mode' },
@@ -606,7 +608,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     if (!instruction) return false;
 
     const parentNode = resolveStoryParent();
-    const storyContext = [parentNode?.prompt, parentNode?.artifacts?.synopsis || parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
+    const storyContext = [
+      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],parentNode?.prompt, parentNode?.artifacts?.synopsis || parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
     const targetSec = project.targetDurationSec;
 
     const result = await generation.run<{

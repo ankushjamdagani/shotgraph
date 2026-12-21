@@ -6,10 +6,8 @@ import { Button, IconButton } from './button';
 import { CopyCardButton } from './copy-card-button';
 import { Label, Textarea } from './input';
 import { cn } from './cn';
-export interface StoryBeat { label: string; text: string }
 export interface StoryDirection extends StoryConcept {
   id: number; title: string; summary?: string; story?: string; durationLabel: string;
-  beats: StoryBeat[];
 }
 export const storyPresentationVariants = ['Editorial carousel', 'Screenplay deck', 'Filmstrip', 'Story spread', 'Focus stage', 'Story gallery'] as const;
 export type StoryPresentationVariant = typeof storyPresentationVariants[number];
@@ -68,7 +66,7 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
                   (spread || presentation === 'Editorial carousel') && 'sm:mt-0',
                   (strip || boards) && 'sm:grid sm:grid-cols-3 sm:gap-5 sm:space-y-0',
                   deck && 'sm:px-6', focus && 'mx-auto max-w-prose text-left')}>
-                  <div className={cn((strip || boards) && 'sm:col-span-3')}><StoryContent concept={{...direction, story: direction.story || direction.beats.map(beat => beat.text).join(' ')}} variant={contentVariant} expanded={expandedId === direction.id} image={images[direction.id]}/></div>
+                  <div className={cn((strip || boards) && 'sm:col-span-3')}><StoryContent concept={{...direction, story: direction.story || direction.summary}} variant={contentVariant} expanded={expandedId === direction.id} image={images[direction.id]}/></div>
                 </div>
                 {active && <p className="mt-5 text-xs text-text-muted">Selected story</p>}
               </article>
@@ -77,7 +75,7 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
               text={[
                 direction.title,
                 direction.summary,
-                direction.story || direction.beats.map((beat) => beat.text).join(' '),
+                direction.story,
               ].filter(Boolean).join('\n\n')}
               label={`Copy story: ${direction.title}`}
               className="absolute top-3 right-3 group-hover:opacity-100"

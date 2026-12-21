@@ -7,8 +7,6 @@ import {
   createScreenplayElement,
   hasScriptContent,
   hasStoryContent,
-  readStoryBeats,
-  reorderStoryBeats,
   resolveWritingChain,
 } from './writingUtils';
 
@@ -81,30 +79,6 @@ describe('writingUtils', () => {
     expect(branch2.activeStory?.id).toBe('story_other');
   });
 
-  it('reads and reorders story beat cards safely', () => {
-    const story = makeNode({
-      id: 'story_1',
-      stage: 'story',
-      artifacts: {
-        beats: [
-          { id: 'b1', act: 'Act I — Setup', title: 'Opening', summary: 'Rain on glass.' },
-          { id: 'b2', act: 'Act I — Setup', title: 'Inciting', summary: 'Phone rings.' },
-          { id: 'b3', act: 'Act II — Confrontation', title: 'Chase', summary: 'Subway stairs.' },
-        ],
-      },
-    });
-
-    const beats = readStoryBeats(story);
-    expect(beats).toHaveLength(3);
-    expect(beats[0].title).toBe('Opening');
-
-    const reordered = reorderStoryBeats(beats, 0, 2);
-    expect(reordered.map((b) => b.id)).toEqual(['b2', 'b3', 'b1']);
-
-    // Out-of-bounds indices are a no-op
-    expect(reorderStoryBeats(beats, -1, 1)).toEqual(beats);
-    expect(reorderStoryBeats(beats, 0, 99)).toEqual(beats);
-  });
 
   it('creates screenplay elements and scenes and detects existing content', () => {
     const action = createScreenplayElement('action');

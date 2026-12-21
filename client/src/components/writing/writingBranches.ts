@@ -1,6 +1,5 @@
 import type { FilmProject, VersionNode } from '../../types';
 import { writingIdea } from '../../../../server/src/domain/writing';
-import { readStoryBeats } from './writingUtils';
 
 export interface WritingDraft {
   id: string;
@@ -78,7 +77,6 @@ export function writingHierarchy(
       summary:
         story.artifacts.synopsis?.trim() ||
         story.artifacts.textContent?.trim() ||
-        readStoryBeats(story)[0]?.summary ||
         story.artifacts.angle ||
         'Blank story',
       detail: scripts.length === 1 ? '1 screenplay' : scripts.length + ' screenplays',
@@ -96,9 +94,12 @@ export function draftSections(project: FilmProject, draft: WritingDraft) {
     [idea?.pitch, idea?.dramaticQuestion, idea?.notes, idea?.formatNotes],
     [
       story?.title,
+      story?.creativeBrief && Object.entries(story.creativeBrief)
+        .filter(([,value]) => value)
+        .map(([key,value]) => key === 'durationSec' ? value + 's' : String(value).replaceAll('_',' '))
+        .join(' · '),
       a?.angle,
       a?.synopsis ?? a?.textContent,
-      ...readStoryBeats(story).map((b) => [b.act, b.title, b.summary].join(' · ')),
       a?.payoff ?? idea?.payoff,
     ],
     (script?.artifacts.scenes ?? []).flatMap((scene) => [

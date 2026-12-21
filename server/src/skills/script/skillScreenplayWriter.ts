@@ -1,3 +1,4 @@
+import { creativeBriefSchema, briefContext } from '../../domain/creativeBrief.js';
 import { z } from 'zod';
 import {
   llmScreenplayScenesSchema,
@@ -11,9 +12,11 @@ import { runModelJson } from '../../runners/modelRunner.js';
 export const ScreenplayWriterInputSchema = z.object({
   premise: z.string().trim().min(1),
   synopsis: z.string().optional().default(''),
+  storyContext: z.string().optional(),
   title: z.string().trim().min(1).default('Untitled Film'),
   mode: projectModeSchema.default('narrative_film'),
   genre: z.string().trim().optional(),
+  creativeBrief: creativeBriefSchema.optional(),
   direction: z.string().trim().max(2000).optional(),
   language: z.string().trim().min(2).max(32).default('en'),
   targetDurationSec: z.coerce.number().finite().positive().default(60),
@@ -65,16 +68,18 @@ Write in language "${input.language}" for project mode "${input.mode}"${input.ge
 TITLE: ${input.title}
 PREMISE: ${input.premise}
 SYNOPSIS: ${input.synopsis || 'None provided beyond premise.'}
-TARGET TOTAL DURATION: ${input.targetDurationSec} seconds
+${input.storyContext ? 'SUPPORTING CONTEXT (defer to the synopsis if details conflict): ' + input.storyContext + '\n' : ''}TARGET TOTAL DURATION: ${input.targetDurationSec} seconds
 CAST:
 ${castBlock}
 ${input.callToAction ? `EXPLICIT CTA: ${input.callToAction}` : 'DO NOT add any creator hook, subscribe prompt, or promotional call to action.'}
 
-SCRIPT DIRECTION:
+${input.creativeBrief ? briefContext(input.creativeBrief) + '\n' : ''}SCRIPT DIRECTION:
 ${input.direction || 'No script direction provided.'}
 
 STYLE GUIDE:
 ${context.styleGuideMd || 'Respect dramatic tone and subtext.'}
+
+Use the synopsis as the narrative source. Identify its key events and turn them into playable scenes, preserving their sequence, causes, consequences and resolution. Pace scenes for the target runtime. Do not add unrelated subplots or output a separate outline.
 
 RULES:
 1. Structure the screenplay into scenes with id, slugline (e.g. "INT. LOCATION - NIGHT"), objective, and elements[].

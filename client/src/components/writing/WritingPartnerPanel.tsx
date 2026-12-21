@@ -19,7 +19,7 @@ const MAX_PREVIEW_LENGTH = 4000;
 
 const ALLOWED_FIELDS_BY_STAGE: Record<WritingSection, readonly WritingPartnerSuggestion['targetField'][]> = {
   idea: ['pitch', 'dramaticQuestion', 'notes'],
-  story: ['angle', 'synopsis', 'payoff', 'beat'],
+  story: ['angle', 'synopsis', 'payoff'],
   script: ['action', 'dialogue'],
 };
 
@@ -100,16 +100,16 @@ const CONTEXTUAL_PROMPTS: Record<WritingSection, Array<{ label: string; prompt: 
   ],
   story: [
     {
-      label: 'Tighten Act II turn',
-      prompt: 'Suggest a stronger midpoint or Act II escalation beat.',
+      label: 'Strengthen the midpoint',
+      prompt: 'Suggest a stronger midpoint for the synopsis.',
     },
     {
       label: 'Deepen the angle',
       prompt: 'How can I make the creative angle more distinctive and cinematic?',
     },
     {
-      label: 'Add a turning-point beat',
-      prompt: 'Write a concise beat card for the turning point before Act III.',
+      label: 'Clarify the turning point',
+      prompt: 'Revise the synopsis so the central choice leads naturally to the ending.',
     },
   ],
   script: [

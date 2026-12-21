@@ -117,6 +117,7 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
+import { creativeBriefSchema, readBrief } from './domain/creativeBrief.js';
 import { treatmentFieldsSchema } from './domain/treatment.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
@@ -413,7 +414,6 @@ const genesisConfigSchema = z.object({
     distinction: z.string().optional(),
     structure: storyStructureSchema.optional(),
     characters: z.array(z.object({ name: z.string().min(1), role: z.string().default(''), description: z.string().optional() })).optional(),
-    beats: z.array(z.object({ label: z.string(), text: z.string() })).optional(),
   })).optional(),
 });
 
@@ -783,10 +783,10 @@ server.post('/api/ai/story-directions', async (req, reply) => {
   }).parse(req.body);
 
   const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
-This is ideation before scriptwriting. Describe the premise, central character or subject, main tension, and emotional promise in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, timed beats, scene breakdown, or production instructions. The script stage handles those later.
-Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). These are conceptual descriptions, never scene beats.
+This is ideation before scriptwriting. Write a self-contained synopsis describing the central character or subject, the opening situation, what changes, and how the story ends in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, scene breakdown, or production instructions. The script stage handles those later.
+Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). Keep them consistent with the synopsis.
 Return JSON with the exact structure:
-{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
+{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one paragraph telling the story through its resolution","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;
@@ -1143,6 +1143,9 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     sceneId: ['ideation', 'treatment', 'story', 'assets'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: stage === 'treatment' ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
+    ...(stage === 'story' ? {
+      creativeBrief: creativeBriefSchema.parse(nodeData.creativeBrief ?? readBrief(project, owner)),
+    } : {}),
     ...(stage === 'treatment' ? { treatment: nodeData.treatment && typeof nodeData.treatment === 'object' ? treatmentFieldsSchema.parse(nodeData.treatment) : {} } : {}),
     plannedDurationSec: typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
@@ -2566,7 +2569,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2577,6 +2580,9 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     ...restPatch,
     ...(rawStaleReason !== undefined ? { staleReason: rawStaleReason ?? undefined } : {}),
   };
+  if (patch.creativeBrief && !['ideation', 'story'].includes(project.nodes[nodeId]?.stage)) {
+    return reply.code(400).send({ error: 'Only ideas and stories have a creative brief.' });
+  }
   const { sketchSelections } = patch;
   const existing = project.nodes[nodeId];
   if (

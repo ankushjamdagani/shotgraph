@@ -18,7 +18,6 @@ const fields: Record<string, PassageEdit['field']> = {
   'write-story-angle': 'angle',
 };
 export function passageField(element: SelectionState['element']) {
-  if (element.dataset.beatId) return 'beat';
   if (
     element.dataset.scriptElementId &&
     !element.matches('[aria-label^="Character name"],[aria-label^="Parenthetical"]')
@@ -53,7 +52,7 @@ export function PassageAlternatives({
   );
   const edit: PassageEdit = {
     field: passageField(element),
-    id: element.dataset.beatId ?? element.dataset.scriptElementId,
+    id: element.dataset.scriptElementId,
     original: text,
     start,
     replacement: replacement.trim(),

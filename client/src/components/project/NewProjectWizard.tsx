@@ -1,3 +1,4 @@
+import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
 import { cachedPreflight, invalidatePreflight } from '../../services/preflightCache';
 import { ProjectIdeaInput, type ProjectIdeaInputVariant } from '../ui/project-idea-input';
 import { EmptyProjectAction } from '../ui/empty-project-action';
@@ -88,18 +89,12 @@ interface NewProjectWizardProps {
   };
 }
 
-interface StoryBeat {
-  label: string;
-  text: string;
-}
-
 interface StoryVariation extends StoryConcept {
   id: number;
   title: string;
   summary?: string;
   story?: string;
   durationLabel: string;
-  beats: StoryBeat[];
 }
 
 interface AIMoodOption {
@@ -728,14 +723,11 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
               id: index + 1,
               summary:
                 item.summary ||
-                item.beats?.[0]?.text?.slice(0, 120) ||
                 'A cinematic narrative journey.',
               story:
                 item.story ||
-                item.beats?.map((b: any) => b.text).join(' ') ||
                 '',
               durationLabel: 'Story concept',
-              beats: [],
             }),
           );
           setInitialVariations(directions);
@@ -801,7 +793,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       durationLabel: 'Your story',
       story: refinePrompt.trim(),
       summary: refinePrompt.trim().slice(0, 120),
-      beats: [],
     };
     setCustomVariations((prev) => [...prev, newVar]);
     setSelectedCards(new Set([newId]));
@@ -1506,6 +1497,24 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             </div>
                           </div>
                         </div>
+
+                        <details className="text-sm text-text-muted">
+                          <summary className="cursor-pointer">Production defaults · {selectedAspect} · {selectedFps} fps</summary>
+                          <div className="mt-3 flex flex-wrap gap-4">
+                            <label>Aspect ratio
+                              <select className="ml-2 rounded-lg border border-control bg-card p-2" value={selectedAspect}
+                                onChange={event => { setSelectedAspect(event.target.value as AspectRatio); setAspectEdited(true); }}>
+                                {['16:9','9:16','1:1','4:3','2.39:1'].map(ratio => <option key={ratio}>{ratio}</option>)}
+                              </select>
+                            </label>
+                            <label>Frame rate
+                              <select className="ml-2 rounded-lg border border-control bg-card p-2" value={selectedFps}
+                                onChange={event => setSelectedFps(Number(event.target.value))}>
+                                {SUPPORTED_PROJECT_FPS.map(fps => <option key={fps} value={fps}>{fps} fps</option>)}
+                              </select>
+                            </label>
+                          </div>
+                        </details>
 
                         {errorMsg && (
                           <p role="alert" className="text-xs text-red-400">

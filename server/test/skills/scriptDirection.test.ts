@@ -10,6 +10,19 @@ const direction = 'Look: noir · Tone: dry · Avoid: neon';
 describe('script direction input', () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it('preserves the complete synopsis separately from supporting context', async () => {
+    vi.mocked(runModelJson).mockResolvedValue({ scenes: [] });
+    const synopsis = 'They search the train. '.repeat(400) + 'The conductor returns the key.';
+    const input = ScreenplayWriterInputSchema.parse({
+      premise: 'A lost key', synopsis, storyContext: 'Creative angle: silent comedy',
+    });
+    await skillScreenplayWriter.execute(input, context);
+    const [prompt] = vi.mocked(runModelJson).mock.calls[0];
+    expect(prompt).toContain(`SYNOPSIS: ${synopsis}\n`);
+    expect(prompt).toContain('Creative angle: silent comedy');
+    expect(prompt).not.toContain('STORY BEATS');
+  });
+
   it('draft path puts direction in its own prompt section, apart from the style guide', async () => {
     vi.mocked(runModelJson).mockResolvedValue({ scenes: [] });
     const input = ScreenplayWriterInputSchema.parse({ premise: 'A heist', direction });
@@ -17,6 +30,16 @@ describe('script direction input', () => {
     const [prompt] = vi.mocked(runModelJson).mock.calls[0];
     expect(prompt).toContain(`SCRIPT DIRECTION:\n${direction}`);
     expect(prompt).toContain('STYLE GUIDE:\nSTYLE-BODY');
+  });
+
+  it('keeps the complete story brief separate from visual direction', async () => {
+    vi.mocked(runModelJson).mockResolvedValue({ scenes: [] });
+    const creativeBrief = { mood: 'Tense', constraints: 'x'.repeat(2000) };
+    const input = ScreenplayWriterInputSchema.parse({ premise: 'A heist', direction, creativeBrief });
+    await skillScreenplayWriter.execute(input, context);
+    const [prompt] = vi.mocked(runModelJson).mock.calls[0];
+    expect(prompt).toContain(JSON.stringify(creativeBrief));
+    expect(prompt).toContain(direction);
   });
 
   it('draft path states when no direction exists', async () => {

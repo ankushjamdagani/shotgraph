@@ -9,8 +9,7 @@ import React, { useState } from 'react';
 import { FilmProject } from '../../types.js';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer.js';
 import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
-import { PROJECT_MODES, type ProjectMode } from '../../../../server/src/domain/screenplay';
-import { X, Sliders, Cpu, Type, Palette } from 'lucide-react';
+import { X, Sliders, Cpu, Palette } from 'lucide-react';
 
 interface ProjectSettingsModalProps {
   isOpen: boolean;
@@ -22,7 +21,7 @@ interface ProjectSettingsModalProps {
   onThemeChange?: (theme: StudioTheme) => void;
 }
 
-type SettingsTab = 'general' | 'style' | 'typography' | 'providers';
+type SettingsTab = 'general' | 'style' | 'providers';
 
 export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   isOpen,
@@ -36,22 +35,19 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   // Form State
   const [name, setName] = useState(project.name);
   const [aspectRatio, setAspectRatio] = useState(project.aspectRatio || '9:16');
-  const [targetDurationSec, setTargetDurationSec] = useState(project.targetDurationSec || 30);
   const [fps, setFps] = useState(project.fps || 30);
-  const [projectMode, setProjectMode] = useState<ProjectMode>(project.projectIntent?.mode || 'narrative_film');
-  const [genre, setGenre] = useState(project.projectIntent?.genre || '');
   const [language, setLanguage] = useState(project.projectIntent?.language || 'en');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const dialogRef = useDialog(isOpen, onClose);
 
-  const projectIntent = buildProjectIntent(project.projectIntent, { mode: projectMode, genre, language });
-  const values = { name, aspectRatio, targetDurationSec: Number(targetDurationSec), fps: Number(fps), projectIntent };
+  const projectIntent = buildProjectIntent(project.projectIntent, { mode: project.projectIntent?.mode ?? 'narrative_film', genre: project.projectIntent?.genre ?? '', language });
+  const values = { name, aspectRatio, fps: Number(fps), projectIntent };
   const signature = JSON.stringify(values);
   const [savedSignature, setSavedSignature] = useState(signature);
-  const valid = Boolean(name.trim()) && Number.isFinite(Number(targetDurationSec)) && Number(targetDurationSec) > 0
-    && Number(targetDurationSec) <= 86400 && (SUPPORTED_PROJECT_FPS as readonly number[]).includes(Number(fps));
+  const valid = Boolean(name.trim()) && language.trim().length >= 2 && language.trim().length <= 32
+    && (SUPPORTED_PROJECT_FPS as readonly number[]).includes(Number(fps));
   const handleSaveGeneral = async () => {
     setIsSaving(true);
     setSaveError(null);
@@ -63,7 +59,6 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
           revision: project.revision || 0,
           name,
           aspectRatio,
-          targetDurationSec: Number(targetDurationSec),
           fps: Number(fps),
           projectIntent,
         }),
@@ -143,18 +138,6 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
             <span>Style</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('typography')}
-            className={`flex items-center gap-2 px-4 py-2 border-b-2 font-bold text-xs font-mono transition ${
-              activeTab === 'typography'
-                ? 'border-accent-primary text-text-primary'
-                : 'border-transparent text-text-muted hover:text-text-primary'
-            }`}
-          >
-            <Type className="w-3.5 h-3.5" />
-            <span>Typography</span>
-          </button>
-
           <button type="button" onClick={() => setActiveTab('providers')}
             className={`flex items-center gap-2 px-4 py-2 border-b-2 font-bold text-xs font-mono transition ${activeTab === 'providers' ? 'border-accent-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
             <Cpu aria-hidden="true" className="w-3.5 h-3.5" />
@@ -187,7 +170,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
 
               {/* Aspect Ratio */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-text-muted uppercase font-mono">Aspect Ratio</label>
+                <label className="text-xs font-bold text-text-muted uppercase font-mono">Default aspect ratio</label>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                   {[
                     { id: '9:16', label: '9:16 Vertical', desc: 'Reels / Shorts' },
@@ -213,28 +196,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Target Duration & FPS Grid */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="project-settings-duration" className="text-xs font-bold text-text-muted uppercase font-mono">
-                    Target Duration (Seconds)
-                  </label>
-                  <input
-                    type="number"
-                    id="project-settings-duration"
-                    min={0.01}
-                    max={86400}
-                    step="any"
-                    aria-invalid={(!Number.isFinite(Number(targetDurationSec)) || Number(targetDurationSec) <= 0) || undefined}
-                    value={targetDurationSec}
-                    onChange={(e) => setTargetDurationSec(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary transition"
-                  />
-                  <div className="text-[10px] text-text-muted font-mono">
-                    Total: {Math.floor(targetDurationSec / 60)}m {targetDurationSec % 60}s
-                  </div>
-                </div>
-
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="project-settings-fps" className="text-xs font-bold text-text-muted uppercase font-mono">
                     Timeline Framerate (FPS)
@@ -254,47 +216,16 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     <option value={60}>60 FPS (High Frame Rate)</option>
                   </select>
                 </div>
-              </div>
-
-              {/* Project Intent & Format Neutrality */}
-              <div className="grid grid-cols-3 gap-3 pt-2 border-t border-subtle">
-                <div className="space-y-1.5">
-                  <label htmlFor="project-settings-mode" className="text-xs font-bold text-text-muted uppercase font-mono">
-                    Work Mode
-                  </label>
-                  <select
-                    id="project-settings-mode"
-                    value={projectMode}
-                    onChange={(e) => setProjectMode(e.target.value as ProjectMode)}
-                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
-                  >
-                    {PROJECT_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {m.replace(/_/g, ' ')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="project-settings-genre" className="text-xs font-bold text-text-muted uppercase font-mono">
-                    Genre / Tone Guide
-                  </label>
-                  <input
-                    id="project-settings-genre"
-                    type="text"
-                    value={genre}
-                    onChange={(e) => setGenre(e.target.value)}
-                    placeholder="e.g. Drama, Noir, Documentary"
-                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary"
-                  />
-                </div>
                 <div className="space-y-1.5">
                   <label htmlFor="project-settings-language" className="text-xs font-bold text-text-muted uppercase font-mono">
-                    Language
+                    Default language
                   </label>
                   <input
                     id="project-settings-language"
                     type="text"
+                    minLength={2}
+                    maxLength={32}
+                    aria-invalid={language.trim().length < 2}
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                     placeholder="en, hi, ja..."
@@ -302,6 +233,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                   />
                 </div>
               </div>
+              {language.trim().length < 2 && <p role="alert" className="text-sm text-text-muted">Enter a language or a two-letter code.</p>}
               {saveError && (
                 <div role="alert" className="text-xs text-red-400 bg-red-950/30 border border-red-500/40 rounded px-3 py-2 font-mono">
                   {saveError}
@@ -310,30 +242,6 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
             </div>
           )}
 
-          {activeTab === 'typography' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded bg-card border border-subtle space-y-3">
-                <div className="text-xs font-bold text-text-primary">Studio Interface Typography</div>
-                <div className="text-xs text-text-muted leading-relaxed">
-                  Default: <span className="font-bold text-text-primary font-sans">Plus Jakarta Sans & Inter</span>
-                </div>
-                <div className="p-3 rounded bg-surface border border-subtle font-sans text-sm font-semibold">
-                  The quick brown fox jumps over the cinematic master cut.
-                </div>
-              </div>
-
-              <div className="p-4 rounded bg-card border border-subtle space-y-3">
-                <div className="text-xs font-bold text-text-primary">Screenplay Dialogue & Timecode Font</div>
-                <div className="text-xs text-text-muted leading-relaxed">
-                  Default: <span className="font-bold text-text-primary font-mono">JetBrains Mono</span>
-                </div>
-                <div className="p-3 rounded bg-surface border border-subtle font-mono text-xs text-emerald-400">
-                  SCENE 1 - ATRIUM - DAY<br />
-                  ANYA: Style is not what is added. It is what cannot be stripped away.
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Footer */}

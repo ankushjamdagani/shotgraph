@@ -1,5 +1,10 @@
+import { StoryDirections, type StoryDirectionsProps } from './StoryDirections';
+import { StageActionsMenu } from './StageActionsMenu';
+import { BriefFields } from './CreativeBriefEditor';
+import { readBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { resolveWritingChain } from './writingUtils';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Plus, Columns2, GitBranch, X } from 'lucide-react';
+import { Check, Plus, Columns2, Compass, Copy, FilePenLine, ArrowLeft, X } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import { draftSections, type WritingVariant } from './writingBranches';
 import { toast } from '../../services/toastService';
@@ -12,6 +17,7 @@ export function VariantCards({
   current,
   onPick,
   onBranch,
+  directions,
   onActivate,
   onFlush,
 }: {
@@ -19,18 +25,21 @@ export function VariantCards({
   onCreate: (name: string) => Promise<void>;
   project: FilmProject;
   drafts: WritingVariant[];
-  current: WritingVariant;
+  current?: WritingVariant;
+  directions?: Omit<StoryDirectionsProps, 'project'>;
   onPick: (draft: WritingVariant) => void;
-  onBranch?: (name: string) => Promise<unknown>;
+  onBranch?: (name: string, brief: CreativeBrief) => Promise<unknown>;
   onActivate: () => Promise<void>;
   onFlush: () => Promise<boolean>;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState<'create' | 'branch' | 'compare'>('create');
+  const [mode, setMode] = useState<'choose' | 'directions' | 'create' | 'branch' | 'compare'>('choose');
   const [otherId, setOther] = useState('');
   const [name, setName] = useState('');
+  const [brief, setBrief] = useState<CreativeBrief>({});
   const [busy, setBusy] = useState(false);
-  const others = drafts.filter((d) => d.id !== current.id);
+  const others = drafts.filter((d) => d.id !== current?.id);
   const other = others.find((d) => d.id === otherId) ?? others[0];
   const duplicate = drafts.some((d) => d.name.toLowerCase() === name.trim().toLowerCase());
   const run = async (task: () => Promise<unknown>) => {
@@ -56,13 +65,19 @@ export function VariantCards({
     const x = card.offsetLeft;
     if (x < strip.scrollLeft || x + card.offsetWidth > strip.scrollLeft + strip.clientWidth)
       strip.scrollLeft = Math.max(0, x - 8);
-  }, [current.id]);
+  }, [current?.id]);
   const show = async (next: typeof mode) => {
-    if (!(await onFlush())) return;
+    setMenuOpen(false);
+    if (!dialog.current?.open && !(await onFlush())) return;
+    if (next === 'branch' && current) {
+      const source = project.nodes[current.id];
+      const {treatment} = resolveWritingChain(project, undefined, current.id);
+      setBrief(readBrief(project, source, treatment?.treatment));
+    }
     setMode(next);
     setName('');
     setOther('');
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
   };
   const action =
     'inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-hover hover:text-text-primary disabled:opacity-50';
@@ -71,60 +86,65 @@ export function VariantCards({
       <div
         role="group"
         aria-label={story ? 'Story variants' : 'Screenplay variants'}
-        className="relative flex snap-x gap-3 overflow-x-auto pb-2"
+        className="flex gap-2"
       >
-        {drafts.map((item) => {
-          const chosen = item.id === current.id;
-          return (
-            <button
-              key={item.id}
-              ref={chosen ? selected : undefined}
-              aria-label={'Open ' + kind + ' ' + item.name}
-              aria-pressed={chosen}
-              disabled={busy}
-              onClick={() => {
-                if (!chosen) onPick(item);
-              }}
-              className={
-                'flex w-[min(78%,272px)] grow shrink-0 snap-start flex-col gap-2 rounded-xl border p-4 text-left transition focus-visible:outline-offset-[-3px] ' +
-                (chosen ? 'border-text-primary/60 bg-card' : 'border-subtle hover:bg-card')
-              }
-            >
-              <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold">
-                <span className="truncate">{item.name}</span>
-                {chosen && <Check size={15} />}
-              </span>
-              <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-5 text-text-muted">
-                {item.summary}
-              </span>
-              <span className="mt-auto flex w-full items-center justify-between pt-1 text-xs text-text-muted">
-                {item.detail}
-                {(item.active || chosen) && (
-                  <span className="font-medium text-text-primary">{item.active ? 'Active' : 'Preview'}</span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center gap-1">
-        <button className={action + ' border border-control'} onClick={() => void show('create')}>
-          <Plus size={15} />
-          {story ? 'New direction' : 'New screenplay'}
+        <button
+          className="flex w-[clamp(76px,20%,144px)] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-control p-2 text-sm font-medium text-text-muted hover:bg-card hover:text-text-primary"
+          onClick={() => void show(story ? 'choose' : 'create')}
+          disabled={busy}
+        >
+          <Plus size={18} />
+          New {kind}
         </button>
-        {drafts.length > 1 && (
-          <button className={action} onClick={() => void show('compare')}>
-            <Columns2 size={14} />
-            {story ? 'Compare stories' : 'Compare screenplays'}
-          </button>
+        <div className="relative flex min-w-0 flex-1 snap-x gap-3 overflow-x-auto">
+          {drafts.map((item) => {
+            const chosen = item.id === current?.id;
+            return (
+              <button
+                key={item.id}
+                ref={chosen ? selected : undefined}
+                aria-label={'Open ' + kind + ' ' + item.name}
+                aria-pressed={chosen}
+                disabled={busy}
+                onClick={() => {
+                  if (!chosen) onPick(item);
+                }}
+                className={
+                  'flex w-[min(78%,272px)] grow shrink-0 snap-start flex-col gap-2 rounded-xl border p-4 text-left transition focus-visible:outline-offset-[-3px] ' +
+                  (chosen ? 'border-text-primary/60 bg-card' : 'border-subtle hover:bg-card')
+                }
+              >
+                <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold">
+                  <span className="truncate">{item.name}</span>
+                  {chosen && <Check size={15} />}
+                </span>
+                <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-5 text-text-muted">
+                  {item.summary}
+                </span>
+                <span className="mt-auto flex w-full items-center justify-between pt-1 text-xs text-text-muted">
+                  {item.detail}
+                  {(item.active || chosen) && (
+                    <span className="font-medium text-text-primary">{item.active ? 'Active' : 'Preview'}</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {current && drafts.length > 1 && (
+          <div className="flex items-start [&_button]:opacity-100">
+            <StageActionsMenu label={'Selected ' + kind + ' actions'} open={menuOpen} onOpenChange={setMenuOpen}>
+              <p className="truncate px-3 py-2 text-xs text-text-muted">{current.name}</p>
+              <button className={row} onClick={() => void show('compare')}>
+                <Columns2 size={14} />
+                {story ? 'Compare stories' : 'Compare screenplays'}
+              </button>
+            </StageActionsMenu>
+          </div>
         )}
-        {onBranch && (
-          <button className={action} onClick={() => void show('branch')}>
-            <GitBranch size={14} />
-            Branch story
-          </button>
-        )}
-        {!current.active && (
+      </div>
+      <div className="flex flex-wrap items-center gap-1 empty:hidden">
+        {current && !current.active && (
           <button
             className={action + ' ml-auto border border-control'}
             disabled={busy}
@@ -140,23 +160,30 @@ export function VariantCards({
       </div>
       <dialog
         ref={dialog}
-        aria-label={mode === 'compare' ? 'Compare variants' : 'Name variant'}
+        aria-label={mode === 'compare' ? 'Compare variants' : mode === 'choose' ? 'New story' : mode === 'directions' ? 'Explore story directions' : 'Name variant'}
+        onClose={() => setMode('choose')}
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
         className={
           'm-auto max-h-[85vh] rounded-dialog border border-subtle bg-surface p-5 text-sm text-text-primary backdrop:bg-black/60 ' +
-          (mode === 'compare' ? 'w-[1040px]' : 'w-[430px]')
+          (mode === 'compare' ? 'w-[1040px]' : mode === 'branch' || mode === 'directions' ? 'w-[min(92vw,680px)]' : 'w-[430px]')
         }
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">
-            {mode === 'create'
-              ? 'New ' + kind
-              : mode === 'branch'
-                ? 'Branch this story'
-                : 'Compare ' + (story ? 'stories' : 'screenplays')}
-          </h2>
+          <div className="flex items-center gap-2">
+            {story && mode !== 'choose' && mode !== 'compare' && (
+              <button aria-label="Back to new story" disabled={busy} onClick={() => setMode('choose')} className="rounded p-1 hover:bg-hover">
+                <ArrowLeft size={16} />
+              </button>
+            )}
+            <h2 className="text-lg font-semibold">
+              {mode === 'compare' ? 'Compare ' + (story ? 'stories' : 'screenplays')
+                : mode === 'directions' ? 'Explore story directions'
+                : mode === 'branch' ? 'Duplicate current story'
+                : mode === 'create' && story ? 'Write from scratch' : 'New ' + kind}
+            </h2>
+          </div>
           <button
             aria-label="Close drafts"
             disabled={busy}
@@ -167,19 +194,49 @@ export function VariantCards({
           </button>
         </div>
         <fieldset disabled={busy}>
-          {mode !== 'compare' && (
+          {story && mode === 'choose' && (
+            <div className="space-y-1">
+              <button className={row} onClick={() => setMode('create')}>
+                <FilePenLine size={16} /> Write from scratch
+              </button>
+              {directions && (
+                <button className={row} onClick={() => setMode('directions')}>
+                  <Compass size={16} /> Explore story directions
+                </button>
+              )}
+              <button className={row} disabled={!current || !onBranch} onClick={() => void show('branch')}>
+                <Copy size={16} /> Duplicate current story
+              </button>
+            </div>
+          )}
+          {mode === 'directions' && directions && (
+            <StoryDirections
+              {...directions}
+              project={project}
+              onChoose={async (direction) => {
+                setBusy(true);
+                try {
+                  await directions.onChoose(direction);
+                  dialog.current?.close();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          )}
+          {(mode === 'create' || mode === 'branch') && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 if (name.trim() && !duplicate)
                   void run(() =>
-                    mode === 'branch' && onBranch ? onBranch(name.trim()) : onCreate(name.trim()),
+                    mode === 'branch' && onBranch ? onBranch(name.trim(), brief) : onCreate(name.trim()),
                   );
               }}
             >
               <p className="mb-4 leading-6 text-text-muted">
                 {mode === 'branch'
-                  ? 'Copy the current story and selected screenplay. Production stays with the original.'
+                  ? current?.scriptId ? 'Copy this story and its selected screenplay. You can adjust the brief below.' : 'Copy this story. You can adjust the brief below.'
                   : story
                     ? 'Start a blank story from this idea.'
                     : 'Start a blank screenplay for the selected story.'}
@@ -195,16 +252,17 @@ export function VariantCards({
                   placeholder="A different ending"
                 />
               </label>
+              {mode === 'branch' && <BriefFields value={brief} change={setBrief}/>}
               {duplicate && <p role="alert">Choose a different name.</p>}
               <button
                 disabled={!name.trim() || duplicate}
                 className="mt-5 rounded-full bg-text-primary px-4 py-2 font-medium text-app disabled:opacity-40"
               >
-                {mode === 'branch' ? 'Create branch' : 'Create ' + kind}
+                {mode === 'branch' ? 'Save variation' : 'Create ' + kind}
               </button>
             </form>
           )}
-          {mode === 'compare' && other && (
+          {mode === 'compare' && current && other && (
             <>
               <div className="mb-4 grid grid-cols-2 items-center gap-6">
                 <strong className="truncate">{current.name}</strong>

@@ -1,3 +1,5 @@
+import { creativeBriefSchema, readBrief } from '../domain/creativeBrief.js';
+import { effectiveTreatment } from '../domain/treatment.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { defaultLanguageEngine, runModelJson } from '../runners/modelRunner.js';
@@ -16,7 +18,7 @@ const WRITING_PARTNER_MAX_SPEAKER = 120;
 
 const ALLOWED_TARGET_FIELDS_BY_STAGE = {
   idea: ['pitch', 'dramaticQuestion', 'notes'],
-  story: ['angle', 'synopsis', 'payoff', 'beat'],
+  story: ['angle', 'synopsis', 'payoff'],
   script: ['action', 'dialogue'],
 } as const;
 
@@ -32,7 +34,7 @@ const writingPartnerRequestSchema = z.object({
 export interface WritingPartnerSuggestion {
   title: string;
   targetField:
-    'pitch' | 'dramaticQuestion' | 'payoff' | 'notes' | 'synopsis' | 'angle' | 'beat' | 'action' | 'dialogue';
+    'pitch' | 'dramaticQuestion' | 'payoff' | 'notes' | 'synopsis' | 'angle' | 'action' | 'dialogue';
   previewText: string;
   speaker?: string;
 }
@@ -124,9 +126,9 @@ function buildWritingPartnerPrompt(params: {
     '{',
     '  "reply": "1-3 concise sentences of direct creative feedback or answer",',
     '  "suggestion": {',
-    "    \"title\": \"Short label for the proposed text (e.g. 'Sharper premise', 'Opening beat', 'Scene action')\",",
+    "    \"title\": \"Short label for the proposed text (e.g. 'Sharper premise', 'Stronger opening', 'Scene action')\",",
     `    "targetField": "one of: ${allowedFields}",`,
-    '    "previewText": "Ready-to-insert prose, beat summary, or screenplay line (max 4000 chars)",',
+    '    "previewText": "Ready-to-insert prose or screenplay line (max 4000 chars)",',
     ...(stage === 'script'
       ? [
           '    "speaker": "Required when targetField is dialogue: exact name of an existing character from the scene or project"',
@@ -156,6 +158,7 @@ export function registerWritingPartnerRoutes(
         revision: z.number().int().nonnegative(),
         name: z.string().trim().min(1).max(100),
         edit: passageEditSchema.optional(),
+        creativeBrief: creativeBriefSchema.optional(),
         storyId: z.string().min(1),
         scriptId: z.string().min(1).optional(),
       })
@@ -176,6 +179,7 @@ export function registerWritingPartnerRoutes(
       return reply.code(400).send({ error: 'Choose a story and its screenplay.' });
     }
     const story = await ProjectService.buildVariant(project, original.id, original.prompt);
+    story.creativeBrief = body.creativeBrief ?? readBrief(project, original, effectiveTreatment(project, original));
     story.title = original.title;
     story.versionLabel = body.name;
     story.artifacts.writingIdea = structuredClone(original.artifacts.writingIdea ?? writingIdea(idea));
@@ -194,10 +198,6 @@ export function registerWritingPartnerRoutes(
         else if (el.kind === 'silence') el.beatNote = replacePassage(el.beatNote, edit);
         else el.description = replacePassage(el.description, edit);
         screenplaySceneSchema.parse(scene);
-      } else if (field === 'beat') {
-        const beat = story.artifacts.beats?.find((b) => b.id === edit.id);
-        if (!beat) return reply.code(409).send({ error: 'The beat changed.' });
-        beat.summary = replacePassage(beat.summary, edit);
       } else if (field === 'angle' || field === 'synopsis' || field === 'storyPayoff') {
         const key = field === 'storyPayoff' ? 'payoff' : field;
         story.artifacts[key] = replacePassage(
@@ -228,7 +228,7 @@ export function registerWritingPartnerRoutes(
     if (script && source) {
       script.title = source.title;
       script.versionLabel = body.name;
-      if (edit && ['angle', 'synopsis', 'storyPayoff', 'beat'].includes(edit.field)) {
+      if (edit && ['angle', 'synopsis', 'storyPayoff'].includes(edit.field)) {
         script.isStale = true;
         script.staleReason = 'Story changed. Review the screenplay.';
       }

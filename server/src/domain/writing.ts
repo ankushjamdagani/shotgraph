@@ -41,7 +41,6 @@ export const passageEditSchema = z.object({
     'synopsis',
     'angle',
     'storyPayoff',
-    'beat',
     'element',
   ]),
   id: z.string().optional(),

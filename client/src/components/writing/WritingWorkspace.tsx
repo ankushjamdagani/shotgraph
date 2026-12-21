@@ -1,3 +1,6 @@
+import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
+import { DraftReminder } from './DraftReminder';
+import { readBrief, briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VariantCards } from './VariantCards';
 import { draftSections, writingHierarchy, type WritingDraft } from './writingBranches';
@@ -21,9 +24,8 @@ import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { ScriptEditor } from './ScriptEditor';
 import {
-  DEFAULT_STORY_ACTS,
   makeWritingId,
-  readStoryBeats,
+  legacyIdeaTreatment,
   resolveWritingChain,
   hasStoryContent,
   type WritingSection,
@@ -120,7 +122,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const [ideaScrollTarget, setIdeaScrollTarget] = useState<string | null>(null);
-  const [storyScrollAct, setStoryScrollAct] = useState<string | null>(null);
   const [scriptSceneIdx, setScriptSceneIdx] = useState(0);
 
   const [developingStory, setDevelopingStory] = useState(false);
@@ -198,8 +199,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       stage: 'ideation' | 'story' | 'script',
       parentId?: string | null,
       title?: string,
+      brief?: CreativeBrief,
     ): Promise<VersionNode | undefined> => {
       const latest = projectRef.current;
+      const legacyTreatment = legacyIdeaTreatment(latest);
       const res = await apiJson<{ success: boolean; node: VersionNode; project: FilmProject }>(
         `/api/projects/${latest.id}/nodes`,
         {
@@ -208,6 +211,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           body: JSON.stringify({
             stage,
             previewDraft: true,
+            ...(stage === 'story' ? { creativeBrief: brief ?? readBrief(latest, latest.nodes[parentId ?? ''], legacyTreatment?.treatment) } : {}),
             ...(stage === 'story' && chain.activeStory?.artifacts.writingIdea && chain.activeIdea
               ? { artifacts: { writingIdea: writingIdea(chain.activeIdea) } }
               : {}),
@@ -316,7 +320,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     jump(stage);
   };
 
-  const branchDraft = async (name: string, edit?: PassageEdit) => {
+  const branchDraft = async (name: string, edit?: PassageEdit, creativeBrief?: CreativeBrief) => {
     if (hierarchy.some((d) => d.name.toLowerCase() === name.toLowerCase()))
       throw new Error('Choose a different name.');
     if (!(await flushBeforeSwitch())) throw new Error('Finish or save the current edit first.');
@@ -332,6 +336,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         body: JSON.stringify({
           revision: latest.revision ?? 0,
           name,
+          creativeBrief,
           edit,
           storyId: story.id,
           scriptId: source.activeScript?.id,
@@ -356,23 +361,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       throw new Error('Could not save current edits before creating a story variant.');
     }
     const parentIdea = await ensureIdeaNode();
-    const created = await createNodeForStage('story', parentIdea?.id, direction.title);
+    const created = await createNodeForStage('story', parentIdea?.id, direction.title, readBrief(projectRef.current, chain.activeStory ?? parentIdea, chain.treatment?.treatment));
     if (!created) {
       throw new Error('Could not create story variant.');
     }
-    const total = direction.beats.length;
-    const mappedBeats = direction.beats.map((b, idx) => {
-      const actIdx =
-        total <= 1
-          ? 0
-          : Math.min(DEFAULT_STORY_ACTS.length - 1, Math.floor((idx * DEFAULT_STORY_ACTS.length) / total));
-      return {
-        id: makeWritingId('beat'),
-        act: DEFAULT_STORY_ACTS[actIdx],
-        title: b.title,
-        summary: b.summary,
-      };
-    });
     const res = await apiJson<{ success: boolean; project: FilmProject }>(
       `/api/projects/${projectRef.current.id}/nodes/${created.id}`,
       {
@@ -383,13 +375,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           artifacts: {
             ...(created.artifacts ?? {}),
             synopsis: direction.synopsis,
-            beats: mappedBeats,
+            structure: chain.activeStory?.artifacts?.structure ?? 'three_act',
           },
         }),
       },
     );
     if (res.project) commitProjectUpdate(res.project);
     setSelectedStoryId(created.id);
+    setSelectedScriptId(null);
+    setScriptSceneIdx(0);
+    jump('story');
     toast.success(`Created story variant "${direction.title}"`);
   };
 
@@ -416,9 +411,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const pitch = (a.pitch ?? latestIdea.prompt ?? '').trim();
       const dramaticQuestion = typeof a.dramaticQuestion === 'string' ? a.dramaticQuestion.trim() : '';
       const payoff = typeof a.payoff === 'string' ? a.payoff.trim() : '';
+      const brief = readBrief(latestProject, storyNode);
       const formatNotes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
       const tags = Array.isArray(a.tags) ? a.tags : [];
-      const hasIdeaInput = Boolean(pitch);
+      const hasIdeaInput = Boolean(pitch || brief.genre || brief.mood || brief.tone || brief.constraints || brief.audience);
 
       const engine = textModelEngine(storyAction.model?.id);
       if (!storyAction.ready || !engine) {
@@ -444,8 +440,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               modelName: storyAction.model?.modelName,
               input: {
                 synopsis: '',
-                structure: 'three_act',
-                durationSec: latestProject.targetDurationSec,
+                structure: storyNode.artifacts?.structure ?? 'three_act',
+                creativeBrief: brief,
+                durationSec: brief.durationSec ?? 45,
                 targetField: 'all',
                 idea: {
                   pitch,
@@ -476,6 +473,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       if (!latestStory) return;
       const latestChain = resolveWritingChain(latestProject, selectedIdeaId, latestStory.id);
 
+      const synopsis = (latestStory.artifacts?.synopsis ?? latestStory.artifacts?.textContent ?? '').trim();
+      if (!synopsis) {
+        toast.warning('Add a synopsis before drafting a script.');
+        return;
+      }
+
       const scriptNode = await createNodeForStage(
         'script',
         latestStory.id,
@@ -484,33 +487,19 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       if (!scriptNode) return;
       setSelectedScriptId(scriptNode.id);
 
-      const rawSynopsis = (
-        latestStory.artifacts?.synopsis ??
-        latestStory.artifacts?.textContent ??
-        ''
-      ).trim();
-      const beats = readStoryBeats(latestStory);
-      const beatsText = beats
-        .map((b, i) => `${i + 1}. [${b.act}] ${b.title ? `${b.title}: ` : ''}${b.summary}`.trim())
-        .filter(Boolean)
-        .join('\n');
       const premise = (
         latestStory.prompt?.trim() ||
         latestChain.activeIdea?.artifacts?.pitch?.trim() ||
         latestStory.title?.trim() ||
         ''
       ).trim();
-      const context = rawSynopsis || beatsText || premise;
 
       const engine = textModelEngine(scriptAction.model?.id);
       if (!scriptAction.ready || !engine) {
         toast.warning(scriptAction.unavailableReason || 'Choose a text model to draft script.');
-      } else if (!context) {
-        toast.warning('Add a synopsis or story beats before drafting a script.');
       } else {
-        const fullSynopsis = [
-          rawSynopsis,
-          beatsText && rawSynopsis ? `STORY BEATS:\n${beatsText}` : beatsText,
+        const storyContext = [
+          'Structure: ' + STORY_STRUCTURE_LABELS[latestStory.artifacts?.structure ?? 'three_act'],
           latestStory.artifacts?.angle ? `Creative angle: ${latestStory.artifacts.angle}` : '',
           (latestStory.artifacts?.payoff ?? latestChain.activeIdea?.artifacts.payoff)
             ? `Intended ending payoff: ${latestStory.artifacts.payoff ?? latestChain.activeIdea?.artifacts.payoff}`
@@ -531,6 +520,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         );
 
         try {
+          const brief = readBrief(latestProject, latestStory, latestChain.treatment?.treatment);
           const gen = await apiJson<{
             success: boolean;
             result?: { scenes?: ScreenplayScene[] };
@@ -547,15 +537,21 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               modelEngine: engine,
               modelName: scriptAction.model?.modelName,
               input: {
-                direction: describeTreatment(effectiveTreatment(latestProject, latestStory)),
-                premise: (premise || context).slice(0, 4000),
-                ...(fullSynopsis ? { synopsis: fullSynopsis.slice(0, 8000) } : {}),
+                creativeBrief: brief,
+                direction: describeTreatment({
+                  ...effectiveTreatment(latestProject, latestStory),
+                  mood: brief.mood,
+                  tone: brief.tone,
+                }),
+                premise: (premise || synopsis).slice(0, 4000),
+                synopsis,
+                storyContext,
                 ...(storyChars.length ? { characters: storyChars } : {}),
                 title: latestProject.name,
-                mode: latestProject.projectIntent?.mode ?? 'narrative_film',
-                genre: latestProject.projectIntent?.genre || '',
-                language: latestProject.projectIntent?.language || 'en',
-                targetDurationSec: latestProject.targetDurationSec || 45,
+                mode: brief.mode ?? 'narrative_film',
+                genre: brief.genre || '',
+                language: brief.language || 'en',
+                targetDurationSec: brief.durationSec || 45,
               },
             }),
           });
@@ -584,7 +580,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
     const allowedFields: Record<WritingSection, readonly string[]> = {
       idea: ['pitch', 'dramaticQuestion', 'notes'],
-      story: ['angle', 'synopsis', 'payoff', 'beat'],
+      story: ['angle', 'synopsis', 'payoff'],
       script: ['action', 'dialogue'],
     };
     if (!allowedFields[activeSection].includes(suggestion.targetField)) {
@@ -648,18 +644,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         const patchArtifacts: Record<string, unknown> = { ...a };
         if (suggestion.targetField === 'angle') patchArtifacts.angle = previewText;
         else if (suggestion.targetField === 'payoff') patchArtifacts.payoff = previewText;
-        else if (suggestion.targetField === 'beat') {
-          const existingBeats = readStoryBeats(freshTarget);
-          patchArtifacts.beats = [
-            ...existingBeats,
-            {
-              id: makeWritingId('beat'),
-              act: DEFAULT_STORY_ACTS[0],
-              title: suggestion.title || 'New Beat',
-              summary: previewText,
-            },
-          ];
-        } else {
+        else {
           patchArtifacts.synopsis = [a.synopsis, previewText].filter(Boolean).join('\n\n');
         }
 
@@ -801,7 +786,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     },
     {
       id: 'format',
-      label: 'Format & mood',
+      label: 'Creative brief',
       onSelect: () => {
         jump('idea');
         setIdeaScrollTarget(null);
@@ -820,20 +805,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       active: selected,
       onSelect: () => void pickDraft(story, 'story'),
     });
-    if (selected) {
-      for (const act of new Set(readStoryBeats(chain.activeStory).map((b) => b.act))) {
-        outline.push({
-          id: 'act-' + act,
-          label: act,
-          depth: 1,
-          onSelect: () => {
-            jump('story');
-            setStoryScrollAct(null);
-            requestAnimationFrame(() => setStoryScrollAct(act));
-          },
-        });
-      }
-    }
     if (!story.scripts.length)
       outline.push({
         id: 'start-' + story.id,
@@ -878,10 +849,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, [activeScriptScene]);
 
   const contextSummary = useMemo(() => {
+    const direction = briefContext(readBrief(project, activeSection === 'idea' ? chain.activeIdea : chain.activeStory, activeSection === 'idea' ? legacyIdeaTreatment(project)?.treatment : chain.treatment?.treatment));
     const MAX_CONTEXT_SUMMARY = 12000;
     if (activeSection === 'idea') {
       const a = chain.activeIdea?.artifacts ?? {};
       return [
+        direction,
         `Premise: ${a.pitch ?? chain.activeIdea?.prompt ?? ''}`,
         a.dramaticQuestion ? `Dramatic question: ${a.dramaticQuestion}` : '',
         [a.notes, a.formatNotes].filter(Boolean).join('\n\n'),
@@ -893,6 +866,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (activeSection === 'story') {
       const a = chain.activeStory?.artifacts ?? {};
       return [
+        direction,
+        'Structure: ' + STORY_STRUCTURE_LABELS[a.structure ?? 'three_act'],
         a.angle ? `Angle: ${a.angle}` : '',
         a.synopsis ? `Synopsis: ${a.synopsis}` : '',
         a.payoff ? `Payoff: ${a.payoff}` : '',
@@ -901,7 +876,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         .join('\n')
         .slice(0, MAX_CONTEXT_SUMMARY);
     }
-    if (!activeScriptScene) return 'Empty script';
+    if (!activeScriptScene) return direction + '\nEmpty script';
 
     const speakerNames = activeSceneSpeakers.map((s) => s.name);
     const elementLines = (activeScriptScene.elements ?? []).map((el) => {
@@ -912,6 +887,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     });
 
     return [
+      direction,
       `Scene ${scriptSceneIdx + 1} of ${activeScriptScenes.length}: ${activeScriptScene.slugline}`,
       activeScriptScene.objective ? `Objective: ${activeScriptScene.objective}` : '',
       speakerNames.length > 0 ? `Scene speakers: ${speakerNames.join(', ')}` : '',
@@ -922,6 +898,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       .slice(0, MAX_CONTEXT_SUMMARY);
   }, [
     activeSection,
+    project,
     chain,
     activeScriptScene,
     activeScriptScenes.length,
@@ -1046,7 +1023,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 ? chain.activeStory.id
                 : undefined
             }
-            treatmentNode={chain.treatment}
+            treatmentNode={legacyIdeaTreatment(project)}
             onUpdateProject={commitProjectUpdate}
             onEnsureIdeaNode={ensureIdeaNode}
             onFlushSave={flushBeforeSwitch}
@@ -1075,28 +1052,34 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 : undefined
             }
           />
-          {storyCard && (
+          {(storyCard || opened.story) && (
             <VariantCards
               stage="story"
               project={project}
               drafts={hierarchy}
-              current={{ ...storyCard, scriptId }}
+              current={storyCard ? { ...storyCard, scriptId } : undefined}
+              directions={{
+                ideaId: chain.activeIdea?.id,
+                storyId: chain.activeStory?.id,
+                brief: readBrief(project, chain.activeStory ?? chain.activeIdea, chain.treatment?.treatment),
+                onChoose: handleCreateStoryFromDirection,
+              }}
               onPick={(d) => void pickDraft(d, 'story')}
               onFlush={flushBeforeSwitch}
               onActivate={activateDraft}
               onCreate={(name) => createVariant('story', name)}
-              onBranch={branchDraft}
+              onBranch={(name, brief) => branchDraft(name, undefined, brief)}
             />
           )}
           {(chain.activeStory || opened.story) && (
             <StoryEditor
               project={project}
+              treatmentNode={chain.treatment}
               storyNode={chain.activeStory}
               ideaNode={chain.activeIdea}
               onUpdateProject={commitProjectUpdate}
               onEnsureStoryNode={ensureStoryNode}
               onFlushSave={flushBeforeSwitch}
-              onCreateStoryFromDirection={handleCreateStoryFromDirection}
               onReview={() =>
                 handleAskAiSelection(
                   'Review the story against this idea and suggest changes. ' +
@@ -1105,7 +1088,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               }
               onDraftScript={handleDraftScript}
               draftingScript={draftingScript}
-              scrollAct={storyScrollAct}
             />
           )}
         </section>
@@ -1146,42 +1128,33 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             />
           )}
           {chain.activeScript?.isStale && (
-            <div className="mx-auto flex max-w-[840px] flex-wrap items-center gap-4 px-6 py-4 text-sm">
-              <span>{chain.activeScript.staleReason || 'Review the screenplay.'}</span>
-              <button
-                className="underline"
-                onClick={() => {
-                  setActiveSection('script');
-                  handleAskAiSelection(
-                    'Review the screenplay against this story and suggest changes without rewriting it. ' +
-                      draftSections(project, current)[1],
+            <DraftReminder
+              source="Story"
+              draft="screenplay"
+              onReview={() => {
+                setActiveSection('script');
+                handleAskAiSelection(
+                  'Review the screenplay against this story and suggest changes without rewriting it. ' +
+                    draftSections(project, current)[1],
+                );
+              }}
+              onDismiss={async () => {
+                if (!(await flushBeforeSwitch())) return;
+                try {
+                  const res = await apiJson<{ project: FilmProject }>(
+                    `/api/projects/${project.id}/nodes/${chain.activeScript!.id}`,
+                    {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ isStale: false, staleReason: null }),
+                    },
                   );
-                }}
-              >
-                Review with AI
-              </button>
-              <button
-                className="underline"
-                onClick={async () => {
-                  if (!(await flushBeforeSwitch())) return;
-                  try {
-                    const res = await apiJson<{ project: FilmProject }>(
-                      `/api/projects/${project.id}/nodes/${chain.activeScript!.id}`,
-                      {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ isStale: false, staleReason: null }),
-                      },
-                    );
-                    commitProjectUpdate(res.project);
-                  } catch {
-                    toast.error('Could not mark script reviewed.');
-                  }
-                }}
-              >
-                Keep current script
-              </button>
-            </div>
+                  commitProjectUpdate(res.project);
+                } catch {
+                  toast.error('Could not mark script reviewed.');
+                }
+              }}
+            />
           )}
           {(chain.activeScript || opened.script) && (
             <ScriptEditor
@@ -1264,7 +1237,7 @@ function SectionHeader({
               Start {title.toLowerCase()}
             </span>
             <span className="mt-2 block text-sm text-text-muted">
-              {story ? 'Write a synopsis or outline key moments.' : 'Open a blank page for your first scene.'}
+              {story ? 'Write a synopsis from opening to ending.' : 'Open a blank page for your first scene.'}
             </span>
           </button>
           {onGenerate && (

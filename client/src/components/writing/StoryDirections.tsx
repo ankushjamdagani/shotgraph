@@ -1,5 +1,7 @@
+import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
+import { briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Compass, Loader2, RefreshCw } from 'lucide-react';
+import { Check, Loader2, RefreshCw } from 'lucide-react';
 import type { FilmProject, ModelEngine } from '../../types';
 import { postSse, type SseStatusEvent } from '../../services/api';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
@@ -10,12 +12,13 @@ import { resolveWritingChain } from './writingUtils';
 export interface StoryDirectionChoice {
   title: string;
   synopsis: string;
-  beats: { title: string; summary: string }[];
 }
 
 export interface StoryDirectionsProps {
+  brief: CreativeBrief;
   project: FilmProject;
   storyId?: string;
+  ideaId?: string;
   onChoose: (direction: StoryDirectionChoice) => Promise<void>;
 }
 
@@ -27,7 +30,7 @@ interface DirectionOption extends StoryDirectionChoice {
   payoff?: string;
 }
 
-export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, storyId, onChoose }) => {
+export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, storyId, ideaId, onChoose, brief }) => {
   const storyAction = useAiAction(project, 'story.directions');
   const selectedEngine: ModelEngine =
     textModelEngine(storyAction.model?.id) ||
@@ -67,7 +70,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const { activeIdea, treatment } = resolveWritingChain(project, undefined, storyId);
+    const { activeIdea, treatment } = resolveWritingChain(project, ideaId, storyId);
     const ideaArtifacts = activeIdea?.artifacts;
     const ideaFields = {
       pitch: typeof ideaArtifacts?.pitch === 'string' ? ideaArtifacts.pitch : '',
@@ -95,8 +98,8 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
       'A cinematic film concept';
 
     const treatmentFields = treatment?.treatment;
-    const mood = treatmentFields?.mood?.trim() || undefined;
-    const tone = treatmentFields?.tone?.trim() || undefined;
+    const mood = brief.mood?.trim() || undefined;
+    const tone = brief.tone?.trim() || undefined;
     const pacing = treatmentFields?.cutRhythm?.trim() || undefined;
 
     setIsGenerating(true);
@@ -114,13 +117,15 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
         {
           draftId: draftIdRef.current,
           prompt: textBrief,
-          duration: project.targetDurationSec || 30,
+          duration: brief.durationSec || 30,
           modelEngine: selectedEngine,
           mood,
-          genre: project.projectIntent?.genre?.trim() || undefined,
+          genre: brief.genre?.trim() || undefined,
           tone,
           pacing,
-          directive: '',
+          directive: [briefContext(brief), 'Structure: ' + STORY_STRUCTURE_LABELS[
+            (storyId && project.nodes[storyId]?.artifacts?.structure) || 'three_act'
+          ]].filter(Boolean).join('\n'),
           idea: hasIdeaFields ? ideaFields : undefined,
         },
         {
@@ -146,26 +151,14 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           summary:
             item.summary ||
             item.story?.slice(0, 120) ||
-            item.beats?.[0]?.text?.slice(0, 120) ||
-            item.beats?.[0]?.summary?.slice(0, 120) ||
             'A cinematic narrative journey.',
           synopsis:
             item.story ||
-            item.beats
-              ?.map((b: any) => b.text || b.summary)
-              .filter(Boolean)
-              .join(' ') ||
             item.summary ||
             '',
           angle: item.angle || item.distinction,
           tension: item.tension,
           payoff: item.payoff,
-          beats: Array.isArray(item.beats)
-            ? item.beats.map((b: any) => ({
-                title: String(b.title ?? b.label ?? ''),
-                summary: String(b.summary ?? b.text ?? ''),
-              }))
-            : [],
         }),
       );
 
@@ -197,7 +190,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
       await onChoose({
         title: selectedDirection.title,
         synopsis: selectedDirection.synopsis,
-        beats: selectedDirection.beats,
       });
     } catch (err: any) {
       setError(err?.message || 'Could not apply story direction.');
@@ -207,18 +199,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
   };
 
   return (
-    <details className="group rounded-lg border border-subtle bg-surface/80 text-text-primary">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary select-none hover:bg-hover/60">
-        <span className="flex items-center gap-2">
-          <Compass className="size-3.5 text-text-muted" aria-hidden="true" />
-          <span>Explore story directions</span>
-        </span>
-        <ChevronRight
-          className="size-3.5 text-text-muted transition-transform duration-150 group-open:rotate-90"
-          aria-hidden="true"
-        />
-      </summary>
-
       <div className="space-y-3 border-t border-subtle px-3 py-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-text-muted">
@@ -363,21 +343,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                 </div>
               )}
 
-              {selectedDirection.beats.length > 0 && (
-                <ul className="space-y-1 border-t border-subtle pt-2 text-[11px] text-text-muted">
-                  {selectedDirection.beats.map((beat, idx) => (
-                    <li key={`${beat.title}-${idx}`}>
-                      {beat.title && (
-                        <span className="font-medium text-text-primary">
-                          {beat.title}:{' '}
-                        </span>
-                      )}
-                      {beat.summary}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
               <div className="flex justify-end pt-1">
                 <Button
                   type="button"
@@ -402,6 +367,5 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           </div>
         )}
       </div>
-    </details>
   );
 };

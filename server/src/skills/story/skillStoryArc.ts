@@ -1,3 +1,4 @@
+import { creativeBriefSchema } from '../../domain/creativeBrief.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
@@ -37,6 +38,7 @@ export const storyArcInput = z.object({
     )
     .optional(),
   idea: ideaFieldsSchema.optional(),
+  creativeBrief: creativeBriefSchema.optional(),
 });
 
 export const storyArcOutput = z
@@ -79,8 +81,8 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
 
     if (target !== 'all') {
       const fieldSpec: Record<Exclude<StoryArcTargetField, 'all' | 'characters'>, string> = {
-        synopsis: '{"synopsis":"complete narrative arc with clear progression and resolution"}',
-        payoff: '{"payoff":"concrete ending beat or emotional resolution (under 20 words)"}',
+        synopsis: '{"synopsis":"continuous prose describing the opening, key events, their consequences and the ending, without scene headings or lists"}',
+        payoff: '{"payoff":"concrete ending or emotional resolution (under 20 words)"}',
         angle: '{"angle":"one-line angle explaining what makes this story variant distinct (under 12 words)"}',
       };
       return runModelJson(
@@ -95,7 +97,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
     return runModelJson(
       `Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied characters, bound assets/props/environments, setting and intended ending unless the user direction or Idea changes ask to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole. Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime and structure (${structureLabel}).\n` +
         JSON.stringify({ ...input, structureLabel }) +
-        '\nReturn only JSON: {"synopsis":"complete narrative arc with clear progression and resolution","payoff":"concrete ending beat or emotional resolution (under 20 words)","angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
+        '\nReturn only JSON: {"synopsis":"continuous prose describing the opening, key events, their consequences and the ending, without scene headings or lists","payoff":"concrete ending or emotional resolution (under 20 words)","angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
       context.modelEngine,
       { ...context, cwd: context.projectRoot, model: context.modelName },
     );

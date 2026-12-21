@@ -1,14 +1,13 @@
+import { CreativeBriefEditor } from './CreativeBriefEditor';
+import { readBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, ImagePlus, Loader2, ChevronDown, Plus, Trash2 } from 'lucide-react';
-import type { AspectRatio, FilmProject, VersionNode } from '../../types';
+import { ArrowRight, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
+import type { FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { useSyncedDraft } from './useSyncedDraft';
 import { mediaUrl } from '../timeline/productionAssembly';
-import { GENRE_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from '../canvas/hud/directionSuggestions';
-import { MoodPicker, presetMoods } from '../ui/mood-picker';
-import { visualLooks } from '../ui/look-picker';
 import { IdeaConversation } from './IdeaConversation';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { StageActionsMenu } from './StageActionsMenu';
@@ -111,7 +110,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const ideaNodeRef = useRef(ideaNode);
   ideaNodeRef.current = ideaNode;
 
-  const [formatOpen, setFormatOpen] = useState(true);
+  const brief = readBrief(project, ideaNode, treatmentNode?.treatment);
   const [showContext, setShowContext] = useState(false);
 
   useEffect(() => {
@@ -120,20 +119,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
-  const storedMood = treatmentNode?.treatment?.mood || '';
-  const isPresetMood = presetMoods.some((m) => m.value === storedMood);
-  const [customMoodDraft, setCustomMoodDraft] = useState(() =>
-    storedMood && !isPresetMood ? storedMood : '',
-  );
-
-  useEffect(() => {
-    if (storedMood && !presetMoods.some((m) => m.value === storedMood)) {
-      setCustomMoodDraft(storedMood);
-    } else if (storedMood) {
-      setCustomMoodDraft('');
-    }
-  }, [storedMood]);
-
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleSectionRef = useRef<HTMLDivElement>(null);
   const premiseSectionRef = useRef<HTMLDivElement>(null);
@@ -141,7 +126,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   useEffect(() => {
     if (!scrollTarget) return;
-    if (scrollTarget === 'format') setFormatOpen(true);
+    if (scrollTarget === 'format') formatSectionRef.current?.querySelector('button')?.click();
     const map: Record<string, React.RefObject<HTMLDivElement | null>> = {
       title: titleSectionRef,
       premise: premiseSectionRef,
@@ -298,76 +283,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     }
   };
 
-  const updateProjectSettings = async (patch: {
-    aspectRatio?: AspectRatio;
-    targetDurationSec?: number;
-    genre?: string;
-    tone?: string;
-  }) => {
-    try {
-      const ok = await onFlushSave();
-      if (!ok) return;
-      const latest = projectRef.current;
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(`/api/projects/${latest.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revision: projectRevision(latest.id),
-          ...(patch.aspectRatio ? { aspectRatio: patch.aspectRatio } : {}),
-          ...(patch.targetDurationSec ? { targetDurationSec: patch.targetDurationSec } : {}),
-          ...(patch.genre !== undefined || patch.tone !== undefined
-            ? {
-                projectIntent: {
-                  mode: latest.projectIntent?.mode ?? 'narrative_film',
-                  language: latest.projectIntent?.language ?? 'en',
-                  constraints: latest.projectIntent?.constraints ?? [],
-                  ...latest.projectIntent,
-                  ...(patch.genre !== undefined ? { genre: patch.genre } : {}),
-                  ...(patch.tone !== undefined ? { tone: patch.tone } : {}),
-                },
-              }
-            : {}),
-        }),
-      });
-      if (res.project) onUpdateProject(res.project);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update project settings');
-    }
-  };
-
-  const updateTreatmentField = async (patch: { mood?: string; look?: string; cutRhythm?: string }) => {
-    try {
-      let target = treatmentNode;
-      if (!target) {
-        const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
-          `/api/projects/${projectRef.current.id}/nodes`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
-          },
-        );
-        target = created.node;
-      }
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${projectRef.current.id}/nodes/${target.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            treatment: {
-              ...(target.treatment ?? {}),
-              ...patch,
-            },
-          }),
-        },
-      );
-      if (res.project) onUpdateProject(res.project);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update mood & look');
-    }
-  };
-
   const coverRelative = ideaNode?.artifacts?.coverImageUrl as string | undefined;
 
   return (
@@ -483,6 +398,9 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             )}
           </div>
 
+          <div ref={formatSectionRef}>
+            <CreativeBriefEditor project={project} brief={brief} ensure={onEnsureIdeaNode} flush={onFlushSave} update={onUpdateProject}/>
+          </div>
           <div ref={premiseSectionRef} className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="write-idea-premise" className="text-sm font-medium text-text-muted">
@@ -512,10 +430,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                 notes: draft.notes,
                 constraints: draft.formatNotes,
                 possibility: draft.dramaticQuestion,
-                mood: treatmentNode?.treatment?.mood,
-                genre: project.projectIntent?.genre,
-                tone: project.projectIntent?.tone,
-                durationSeconds: project.targetDurationSec,
+                creativeBrief: brief,
               })}
               onChange={(pitch, ideaTurns) => setDraft((prev) => ({ ...prev, pitch, ideaTurns }))}
             />
@@ -553,212 +468,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             </div>
           </div>
 
-          <div ref={formatSectionRef} className="scroll-mt-6 border-t border-subtle py-6">
-            <h2>
-              <button
-                type="button"
-                aria-label="Format & Mood"
-                aria-expanded={formatOpen}
-                aria-controls="write-format-panel"
-                onClick={() => setFormatOpen((open) => !open)}
-                className="group w-full text-left focus-visible:outline-focus"
-              >
-                <span className="flex items-center justify-between text-lg font-medium tracking-tight">
-                  Format &amp; Mood
-                  <ChevronDown size={18} className={formatOpen ? 'rotate-180' : ''} />
-                </span>
-                <span className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {[
-                    [
-                      'Format',
-                      (project.aspectRatio || '16:9') + ' · ' + (project.targetDurationSec || 60) + 's',
-                    ],
-                    ['Genre', project.projectIntent?.genre],
-                    ['Mood', storedMood],
-                    ['Visual look', treatmentNode?.treatment?.look],
-                  ].map(([label, value]) => (
-                    <span
-                      key={label}
-                      className="min-w-0 rounded-xl border border-subtle bg-card px-3 py-3 group-hover:border-control"
-                    >
-                      <span className="block text-xs text-text-muted">{label}</span>
-                      <span className="mt-1 block break-words text-sm font-medium">
-                        {value || 'Undecided'}
-                      </span>
-                    </span>
-                  ))}
-                </span>
-                {!formatOpen && (
-                  <span className="mt-2 block text-xs text-text-muted">
-                    {[project.projectIntent?.tone, treatmentNode?.treatment?.cutRhythm]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                )}
-              </button>
-            </h2>
-            <div id="write-format-panel" data-no-selection-toolbar="true" hidden={!formatOpen}>
-              {formatOpen && (
-                <div className="space-y-6 pt-6">
-                  {/* MoodPicker Cover Flow with real images */}
-                  <div className="space-y-3">
-                    <div className="text-sm font-medium text-text-primary">Mood</div>
-                    <MoodPicker
-                      variant="Cover flow"
-                      value={isPresetMood ? storedMood : storedMood ? 'Custom prompt' : ''}
-                      customMood={customMoodDraft}
-                      onCustomMoodChange={setCustomMoodDraft}
-                      onChange={(title) => {
-                        if (title === 'Custom prompt') return;
-                        if (title) void updateTreatmentField({ mood: title });
-                      }}
-                      onCustomMoodCommit={(text) => {
-                        const trimmed = text.trim();
-                        if (trimmed) void updateTreatmentField({ mood: trimmed });
-                      }}
-                      genre={project.projectIntent?.genre}
-                    />
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <label htmlFor="write-aspect" className="block text-xs font-medium text-text-muted">
-                        Aspect Ratio
-                      </label>
-                      <select
-                        id="write-aspect"
-                        value={project.aspectRatio || '16:9'}
-                        onChange={(e) =>
-                          void updateProjectSettings({ aspectRatio: e.target.value as AspectRatio })
-                        }
-                        className="w-full rounded-lg border border-subtle bg-card px-3 py-2 text-xs text-text-primary focus:border-focus focus:outline-none"
-                      >
-                        {(['16:9', '9:16', '1:1', '2.39:1', '4:3'] as const).map((ratio) => (
-                          <option key={ratio} value={ratio}>
-                            {ratio}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="write-duration" className="block text-xs font-medium text-text-muted">
-                        Target Duration (sec)
-                      </label>
-                      <input
-                        id="write-duration"
-                        type="number"
-                        min={5}
-                        max={3600}
-                        defaultValue={project.targetDurationSec || 60}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (Number.isFinite(val) && val > 0 && val !== project.targetDurationSec) {
-                            void updateProjectSettings({ targetDurationSec: val });
-                          }
-                        }}
-                        className="w-full rounded-lg border border-subtle bg-card px-3 py-2 text-xs text-text-primary focus:border-focus focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="write-genre" className="block text-xs font-medium text-text-muted">
-                        Genre
-                      </label>
-                      <input
-                        id="write-genre"
-                        key={project.projectIntent?.genre}
-                        type="text"
-                        defaultValue={project.projectIntent?.genre || ''}
-                        onBlur={(e) => {
-                          const val = e.target.value.trim();
-                          if (val !== (project.projectIntent?.genre || '')) {
-                            void updateProjectSettings({ genre: val });
-                          }
-                        }}
-                        placeholder="e.g. Neo-noir thriller"
-                        className="w-full rounded-lg border border-subtle bg-card px-3 py-2 text-xs text-text-primary focus:border-focus focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-medium text-text-muted">Genre suggestions</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {GENRE_SUGGESTIONS.map((g) => (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => void updateProjectSettings({ genre: g })}
-                          className={`rounded-full px-3 py-1 text-xs transition focus-visible:outline-2 focus-visible:outline-white ${
-                            project.projectIntent?.genre?.toLowerCase() === g.toLowerCase()
-                              ? 'bg-text-primary text-[var(--bg-app)] font-medium'
-                              : 'bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary'
-                          }`}
-                        >
-                          {g}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="text-xs font-medium text-text-muted">Tone</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {TONE_SUGGESTIONS.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => void updateProjectSettings({ tone: t })}
-                          className={`rounded-full px-3 py-1 text-xs transition focus-visible:outline-2 focus-visible:outline-white ${
-                            project.projectIntent?.tone?.toLowerCase() === t.toLowerCase()
-                              ? 'bg-text-primary text-[var(--bg-app)] font-medium'
-                              : 'bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary'
-                          }`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="text-xs font-medium text-text-muted">Pacing</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {PACING_SUGGESTIONS.map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => void updateTreatmentField({ cutRhythm: p })}
-                          className={`rounded-full px-3 py-1 text-xs transition focus-visible:outline-2 focus-visible:outline-white ${
-                            treatmentNode?.treatment?.cutRhythm?.toLowerCase() === p.toLowerCase()
-                              ? 'bg-text-primary text-[var(--bg-app)] font-medium'
-                              : 'bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary'
-                          }`}
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-medium text-text-muted">Visual Look</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {visualLooks.slice(0, 6).map((l) => (
-                        <button
-                          key={l.value}
-                          type="button"
-                          onClick={() => void updateTreatmentField({ look: l.value })}
-                          className={`rounded-full px-3 py-1 text-xs transition focus-visible:outline-2 focus-visible:outline-white ${
-                            treatmentNode?.treatment?.look === l.value
-                              ? 'bg-text-primary text-[var(--bg-app)] font-medium'
-                              : 'bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary'
-                          }`}
-                        >
-                          {l.value}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -31,7 +31,7 @@ test('waits for the background engine after Mood and allows retry', async ({page
   });
   await page.route('**/api/ai/story-directions', async route => {
     await new Promise(resolve => setTimeout(resolve, 300));
-    await route.fulfill({json:{success:true,directions:[{title:'A quiet arrival',beats:[{label:'Opening',text:'A train arrives.'}]}]}});
+    await route.fulfill({json:{success:true,directions:[{title:'A quiet arrival',story:'A train arrives.'}]}});
   });
   await page.goto('/projects/new');
   await openGuidedSetup(page);

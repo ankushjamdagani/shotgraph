@@ -84,7 +84,7 @@ test('a manually edited review title survives changing stories and reloading', a
     sessionStorage.setItem('review-title-seeded', 'true');
     localStorage.setItem('shotgraph_create_project_draft_v1:v8', JSON.stringify({
       guidedMode: true, currentStep: 7, furthestStep: 7, selectedCards: [1], titleEdited: false,
-      initialVariations: [1, 2].map(id => ({ id, title: `Story ${id}`, story: 'An unexpected encounter.', beats: [] })),
+      initialVariations: [1, 2].map(id => ({ id, title: `Story ${id}`, story: 'An unexpected encounter.' })),
     }));
   });
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));

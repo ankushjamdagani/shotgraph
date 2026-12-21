@@ -228,6 +228,7 @@ export interface VersionNode extends UniversalGraphNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
+  creativeBrief?: import('../../server/src/domain/creativeBrief').CreativeBrief;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
   moodboard?: MoodboardImage[];
@@ -254,7 +255,6 @@ export interface VersionNode extends UniversalGraphNode {
     synopsis?: string;
     payoff?: string;
     structure?: StoryStructure;
-    beats?: Array<{ id: string; act: string; title: string; summary: string; imageUrl?: string }>;
     characters?: StoryCharacter[];
     mediaUrl?: string;
     audioUrl?: string;

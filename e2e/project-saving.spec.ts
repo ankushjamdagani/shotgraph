@@ -28,15 +28,15 @@ test('ordinary settings save automatically and invalid drafts prevent navigation
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('Automatically saved title');
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Automatically saved title');
-  await page.getByRole('spinbutton', { name: 'Target Duration (Seconds)' }).fill('0');
+  await page.getByRole('textbox', { name: 'Default language' }).fill('0');
   await expect(page.getByRole('status').filter({ hasText: 'Needs attention' })).toBeAttached();
   await page.keyboard.press(saveShortcut);
-  expect((await (await request.get('/api/projects/' + project.id)).json()).targetDurationSec).toBeGreaterThan(0);
+  expect((await (await request.get('/api/projects/' + project.id)).json()).projectIntent?.language).not.toBe('0');
   await page.getByRole('dialog', { name: 'Project Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
   const guard = page.getByRole('dialog', { name: 'Unsaved project changes' });
   await expect(guard).toBeVisible();
   await guard.getByRole('button', { name: 'Return to editor' }).click();
-  await expect(page.getByRole('spinbutton', { name: 'Target Duration (Seconds)' })).toHaveValue('0');
+  await expect(page.getByRole('textbox', { name: 'Default language' })).toHaveValue('0');
 });
 
 test('failed writes retain the field value and global Save retries the draft', async ({ page, project, request }) => {
@@ -157,15 +157,20 @@ test('the global Save shortcut commits an inline project rename', async ({ page,
   await expect(page.getByRole('button', { name: 'Renamed by global Save', exact: true })).toBeVisible();
 });
 
-test('clearing the genre in settings removes it from the saved project', async ({ page, project, request }) => {
-  const genreOf = async () => (await (await request.get('/api/projects/' + project.id)).json()).projectIntent?.genre;
+test('project defaults preserve creative settings from older projects', async ({ page, project, request }) => {
+  const url = '/api/projects/' + project.id;
+  const before = await (await request.get(url)).json();
+  const seed = await request.patch(url, { data: {
+    revision: before.revision ?? 0,
+    projectIntent: {mode:'documentary', genre:'Noir', language:'en'},
+  } });
+  expect(seed.ok()).toBe(true);
   await page.goto('/?projectId=' + project.id);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const genre = page.getByPlaceholder('e.g. Drama, Noir, Documentary');
-  await genre.fill('Noir');
+  const settings = page.getByRole('dialog', { name: 'Project Settings' });
+  await expect(settings.getByText(/Genre|Work Mode|Target Duration|Typography/)).toHaveCount(0);
+  await settings.getByLabel('Default language').fill('hi');
   await page.keyboard.press(saveShortcut);
-  await expect.poll(genreOf).toBe('Noir');
-  await genre.fill('');
-  await page.keyboard.press(saveShortcut);
-  await expect.poll(genreOf).toBeUndefined();
+  await expect.poll(async () => (await (await request.get(url)).json()).projectIntent)
+    .toMatchObject({ mode: 'documentary', genre: 'Noir', language: 'hi' });
 });

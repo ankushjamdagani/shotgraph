@@ -15,11 +15,6 @@ const directions: StoryDirection[] = ['Coastal drift', 'Meadow reverie', 'City a
     pitch: 'A traveler discovers an unexpected connection in a familiar place. The encounter changes how they see their own life.',
     distinction: 'An intimate encounter told through small observations',
     durationLabel: 'Story concept',
-    beats: [
-      { label: 'Opening', text: 'A quiet detail introduces the setting.' },
-      { label: 'Movement', text: 'The camera follows the subject into a changing landscape.' },
-      { label: 'Closing', text: 'A final wide frame lets the moment settle.' },
-    ],
   }),
 );
 
@@ -78,7 +73,7 @@ export const EmptyRecovery: Story = {
     return <StoryDeck {...args} directions={items} selected={new Set(items.map(item => item.id))}
       customPrompt={prompt} onCustomPromptChange={setPrompt}
       onAddCustomDirection={() => {
-        setItems([{ id: 1, title: 'Your direction', story: prompt, durationLabel: 'Your story', beats: [] }]);
+        setItems([{ id: 1, title: 'Your direction', story: prompt, durationLabel: 'Your story' }]);
         setPrompt('');
       }} />;
   },

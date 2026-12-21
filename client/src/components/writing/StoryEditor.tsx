@@ -1,44 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { DraftReminder } from './DraftReminder';
+import { CreativeBriefEditor } from './CreativeBriefEditor';
+import { readBrief } from '../../../../server/src/domain/creativeBrief';
+import React, { useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
-  GripVertical,
-  ImagePlus,
   Loader2,
-  Plus,
-  Trash2,
 } from 'lucide-react';
-import type { FilmProject, StoryStructure, VersionNode } from '../../types';
-import { apiFetch, apiJson } from '../../services/api';
+import type { FilmProject, VersionNode } from '../../types';
+import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
-import { mediaUrl } from '../timeline/productionAssembly';
 import { useSyncedDraft } from './useSyncedDraft';
-import {
-  DEFAULT_STORY_ACTS,
-  makeWritingId,
-  readStoryBeats,
-  reorderStoryBeats,
-  type StoryBeatCard,
-} from './writingUtils';
-import { StoryDirections, type StoryDirectionChoice } from './StoryDirections';
 import { WritingChoices } from './WritingChoices';
-import { StageActionsMenu } from './StageActionsMenu';
 
 interface StoryEditorProps {
   project: FilmProject;
   storyNode?: VersionNode;
+  treatmentNode?: VersionNode;
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
-  onCreateStoryFromDirection: (direction: StoryDirectionChoice) => Promise<void>;
   onReview: () => void;
   onDraftScript: (storyNodeId: string) => Promise<void>;
   draftingScript?: boolean;
-  scrollAct?: string | null;
 }
 
 interface StoryDraftState {
@@ -46,8 +31,6 @@ interface StoryDraftState {
   angle: string;
   synopsis: string;
   payoff: string;
-  structure: StoryStructure;
-  beats: StoryBeatCard[];
 }
 
 function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftState {
@@ -57,23 +40,20 @@ function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftSt
     angle: a.angle ?? '',
     synopsis: a.synopsis ?? a.textContent ?? '',
     payoff: a.payoff ?? legacyPayoff ?? '',
-    structure: (a.structure as StoryStructure) || 'three_act',
-    beats: readStoryBeats(node),
   };
 }
 
 export const StoryEditor: React.FC<StoryEditorProps> = ({
   project,
   storyNode,
+  treatmentNode,
   ideaNode,
   onUpdateProject,
   onEnsureStoryNode,
   onFlushSave,
-  onCreateStoryFromDirection,
   onReview,
   onDraftScript,
   draftingScript = false,
-  scrollAct,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
@@ -82,24 +62,12 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   );
   const projectRef = useRef(project);
   projectRef.current = project;
+  const structure = storyNode?.artifacts?.structure ?? 'three_act';
+  const brief = readBrief(project, storyNode ?? ideaNode, treatmentNode?.treatment);
   const storyNodeRef = useRef(storyNode);
   storyNodeRef.current = storyNode;
 
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [uploadingBeatId, setUploadingBeatId] = useState<string | null>(null);
   const [keepingStale, setKeepingStale] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const beatFileInputRef = useRef<HTMLInputElement>(null);
-  const uploadTargetBeatId = useRef<string | null>(null);
-  const actRefs = useRef<Record<string, HTMLDivElement | null>>({});
-
-  useEffect(() => {
-    if (scrollAct && actRefs.current[scrollAct]) {
-      actRefs.current[scrollAct]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [scrollAct]);
-
   const saveDraft = async (): Promise<boolean> => {
     const snapshot = draftRef.current;
     const savingSignature = JSON.stringify(snapshot);
@@ -121,8 +89,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               angle: snapshot.angle,
               synopsis: snapshot.synopsis,
               payoff: snapshot.payoff,
-              structure: snapshot.structure,
-              beats: snapshot.beats,
             },
           }),
         },
@@ -143,7 +109,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
   const handleKeepStale = async () => {
-    if (!storyNode) return;
+    if (!storyNode || !(await onFlushSave())) return;
     setKeepingStale(true);
     try {
       const res = await apiJson<{ success: boolean; project: FilmProject }>(
@@ -162,83 +128,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     }
   };
 
-  const addBeat = (act: string = DEFAULT_STORY_ACTS[0]) => {
-    const newBeat: StoryBeatCard = {
-      id: makeWritingId('beat'),
-      act,
-      title: '',
-      summary: '',
-    };
-    setDraft((prev) => ({ ...prev, beats: [...prev.beats, newBeat] }));
-    requestAnimationFrame(() => {
-      const titles = actRefs.current[act]?.querySelectorAll<HTMLInputElement>('[aria-label="Beat title"]');
-      titles?.[titles.length - 1]?.focus();
-    });
-  };
-
-  const updateBeat = (beatId: string, patch: Partial<StoryBeatCard>) => {
-    setDraft((prev) => ({
-      ...prev,
-      beats: prev.beats.map((b) => (b.id === beatId ? { ...b, ...patch } : b)),
-    }));
-  };
-
-  const removeBeat = (beatId: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      beats: prev.beats.filter((b) => b.id !== beatId),
-    }));
-  };
-
-  const handleBeatImageUpload = async (beatId: string, file: File) => {
-    setUploadingBeatId(beatId);
-    try {
-      let target = storyNode;
-      if (!target) {
-        target = await onEnsureStoryNode();
-        if (!target) return;
-      }
-      const query = new URLSearchParams({
-        filename: file.name,
-        start: '0',
-        duration: '1',
-      });
-      const res = await apiFetch(`/api/projects/${project.id}/nodes/${target.id}/media?${query}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file,
-      });
-      const data = await res.json();
-      const relative = data?.node?.artifacts?.mediaUrl;
-      if (!res.ok || !relative) throw new Error(data?.error || 'Image upload failed');
-      updateBeat(beatId, { imageUrl: relative });
-      toast.success('Beat image attached');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to upload beat image');
-    } finally {
-      setUploadingBeatId(null);
-    }
-  };
-
-  const actsInUse = Array.from(
-    new Set([...DEFAULT_STORY_ACTS, ...draft.beats.map((b) => b.act).filter(Boolean)]),
-  );
-
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      <input
-        ref={beatFileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          const targetId = uploadTargetBeatId.current;
-          if (file && targetId) void handleBeatImageUpload(targetId, file);
-          e.currentTarget.value = '';
-        }}
-      />
-
       {/* Main Content */}
       <div className="px-6 pt-5 pb-12 sm:px-8">
         <div
@@ -246,80 +137,19 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           data-writing-editor="story"
           className="group/doc relative mx-auto w-full max-w-[840px] space-y-8"
         >
-          <div className="absolute right-0 top-0 z-20">
-            <StageActionsMenu label="Story actions" open={actionsOpen} onOpenChange={setActionsOpen}>
-              <div className="space-y-2.5">
-                <div className="space-y-1 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      addBeat(DEFAULT_STORY_ACTS[0]);
-                      setActionsOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    <span>Add beat</span>
-                  </button>
-                </div>
-
-                <div className="h-px bg-subtle" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  disabled={draftingScript}
-                  onClick={async () => {
-                    setActionsOpen(false);
-                    const ok = await onFlushSave();
-                    if (!ok) return;
-                    const ensured = storyNodeRef.current ?? (await onEnsureStoryNode());
-                    if (ensured) await onDraftScript(ensured.id);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  {draftingScript ? (
-                    <>
-                      <span>Drafting…</span>
-                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                    </>
-                  ) : (
-                    <>
-                      <span>Draft script</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </StageActionsMenu>
-          </div>
           {/* Upstream Stale Banner (never overwrites automatically) */}
           {storyNode?.isStale && (
-            <div
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
-            >
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="size-4 shrink-0 text-amber-400" />
-                <span>
-                  {storyNode.staleReason || 'Upstream Idea changed. Your Story edits are preserved.'}
-                </span>
-              </div>
-              <button type="button" className="underline" onClick={onReview}>
-                Review with AI
-              </button>
-              <button
-                type="button"
-                disabled={keepingStale}
-                onClick={() => void handleKeepStale()}
-                className="rounded-lg bg-amber-400/15 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-400/25 focus-visible:outline-2 focus-visible:outline-white"
-              >
-                {keepingStale ? 'Keeping…' : 'Keep current story'}
-              </button>
-            </div>
+            <DraftReminder
+              source="Idea"
+              draft="story"
+              onReview={onReview}
+              onDismiss={handleKeepStale}
+              busy={keepingStale}
+            />
           )}
 
           {/* Story Title */}
-          <div className="!mt-0 pr-10">
+          <div className="flex items-center gap-3">
             <label htmlFor="write-story-title" className="sr-only">
               Story title
             </label>
@@ -329,17 +159,34 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               value={draft.title}
               onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
               placeholder="Untitled Story"
-              className="w-full bg-transparent text-3xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-4xl"
+              className="min-w-0 flex-1 bg-transparent text-3xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-4xl"
             />
+            <button
+              type="button"
+              disabled={draftingScript || !draft.synopsis.trim()}
+              onClick={async () => {
+                const ok = await onFlushSave();
+                if (!ok) return;
+                const ensured = storyNodeRef.current ?? (await onEnsureStoryNode());
+                if (ensured) await onDraftScript(ensured.id);
+              }}
+              className="flex shrink-0 items-center gap-2 rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              {draftingScript ? (
+                <>
+                  <span>Drafting…</span>
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                </>
+              ) : (
+                <>
+                  <span>Draft script</span>
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </>
+              )}
+            </button>
           </div>
 
-          <StoryDirections
-            key={storyNode?.id}
-            storyId={storyNode?.id}
-            project={project}
-            onChoose={onCreateStoryFromDirection}
-          />
-
+          <CreativeBriefEditor project={project} structure={structure} brief={brief} ensure={onEnsureStoryNode} flush={onFlushSave} update={onUpdateProject}/>
           <div className="space-y-9 pt-2">
             <div className="space-y-2">
               <label htmlFor="write-story-synopsis" className="block text-sm font-medium text-text-muted">
@@ -348,10 +195,10 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               <textarea
                 id="write-story-synopsis"
                 data-selection-prose="true"
-                rows={4}
+                rows={7}
                 value={draft.synopsis}
                 onChange={(e) => setDraft((prev) => ({ ...prev, synopsis: e.target.value }))}
-                placeholder="Write the narrative arc across acts…"
+                placeholder="Describe what happens from beginning to end…"
                 className="w-full [field-sizing:content] min-h-28 resize-y bg-transparent text-[19px] leading-[1.65] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
               />
             </div>
@@ -391,6 +238,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             field="payoff"
             label="Suggest endings"
             context={JSON.stringify({
+              creativeBrief: brief,
+              structure,
               premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
               context: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes]
                 .filter(Boolean)
@@ -399,236 +248,9 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               story: draft.synopsis.slice(0, 7000),
               angle: draft.angle.slice(0, 1000),
               payoff: draft.payoff.slice(0, 1000),
-              beats: draft.beats
-                .map((b) => b.title + ' ' + b.summary)
-                .join('\n')
-                .slice(0, 4500),
             })}
             onChoose={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
           />
-          <div className="space-y-6 border-t border-subtle pt-6">
-            <div>
-              <h3 className="text-lg font-medium">Story beats</h3>
-              <p className="mt-1 text-sm text-text-muted">
-                Outline the moments that change the story. Your synopsis stays as written.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {DEFAULT_STORY_ACTS.map((act, i) => (
-                <button
-                  key={act}
-                  aria-label="Add beat"
-                  aria-description={act}
-                  onClick={() => addBeat(act)}
-                  className="rounded-xl border border-subtle bg-card p-4 text-left transition hover:border-control hover:bg-hover focus-visible:outline-focus"
-                >
-                  <span className="flex items-center justify-between text-sm font-medium">
-                    {['Opening', 'Turning point', 'Ending'][i]}
-                    <Plus size={15} />
-                  </span>
-                  <span className="mt-2 block text-xs leading-relaxed text-text-muted">
-                    {['What sets things in motion?', 'What forces a choice?', 'What changes for good?'][i]}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {actsInUse.map((act) => {
-              const actBeats = draft.beats
-                .map((beat, globalIndex) => ({ beat, globalIndex }))
-                .filter(({ beat }) => beat.act === act);
-
-              if (!actBeats.length) return null;
-              return (
-                <section
-                  key={act}
-                  ref={(el) => {
-                    actRefs.current[act] = el as HTMLDivElement | null;
-                  }}
-                  aria-label={act}
-                  className="space-y-4"
-                >
-                  <div className="flex items-center justify-between border-b border-subtle pb-3">
-                    <h2 className="text-2xl font-semibold tracking-tight text-text-primary sm:text-[28px]">
-                      {act}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => addBeat(act)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>Add beat</span>
-                    </button>
-                  </div>
-
-                  <div className="divide-y divide-subtle">
-                    {actBeats.map(({ beat, globalIndex }) => {
-                      const isDragging = dragIndex === globalIndex;
-                      const isDragTarget = dragOverIndex === globalIndex && dragIndex !== globalIndex;
-                      return (
-                        <article
-                          key={beat.id}
-                          draggable
-                          onDragStart={() => setDragIndex(globalIndex)}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            setDragOverIndex(globalIndex);
-                          }}
-                          onDragLeave={() => setDragOverIndex(null)}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            if (dragIndex !== null && dragIndex !== globalIndex) {
-                              setDraft((prev) => ({
-                                ...prev,
-                                beats: reorderStoryBeats(prev.beats, dragIndex, globalIndex),
-                              }));
-                            }
-                            setDragIndex(null);
-                            setDragOverIndex(null);
-                          }}
-                          onDragEnd={() => {
-                            setDragIndex(null);
-                            setDragOverIndex(null);
-                          }}
-                          className={`group flex w-full items-start gap-4 px-2 py-4 transition ${
-                            isDragTarget
-                              ? 'bg-white/[0.08] ring-1 ring-white/40'
-                              : isDragging
-                                ? 'opacity-50'
-                                : 'hover:bg-white/[0.03]'
-                          }`}
-                        >
-                          {/* LEFT: Drag Grip + Optional Thumbnail */}
-                          <div className="flex shrink-0 items-center gap-2.5 pt-1">
-                            <span
-                              title="Drag to reorder beat"
-                              className="cursor-grab text-text-muted/50 hover:text-text-primary active:cursor-grabbing"
-                            >
-                              <GripVertical className="size-4" />
-                            </span>
-
-                            {beat.imageUrl ? (
-                              <div className="relative aspect-video w-24 sm:w-28 overflow-hidden rounded-lg bg-surface">
-                                <img
-                                  src={mediaUrl(project.id, beat.imageUrl)}
-                                  alt={beat.title || 'Beat visual'}
-                                  className="h-full w-full object-cover"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label="Remove beat image"
-                                  onClick={() => updateBeat(beat.id, { imageUrl: undefined })}
-                                  className="absolute right-1 top-1 rounded bg-black/80 p-1 text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-white"
-                                >
-                                  <Trash2 className="size-3" />
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={uploadingBeatId === beat.id}
-                                aria-label="Attach beat image"
-                                title="Attach beat image"
-                                onClick={() => {
-                                  uploadTargetBeatId.current = beat.id;
-                                  beatFileInputRef.current?.click();
-                                }}
-                                className="flex size-8 items-center justify-center rounded-md text-text-muted/60 transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-                              >
-                                {uploadingBeatId === beat.id ? (
-                                  <Loader2 className="size-4 animate-spin" />
-                                ) : (
-                                  <ImagePlus className="size-4" />
-                                )}
-                              </button>
-                            )}
-                          </div>
-
-                          {/* RIGHT: Editable Title & Summary */}
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <input
-                              type="text"
-                              value={beat.title}
-                              aria-label="Beat title"
-                              onChange={(e) => updateBeat(beat.id, { title: e.target.value })}
-                              placeholder="Beat title…"
-                              className="w-full bg-transparent text-[18px] font-medium leading-snug text-text-primary placeholder:text-text-muted/50 focus:outline-none"
-                            />
-                            <textarea
-                              rows={2}
-                              data-selection-prose="true"
-                              value={beat.summary}
-                              aria-label="Beat summary"
-                              data-beat-id={beat.id}
-                              onChange={(e) => updateBeat(beat.id, { summary: e.target.value })}
-                              placeholder="What happens in this beat?"
-                              className="w-full resize-none bg-transparent text-[16px] leading-relaxed text-text-muted placeholder:text-text-muted/45 focus:outline-none"
-                            />
-                          </div>
-
-                          {/* Quiet Icon Controls */}
-                          <div className="flex shrink-0 items-center gap-0.5 text-text-muted opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                            <button
-                              type="button"
-                              disabled={globalIndex === 0}
-                              aria-label="Move beat up"
-                              title="Move beat up"
-                              onClick={() =>
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  beats: reorderStoryBeats(prev.beats, globalIndex, globalIndex - 1),
-                                }))
-                              }
-                              className="rounded-md p-1.5 hover:bg-white/[0.08] hover:text-text-primary disabled:opacity-25 focus-visible:outline-2 focus-visible:outline-white"
-                            >
-                              <ArrowUp className="size-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={globalIndex === draft.beats.length - 1}
-                              aria-label="Move beat down"
-                              title="Move beat down"
-                              onClick={() =>
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  beats: reorderStoryBeats(prev.beats, globalIndex, globalIndex + 1),
-                                }))
-                              }
-                              className="rounded-md p-1.5 hover:bg-white/[0.08] hover:text-text-primary disabled:opacity-25 focus-visible:outline-2 focus-visible:outline-white"
-                            >
-                              <ArrowDown className="size-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={uploadingBeatId === beat.id}
-                              aria-label="Replace beat image"
-                              title="Attach or replace image"
-                              onClick={() => {
-                                uploadTargetBeatId.current = beat.id;
-                                beatFileInputRef.current?.click();
-                              }}
-                              className="rounded-md p-1.5 hover:bg-white/[0.08] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-                            >
-                              <ImagePlus className="size-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Delete beat"
-                              title="Delete beat"
-                              onClick={() => removeBeat(beat.id)}
-                              className="rounded-md p-1.5 hover:bg-white/[0.08] hover:text-red-400 focus-visible:outline-2 focus-visible:outline-white"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
         </div>
       </div>
     </div>

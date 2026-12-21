@@ -4,16 +4,6 @@ import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/
 
 export type WritingSection = 'idea' | 'story' | 'script';
 
-export interface StoryBeatCard {
-  id: string;
-  act: string;
-  title: string;
-  summary: string;
-  imageUrl?: string;
-}
-
-export const DEFAULT_STORY_ACTS = ['Act I — Setup', 'Act II — Confrontation', 'Act III — Resolution'] as const;
-
 export function listStageNodes(
   project: FilmProject,
   stage: 'ideation' | 'story' | 'script' | 'treatment',
@@ -29,6 +19,12 @@ export function listStageNodes(
       const bTime = b.metadata?.createdAt ? Date.parse(b.metadata.createdAt) : 0;
       return aTime - bTime;
     });
+}
+
+// Legacy projects with a single treatment used it as the idea's mood.
+export function legacyIdeaTreatment(project: FilmProject) {
+  const treatments = listStageNodes(project, 'treatment');
+  return treatments.length === 1 ? treatments[0] : undefined;
 }
 
 export function resolveWritingChain(
@@ -78,10 +74,7 @@ export function resolveWritingChain(
         (e) => e.type === 'treatment' && e.targetNodeId === activeStory.id,
       )
     : undefined;
-  const treatments = listStageNodes(project, 'treatment');
-  const treatment =
-    (treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined) ??
-    treatments[0];
+  const treatment = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : legacyIdeaTreatment(project);
 
   return {
     ideas,
@@ -95,39 +88,6 @@ export function resolveWritingChain(
   };
 }
 
-export function readStoryBeats(node?: VersionNode): StoryBeatCard[] {
-  const raw = node?.artifacts?.beats;
-  if (!Array.isArray(raw)) return [];
-  return (raw as unknown[])
-    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((item, index) => ({
-      id: typeof item.id === 'string' && item.id ? item.id : `beat_${index + 1}`,
-      act: typeof item.act === 'string' && item.act ? item.act : DEFAULT_STORY_ACTS[0],
-      title: typeof item.title === 'string' ? item.title : '',
-      summary: typeof item.summary === 'string' ? item.summary : '',
-      ...(typeof item.imageUrl === 'string' && item.imageUrl ? { imageUrl: item.imageUrl } : {}),
-    }));
-}
-
-export function reorderStoryBeats(
-  beats: StoryBeatCard[],
-  fromIndex: number,
-  toIndex: number,
-): StoryBeatCard[] {
-  if (
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= beats.length ||
-    toIndex >= beats.length ||
-    fromIndex === toIndex
-  ) {
-    return beats;
-  }
-  const next = [...beats];
-  const [moved] = next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, moved);
-  return next;
-}
 
 export function makeWritingId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
@@ -174,15 +134,7 @@ export function createEmptyScreenplayScene(
 }
 
 export function hasStoryContent(node?: VersionNode): boolean {
-  if (!node) return false;
-  const a = node.artifacts ?? {};
-  return Boolean(
-    a.synopsis?.trim() ||
-      a.textContent?.trim() ||
-      a.angle?.trim() ||
-      a.payoff?.trim() ||
-      (Array.isArray(a.beats) && a.beats.length > 0),
-  );
+  return Boolean((node?.artifacts?.synopsis ?? node?.artifacts?.textContent)?.trim());
 }
 
 export function hasScriptContent(node?: VersionNode): boolean {

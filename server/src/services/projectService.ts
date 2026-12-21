@@ -103,6 +103,7 @@ export interface VersionNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
+  creativeBrief?: import('../domain/creativeBrief.js').CreativeBrief;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
   moodboard?: import('../domain/treatment.js').MoodboardImage[];
@@ -185,7 +186,6 @@ export interface VersionNode {
     tags?: string[];
     angle?: string;
     synopsis?: string;
-    beats?: Array<{ id: string; act: string; title: string; summary: string; imageUrl?: string }>;
     notes?: string;
     payoff?: string;
     structure?: import('../domain/story.js').StoryStructure;
@@ -308,7 +308,6 @@ export interface GenesisBranchConfig {
   distinction?: string;
   structure?: StoryStructure;
   characters?: import('../domain/story.js').StoryCharacter[];
-  beats?: Array<{ label: string; text: string }>;
 }
 
 export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
@@ -1065,6 +1064,7 @@ export class ProjectService {
       assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
       excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
+      creativeBrief: structuredClone(parent.creativeBrief),
       artifacts: structuredClone(screenplay ?? parent.artifacts),
       metadata: {
         createdAt: new Date().toISOString(),
@@ -1272,7 +1272,7 @@ export class ProjectService {
     if (current.stage === 'story' && patch.artifacts) {
       // The separate premise endpoint owns the snapshot, even during a concurrent story save.
       updatedNode.artifacts.writingIdea = current.artifacts.writingIdea;
-      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'beats', 'characters', 'textContent'] as const;
+      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent'] as const;
       const changed = fields.some(key => JSON.stringify(current.artifacts[key]) !== JSON.stringify(updatedNode.artifacts[key]));
       if (changed) {
         for (const child of Object.values(project.nodes)) {
