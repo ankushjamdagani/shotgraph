@@ -75,3 +75,18 @@ it('reviews only the affected decisions and rejects a suggestion for an unrelate
   vi.mocked(runModelJson).mockResolvedValueOnce({ reviews: [{ index: 0, status: 'remove' }] });
   expect((await askReview()).statusCode).toBe(422);
 });
+
+it('limits screenplay continuity reviews to reports and revision previews to indexed edits', async () => {
+  const generate = (task: string) => app.inject({
+    method: 'POST',
+    url: '/api/projects/film/writing/screenplay',
+    payload: { task, modelEngine: 'codex-cli', context: 'Arthur has already boarded.' },
+  });
+  const edits = [{ index: 0, text: 'The carriage door slides shut.' }];
+  const report = 'Scene 2 repeats the boarding from scene 1.';
+  vi.mocked(runModelJson).mockResolvedValueOnce({ report, edits });
+  expect((await generate('Check continuity')).json()).toEqual({ report });
+  expect(vi.mocked(runModelJson).mock.calls.at(-1)?.[0]).toContain('Arthur has already boarded.');
+  vi.mocked(runModelJson).mockResolvedValueOnce({ report, edits });
+  expect((await generate('Improve pacing')).json()).toEqual({ edits });
+});

@@ -1158,6 +1158,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           )}
           {(chain.activeScript || opened.script) && (
             <ScriptEditor
+              key={chain.activeStory?.id}
+              story={chain.activeStory}
               project={project}
               scriptNode={chain.activeScript}
               onUpdateProject={commitProjectUpdate}

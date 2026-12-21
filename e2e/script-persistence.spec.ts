@@ -16,7 +16,7 @@ test('a drafted screenplay is reviewable, saves on Apply and survives reopening'
   }];
   // Start from an empty screenplay: the sample Script ships with placeholder scenes.
   expect((await replaceScriptScenes(request, project, script, [])).ok()).toBeTruthy();
-  await request.patch(`${base}/nodes/node_story_01`, { data: { prompt: "Wife's birthday. Friends of ten years and wife of two years." } });
+  await request.patch(`${base}/nodes/node_story_01`, { data: { artifacts: { ...project.nodes.node_story_01.artifacts, synopsis: 'A husband prepares a surprise.' }, prompt: "Wife's birthday. Friends of ten years and wife of two years." } });
   let captured: any;
   // Model output is controlled; drafting, applying and reloading are real.
   await page.route('**/api/skills/execute', async route => {
@@ -34,7 +34,7 @@ test('a drafted screenplay is reviewable, saves on Apply and survives reopening'
   await page.goto('/?projectId=' + project.id);
   let hud = await open();
   await hud.getByRole('button', { name: 'Draft from Story', exact: true }).click();
-  expect(captured).toMatchObject({ skillId: 'skill-screenplay-writer', targetNodeId: script.id, autoAttach: false });
+  await expect.poll(() => captured).toMatchObject({ skillId: 'skill-screenplay-writer', targetNodeId: script.id, autoAttach: false });
   expect(captured.input.premise).toContain("Wife's birthday");
   await expect(hud).toContainText('Ten years as friends. Two years married. Happy birthday.');
   const read = async () => (await (await request.get(base)).json()).nodes[script.id];

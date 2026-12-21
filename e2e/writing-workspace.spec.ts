@@ -596,3 +596,78 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue(synopsis);
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
 });
+
+test('screenplay keeps unfinished lines, previews AI changes and reorders scenes', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
+  await page.route('**/ai/models?output=*', (r) =>
+    r.fulfill({
+      json: {
+        defaultId: 'codex-cli',
+        models: [{ id: 'codex-cli', available: true, label: 'Test', location: 'local' }],
+      },
+    }),
+  );
+  await page.route('**/writing/next-question', (r) =>
+    r.fulfill({ json: { question: 'When?', options: ['Now', 'Later', 'Never'] } }),
+  );
+  await page.route('**/writing/screenplay', (r) =>
+    r.fulfill({ json: { edits: [{ index: 0, text: 'A train whistles.' }] } }),
+  );
+  await page.goto('/projects/new');
+  await page.getByLabel('Idea', { exact: true }).fill('Return home.');
+  await page.getByLabel('Project name', { exact: true }).fill('Scene test ' + Date.now());
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/projects/create'));
+  await click('Start Writing');
+  const { project } = await (await created).json();
+  const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
+  await click('Start story');
+  await page.getByLabel('Synopsis').first().fill('At the station');
+  await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
+  await click('Start screenplay');
+  await click('Add first scene');
+  await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
+  const first = page.getByLabel('Action line 1').first();
+  await first.fill('A train arrives.');
+  const saved = async () => {
+    const p = await snapshot();
+    return p.nodes[p.activeScriptId]?.artifacts?.scenes;
+  };
+  await expect.poll(async () => (await saved())?.length).toBe(1);
+  await click('Scene AI');
+  await click('Improve pacing');
+  await expect(page.getByText('A train whistles.', { exact: true })).toBeVisible();
+  await expect(first).toHaveValue('A train arrives.');
+  await click('Apply changes');
+  await expect
+    .poll(async () => (await saved())[0].elements[0].description)
+    .toBe('A train whistles.');
+  await first.press('End');
+  await first.press('Enter');
+  await page.getByLabel('Action line 2').press('Tab');
+  await page.getByLabel('Character name 2').fill('MAYA');
+  await expect(page.locator('[data-script-draft-status]')).toBeVisible();
+  await page.reload();
+  await click('Write');
+  await expect(page.getByLabel('Character name 2')).toHaveValue('MAYA');
+  await page.getByLabel('Dialogue line 2').fill('Welcome.');
+  await click('Create & save');
+  await expect.poll(async () => (await saved())[0].elements.length).toBe(2);
+  await click('+ Scene');
+  await page.getByLabel('Scene heading').last().fill('INT. PLATFORM - DAY');
+  await page.getByLabel('Action line 1').last().fill('She walks.');
+  await expect.poll(async () => (await saved()).length).toBe(2);
+  await click('Focus script');
+  await click('Scenes (2)');
+  await click('Move scene 2 up');
+  await expect.poll(async () => (await saved())[0].elements[0].description).toBe('She walks.');
+  await click('Preview · 1 page');
+  await expect(page.getByRole('dialog', { name: 'Screenplay pages' })).toContainText('Welcome.');
+  await click('Close preview');
+  await click('Exit focus');
+});
