@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
-  Check,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -902,19 +901,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <option key={name} value={name} />
             ))}
           </datalist>
-          {activeScene && (
-            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur-sm">
+          {activeScene && inlineDraftBadge.tone !== 'ok' && (
+            <div className="sticky top-0 z-20 mb-2 flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur-sm">
               <span
                 aria-live="polite"
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                   inlineDraftBadge.tone === 'warning'
                     ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                    : inlineDraftBadge.tone === 'ok'
-                      ? 'border-subtle bg-surface text-text-muted'
-                      : 'border-subtle bg-surface text-text-primary'
+                    : 'border-subtle bg-surface text-text-primary'
                 }`}
               >
-                {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
                 {inlineDraftBadge.label}
               </span>
             </div>
@@ -923,18 +919,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           {!activeScene ? (
             <div
               data-art-exclusion
-              className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-b-sm border border-t-0 border-black/10 bg-[#F7F3E9] px-12 py-24 text-center text-[#111111] shadow-2xl"
+              className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-xl border border-subtle bg-surface/95 px-12 py-24 text-center text-text-primary shadow-xl"
             >
               <p
                 style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                className="mb-5 text-[17px] text-[#333333]"
+                className="mb-5 text-[17px] text-text-secondary"
               >
                 Where does the first scene take place?
               </p>
               <button
                 type="button"
                 onClick={addScene}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-5 py-2.5 text-xs font-semibold text-[#F7F3E9] transition hover:bg-[#262626] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
+                className="inline-flex items-center gap-1.5 rounded-full bg-text-primary px-5 py-2.5 text-xs font-semibold text-surface transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 <Plus className="size-3.5" />
                 <span>Add first scene</span>
@@ -955,7 +951,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
                   data-art-exclusion
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                  className="group/scene relative mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-b border-black/10 border-b-[#111111]/12 bg-[#F7F3E9] px-5 pb-9 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:pb-12 sm:px-14"
+                  className="group/scene relative mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-b border-subtle bg-surface/95 px-5 pb-9 pt-7 text-text-primary shadow-xl first-of-type:rounded-t-xl first-of-type:border-t first-of-type:pt-8 last:rounded-b-xl last:pb-12 sm:px-14"
                 >
                   {/* Screenplay Scene Number, Scene AI & Hover Reorder Controls */}
                   <div className="mb-4 flex items-center justify-end gap-2">
@@ -967,7 +963,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       index={sceneIndex}
                       focused={safeIdx === sceneIndex ? focusedElementId : null}
                       onApply={(next) => updateScene(sceneIndex, () => next)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/85 px-2.5 py-0.5 font-sans text-[11px] font-medium text-[#222222] transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-subtle bg-card px-2.5 py-0.5 font-sans text-[11px] font-medium text-text-secondary transition hover:border-control hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
                     />
                     {scenes.length > 1 && (
                       <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
@@ -976,7 +972,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           aria-label={`Move scene ${sceneIndex + 1} up`}
                           disabled={sceneIndex === 0}
                           onClick={() => moveScene(sceneIndex, sceneIndex - 1)}
-                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                         >
                           <ArrowUp className="size-3.5" aria-hidden="true" />
                         </button>
@@ -985,7 +981,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           aria-label={`Move scene ${sceneIndex + 1} down`}
                           disabled={sceneIndex === scenes.length - 1}
                           onClick={() => moveScene(sceneIndex, sceneIndex + 1)}
-                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                         >
                           <ArrowDown className="size-3.5" aria-hidden="true" />
                         </button>
@@ -993,14 +989,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     )}
                     <span
                       aria-label={`Scene number ${sceneIndex + 1}`}
-                      className="text-[11px] font-medium tracking-wider tabular-nums text-[#525252]"
+                      className="text-[11px] font-medium tracking-wider tabular-nums text-text-muted"
                     >
                       SCENE {sceneIndex + 1}
                     </span>
                   </div>
 
                   {/* Scene Heading (Slugline) */}
-                  <div className="mb-6 border-b border-[#111111]/15 pb-3">
+                  <div className="mb-6 border-b border-subtle pb-3">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor={`slugline-${activeScene.id}`} className="sr-only">
                         Scene heading
@@ -1021,8 +1017,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           }))
                         }
                         placeholder="INT. LOCATION - DAY"
-                        className={`w-full rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-[#111111] placeholder:text-[#737373] focus:outline-none focus-visible:bg-black/[0.03] ${
-                          sceneHasInvalidSlugline ? 'underline decoration-amber-600 decoration-wavy' : ''
+                        className={`w-full rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
+                          sceneHasInvalidSlugline ? 'underline decoration-amber-400 decoration-wavy' : ''
                         }`}
                       />
                       {scenes.length > 1 && (
@@ -1034,7 +1030,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
                             goToScene(Math.max(0, sceneIndex - 1));
                           }}
-                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -1051,7 +1047,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         updateScene(sceneIndex, (sc) => ({ ...sc, objective: e.target.value }))
                       }
                       placeholder="Scene objective (optional note)…"
-                      className="mt-1.5 w-full rounded bg-transparent px-1 text-xs italic text-[#525252] placeholder:text-transparent focus:placeholder:text-[#737373] focus:outline-none focus-visible:bg-black/[0.03]"
+                      className="mt-1.5 w-full rounded bg-transparent px-1 text-xs italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
                     />
                   </div>
 
@@ -1063,15 +1059,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           key={`gap-${activeScene.id}-${insertAtIndex}`}
                           className="group/gap relative z-10 flex h-4 items-center justify-center"
                         >
-                          <div className="h-px w-full bg-[#111111]/12 opacity-0 transition-opacity group-hover/gap:opacity-100 group-focus-within/gap:opacity-100" />
-                          <div className="pointer-events-none absolute flex items-center gap-0.5 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/95 px-2 py-0.5 font-sans text-[10px] font-medium text-[#333333] opacity-0 shadow-sm transition-opacity group-hover/gap:pointer-events-auto group-hover/gap:opacity-100 group-focus-within/gap:pointer-events-auto group-focus-within/gap:opacity-100">
+                          <div className="h-px w-full bg-border-subtle opacity-0 transition-opacity group-hover/gap:opacity-100 group-focus-within/gap:opacity-100" />
+                          <div className="pointer-events-none absolute flex items-center gap-0.5 rounded-full border border-subtle bg-card/95 px-2 py-0.5 font-sans text-[10px] font-medium text-text-secondary opacity-0 shadow-sm transition-opacity group-hover/gap:pointer-events-auto group-hover/gap:opacity-100 group-focus-within/gap:pointer-events-auto group-focus-within/gap:opacity-100">
                             {ELEMENT_TYPES.map((t) => (
                               <button
                                 key={t.value}
                                 type="button"
                                 aria-label={`Insert ${t.label.toLowerCase()} at position ${insertAtIndex + 1}`}
                                 onClick={() => insertElementAt(sceneIndex, insertAtIndex, t.value)}
-                                className="rounded-full px-1.5 py-0.5 transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                                className="rounded-full px-1.5 py-0.5 transition hover:bg-text-primary hover:text-surface focus-visible:outline-2 focus-visible:outline-focus"
                               >
                                 +{t.label}
                               </button>
@@ -1120,9 +1116,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Action description…"
-                              className={`w-full resize-none rounded bg-transparent px-1 text-[#111111] placeholder:text-[#666666] focus:outline-none focus-visible:bg-black/[0.03] ${
+                              className={`w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
                                 isInvalidEl && validation.field === 'description'
-                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
                             />
@@ -1174,9 +1170,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="CHARACTER"
-                              className={`ml-[22%] w-[70%] rounded bg-transparent px-1 text-[17px] font-bold uppercase tracking-[0.02em] text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[37%] sm:w-[45%] ${
+                              className={`ml-[22%] w-[70%] rounded bg-transparent px-1 text-[17px] font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[37%] sm:w-[45%] ${
                                 isInvalidEl && validation.field === 'speaker'
-                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
                             />
@@ -1210,7 +1206,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   }))
                                 }
                                 placeholder="(beat / delivery)"
-                                className="ml-[16%] w-[72%] rounded bg-transparent px-1 text-[15px] italic leading-[1.4] text-[#3d3d3d] placeholder:text-[#737373]/70 focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[27%] sm:w-[42%]"
+                                className="ml-[16%] w-[72%] rounded bg-transparent px-1 text-[15px] italic leading-[1.4] text-text-secondary placeholder:text-text-muted/50 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[27%] sm:w-[42%]"
                               />
                             )}
                             {/* Dialogue Block: Industry Indent (~17% left, ~58% width) */}
@@ -1239,9 +1235,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Dialogue…"
-                              className={`ml-[10%] w-[82%] resize-none rounded bg-transparent px-1 text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[17%] sm:w-[58%] ${
+                              className={`ml-[10%] w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[17%] sm:w-[58%] ${
                                 isInvalidEl && validation.field === 'line'
-                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
                             />
@@ -1250,12 +1246,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       } else if (el.kind === 'silence') {
                         beatContent = (
                           <div className="ml-[10%] w-[82%] sm:ml-[17%] sm:w-[58%]">
-                            <input
+                            <textarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
                               }}
                               id={`silence-${el.id}`}
-                              type="text"
+                              rows={1}
+                              style={{ fieldSizing: 'content' } as React.CSSProperties}
                               value={el.beatNote}
                               aria-label={`Silence beat ${idx + 1}`}
                               aria-invalid={
@@ -1276,19 +1273,20 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="(Silence / pause…)"
-                              className="w-full rounded bg-transparent px-1 italic text-[#404040] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
+                              className="w-full resize-none rounded bg-transparent px-1 italic text-text-secondary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
                             />
                           </div>
                         );
                       } else {
                         beatContent = (
                           <div className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]">
-                            <input
+                            <textarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
                               }}
                               id={`cue-${el.id}`}
-                              type="text"
+                              rows={1}
+                              style={{ fieldSizing: 'content' } as React.CSSProperties}
                               value={el.description}
                               aria-label={`Cue ${idx + 1}`}
                               aria-invalid={
@@ -1309,7 +1307,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="SFX / CUE:"
-                              className="w-full rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
+                              className="w-full resize-none rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
                             />
                           </div>
                         );
@@ -1317,7 +1315,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
                             return (
                               <React.Fragment key={el.id}>
-                                <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-black/[0.015]">
+                                <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-white/[0.025]">
                                   {beatContent}
                                   {activeScene.elements.length > 1 && (
                                     <button
@@ -1335,7 +1333,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                           setFocusedElementId(fallback?.id ?? null);
                                         }
                                       }}
-                                      className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#737373] opacity-0 transition hover:bg-black/10 hover:text-[#111111] group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                                      className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted opacity-0 transition hover:bg-hover hover:text-text-primary group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
                                     >
                                       <Trash2 className="size-3.5" aria-hidden="true" />
                                     </button>
@@ -1353,7 +1351,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => insertSceneAt(sceneIndex + 1)}
-                      className="inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                      className="inline-flex items-center gap-1 rounded-full border border-subtle bg-card px-3 py-0.5 font-sans text-[11px] font-medium text-text-secondary opacity-0 shadow-sm transition-opacity hover:border-control hover:bg-text-primary hover:text-surface group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       <Plus size={11} aria-hidden="true" />
                       <span>Add scene</span>
