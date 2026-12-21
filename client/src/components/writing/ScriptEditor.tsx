@@ -927,48 +927,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
                   className="group/scene relative w-full scroll-mt-40 border-b border-subtle px-5 pb-9 pt-7 text-text-primary last:border-b-0 last:pb-12 sm:pl-4 sm:pr-12"
                 >
-                  {/* Screenplay Scene Number, Scene AI & Hover Reorder Controls */}
-                  <div className="mb-4 flex items-center justify-end gap-2">
-                    <ScreenplayAssistant
-                      key={activeScene.id}
-                      project={project}
-                      story={story}
-                      scenes={scenes}
-                      index={sceneIndex}
-                      focused={safeIdx === sceneIndex ? focusedElementId : null}
-                      onApply={(next) => updateScene(sceneIndex, () => next)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-subtle bg-card px-2.5 py-0.5 font-sans text-[11px] font-medium text-text-secondary transition hover:border-control hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                    />
-                    {scenes.length > 1 && (
-                      <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
-                        <button
-                          type="button"
-                          aria-label={`Move scene ${sceneIndex + 1} up`}
-                          disabled={sceneIndex === 0}
-                          onClick={() => moveScene(sceneIndex, sceneIndex - 1)}
-                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                        >
-                          <ArrowUp className="size-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Move scene ${sceneIndex + 1} down`}
-                          disabled={sceneIndex === scenes.length - 1}
-                          onClick={() => moveScene(sceneIndex, sceneIndex + 1)}
-                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                        >
-                          <ArrowDown className="size-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
-                    <span
-                      aria-label={`Scene number ${sceneIndex + 1}`}
-                      className="text-[11px] font-medium tracking-wider tabular-nums text-text-muted"
-                    >
-                      SCENE {sceneIndex + 1}
-                    </span>
-                  </div>
-
                   {/* Scene Heading (Slugline) */}
                   <div className="mb-6 border-b border-subtle pb-3">
                     <div className="flex items-center justify-between gap-2">
@@ -991,24 +949,56 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           }))
                         }
                         placeholder="INT. LOCATION - DAY"
-                        className={`w-full rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
+                        className={`min-w-0 flex-1 rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
                           sceneHasInvalidSlugline ? 'underline decoration-amber-400 decoration-wavy' : ''
                         }`}
                       />
-                      {scenes.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label="Delete scene"
-                          onClick={() => {
-                            preRemovalScenesRef.current = scenesRef.current;
-                            setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
-                            goToScene(Math.max(0, sceneIndex - 1));
-                          }}
-                          className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      )}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <ScreenplayAssistant
+                          key={activeScene.id}
+                          project={project}
+                          story={story}
+                          scenes={scenes}
+                          index={sceneIndex}
+                          focused={safeIdx === sceneIndex ? focusedElementId : null}
+                          onApply={(next) => updateScene(sceneIndex, () => next)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-subtle bg-card px-2.5 py-0.5 font-sans text-[11px] font-medium text-text-secondary transition hover:border-control hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                        />
+                        {scenes.length > 1 && (
+                          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
+                            <button
+                              type="button"
+                              aria-label={`Move scene ${sceneIndex + 1} up`}
+                              disabled={sceneIndex === 0}
+                              onClick={() => moveScene(sceneIndex, sceneIndex - 1)}
+                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              <ArrowUp className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Move scene ${sceneIndex + 1} down`}
+                              disabled={sceneIndex === scenes.length - 1}
+                              onClick={() => moveScene(sceneIndex, sceneIndex + 1)}
+                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              <ArrowDown className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Delete scene"
+                              onClick={() => {
+                                preRemovalScenesRef.current = scenesRef.current;
+                                setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
+                                goToScene(Math.max(0, sceneIndex - 1));
+                              }}
+                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <label htmlFor={`objective-${activeScene.id}`} className="sr-only">
                       Scene objective
@@ -1254,9 +1244,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       } else {
                         beatContent = (
                           <div className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]">
-                            <span className="mb-0.5 block font-sans text-[10px] font-medium uppercase tracking-widest text-text-muted/80">
-                              CUE
-                            </span>
                             <textarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
@@ -1290,19 +1277,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         );
                       }
 
-                            const isBeatFocused = focusedElementId === el.id;
-
                             return (
                               <React.Fragment key={el.id}>
                                 <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-white/[0.025]">
-                                  {isBeatFocused && el.kind !== 'cue' && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="pointer-events-none absolute -top-2.5 left-1 font-sans text-[9px] font-medium uppercase tracking-widest text-text-muted/75"
-                                    >
-                                      {el.kind}
-                                    </span>
-                                  )}
                                   {beatContent}
                                   {activeScene.elements.length > 1 && (
                                     <button
