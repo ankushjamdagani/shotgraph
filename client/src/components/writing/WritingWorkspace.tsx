@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeftOpen } from 'lucide-react';
+import { DraftPicker } from './DraftPicker';
+import { draftSections, listWritingDrafts, type WritingDraft } from './writingBranches';
+import { writingIdea } from '../../../../server/src/domain/writing';
+import { PanelLeftOpen, Maximize2, Minimize2, Plus } from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { projectSaveState } from '../../services/projectSaveState';
@@ -11,7 +14,9 @@ import { getDefaultStartAppearance, getPageBackground } from '../ui/page-backgro
 import { WritingTopBar, type TopWorkspaceTab } from './WritingTopBar';
 import { WritingSidebar, type OutlineItem } from './WritingSidebar';
 import { WritingPartnerPanel } from './WritingPartnerPanel';
-import { WritingSelectionToolbar } from './WritingSelectionToolbar';
+import { PassageAlternatives } from './PassageAlternatives';
+import type { PassageEdit } from '../../../../server/src/domain/writing';
+import { WritingSelectionToolbar, type SelectionState } from './WritingSelectionToolbar';
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor, type StoryViewMode } from './StoryEditor';
 import { ScriptEditor } from './ScriptEditor';
@@ -76,9 +81,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const [activeSection, setActiveSection] = useState<WritingSection>('idea');
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
-  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(
-    () => project.activeStoryId ?? null,
-  );
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(() => project.activeStoryId ?? null);
   const [selectedScriptId, setSelectedScriptId] = useState<string | null>(
     () => project.activeScriptId ?? null,
   );
@@ -94,7 +97,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [partnerExpanded, setPartnerExpanded] = useState(false);
   const [partnerPrefill, setPartnerPrefill] = useState<{ id: number; text: string } | null>(null);
-  const scriptElementTypeHandlerRef = useRef<((elementId: string, kind: ScriptBeat['kind']) => void) | null>(null);
+  const scriptElementTypeHandlerRef = useRef<((elementId: string, kind: ScriptBeat['kind']) => void) | null>(
+    null,
+  );
 
   const registerScriptElementTypeHandler = useCallback(
     (handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null) => {
@@ -109,7 +114,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setPartnerExpanded(true);
     setPartnerPrefill({
       id: Date.now(),
-      text: `> ${trimmed}\n\n`,
+      text: `> ${trimmed.slice(0, 3900)}\n\n`,
     });
   }, []);
 
@@ -136,11 +141,44 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return await state.save(async () => {});
   }, []);
 
-  const handleSelectSection = async (section: WritingSection) => {
-    if (section === activeSection) return;
-    const saved = await flushBeforeSwitch();
-    if (!saved) return;
+  const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [focus, setFocus] = useState<WritingSection | null>(null);
+  const [opened, setOpened] = useState({ story: false, script: false });
+  const scroll = useRef<HTMLElement>(null);
+  const jump = (section: WritingSection, selector?: string) => {
     setActiveSection(section);
+    setFocus((prev) => (prev ? section : null));
+    if (section !== 'idea') setOpened((prev) => ({ ...prev, [section]: true }));
+    requestAnimationFrame(() => {
+      const root = scroll.current?.querySelector('[data-section="' + section + '"]');
+      ((selector && root?.querySelector(selector)) || root)?.scrollIntoView({ block: 'start' });
+    });
+  };
+  const drafts = listWritingDrafts(project);
+  const current =
+    drafts.find((d) => d.id === (chain.activeScript?.id ?? chain.activeStory?.id)) ??
+    drafts.find((d) => d.active)!;
+  const pickDraft = (d: WritingDraft) => {
+    setSelectedStoryId(d.storyId ?? null);
+    setSelectedScriptId(d.scriptId ?? null);
+    setScriptSceneIdx(0);
+    setPartnerExpanded(false);
+    setOpened({ story: false, script: false });
+    setFocus(null);
+    setActiveSection('idea');
+    scroll.current?.scrollTo(0, 0);
+  };
+  const activateDraft = async () => {
+    const latest = projectRef.current;
+    const res = await apiJson<{ project: FilmProject }>(
+      `/api/projects/${latest.id}/nodes/${current.id}/activate-variant`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: latest.revision ?? 0 }),
+      },
+    );
+    commitProjectUpdate(res.project);
   };
 
   const handleTopSwitch = async (tab: TopWorkspaceTab) => {
@@ -164,6 +202,15 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             stage,
+            previewDraft: true,
+            ...(stage === 'script' &&
+            parentId &&
+            !Object.values(latest.nodes).some((n) => n.stage === 'script' && n.parentId === parentId)
+              ? { versionLabel: latest.nodes[parentId]?.versionLabel }
+              : {}),
+            ...(stage === 'story' && latest.activeStoryId && chain.activeIdea
+              ? { artifacts: { writingIdea: writingIdea(chain.activeIdea) } }
+              : {}),
             ...(parentId ? { parentId } : {}),
             title: title || (stage === 'ideation' ? latest.name : stage === 'story' ? 'Story' : 'Script'),
           }),
@@ -204,7 +251,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       return res.node;
     },
-    [commitProjectUpdate, selectedIdeaId, selectedStoryId, selectedScriptId],
+    [commitProjectUpdate, selectedIdeaId, selectedStoryId, selectedScriptId, chain.activeIdea],
   );
 
   const ensureIdeaNode = useCallback(async (): Promise<VersionNode | undefined> => {
@@ -248,32 +295,34 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return created;
   }, [ensureStoryNode, createNodeForStage, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
-  const handleCreateVariant = async () => {
-    if (activeSection === 'idea') return;
-    const saved = await flushBeforeSwitch();
-    if (!saved) return;
-    if (activeSection === 'story') {
-      const parentIdea = await ensureIdeaNode();
-      const latestChain = resolveWritingChain(projectRef.current, parentIdea?.id);
-      const node = await createNodeForStage(
-        'story',
-        parentIdea?.id,
-        `Story ${latestChain.stories.length + 1}`,
-      );
-      if (node) setSelectedStoryId(node.id);
-    } else {
-      const parentStory = await ensureStoryNode();
-      const latestChain = resolveWritingChain(projectRef.current, selectedIdeaId, parentStory?.id);
-      const node = await createNodeForStage(
-        'script',
-        parentStory?.id,
-        `Script ${latestChain.scripts.length + 1}`,
-      );
-      if (node) {
-        setSelectedScriptId(node.id);
-        setScriptSceneIdx(0);
-      }
-    }
+  const branchDraft = async (name: string, edit?: PassageEdit) => {
+    if (drafts.some((d) => d.name.toLowerCase() === name.toLowerCase()))
+      throw new Error('Choose a different name.');
+    if (!(await flushBeforeSwitch())) throw new Error('Finish or save the current edit first.');
+    const story = await ensureStoryNode();
+    if (!story) throw new Error('No story to branch.');
+    const latest = projectRef.current;
+    const source = resolveWritingChain(latest, selectedIdeaId, story.id, selectedScriptId);
+    const res = await apiJson<{ project: FilmProject; storyId: string; scriptId?: string }>(
+      `/api/projects/${latest.id}/writing/drafts`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: latest.revision ?? 0,
+          name,
+          edit,
+          storyId: story.id,
+          scriptId: source.activeScript?.id,
+        }),
+      },
+    );
+    commitProjectUpdate(res.project);
+    setSelectedStoryId(res.storyId);
+    setSelectedScriptId(res.scriptId ?? null);
+    setPartnerExpanded(false);
+    toast.success('Opened ' + name + '. The active draft has not changed.');
+    return res;
   };
 
   const handleCreateStoryFromDirection = async (direction: StoryDirectionChoice) => {
@@ -291,10 +340,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const actIdx =
         total <= 1
           ? 0
-          : Math.min(
-              DEFAULT_STORY_ACTS.length - 1,
-              Math.floor((idx * DEFAULT_STORY_ACTS.length) / total),
-            );
+          : Math.min(DEFAULT_STORY_ACTS.length - 1, Math.floor((idx * DEFAULT_STORY_ACTS.length) / total));
       return {
         id: makeWritingId('beat'),
         act: DEFAULT_STORY_ACTS[actIdx],
@@ -326,7 +372,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setDevelopingStory(true);
     try {
       const latestProject = projectRef.current;
-      const latestIdea = latestProject.nodes[ideaNodeId] ?? (await ensureIdeaNode());
+      const latestIdea =
+        resolveWritingChain(latestProject, ideaNodeId, selectedStoryId, selectedScriptId).activeIdea ??
+        latestProject.nodes[ideaNodeId] ??
+        (await ensureIdeaNode());
       if (!latestIdea) return;
       const latestChain = resolveWritingChain(latestProject, latestIdea.id);
 
@@ -394,7 +443,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           toast.error(err instanceof Error ? err.message : 'Could not develop story');
         }
       }
-      setActiveSection('story');
+      jump('story');
     } finally {
       setDevelopingStory(false);
     }
@@ -416,7 +465,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       if (!scriptNode) return;
       setSelectedScriptId(scriptNode.id);
 
-      const rawSynopsis = (latestStory.artifacts?.synopsis ?? latestStory.artifacts?.textContent ?? '').trim();
+      const rawSynopsis = (
+        latestStory.artifacts?.synopsis ??
+        latestStory.artifacts?.textContent ??
+        ''
+      ).trim();
       const beats = readStoryBeats(latestStory);
       const beatsText = beats
         .map((b, i) => `${i + 1}. [${b.act}] ${b.title ? `${b.title}: ` : ''}${b.summary}`.trim())
@@ -487,7 +540,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           toast.error(err instanceof Error ? err.message : 'Could not draft script');
         }
       }
-      setActiveSection('script');
+      jump('script');
       setScriptSceneIdx(0);
     } finally {
       setDraftingScript(false);
@@ -498,9 +551,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     suggestion: WritingPartnerSuggestion,
     options?: { speakerId?: string },
   ): Promise<boolean> => {
-    const previewText = typeof suggestion.previewText === 'string'
-      ? suggestion.previewText.trim().slice(0, 4000)
-      : '';
+    const previewText =
+      typeof suggestion.previewText === 'string' ? suggestion.previewText.trim().slice(0, 4000) : '';
     if (!previewText) {
       toast.error('Cannot insert an empty suggestion.');
       return false;
@@ -529,7 +581,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           toast.error('Could not find or create an Idea node.');
           return false;
         }
-        const freshTarget = projectRef.current.nodes[target.id] ?? target;
+        const freshTarget = target;
         const a = freshTarget.artifacts ?? {};
         const patchArtifacts: Record<string, unknown> = { ...a };
         if (suggestion.targetField === 'pitch') patchArtifacts.pitch = previewText;
@@ -538,12 +590,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         else if (suggestion.targetField === 'payoff') patchArtifacts.payoff = previewText;
         else patchArtifacts.notes = [a.notes, previewText].filter(Boolean).join('\n\n');
 
+        const privateStory =
+          chain.activeStory && chain.activeStory.id !== projectRef.current.activeStoryId
+            ? chain.activeStory.id
+            : undefined;
         const res = await apiJson<{ project?: FilmProject }>(
-          `/api/projects/${projectRef.current.id}/nodes/${freshTarget.id}`,
+          privateStory
+            ? `/api/projects/${project.id}/writing/drafts/${privateStory}/idea`
+            : `/api/projects/${projectRef.current.id}/nodes/${freshTarget.id}`,
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ artifacts: patchArtifacts }),
+            body: JSON.stringify(privateStory ? { idea: patchArtifacts } : { artifacts: patchArtifacts }),
           },
         );
         if (!res.project) {
@@ -638,9 +696,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           const wanted = suggestion.speaker.trim().toLowerCase();
           const sceneDialogue = scene.elements.find(
             (el) =>
-              el.kind === 'dialogue' &&
-              Boolean(el.speakerId) &&
-              el.speaker.trim().toLowerCase() === wanted,
+              el.kind === 'dialogue' && Boolean(el.speakerId) && el.speaker.trim().toLowerCase() === wanted,
           );
           if (sceneDialogue && sceneDialogue.kind === 'dialogue') {
             resolved = { speakerId: sceneDialogue.speakerId, speaker: sceneDialogue.speaker };
@@ -708,69 +764,44 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
   };
 
-  // Contextual outline items for left sidebar
-  const outlineData = useMemo<{
-    title: string;
-    items: OutlineItem[];
-    variants: VersionNode[];
-    activeId?: string;
-    variantLabel: string;
-  }>(() => {
-    if (activeSection === 'idea') {
-      return {
-        title: 'Idea Sections',
-        variantLabel: 'Idea',
-        variants: chain.ideas,
-        activeId: chain.activeIdea?.id,
-        items: [
-          { id: 'title', label: 'Title & Cover', onSelect: () => setIdeaScrollTarget('title') },
-          { id: 'premise', label: 'Premise & Notes', onSelect: () => setIdeaScrollTarget('premise') },
-          { id: 'sharpen', label: 'Sharpen Q&A', onSelect: () => setIdeaScrollTarget('sharpen') },
-          { id: 'format', label: 'Format & Mood', onSelect: () => setIdeaScrollTarget('format') },
-        ],
-      };
-    }
-    if (activeSection === 'story') {
-      const beats = readStoryBeats(chain.activeStory);
-      const acts = Array.from(new Set([...DEFAULT_STORY_ACTS, ...beats.map((b) => b.act).filter(Boolean)]));
-      return {
-        title: 'Story Acts',
-        variantLabel: 'Story Variants',
-        variants: chain.stories,
-        activeId: chain.activeStory?.id,
-        items: acts.map((act) => ({
-          id: act,
-          label: act,
-          meta: String(beats.filter((b) => b.act === act).length),
-          onSelect: () => {
-            setStoryViewMode('beats');
-            setStoryScrollAct(act);
-          },
-        })),
-      };
-    }
-    const scenes: ScreenplayScene[] = Array.isArray(chain.activeScript?.artifacts?.scenes)
-      ? chain.activeScript.artifacts.scenes
-      : [];
-    return {
-      title: 'Scenes',
-      variantLabel: 'Script Variants',
-      variants: chain.scripts,
-      activeId: chain.activeScript?.id,
-      items: scenes.map((sc, idx) => ({
-        id: sc.id,
-        label: sc.slugline || `Scene ${idx + 1}`,
-        meta: String(idx + 1),
-        active: idx === scriptSceneIdx,
-        onSelect: () => setScriptSceneIdx(idx),
-      })),
-    };
-  }, [activeSection, chain, scriptSceneIdx]);
-
   const activeScriptScenes: ScreenplayScene[] = Array.isArray(chain.activeScript?.artifacts?.scenes)
     ? chain.activeScript.artifacts.scenes
     : [];
-  const activeScriptScene = activeScriptScenes[Math.min(scriptSceneIdx, Math.max(0, activeScriptScenes.length - 1))];
+  const outline: OutlineItem[] = [
+    { id: 'idea', label: 'Idea', active: activeSection === 'idea', onSelect: () => jump('idea') },
+    {
+      id: 'format',
+      label: 'Format & mood',
+      onSelect: () => {
+        jump('idea');
+        setIdeaScrollTarget(null);
+        requestAnimationFrame(() => setIdeaScrollTarget('format'));
+      },
+    },
+    { id: 'story', label: 'Story', active: activeSection === 'story', onSelect: () => jump('story') },
+    ...Array.from(new Set(readStoryBeats(chain.activeStory).map((b) => b.act))).map((act, i) => ({
+      id: 'act' + i,
+      label: act,
+      onSelect: () => {
+        setStoryViewMode('beats');
+        jump('story');
+        setStoryScrollAct(null);
+        requestAnimationFrame(() => setStoryScrollAct(act));
+      },
+    })),
+    { id: 'script', label: 'Script', active: activeSection === 'script', onSelect: () => jump('script') },
+    ...activeScriptScenes.map((scene, i) => ({
+      id: scene.id,
+      label: scene.slugline,
+      meta: String(i + 1),
+      onSelect: () => {
+        setScriptSceneIdx(i);
+        jump('script', '[data-scene-index="' + i + '"]');
+      },
+    })),
+  ];
+  const activeScriptScene =
+    activeScriptScenes[Math.min(scriptSceneIdx, Math.max(0, activeScriptScenes.length - 1))];
 
   const activeSceneSpeakers = useMemo(() => {
     if (!activeScriptScene) return [];
@@ -827,7 +858,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       .filter(Boolean)
       .join('\n')
       .slice(0, MAX_CONTEXT_SUMMARY);
-  }, [activeSection, chain, activeScriptScene, activeScriptScenes.length, activeSceneSpeakers, scriptSceneIdx]);
+  }, [
+    activeSection,
+    chain,
+    activeScriptScene,
+    activeScriptScenes.length,
+    activeSceneSpeakers,
+    scriptSceneIdx,
+  ]);
 
   const activeNodeId =
     activeSection === 'idea'
@@ -836,8 +874,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         ? chain.activeStory?.id
         : chain.activeScript?.id;
 
-  const partnerScopeKey = `${activeSection}:${activeNodeId ?? 'none'}:${
-    activeSection === 'script' ? activeScriptScene?.id ?? String(scriptSceneIdx) : ''
+  const partnerScopeKey = `${current.id}:${activeSection}:${activeNodeId ?? 'none'}:${
+    activeSection === 'script' ? (activeScriptScene?.id ?? String(scriptSceneIdx)) : ''
   }`;
 
   return (
@@ -852,7 +890,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         saveState={saveState}
         activeTab="write"
         onSwitchWorkspace={(tab) => void handleTopSwitch(tab)}
-        onExitToProjects={() => void flushBeforeSwitch().then((ok) => { if (ok) onExitToProjects(); })}
+        onExitToProjects={() =>
+          void flushBeforeSwitch().then((ok) => {
+            if (ok) onExitToProjects();
+          })
+        }
         onUpdateProject={commitProjectUpdate}
         onSelectProject={onSelectProject}
         onSaveAs={onSaveAs}
@@ -863,7 +905,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         historyOpen={historyOpen}
         onHistoryChange={onHistoryChange}
         historyContent={historyContent}
-        onRetrySave={() => { void onSaveProject(); }}
+        onRetrySave={() => {
+          void onSaveProject();
+        }}
       />
 
       {/* Centered Stage Sub-Bar with Left Outline Drawer Trigger */}
@@ -884,75 +928,65 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           </button>
         </div>
 
-        <nav aria-label="Writing stages" className="flex h-full items-stretch gap-1 sm:gap-3">
-          {(
-            [
-              { id: 'idea', label: 'Idea' },
-              { id: 'story', label: 'Story' },
-              { id: 'script', label: 'Script' },
-            ] as const
-          ).map((stage) => {
-            const active = activeSection === stage.id;
-            return (
-              <button
-                key={stage.id}
-                type="button"
-                aria-current={active ? 'step' : undefined}
-                onClick={() => void handleSelectSection(stage.id)}
-                className={`relative flex items-center px-3 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white ${
-                  active ? 'text-text-primary' : 'text-text-muted hover:text-text-primary'
-                }`}
-              >
-                <span>{stage.label}</span>
-                <span
-                  aria-hidden="true"
-                  className={`absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-text-primary transition-all duration-200 ${
-                    active ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
-                  }`}
-                />
-              </button>
+        <DraftPicker
+          project={project}
+          drafts={drafts}
+          current={current}
+          onPick={pickDraft}
+          onFlush={flushBeforeSwitch}
+          onBranch={branchDraft}
+          onActivate={activateDraft}
+        />
+        <button
+          className="flex w-24 items-center justify-end gap-2 text-xs text-text-muted hover:text-text-primary"
+          onClick={() => {
+            setFocus(focus ? null : activeSection);
+            requestAnimationFrame(() =>
+              scroll.current?.querySelector('[data-section="' + activeSection + '"]')?.scrollIntoView(),
             );
-          })}
-        </nav>
-
-        <div className="w-24" aria-hidden="true" />
+          }}
+        >
+          {focus ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {focus ? 'Show all' : 'Focus'}
+        </button>
       </div>
-
       <WritingSidebar
         open={outlineOpen}
         onClose={() => setOutlineOpen(false)}
         activeSection={activeSection}
-        outlineTitle={outlineData.title}
-        outlineItems={outlineData.items}
-        variants={outlineData.variants}
-        activeVariantId={outlineData.activeId}
-        projectActiveVariantId={
-          activeSection === 'story'
-            ? project.activeStoryId
-            : activeSection === 'script'
-              ? project.activeScriptId
-              : undefined
-        }
-        variantLabel={outlineData.variantLabel}
-        onSelectVariant={(nodeId) => {
-          void flushBeforeSwitch().then((ok) => {
-            if (!ok) return;
-            if (activeSection === 'idea') setSelectedIdeaId(nodeId);
-            else if (activeSection === 'story') setSelectedStoryId(nodeId);
-            else {
-              setSelectedScriptId(nodeId);
-              setScriptSceneIdx(0);
-            }
-          });
-        }}
-        onCreateVariant={activeSection === 'idea' ? undefined : () => void handleCreateVariant()}
+        outlineTitle="Document"
+        outlineItems={outline}
       />
-
-      <main className="relative z-10 mb-[82px] flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-        {activeSection === 'idea' && (
+      <main
+        ref={scroll}
+        aria-label="Writing document"
+        className="relative z-10 mb-[82px] min-h-0 flex-1 overflow-y-auto pb-24"
+        onScroll={(e) => {
+          const root = e.currentTarget;
+          const line = root.getBoundingClientRect().top + root.clientHeight * 0.4;
+          const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
+          const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
+          const section = (
+            atEnd ? visible.at(-1) : visible.filter((el) => el.getBoundingClientRect().top <= line).at(-1)
+          )?.dataset.section;
+          if (section) setActiveSection(section as WritingSection);
+        }}
+      >
+        <section
+          data-section="idea"
+          aria-label="Idea"
+          hidden={!!focus && focus !== 'idea'}
+          onFocusCapture={() => setActiveSection('idea')}
+          onPointerDownCapture={() => setActiveSection('idea')}
+        >
           <IdeaEditor
             project={project}
             ideaNode={chain.activeIdea}
+            privateStoryId={
+              chain.activeStory && chain.activeStory.id !== project.activeStoryId
+                ? chain.activeStory.id
+                : undefined
+            }
             treatmentNode={chain.treatment}
             onUpdateProject={commitProjectUpdate}
             onEnsureIdeaNode={ensureIdeaNode}
@@ -963,39 +997,116 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             partnerPortalEl={ideaPortalEl}
             onOpenPartnerPanel={() => setPartnerExpanded(true)}
           />
-        )}
-
-        {activeSection === 'story' && (
-          <StoryEditor
-            project={project}
-            storyNode={chain.activeStory}
-            onUpdateProject={commitProjectUpdate}
-            onEnsureStoryNode={ensureStoryNode}
-            onFlushSave={flushBeforeSwitch}
-            onCreateStoryFromDirection={handleCreateStoryFromDirection}
-            onDraftScript={handleDraftScript}
-            draftingScript={draftingScript}
-            viewMode={storyViewMode}
-            onViewModeChange={setStoryViewMode}
-            scrollAct={storyScrollAct}
+        </section>
+        <section
+          data-section="story"
+          aria-label="Story"
+          hidden={!!focus && focus !== 'story'}
+          onFocusCapture={() => setActiveSection('story')}
+          onPointerDownCapture={() => setActiveSection('story')}
+        >
+          <SectionHeader
+            title="Story"
+            started={!!chain.activeStory || opened.story}
+            onStart={() => jump('story')}
           />
-        )}
-
-        {activeSection === 'script' && (
-          <ScriptEditor
-            project={project}
-            scriptNode={chain.activeScript}
-            onUpdateProject={commitProjectUpdate}
-            onEnsureScriptNode={ensureScriptNode}
-            onFlushSave={flushBeforeSwitch}
-            selectedSceneIndex={scriptSceneIdx}
-            onSelectSceneIndex={setScriptSceneIdx}
-            onRegisterElementTypeHandler={registerScriptElementTypeHandler}
+          {(chain.activeStory || opened.story) && (
+            <StoryEditor
+              project={project}
+              storyNode={chain.activeStory}
+              onUpdateProject={commitProjectUpdate}
+              onEnsureStoryNode={ensureStoryNode}
+              onFlushSave={flushBeforeSwitch}
+              onCreateStoryFromDirection={handleCreateStoryFromDirection}
+              onReview={() =>
+                handleAskAiSelection(
+                  'Review the story against this idea and suggest changes. ' +
+                    draftSections(project, current)[0],
+                )
+              }
+              onDraftScript={handleDraftScript}
+              draftingScript={draftingScript}
+              viewMode={storyViewMode}
+              onViewModeChange={setStoryViewMode}
+              scrollAct={storyScrollAct}
+            />
+          )}
+        </section>
+        <section
+          data-section="script"
+          aria-label="Screenplay"
+          hidden={!!focus && focus !== 'script'}
+          onFocusCapture={() => setActiveSection('script')}
+          onPointerDownCapture={() => setActiveSection('script')}
+        >
+          <SectionHeader
+            title="Screenplay"
+            started={!!chain.activeScript || opened.script}
+            onStart={() => jump('script')}
           />
-        )}
+          {chain.activeScript?.isStale && (
+            <div className="mx-auto flex max-w-[840px] flex-wrap items-center gap-4 px-6 py-4 text-sm">
+              <span>{chain.activeScript.staleReason || 'Review the screenplay.'}</span>
+              <button
+                className="underline"
+                onClick={() => {
+                  setActiveSection('script');
+                  handleAskAiSelection(
+                    'Review the screenplay against this story and suggest changes without rewriting it. ' +
+                      draftSections(project, current)[1],
+                  );
+                }}
+              >
+                Review with AI
+              </button>
+              <button
+                className="underline"
+                onClick={async () => {
+                  if (!(await flushBeforeSwitch())) return;
+                  try {
+                    const res = await apiJson<{ project: FilmProject }>(
+                      `/api/projects/${project.id}/nodes/${chain.activeScript!.id}`,
+                      {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ isStale: false, staleReason: null }),
+                      },
+                    );
+                    commitProjectUpdate(res.project);
+                  } catch {
+                    toast.error('Could not mark script reviewed.');
+                  }
+                }}
+              >
+                Keep current script
+              </button>
+            </div>
+          )}
+          {(chain.activeScript || opened.script) && (
+            <ScriptEditor
+              project={project}
+              scriptNode={chain.activeScript}
+              onUpdateProject={commitProjectUpdate}
+              onEnsureScriptNode={ensureScriptNode}
+              onFlushSave={flushBeforeSwitch}
+              selectedSceneIndex={scriptSceneIdx}
+              onSelectSceneIndex={setScriptSceneIdx}
+              onRegisterElementTypeHandler={registerScriptElementTypeHandler}
+            />
+          )}
+        </section>
       </main>
 
+      {selection && (
+        <PassageAlternatives
+          selection={selection}
+          project={project}
+          onClose={() => setSelection(null)}
+          onBranch={branchDraft}
+        />
+      )}
       <WritingSelectionToolbar
+        onExplore={setSelection}
         activeSection={activeSection}
         activeNodeId={activeNodeId}
         onAskAi={handleAskAiSelection}
@@ -1021,3 +1132,31 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     </div>
   );
 };
+
+function SectionHeader({
+  title,
+  started,
+  onStart,
+}: {
+  title: string;
+  started: boolean;
+  onStart: () => void;
+}) {
+  return (
+    <div
+      data-art-exclusion
+      className="mx-auto flex max-w-[840px] items-center justify-between border-t border-subtle py-5 max-[900px]:mx-6"
+    >
+      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      {!started && (
+        <button
+          onClick={onStart}
+          className="flex items-center gap-2 rounded-full bg-card px-4 py-2 text-sm hover:bg-hover"
+        >
+          <Plus size={15} />
+          Start {title.toLowerCase()}
+        </button>
+      )}
+    </div>
+  );
+}

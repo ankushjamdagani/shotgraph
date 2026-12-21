@@ -1168,7 +1168,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   initializeVariantIdentity(project.nodes, nodeId);
   const previousStoryId = project.activeStoryId;
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
-  if (stage === 'script' && owner?.stage === 'story') {
+  if (stage === 'script' && owner?.stage === 'story' && (!nodeData.previewDraft || (owner.id === project.activeStoryId && !project.activeScriptId))) {
     project.activeStoryId = owner.id;
     project.activeScriptId = nodeId;
   }

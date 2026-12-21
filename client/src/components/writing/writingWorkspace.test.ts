@@ -1,3 +1,5 @@
+import { listWritingDrafts, draftSections } from './writingBranches';
+import { replacePassage } from '../../../../server/src/domain/writing';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
 import {
@@ -130,5 +132,28 @@ describe('writingUtils', () => {
     const filledScript = makeNode({ id: 'sc1', stage: 'script', artifacts: { scenes: [scene] } });
     expect(hasScriptContent(emptyScript)).toBe(false);
     expect(hasScriptContent(filledScript)).toBe(true);
+  });
+});
+
+describe('writing drafts', () => {
+  it('includes each script and each unscripted story once and selects the production script', () => {
+    const project = makeProject([
+      makeNode({id:'root',stage:'ideation',artifacts:{pitch:'Original'}}),
+      makeNode({id:'a',stage:'story',parentId:'root'}),
+      makeNode({id:'b',stage:'story',parentId:'root',artifacts:{writingIdea:{pitch:'Different'}}}),
+      makeNode({id:'s1',stage:'script',parentId:'a'}),
+      makeNode({id:'s2',stage:'script',parentId:'a',versionLabel:'At dawn'}),
+    ],{activeStoryId:'a',activeScriptId:'s2'});
+    const drafts = listWritingDrafts(project);
+    expect(drafts.map(d=>[d.id,d.name,d.active])).toEqual([['s1','Main draft',false],['s2','At dawn',true],['b','b',false]]);
+    expect(draftSections(project,drafts[2])[0]).toBe('Different');
+    expect(resolveWritingChain(project,null,'b').activeIdea?.artifacts.pitch).toBe('Different');
+    expect(project.nodes.root.artifacts.pitch).toBe('Original');
+    expect(listWritingDrafts(makeProject([]))[0]).toMatchObject({id:'main',name:'Main draft',active:true});
+  });
+  it('edits only the exact selection and rejects a changed passage', () => {
+    const edit = {field:'notes' as const,start:4,original:'day',replacement:'night'};
+    expect(replacePassage('day day',edit)).toBe('day night');
+    expect(()=>replacePassage('day dawn',edit)).toThrow(/changed/);
   });
 });

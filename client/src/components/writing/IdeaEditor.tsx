@@ -33,6 +33,7 @@ import { StageActionsMenu } from './StageActionsMenu';
 interface IdeaEditorProps {
   project: FilmProject;
   ideaNode?: VersionNode;
+  privateStoryId?: string;
   treatmentNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureIdeaNode: () => Promise<VersionNode | undefined>;
@@ -111,6 +112,7 @@ const AutoGrowTextarea = forwardRef<
 export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   project,
   ideaNode,
+  privateStoryId,
   treatmentNode,
   onUpdateProject,
   onEnsureIdeaNode,
@@ -223,6 +225,16 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
         }
       }
 
+      if (privateStoryId) {
+        const {title: _title,...idea} = snapshot;
+        const res = await apiJson<{project:FilmProject}>(`/api/projects/${project.id}/writing/drafts/${privateStoryId}/idea`,{
+          method:'PATCH', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({idea:{...idea,tags:targetNode.artifacts.tags}}),
+        });
+        acceptSavedValue(targetNode.id, snapshot, savingSignature);
+        onUpdateProject(res.project);
+        return true;
+      }
       const nodeRes = await apiJson<{ success: boolean; project: FilmProject }>(
         `/api/projects/${currentProject.id}/nodes/${targetNode.id}`,
         {
@@ -542,7 +554,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Document Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+      <div className="px-6 pt-5 pb-12 sm:px-8">
         <div
           data-art-exclusion
           data-writing-editor="idea"

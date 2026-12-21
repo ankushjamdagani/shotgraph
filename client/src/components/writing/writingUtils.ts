@@ -102,7 +102,8 @@ export function resolveWritingChain(
 
   return {
     ideas,
-    activeIdea,
+    activeIdea: activeIdea && activeStory?.artifacts.writingIdea && activeStory.id !== project.activeStoryId
+      ? {...activeIdea, artifacts:{...activeIdea.artifacts, ...activeStory.artifacts.writingIdea}} : activeIdea,
     stories,
     activeStory,
     scripts,

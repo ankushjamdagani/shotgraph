@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { passageField } from './PassageAlternatives';
 import { createPortal } from 'react-dom';
 import {
   Bold,
@@ -23,7 +24,7 @@ interface SelectionRect {
   bottom: number;
 }
 
-interface SelectionState {
+export interface SelectionState {
   element: EditableField;
   start: number;
   end: number;
@@ -38,6 +39,7 @@ interface SelectionState {
 interface WritingSelectionToolbarProps {
   activeSection: WritingSection;
   activeNodeId?: string;
+  onExplore: (selection:SelectionState)=>void;
   onAskAi: (selectedText: string) => void;
   onChangeScriptElementType?: (elementId: string, kind: ScriptBeat['kind']) => void;
 }
@@ -174,6 +176,7 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
   activeSection,
   activeNodeId,
   onAskAi,
+  onExplore,
   onChangeScriptElementType,
 }) => {
   const [selection, setSelection] = useState<SelectionState | null>(null);
@@ -189,6 +192,8 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
   const rafRef = useRef<number | null>(null);
 
   const dismiss = useCallback(() => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    selectionRef.current = null;
     setSelection(null);
     setCoords(null);
     setCopied(false);
@@ -364,8 +369,12 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
       }
     };
 
-    const onScroll = () => {
-      if (selectionRef.current) dismiss();
+    const onScroll = (event: Event) => {
+      const current = selectionRef.current;
+      if (!current || !(event.target instanceof Node) || !event.target.contains(current.element)) return;
+      const rect = current.element.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) dismiss();
+      else scheduleEvaluate();
     };
 
     document.addEventListener('mouseup', onMouseUp);
@@ -582,6 +591,10 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
         )}
       </button>
 
+      {passageField(selection.element) && selection.text.length<=4000 &&
+        <button type="button" aria-label="Explore alternatives" onMouseDown={e=>e.preventDefault()}
+          className="rounded-full px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+          onClick={()=>{dismiss();onExplore(selection);}}>Alternatives</button>}
       <button
         type="button"
         aria-label="Ask AI"

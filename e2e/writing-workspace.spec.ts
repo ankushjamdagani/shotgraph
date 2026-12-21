@@ -67,10 +67,15 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(projectId).toBeTruthy();
 
   // Verify Write workspace is open with active underline tab
-  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   // 2. Manual editing in Idea + autosave
-  await page.getByLabel('Logline', { exact: true }).fill('A horologist races to stop a timepiece from erasing her memory.');
+  await page
+    .getByLabel('Logline', { exact: true })
+    .fill('A horologist races to stop a timepiece from erasing her memory.');
   await page.getByLabel('Notes', { exact: true }).fill('Ticking motif; warm tungsten workshop.');
 
   // Wait for 750ms debounce autosave to complete
@@ -95,7 +100,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('01-idea');
 
   // 3. Switch to Story, add a beat, and autosave
-  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Story', exact: true }).click();
+  await page.getByRole('button', { name: 'Start story', exact: true }).click();
   await page.getByRole('button', { name: 'Add beat', exact: true }).first().click();
   await page.getByLabel('Beat title', { exact: true }).first().fill('The Reversed Chime');
   await page.getByLabel('Beat summary', { exact: true }).first().fill('Midnight strikes twice in reverse.');
@@ -105,10 +110,12 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('02-story');
 
   // 4. Switch to Script, add first scene, edit slugline & action, and autosave
-  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Script', exact: true }).click();
+  await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
   await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
   await page.getByLabel('Scene heading', { exact: true }).fill('INT. WATCH WORKSHOP - NIGHT');
-  await page.getByLabel('Action line 1', { exact: true }).fill('Brass gears spin counter-clockwise under a single desk lamp.');
+  await page
+    .getByLabel('Action line 1', { exact: true })
+    .fill('Brass gears spin counter-clockwise under a single desk lamp.');
 
   await page.waitForTimeout(1200);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
@@ -119,11 +126,16 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expect(page.locator('header.studio-header')).toBeVisible();
 
   await page.locator('header.studio-header').getByRole('button', { name: 'Write', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   // 6. Assert persistence via server API after delay (catches late autosave overwrites)
   await page.waitForTimeout(1200);
-  const persistedRes = await request.get(`http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`);
+  const persistedRes = await request.get(
+    `http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`,
+  );
   expect(persistedRes.ok()).toBeTruthy();
   const persisted = await persistedRes.json();
 
@@ -133,7 +145,9 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   const storyNode = nodes.find((n) => n.stage === 'story');
   const scriptNode = nodes.find((n) => n.stage === 'script');
 
-  expect(ideaNode?.artifacts?.logLine).toBe('A horologist races to stop a timepiece from erasing her memory.');
+  expect(ideaNode?.artifacts?.logLine).toBe(
+    'A horologist races to stop a timepiece from erasing her memory.',
+  );
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');
   expect(storyNode?.artifacts?.beats?.[0]?.title).toBe('The Reversed Chime');
@@ -205,7 +219,9 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await page.waitForTimeout(1200);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 
-  const persistedRes = await request.get(`http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`);
+  const persistedRes = await request.get(
+    `http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`,
+  );
   expect(persistedRes.ok()).toBeTruthy();
   const persisted = await persistedRes.json();
   const ideaNode = (Object.values(persisted.nodes) as Array<any>).find((n) => n.stage === 'ideation');
@@ -236,7 +252,7 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(page.getByRole('heading', { name: 'Format & Mood', exact: true })).toBeVisible();
 
   // Story actions popover
-  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Story', exact: true }).click();
+  await page.getByRole('button', { name: 'Start story', exact: true }).click();
   await page.getByRole('button', { name: 'Story actions', exact: true }).click();
   const storyDialog = page.getByRole('dialog', { name: 'Story actions' });
   await expect(storyDialog).toBeVisible();
@@ -244,10 +260,103 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
 
   // Script actions popover
-  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Script', exact: true }).click();
+  await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
   await page.getByRole('button', { name: 'Script actions', exact: true }).click();
   const scriptDialog = page.getByRole('dialog', { name: 'Script actions' });
   await expect(scriptDialog).toBeVisible();
   await scriptDialog.getByRole('button', { name: 'Scene', exact: true }).click();
   await expect(page.getByLabel('Scene heading', { exact: true })).toBeVisible();
+});
+
+test('one document branches a passage, compares, previews and activates without rewriting the original', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(100_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
+  await page.route('**/writing/alternatives', (r) =>
+    r.fulfill({ json: { alternatives: ['At midnight', 'Before sunrise', 'After dark'] } }),
+  );
+  await page.goto('/projects/new');
+  await page.getByLabel('Idea', { exact: true }).fill('Arthur boards.');
+  await page.getByLabel('Project name', { exact: true }).fill('Writing branches ' + Date.now());
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/projects/create'));
+  await click('Start Writing');
+  const { project } = await (await created).json();
+  const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
+  const premise = page.getByLabel('Premise', { exact: true });
+  await expect(premise).toHaveValue('Arthur boards.');
+  await click('Start story');
+  await page.getByRole('button', { name: 'Add beat', exact: true }).first().click();
+  await page.getByLabel('Beat summary').first().fill('At the station');
+  await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
+  await click('Start screenplay');
+  await click('Add first scene');
+  await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
+  await page.getByLabel('Action line 1').fill('He waits.');
+  await expect
+    .poll(async () => {
+      const p = await snapshot();
+      return p.nodes[p.activeScriptId]?.artifacts.scenes?.length;
+    })
+    .toBe(1);
+  const before = await snapshot();
+  await premise.scrollIntoViewIfNeeded();
+  await premise.selectText();
+  await click('Explore alternatives');
+  await click('Suggest');
+  await click('Option 2');
+  await click('Keep as branch');
+  await page.getByLabel('New draft name').fill('Dawn');
+  await click('Create branch');
+  await expect(premise).toHaveValue('Before sunrise');
+  await expect(page.getByRole('button', { name: 'Switch draft' })).toContainText('Preview');
+  expect((await snapshot()).activeScriptId).toBe(before.activeScriptId);
+  await page.getByLabel('Action line 1').fill('He runs.');
+  await click('Switch draft');
+  await click('Compare drafts');
+  await expect(page.getByRole('dialog')).toContainText('He runs.');
+  await expect(page.getByRole('dialog')).toContainText('He waits.');
+  await click('Open Main draft');
+  await expect(premise).toHaveValue('Arthur boards.');
+  await expect(page.getByLabel('Action line 1')).toHaveValue('He waits.');
+  await click('Switch draft');
+  await page.getByRole('dialog').getByRole('button', { name: /Dawn/ }).click();
+  await click('Switch draft');
+  await click('Make active');
+  await expect.poll(async () => (await snapshot()).activeScriptId).not.toBe(before.activeScriptId);
+  const active = await snapshot();
+  expect(active.nodes[before.activeScriptId].artifacts.scenes[0].elements[0].description).toBe('He waits.');
+  expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards.');
+  await page.reload();
+  await click('Write');
+  await expect(premise).toHaveValue('Before sunrise');
+  await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
+  await click('Switch draft');
+  await click('Explore another direction');
+  await page.getByLabel('Draft name', { exact: true }).fill('Alternate ending');
+  await click('Create branch');
+  await expect(page.getByRole('button', { name: 'Switch draft' })).toContainText('Alternate ending');
+  expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
+  await premise.click();
+  await click('Focus');
+  await expect(page.getByLabel('Action line 1')).toBeHidden();
+  await premise.selectText();
+  await click('Explore alternatives');
+  await page.getByLabel('Alternative text').fill('The last train leaves.');
+  await click('Replace');
+  await expect(premise).toHaveValue('The last train leaves.');
+  await click('Show all');
+  await click('Switch draft');
+  const saved = await snapshot();
+  expect(saved.nodes[active.activeStoryId].artifacts.writingIdea).toBeUndefined();
+  expect(Object.values(saved.nodes)).toContainEqual(
+    expect.objectContaining({
+      stage: 'story',
+      versionLabel: 'Alternate ending',
+      artifacts: expect.objectContaining({ writingIdea: expect.objectContaining({ pitch: 'The last train leaves.' }) }),
+    }),
+  );
 });

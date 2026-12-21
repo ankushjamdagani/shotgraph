@@ -577,6 +577,7 @@ function App() {
       <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
         <Suspense fallback={null}>
           <WritingWorkspace
+            key={project.id}
             project={project}
             saveState={saveState}
             onUpdateProject={updateProject}

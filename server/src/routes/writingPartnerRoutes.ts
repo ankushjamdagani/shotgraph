@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { defaultLanguageEngine, runModelJson } from '../runners/modelRunner.js';
 import { resolveOllamaModel } from '../runners/ollamaRunner.js';
-import type { FilmProject } from '../services/projectService.js';
+import { resolveAncestorIdea, ideaFieldsSchema } from '../domain/idea.js';
+import { passageEditSchema, replacePassage, writingIdea } from '../domain/writing.js';
+import { screenplaySceneSchema } from '../domain/screenplay.js';
+import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { generationBudget, generationFailure } from '../services/generationPolicy.js';
 import { recordError, currentTraceId } from '../observability/trace.js';
 
@@ -127,7 +130,7 @@ function buildWritingPartnerPrompt(params: {
     '{',
     '  "reply": "1-3 concise sentences of direct creative feedback or answer",',
     '  "suggestion": {',
-    '    "title": "Short label for the proposed text (e.g. \'Sharper logline\', \'Opening beat\', \'Scene action\')",',
+    "    \"title\": \"Short label for the proposed text (e.g. 'Sharper logline', 'Opening beat', 'Scene action')\",",
     `    "targetField": "one of: ${allowedFields}",`,
     '    "previewText": "Ready-to-insert prose, beat summary, or screenplay line (max 4000 chars)",',
     ...(stage === 'script'
@@ -152,6 +155,141 @@ export function registerWritingPartnerRoutes(
   server: FastifyInstance,
   resolveProjectRoot: (id: string) => Promise<{ project?: FilmProject }>,
 ) {
+  server.post('/api/projects/:id/writing/drafts', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        revision: z.number().int().nonnegative(),
+        name: z.string().trim().min(1).max(100),
+        edit: passageEditSchema.optional(),
+        storyId: z.string().min(1),
+        scriptId: z.string().min(1).optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const { project } = await resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ error: 'Project not found.' });
+    if (body.revision !== (project.revision ?? 0))
+      return reply.code(409).send({ error: 'Reload before branching.' });
+    const original = project.nodes[body.storyId];
+    const source = body.scriptId ? project.nodes[body.scriptId] : undefined;
+    const idea = resolveAncestorIdea(project, original);
+    if (
+      original?.stage !== 'story' ||
+      !idea ||
+      (body.scriptId && (source?.stage !== 'script' || source.parentId !== original.id))
+    ) {
+      return reply.code(400).send({ error: 'Choose a story and its screenplay.' });
+    }
+    const story = await ProjectService.buildVariant(project, original.id, original.prompt);
+    story.title = original.title;
+    story.versionLabel = body.name;
+    story.artifacts.writingIdea = structuredClone(original.artifacts.writingIdea ?? writingIdea(idea));
+    // Apply the optional passage before generating the branch's Scene nodes.
+    const edit = body.edit;
+    let screenplay = source;
+    if (edit) {
+      const field = edit.field;
+      if (field === 'element') {
+        if (!source) return reply.code(409).send({ error: 'The screenplay changed.' });
+        screenplay = structuredClone(source);
+        const scene = screenplay.artifacts.scenes?.find((s) => s.elements.some((el) => el.id === edit.id));
+        const el = scene?.elements.find((item) => item.id === edit.id);
+        if (!el || !scene) return reply.code(409).send({ error: 'The scene changed.' });
+        if (el.kind === 'dialogue') el.line = replacePassage(el.line, edit);
+        else if (el.kind === 'silence') el.beatNote = replacePassage(el.beatNote, edit);
+        else el.description = replacePassage(el.description, edit);
+        screenplaySceneSchema.parse(scene);
+      } else if (field === 'beat') {
+        const beat = story.artifacts.beats?.find((b) => b.id === edit.id);
+        if (!beat) return reply.code(409).send({ error: 'The beat changed.' });
+        beat.summary = replacePassage(beat.summary, edit);
+      } else if (field === 'angle' || field === 'synopsis' || field === 'storyPayoff') {
+        const key = field === 'storyPayoff' ? 'payoff' : field;
+        story.artifacts[key] = replacePassage(
+          story.artifacts[key] ?? (key === 'synopsis' ? story.artifacts.textContent : undefined),
+          edit,
+        );
+      } else {
+        const a = story.artifacts.writingIdea;
+        a[field] = replacePassage(a[field], edit);
+        story.isStale = true;
+        story.staleReason = 'Idea changed. Review this story.';
+      }
+    }
+    const script = source
+      ? await ProjectService.buildVariant(
+          project,
+          source.id,
+          source.prompt,
+          undefined,
+          story.id,
+          screenplay?.artifacts,
+        )
+      : undefined;
+    if (script && source) {
+      script.title = source.title;
+      script.versionLabel = body.name;
+      if (edit && ['angle', 'synopsis', 'storyPayoff', 'beat'].includes(edit.field)) {
+        script.isStale = true;
+        script.staleReason = 'Story changed. Review the screenplay.';
+      }
+    }
+    await ProjectService.saveProject(project, undefined, {
+      historyLabel: 'Branched draft',
+      historyDetail: body.name,
+    });
+    return { project, storyId: story.id, scriptId: script?.id };
+  });
+
+  server.patch('/api/projects/:id/writing/drafts/:storyId/idea', async (req, reply) => {
+    const { id, storyId } = req.params as { id: string; storyId: string };
+    const body = z
+      .object({ idea: ideaFieldsSchema.extend({ notes: z.string().optional() }) })
+      .parse(req.body);
+    const { project } = await resolveProjectRoot(id);
+    const story = project?.nodes[storyId];
+    if (!project || story?.stage !== 'story') return reply.code(404).send({ error: 'Draft not found.' });
+    if (project.activeStoryId === storyId)
+      return reply.code(409).send({ error: 'Draft is now active. Reload before editing.' });
+    story.artifacts.writingIdea = body.idea;
+    story.isStale = true;
+    story.staleReason = 'Idea changed. Review this story.';
+    await ProjectService.saveProject(project);
+    return { project, success: true };
+  });
+
+  server.post('/api/projects/:id/writing/alternatives', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { project } = await resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ error: 'Project not found.' });
+    const body = z
+      .object({
+        passage: z.string().trim().min(1).max(4000),
+        context: z.string().max(12000),
+        direction: z.string().max(1000),
+        modelEngine: writingPartnerRequestSchema.shape.modelEngine,
+        modelName: writingPartnerRequestSchema.shape.modelName,
+      })
+      .parse(req.body);
+    const engine = body.modelEngine ?? (await defaultLanguageEngine());
+    const result = await runModelJson<unknown>(
+      [
+        'Rewrite the selected passage in three distinct ways. Preserve point of view, language and continuity.',
+        'Return only JSON in the form {"alternatives":["...","...","..."]}. Each item replaces just the selection.',
+        JSON.stringify({ context: body.context, passage: body.passage, direction: body.direction }),
+      ].join('\n'),
+      engine,
+      {
+        model: engine === 'ollama' ? await resolveOllamaModel(body.modelName) : body.modelName,
+        timeoutMs: generationBudget('story', engine),
+      },
+    );
+    return z
+      .object({ alternatives: z.array(z.string().trim().min(1).max(4000)).min(1).max(3) })
+      .parse(result);
+  });
+
   server.post('/api/projects/:id/ai/writing-partner', async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = writingPartnerRequestSchema.parse(req.body);

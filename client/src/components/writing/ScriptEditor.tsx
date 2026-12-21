@@ -282,21 +282,26 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
   };
 
-  const updateActiveScene = (updater: (scene: ScreenplayScene) => ScreenplayScene) => {
-    setScenes((prev) => prev.map((sc, idx) => (idx === safeIdx ? updater(sc) : sc)));
+  const updateScene = (index: number, updater: (scene: ScreenplayScene) => ScreenplayScene) => {
+    setScenes((prev) => prev.map((sc, idx) => (idx === index ? updater(sc) : sc)));
+  };
+
+  const goToScene = (index: number) => {
+    onSelectSceneIndex(index);
+    requestAnimationFrame(()=>document.querySelector('[data-scene-index="'+index+'"]')?.scrollIntoView({block:'start'}));
   };
 
   const addScene = () => {
     const newScene = createEmptyScreenplayScene(scenes.length);
     setScenes((prev) => [...prev, newScene]);
-    onSelectSceneIndex(scenes.length);
+    goToScene(scenes.length);
     setFocusedElementId(newScene.elements[0]?.id ?? null);
   };
 
   const insertElementAfter = (afterIndex: number, kind: ScriptBeat['kind']) => {
     if (!activeScene) return;
     const nextEl = createScreenplayElement(kind);
-    updateActiveScene((sc) => {
+    updateScene(safeIdx, (sc) => {
       const next = [...sc.elements];
       next.splice(afterIndex + 1, 0, nextEl);
       return { ...sc, elements: next };
@@ -311,7 +316,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   const changeElementType = (elementId: string, newKind: ScriptBeat['kind']) => {
     if (!activeScene) return;
-    updateActiveScene((sc) => ({
+    updateScene(safeIdx, (sc) => ({
       ...sc,
       elements: sc.elements.map((el) => {
         if (el.id !== elementId || el.kind === newKind) return el;
@@ -373,7 +378,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       if (isEmpty) {
         e.preventDefault();
         const prevEl = activeScene.elements[Math.max(0, idx - 1)];
-        updateActiveScene((sc) => ({
+        updateScene(safeIdx, (sc) => ({
           ...sc,
           elements: sc.elements.filter((item) => item.id !== el.id),
         }));
@@ -388,7 +393,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Warm Ivory Screenplay Page */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+      <div className="px-6 pt-5 pb-12 sm:px-8">
         <div
           data-writing-editor="script"
           className="group/doc relative mx-auto w-full max-w-[820px]"
@@ -408,7 +413,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <button
                       type="button"
                       disabled={safeIdx <= 0}
-                      onClick={() => onSelectSceneIndex(Math.max(0, safeIdx - 1))}
+                      onClick={() => goToScene(Math.max(0, safeIdx - 1))}
                       aria-label="Previous scene"
                       className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                     >
@@ -420,7 +425,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <select
                       id="write-script-scene-nav"
                       value={scenes.length > 0 ? String(safeIdx) : ''}
-                      onChange={(e) => onSelectSceneIndex(Number(e.target.value))}
+                      onChange={(e) => goToScene(Number(e.target.value))}
                       disabled={scenes.length === 0}
                       className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs text-text-primary focus:outline-none"
                     >
@@ -437,7 +442,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <button
                       type="button"
                       disabled={safeIdx >= scenes.length - 1}
-                      onClick={() => onSelectSceneIndex(Math.min(scenes.length - 1, safeIdx + 1))}
+                      onClick={() => goToScene(Math.min(scenes.length - 1, safeIdx + 1))}
                       aria-label="Next scene"
                       className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                     >
@@ -544,19 +549,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <span>Add first scene</span>
             </button>
           </div>
-        ) : (
-          <div
+        ) : scenes.map((activeScene, sceneIndex) => (
+          <div key={activeScene.id} data-scene-index={sceneIndex}
+            onFocusCapture={()=>onSelectSceneIndex(sceneIndex)}
+            onPointerDownCapture={()=>onSelectSceneIndex(sceneIndex)}
             data-art-exclusion
             style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-            className="mx-auto min-h-[720px] w-full max-w-[820px] rounded-sm bg-[#F7F3E9] px-8 pb-16 pt-10 text-[#111111] shadow-2xl sm:px-14"
+            className="mx-auto mb-6 min-h-[640px] w-full max-w-[820px] rounded-sm bg-[#F7F3E9] px-8 pb-16 pt-10 text-[#111111] shadow-2xl sm:px-14"
           >
             {/* Screenplay Page Number */}
             <div className="mb-5 flex justify-end pr-10">
               <span
-                aria-label={`Page ${safeIdx + 1}`}
+                aria-label={`Page ${sceneIndex + 1}`}
                 className="text-xs font-medium tabular-nums text-[#525252]"
               >
-                {safeIdx + 1}.
+                {sceneIndex + 1}.
               </span>
             </div>
 
@@ -571,7 +578,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   type="text"
                   value={activeScene.slugline}
                   onChange={(e) =>
-                    updateActiveScene((sc) => ({
+                    updateScene(sceneIndex, (sc) => ({
                       ...sc,
                       slugline: e.target.value.toUpperCase(),
                       locationId: '',
@@ -585,8 +592,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     type="button"
                     aria-label="Delete scene"
                     onClick={() => {
-                      setScenes((prev) => prev.filter((_, i) => i !== safeIdx));
-                      onSelectSceneIndex(Math.max(0, safeIdx - 1));
+                      setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
+                      goToScene(Math.max(0, sceneIndex - 1));
                     }}
                     className="rounded p-1 text-[#525252] hover:bg-black/10 hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-[#111111]"
                   >
@@ -601,7 +608,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 id={`objective-${activeScene.id}`}
                 type="text"
                 value={activeScene.objective}
-                onChange={(e) => updateActiveScene((sc) => ({ ...sc, objective: e.target.value }))}
+                onChange={(e) => updateScene(sceneIndex, (sc) => ({ ...sc, objective: e.target.value }))}
                 placeholder="Scene objective (optional note)…"
                 className="mt-1.5 w-full bg-transparent text-xs italic text-[#525252] placeholder:text-transparent focus:placeholder:text-[#737373] focus:outline-none"
               />
@@ -623,7 +630,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
-                          updateActiveScene((sc) => ({
+                          updateScene(sceneIndex, (sc) => ({
                             ...sc,
                             elements: sc.elements.map((item) =>
                               item.id === el.id ? { ...item, description: e.target.value } : item,
@@ -649,7 +656,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onChange={(e) =>
-                          updateActiveScene((sc) => ({
+                          updateScene(sceneIndex, (sc) => ({
                             ...sc,
                             elements: sc.elements.map((item) =>
                               item.id === el.id
@@ -670,7 +677,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onChange={(e) =>
-                          updateActiveScene((sc) => ({
+                          updateScene(sceneIndex, (sc) => ({
                             ...sc,
                             elements: sc.elements.map((item) =>
                               item.id === el.id ? { ...item, delivery: e.target.value } : item,
@@ -691,7 +698,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
-                          updateActiveScene((sc) => ({
+                          updateScene(sceneIndex, (sc) => ({
                             ...sc,
                             elements: sc.elements.map((item) =>
                               item.id === el.id ? { ...item, line: e.target.value } : item,
@@ -718,7 +725,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
-                          updateActiveScene((sc) => ({
+                          updateScene(sceneIndex, (sc) => ({
                             ...sc,
                             elements: sc.elements.map((item) =>
                               item.id === el.id ? { ...item, beatNote: e.target.value } : item,
@@ -744,7 +751,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       onFocus={() => setFocusedElementId(el.id)}
                       onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                       onChange={(e) =>
-                        updateActiveScene((sc) => ({
+                        updateScene(sceneIndex, (sc) => ({
                           ...sc,
                           elements: sc.elements.map((item) =>
                             item.id === el.id ? { ...item, description: e.target.value } : item,
@@ -759,7 +766,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               })}
             </div>
           </div>
-        )}
+        ))}
         </div>
       </div>
     </div>

@@ -38,6 +38,7 @@ interface StoryEditorProps {
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
   onCreateStoryFromDirection: (direction: StoryDirectionChoice) => Promise<void>;
+  onReview: () => void;
   onDraftScript: (storyNodeId: string) => Promise<void>;
   draftingScript?: boolean;
   viewMode: StoryViewMode;
@@ -73,6 +74,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onEnsureStoryNode,
   onFlushSave,
   onCreateStoryFromDirection,
+  onReview,
   onDraftScript,
   draftingScript = false,
   viewMode,
@@ -268,7 +270,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
       />
 
       {/* Main Content */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+      <div className="px-6 pt-5 pb-12 sm:px-8">
         <div
           data-art-exclusion
           data-writing-editor="story"
@@ -410,6 +412,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
                   {storyNode.staleReason || 'Upstream Idea changed. Your Story edits are preserved.'}
                 </span>
               </div>
+              <button type="button" className="underline" onClick={onReview}>Review with AI</button>
               <button
                 type="button"
                 disabled={keepingStale}
@@ -437,6 +440,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           </div>
 
           <StoryDirections
+            key={storyNode?.id}
+            storyId={storyNode?.id}
             project={project}
             onChoose={onCreateStoryFromDirection}
           />
@@ -625,7 +630,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
                                   rows={2}
                                   data-selection-prose="true"
                                   value={beat.summary}
-                                  aria-label="Beat summary"
+                                  aria-label="Beat summary" data-beat-id={beat.id}
                                   onChange={(e) => updateBeat(beat.id, { summary: e.target.value })}
                                   placeholder="What happens in this beat?"
                                   className="w-full resize-none bg-transparent text-[16px] leading-relaxed text-text-muted placeholder:text-text-muted/45 focus:outline-none"

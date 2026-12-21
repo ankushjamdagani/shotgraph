@@ -15,6 +15,7 @@ export interface StoryDirectionChoice {
 
 export interface StoryDirectionsProps {
   project: FilmProject;
+  storyId?: string;
   onChoose: (direction: StoryDirectionChoice) => Promise<void>;
 }
 
@@ -26,7 +27,7 @@ interface DirectionOption extends StoryDirectionChoice {
   payoff?: string;
 }
 
-export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, onChoose }) => {
+export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, storyId, onChoose }) => {
   const storyAction = useAiAction(project, 'story.directions');
   const selectedEngine: ModelEngine =
     textModelEngine(storyAction.model?.id) ||
@@ -66,7 +67,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, onCho
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const { activeIdea, treatment } = resolveWritingChain(project);
+    const { activeIdea, treatment } = resolveWritingChain(project, undefined, storyId);
     const ideaArtifacts = activeIdea?.artifacts;
     const ideaFields = {
       pitch: typeof ideaArtifacts?.pitch === 'string' ? ideaArtifacts.pitch : '',

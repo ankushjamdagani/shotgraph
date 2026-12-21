@@ -1,3 +1,5 @@
+import { writingIdea } from '../domain/writing.js';
+import { resolveAncestorIdea } from '../domain/idea.js';
 import { refreshActiveStoryStyle } from './styleRefresh.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
@@ -107,7 +109,18 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         }
     }
     if (!switchedShotPlacement) project.variantChoices[scope][root] = node.id;
-    if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
+    if (project.activeStoryId !== previousStoryId) {
+        const next = project.nodes[project.activeStoryId ?? ''];
+        const previous = project.nodes[previousStoryId ?? ''];
+        const idea = resolveAncestorIdea(project, next);
+        if (idea && next?.artifacts.writingIdea) {
+            if (previous) previous.artifacts.writingIdea = writingIdea(idea);
+            Object.assign(idea.artifacts, next.artifacts.writingIdea);
+            idea.prompt = idea.artifacts.pitch ?? '';
+            delete next.artifacts.writingIdea;
+        }
+        refreshActiveStoryStyle(project);
+    }
     rememberVariantContext(project);
     markTreatmentChanges(project, before);
 }

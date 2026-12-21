@@ -176,6 +176,7 @@ export interface VersionNode {
   soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
     textContent?: string;
+    writingIdea?: import('../domain/writing.js').WritingIdea;
     pitch?: string;
     logLine?: string;
     dramaticQuestion?: string;
@@ -183,6 +184,8 @@ export interface VersionNode {
     tags?: string[];
     angle?: string;
     synopsis?: string;
+    beats?: Array<{ id: string; act: string; title: string; summary: string; imageUrl?: string }>;
+    notes?: string;
     payoff?: string;
     structure?: import('../domain/story.js').StoryStructure;
     characters?: import('../domain/story.js').StoryCharacter[];
@@ -398,7 +401,7 @@ export function propagateIdeaStaleness(
   );
   const prefix = 'Idea changed: ';
   for (const candidate of Object.values(project.nodes)) {
-    if (candidate.stage !== 'story') continue;
+    if (candidate.stage !== 'story' || candidate.artifacts.writingIdea) continue;
     if (candidate.parentId !== ideaNodeId && !storyIdsFromEdges.has(candidate.id)) continue;
     const existingLabels =
       candidate.isStale && candidate.staleReason?.startsWith(prefix)
@@ -1018,6 +1021,16 @@ export class ProjectService {
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
   ): Promise<VersionNode> {
+    const branch = await this.buildVariant(project, parentNodeId, prompt, modelEngine);
+    await this.saveProject(project);
+    return branch;
+  }
+
+  /** Build in memory so a whole writing draft can be committed as one history entry. */
+  static async buildVariant(
+    project: FilmProject, parentNodeId: string, prompt: string,
+    modelEngine?: VersionNode['modelEngine'], storyParent?: string, screenplay?: VersionNode['artifacts'],
+  ): Promise<VersionNode> {
     const parent = project.nodes[parentNodeId];
     if (!parent) {
       throw new Error(`Parent node "${parentNodeId}" not found in project DAG.`);
@@ -1035,7 +1048,7 @@ export class ProjectService {
     const newNode: VersionNode = {
       ...parent,
       id: newNodeId,
-      parentId: parent.parentId,
+      parentId: storyParent ?? parent.parentId,
       versionOfId: variantFamily(project.nodes, parentNodeId)[0].id,
       variantFamilyId: variantRoot(project.nodes, parentNodeId),
       variantLabel: label,
@@ -1051,7 +1064,7 @@ export class ProjectService {
       assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
       excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
-      artifacts: structuredClone(parent.artifacts),
+      artifacts: structuredClone(screenplay ?? parent.artifacts),
       metadata: {
         createdAt: new Date().toISOString(),
         status: 'idle',
@@ -1101,8 +1114,16 @@ export class ProjectService {
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
     }
     // A Script variant owns a fresh Scene set for its screenplay; shots stay with the original.
+    if (storyParent) {
+      for (const edge of Object.values(project.edges ?? {})) {
+        if (edge.targetNodeId === newNodeId && edge.sourceNodeId === parent.parentId) edge.sourceNodeId = storyParent;
+      }
+      // A cloned screenplay belongs to the new story's variant family.
+      newNode.variantFamilyId = newNode.id;
+      delete newNode.versionOfId;
+      newNode.variantLabel = variantLabel(0);
+    }
     if (parent.stage === 'script') syncScriptScenes(project, newNode.id);
-    await this.saveProject(project);
 
     return newNode;
   }
@@ -1246,6 +1267,20 @@ export class ProjectService {
       delete updatedNode.staleReason;
     }
     project.nodes[nodeId] = updatedNode;
+
+    if (current.stage === 'story' && patch.artifacts) {
+      // The separate premise endpoint owns the snapshot, even during a concurrent story save.
+      updatedNode.artifacts.writingIdea = current.artifacts.writingIdea;
+      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'beats', 'characters', 'textContent'] as const;
+      const changed = fields.some(key => JSON.stringify(current.artifacts[key]) !== JSON.stringify(updatedNode.artifacts[key]));
+      if (changed) {
+        for (const child of Object.values(project.nodes)) {
+          if (child.stage !== 'script' || child.parentId !== nodeId || !child.artifacts.scenes?.length) continue;
+          child.isStale = true;
+          child.staleReason = 'Story changed. Review the screenplay before production.';
+        }
+      }
+    }
 
     if (current.stage === 'ideation' && (mergedPatch.artifacts !== undefined || mergedPatch.prompt !== undefined)) {
       propagateIdeaStaleness(project, nodeId, current.artifacts, current.prompt, updatedNode);
