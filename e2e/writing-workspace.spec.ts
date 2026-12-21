@@ -658,12 +658,12 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
   await page.getByLabel('Dialogue line 2').fill('Welcome.');
   await click('Create & save');
   await expect.poll(async () => (await saved())[0].elements.length).toBe(2);
-  await click('+ Scene');
+  await page.getByRole('button', { name: 'Add scene' }).first().click({ force: true });
   await page.getByLabel('Scene heading').last().fill('INT. PLATFORM - DAY');
   await page.getByLabel('Action line 1').last().fill('She walks.');
   await expect.poll(async () => (await saved()).length).toBe(2);
   await expect(page.getByRole('navigation', { name: 'Scene blocks' })).toBeVisible();
-  await click('Scenes (2)');
+  await page.locator('[data-scene-index="1"]').hover();
   await click('Move scene 2 up');
   await expect.poll(async () => (await saved())[0].elements[0].description).toBe('She walks.');
 });

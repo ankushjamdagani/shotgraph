@@ -1,8 +1,9 @@
-import { ScreenplaySceneNavigator, ScreenplayTools } from './ScreenplayTools';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -94,7 +95,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   scriptNodeRef.current = scriptNode;
 
   const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
-  const [scenesOpen, setScenesOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [recoveryState, setRecoveryState] = useState<DraftRecoveryResolution>({
     status: 'none',
@@ -116,7 +116,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const elementRefs = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
   const speakerRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const sluglineRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const scenesTriggerRef = useRef<HTMLButtonElement | null>(null);
   const editorContainerRef = useRef<HTMLDivElement | null>(null);
   const [visibleSceneIdx, setVisibleSceneIdx] = useState(0);
 
@@ -507,6 +506,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   const addScene = () => insertSceneAt(scenes.length);
 
+  const moveScene = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= scenes.length) return;
+    const reordered = [...scenes];
+    reordered.splice(to, 0, ...reordered.splice(from, 1));
+    setScenes(reordered);
+    onSelectSceneIndex(to);
+    setFocusedElementId(null);
+  };
+
   const insertElementAt = (sceneIdx: number, atIndex: number, kind: ScriptBeat['kind']) => {
     const targetScene = scenes[sceneIdx];
     if (!targetScene) return;
@@ -728,11 +736,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Warm Ivory Screenplay Page */}
       <div className="px-3 pt-5 pb-12 sm:px-6">
-        <div className="relative mx-auto flex w-full max-w-[1040px] items-start justify-center gap-5">
+        <div className="relative mx-auto flex w-full max-w-[920px] items-start justify-center gap-4">
           {scenes.length > 0 && (
             <nav
               aria-label="Scene blocks"
-              className="sticky top-20 hidden w-40 shrink-0 flex-col gap-2 pt-1 lg:flex"
+              className="sticky top-20 hidden w-8 shrink-0 flex-col items-center gap-2.5 pt-3 lg:flex"
             >
               {scenes.map((sc, i) => {
                 const isVisible = visibleSceneIdx === i;
@@ -741,43 +749,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     key={sc.id}
                     type="button"
                     aria-current={isVisible ? 'true' : undefined}
+                    aria-label={`Scene ${i + 1}: ${sc.slugline || 'Untitled'}`}
+                    title={sc.slugline || `Scene ${i + 1}`}
                     onClick={() => goToScene(i)}
-                    className={`group/rail flex w-full flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-focus ${
+                    className={`flex items-center justify-center rounded-full transition-all focus-visible:outline-2 focus-visible:outline-focus ${
                       isVisible
-                        ? 'border-accent-primary bg-card text-text-primary shadow-md ring-1 ring-accent-primary/30'
-                        : 'border-subtle bg-card/65 text-text-muted hover:border-control hover:bg-card hover:text-text-primary'
+                        ? 'size-6 bg-text-primary text-[11px] font-bold tabular-nums text-surface shadow-md ring-2 ring-accent-primary/40'
+                        : 'size-2.5 bg-text-muted/45 hover:size-3.5 hover:bg-text-primary/80'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex size-4 shrink-0 items-center justify-center rounded text-[10px] font-bold tabular-nums ${
-                          isVisible
-                            ? 'bg-text-primary text-surface'
-                            : 'bg-surface text-text-muted group-hover/rail:text-text-primary'
-                        }`}
-                      >
-                        {i + 1}
-                      </span>
-                      <span className="truncate text-[11px] font-medium">
-                        {sc.slugline || `Scene ${i + 1}`}
-                      </span>
-                    </div>
-                    <div className="flex flex-col gap-1 pl-5 opacity-75" aria-hidden="true">
-                      {sc.elements.slice(0, 4).map((beat) => (
-                        <span
-                          key={beat.id}
-                          className={`block h-[3px] rounded-full ${
-                            beat.kind === 'dialogue'
-                              ? 'ml-2 w-7 bg-current'
-                              : beat.kind === 'cue'
-                                ? 'ml-auto w-5 bg-current'
-                                : beat.kind === 'silence'
-                                  ? 'mx-auto w-6 bg-current/60'
-                                  : 'w-full bg-current/70'
-                          }`}
-                        />
-                      ))}
-                    </div>
+                    {isVisible ? i + 1 : null}
                   </button>
                 );
               })}
@@ -926,71 +907,41 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <option key={name} value={name} />
             ))}
           </datalist>
-          <div className="sticky top-0 z-20 flex flex-col gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeScene && (
-                  <>
-                    <ScreenplayTools
-                      scenes={scenes}
-                      index={safeIdx}
-                      jump={goToScene}
-                      move={(from, to) => {
-                        if (from === to) return;
-                        const reordered = [...scenes];
-                        reordered.splice(to, 0, ...reordered.splice(from, 1));
-                        setScenes(reordered);
-                        onSelectSceneIndex(to);
-                        setFocusedElementId(null);
-                      }}
-                      scenesOpen={scenesOpen}
-                      onScenesOpenChange={setScenesOpen}
-                      scenesTriggerRef={scenesTriggerRef}
-                    />
-                    <button
-                      type="button"
-                      onClick={addScene}
-                      aria-label="+ Scene"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                      <span>Scene</span>
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {activeScene && (
-                  <>
-                    <span
-                      aria-live="polite"
-                      className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline-flex ${
-                        inlineDraftBadge.tone === 'warning'
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                          : inlineDraftBadge.tone === 'ok'
-                            ? 'border-subtle bg-surface text-text-muted'
-                            : 'border-subtle bg-surface text-text-primary'
-                      }`}
-                    >
-                      {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
-                      {inlineDraftBadge.label}
-                    </span>
-                    <ScreenplayAssistant
-                      key={activeScene.id}
-                      project={project}
-                      story={story}
-                      scenes={scenes}
-                      index={safeIdx}
-                      focused={focusedElementId}
-                      onApply={(next) => updateScene(safeIdx, () => next)}
-                    />
-                  </>
-                )}
-                <StageActionsMenu
-                  label="Script actions"
-                  open={actionsOpen}
-                  onOpenChange={setActionsOpen}
+          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm">
+            <div className="flex items-center gap-2">
+              {activeScene && (
+                <span
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                    inlineDraftBadge.tone === 'warning'
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                      : inlineDraftBadge.tone === 'ok'
+                        ? 'border-subtle bg-surface text-text-muted'
+                        : 'border-subtle bg-surface text-text-primary'
+                  }`}
                 >
+                  {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
+                  {inlineDraftBadge.label}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {activeScene && (
+                <ScreenplayAssistant
+                  key={activeScene.id}
+                  project={project}
+                  story={story}
+                  scenes={scenes}
+                  index={safeIdx}
+                  focused={focusedElementId}
+                  onApply={(next) => updateScene(safeIdx, () => next)}
+                />
+              )}
+              <StageActionsMenu
+                label="Script actions"
+                open={actionsOpen}
+                onOpenChange={setActionsOpen}
+              >
                 <div className="space-y-3">
                   <div className="space-y-1">
                     <span className="block px-1 text-[11px] font-medium text-text-muted">
@@ -1109,53 +1060,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   <div className="px-1 text-[11px] text-text-muted/75">Enter: next element</div>
                 </div>
               </StageActionsMenu>
-              </div>
             </div>
-            {activeScene && scenesOpen && (
-              <ScreenplaySceneNavigator
-                scenes={scenes}
-                index={safeIdx}
-                jump={goToScene}
-                move={(from, to) => {
-                  if (from === to) return;
-                  const reordered = [...scenes];
-                  reordered.splice(to, 0, ...reordered.splice(from, 1));
-                  setScenes(reordered);
-                  onSelectSceneIndex(to);
-                  setFocusedElementId(null);
-                }}
-                onClose={(restoreFocus) => {
-                  setScenesOpen(false);
-                  if (restoreFocus) {
-                    requestAnimationFrame(() => scenesTriggerRef.current?.focus());
-                  }
-                }}
-              />
-            )}
-            {activeScene && (
-              <div
-                className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2"
-                role="group"
-                aria-label="Line format"
-              >
-                <div className="flex flex-wrap items-center gap-1">
-                  {ELEMENT_TYPES.map((t) => (
-                    <button
-                      type="button"
-                      key={t.value}
-                      aria-pressed={focusedElement?.kind === t.value}
-                      onClick={() => format(t.value)}
-                      className="rounded-md px-2.5 py-1 text-xs font-medium text-text-secondary transition hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-text-primary aria-pressed:text-surface"
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <small className="hidden text-[11px] text-text-muted sm:inline">
-                  Tab cycles formats · Enter adds action
-                </small>
-              </div>
-            )}
           </div>
 
           {!activeScene ? (
@@ -1193,10 +1098,32 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
                   data-art-exclusion
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                  className="mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-black/10 bg-[#F7F3E9] px-5 pb-6 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:border-b last:pb-24 sm:px-14 [&+[data-scene-index]]:border-t [&+[data-scene-index]]:border-t-[#111111]/10"
+                  className="group/scene mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-black/10 bg-[#F7F3E9] px-5 pb-6 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:border-b last:pb-16 sm:px-14 [&+[data-scene-index]]:border-t [&+[data-scene-index]]:border-t-[#111111]/10"
                 >
-                  {/* Screenplay Scene Number */}
-                  <div className="mb-4 flex items-center justify-end gap-2">
+                  {/* Screenplay Scene Number & Hover Reorder Controls */}
+                  <div className="mb-4 flex items-center justify-end gap-1.5">
+                    {scenes.length > 1 && (
+                      <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
+                        <button
+                          type="button"
+                          aria-label={`Move scene ${sceneIndex + 1} up`}
+                          disabled={sceneIndex === 0}
+                          onClick={() => moveScene(sceneIndex, sceneIndex - 1)}
+                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                        >
+                          <ArrowUp className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move scene ${sceneIndex + 1} down`}
+                          disabled={sceneIndex === scenes.length - 1}
+                          onClick={() => moveScene(sceneIndex, sceneIndex + 1)}
+                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                        >
+                          <ArrowDown className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                     <span
                       aria-label={`Scene number ${sceneIndex + 1}`}
                       className="text-[11px] font-medium tracking-wider tabular-nums text-[#525252]"
@@ -1523,8 +1450,29 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
                             return (
                               <React.Fragment key={el.id}>
-                                <div className="rounded py-0.5 transition-colors hover:bg-black/[0.015]">
+                                <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-black/[0.015]">
                                   {beatContent}
+                                  {activeScene.elements.length > 1 && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Delete beat ${idx + 1}`}
+                                      onClick={() => {
+                                        const fallback =
+                                          activeScene.elements[idx - 1] ??
+                                          activeScene.elements[idx + 1];
+                                        updateScene(sceneIndex, (sc) => ({
+                                          ...sc,
+                                          elements: sc.elements.filter((item) => item.id !== el.id),
+                                        }));
+                                        if (focusedElementId === el.id) {
+                                          setFocusedElementId(fallback?.id ?? null);
+                                        }
+                                      }}
+                                      className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#737373] opacity-0 transition hover:bg-black/10 hover:text-[#111111] group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                                    >
+                                      <Trash2 className="size-3.5" aria-hidden="true" />
+                                    </button>
+                                  )}
                                 </div>
                                 {renderInsertGap(idx + 1)}
                               </React.Fragment>
@@ -1534,19 +1482,17 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       );
                     })()}
                   </div>
-                  {sceneIndex < scenes.length - 1 && (
-                    <div className="group/scene-gap relative -mb-3 mt-5 flex h-6 items-center justify-center">
-                      <div className="h-px w-full bg-[#111111]/10 transition-colors group-hover/scene-gap:bg-[#111111]/30" />
-                      <button
-                        type="button"
-                        onClick={() => insertSceneAt(sceneIndex + 1)}
-                        className="absolute inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
-                      >
-                        <Plus size={11} aria-hidden="true" />
-                        <span>Add scene</span>
-                      </button>
-                    </div>
-                  )}
+                  <div className="group/scene-gap relative -mb-3 mt-5 flex h-6 items-center justify-center">
+                    <div className="h-px w-full bg-[#111111]/10 transition-colors group-hover/scene-gap:bg-[#111111]/30" />
+                    <button
+                      type="button"
+                      onClick={() => insertSceneAt(sceneIndex + 1)}
+                      className="absolute inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                    >
+                      <Plus size={11} aria-hidden="true" />
+                      <span>Add scene</span>
+                    </button>
+                  </div>
                 </div>
               );
             })
