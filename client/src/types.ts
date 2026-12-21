@@ -6,6 +6,7 @@ import type {
 } from '../../server/src/domain/voiceContracts';
 import type {
   AudioSpec,
+  SoundItem,
   SoundRole,
   SoundTakeOrigin,
   SoundTakeRecord,
@@ -23,10 +24,14 @@ import type {
   ProjectAsset,
 } from '../../server/src/domain/assets';
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
-import type { ProjectIntent } from '../../server/src/domain/screenplay';
+import type { ProjectIntent, ScreenplayScene } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
-import type { TreatmentFields } from '../../server/src/domain/treatment';
+import type { MoodboardImage, StyleFrame, TreatmentFields } from '../../server/src/domain/treatment';
 import type { StoryCharacter, StoryStructure } from '../../server/src/domain/story';
+import type { ActionMark } from '../../server/src/domain/generationTiming';
+import type { ShotPlan, StoryboardFrame } from '../../server/src/domain/storyboard';
+import type { IdeaTurn } from '../../server/src/domain/writing';
+import type { VersionNode as ServerVersionNode } from '../../server/src/services/projectService';
 import type { RenderStyle } from '../../server/src/domain/styleTreatment';
 export type {
   AspectRatio,
@@ -134,7 +139,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   sceneId?: string;
   plannedDurationSec?: number;
   /** Take: cut-relative action marks with their generated-time position. */
-  actionMarks?: (import('../../server/src/domain/generationTiming').ActionMark & { atGeneratedSec?: number })[];
+  actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: import('../../server/src/domain/generationTiming').ActionAlignment;
   previsDetailLevel?: import('../../server/src/domain/previsDetail').PrevisDetailLevel;
   previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
@@ -147,9 +152,9 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   videoTakeArchived?: boolean;
   sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   sketchSelections?: Record<string, string>;
-  shotList?: import('../../server/src/domain/storyboard').ShotPlan[];
+  shotList?: ShotPlan[];
   keyframes?: {
-    takes: import('../../server/src/domain/storyboard').StoryboardFrame[];
+    takes: StoryboardFrame[];
     selection: { startFrameId?: string; endFrameId?: string };
     approval?: {
       startFrameId: string;
@@ -199,8 +204,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   };
   continuitySnapshot?: ShotContinuitySnapshot;
   filmTimelineSource?: import('../../server/src/services/filmTimeline').FilmTimelineSource;
-  editorialAudio?: import('../../server/src/services/projectService').VersionNode['editorialAudio'];
-  soundItems?: import('../../server/src/domain/audio').SoundItem[];
+  editorialAudio?: ServerVersionNode['editorialAudio'];
+  soundItems?: SoundItem[];
   metadata?: NodeMetadata;
 }
 
@@ -225,8 +230,8 @@ export interface VersionNode extends UniversalGraphNode {
   versionOfId?: string;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
-  moodboard?: import('../../server/src/domain/treatment').MoodboardImage[];
-  styleFrames?: import('../../server/src/domain/treatment').StyleFrame[];
+  moodboard?: MoodboardImage[];
+  styleFrames?: StyleFrame[];
   parentId: string | null;
   stage: ProductionStage;
   title: string;
@@ -236,7 +241,7 @@ export interface VersionNode extends UniversalGraphNode {
   modelEngine: ModelEngine;
   artifacts: {
     textContent?: string;
-    ideaTurns?: import('../../server/src/domain/writing').IdeaTurn[];
+    ideaTurns?: IdeaTurn[];
     writingIdea?: import('../../server/src/domain/writing').WritingIdea;
     pitch?: string;
     logLine?: string;
@@ -255,7 +260,7 @@ export interface VersionNode extends UniversalGraphNode {
     audioUrl?: string;
     alphaOverlayUrl?: string;
     wordTimingsJson?: string;
-    scenes?: import('../../server/src/domain/screenplay').ScreenplayScene[];
+    scenes?: ScreenplayScene[];
     scriptSceneId?: string;
     environment?: import('../../server/src/domain/scene').SceneEnvironment;
     continuity?: import('../../server/src/domain/scene').SceneContinuity;

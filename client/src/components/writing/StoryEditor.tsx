@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { FilmProject, StoryStructure, VersionNode } from '../../types';
-import { apiFetch, apiJson, projectRevision } from '../../services/api';
+import { apiFetch, apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { mediaUrl } from '../timeline/productionAssembly';
@@ -142,30 +142,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
-  const handleActivateVariant = async () => {
-    const target = storyNodeRef.current;
-    if (!target) return;
-    const ok = await onFlushSave();
-    if (!ok) return;
-    try {
-      const latest = projectRef.current;
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${latest.id}/nodes/${target.id}/activate-variant`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision: projectRevision(latest.id) }),
-        },
-      );
-      if (res.project) {
-        onUpdateProject(res.project);
-        toast.success('Story variant set as active');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not activate variant');
-    }
-  };
-
   const handleKeepStale = async () => {
     if (!storyNode) return;
     setKeepingStale(true);
@@ -274,19 +250,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             <StageActionsMenu label="Story actions" open={actionsOpen} onOpenChange={setActionsOpen}>
               <div className="space-y-2.5">
                 <div className="space-y-1 pt-0.5">
-                  {storyNode && storyNode.id !== project.activeStoryId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionsOpen(false);
-                        void handleActivateVariant();
-                      }}
-                      className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      Set Active
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => {

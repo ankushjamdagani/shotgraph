@@ -15,39 +15,75 @@ function label(node?: VersionNode) {
   return name && !/^(?:v\d+(?:\.\d+)*|Variant [A-Z]+)$/i.test(name) ? name : undefined;
 }
 
-export function listWritingDrafts(project: FilmProject): WritingDraft[] {
-  const all = Object.values(project.nodes);
-  const stories = all.filter((n) => n.stage === 'story');
-  const scripts = all.filter((n) => n.stage === 'script');
-  const drafts: WritingDraft[] = [];
-  function add(story?: VersionNode, script?: VersionNode) {
-    const node = script ?? story;
-    const name = label(script) ?? label(story) ?? (drafts.length === 0 ? 'Main draft' : node?.title);
-    drafts.push({
-      id: node?.id ?? 'main',
-      name: name || 'Untitled draft',
-      storyId: story?.id,
-      scriptId: script?.id,
-      active: !!project.activeScriptId && script?.id === project.activeScriptId,
+export interface WritingVariant extends WritingDraft {
+  detail: string;
+  summary: string;
+  scripts: WritingVariant[];
+}
+
+/** Stable creation order keeps cards in place when the production choice changes. */
+export function writingHierarchy(
+  project: FilmProject,
+  stories: VersionNode[],
+  remembered: ReadonlyMap<string, string>,
+) {
+  const ids = new Set(stories.map((story) => story.id));
+  const ordered: VersionNode[] = [];
+  const children = new Map<string, VersionNode[]>();
+  for (const node of Object.values(project.nodes)) {
+    if (ids.has(node.id)) ordered.push(node);
+    if (node.stage !== 'script' || !node.parentId) continue;
+    const siblings = children.get(node.parentId) ?? [];
+    siblings.push(node);
+    children.set(node.parentId, siblings);
+  }
+  const storyNames = new Set<string>();
+  function unique(name: string, names: Set<string>) {
+    let result = name;
+    for (let i = 2; names.has(result); i++) result = name + ' (' + i + ')';
+    names.add(result);
+    return result;
+  }
+  return ordered.map((story, i): WritingVariant => {
+    const names = new Set<string>();
+    const scripts = (children.get(story.id) ?? []).map((script, j): WritingVariant => {
+      const scenes = script.artifacts.scenes ?? [];
+      const name =
+        label(script) ?? (script.title && script.title !== 'Script' ? script.title : 'Screenplay ' + (j + 1));
+      return {
+        id: script.id,
+        storyId: story.id,
+        scriptId: script.id,
+        name: unique(name, names),
+        active: script.id === project.activeScriptId,
+        scripts: [],
+        detail: scenes.length === 1 ? '1 scene' : scenes.length + ' scenes',
+        summary: scenes[0]?.slugline || 'Blank screenplay',
+      };
     });
-  }
-  for (const story of stories) {
-    const children = scripts.filter((n) => n.parentId === story.id);
-    if (!children.length) add(story);
-    for (const script of children) add(story, script);
-  }
-  for (const script of scripts) if (!stories.some((s) => s.id === script.parentId)) add(undefined, script);
-  if (!drafts.length) add();
-  if (!drafts.some((d) => d.active))
-    (drafts.find((d) => d.storyId === project.activeStoryId) ?? drafts[0]).active = true;
-  const names = new Set<string>();
-  for (const draft of drafts) {
-    let i = 2;
-    const base = draft.name;
-    while (names.has(draft.name)) draft.name = base + ' (' + i++ + ')';
-    names.add(draft.name);
-  }
-  return drafts;
+    const preferred =
+      scripts.find((script) => script.id === remembered.get(story.id)) ??
+      scripts.find((script) => script.active) ??
+      scripts[0];
+    return {
+      id: story.id,
+      storyId: story.id,
+      scriptId: preferred?.id,
+      scripts,
+      name: unique(
+        label(story) || (story.title && story.title !== 'Story' ? story.title : 'Story ' + (i + 1)),
+        storyNames,
+      ),
+      active: story.id === project.activeStoryId,
+      summary:
+        story.artifacts.synopsis?.trim() ||
+        story.artifacts.textContent?.trim() ||
+        readStoryBeats(story)[0]?.summary ||
+        story.artifacts.angle ||
+        'Blank story',
+      detail: scripts.length === 1 ? '1 screenplay' : scripts.length + ' screenplays',
+    };
+  });
 }
 
 export function draftSections(project: FilmProject, draft: WritingDraft) {
@@ -57,12 +93,7 @@ export function draftSections(project: FilmProject, draft: WritingDraft) {
   const idea = story?.artifacts.writingIdea ?? (root && writingIdea(root));
   const a = story?.artifacts;
   return [
-    [
-      idea?.pitch,
-      idea?.dramaticQuestion,
-      idea?.notes,
-      idea?.formatNotes,
-    ],
+    [idea?.pitch, idea?.dramaticQuestion, idea?.notes, idea?.formatNotes],
     [
       story?.title,
       a?.angle,

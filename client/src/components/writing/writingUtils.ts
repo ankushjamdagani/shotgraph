@@ -31,23 +31,6 @@ export function listStageNodes(
     });
 }
 
-export function isDescendantOf(
-  project: FilmProject,
-  node: VersionNode,
-  ancestorId: string,
-): boolean {
-  if (node.id === ancestorId) return true;
-  const visited = new Set<string>([node.id]);
-  let current: VersionNode | undefined = node;
-  while (current?.parentId && !visited.has(current.parentId)) {
-    if (current.parentId === ancestorId) return true;
-    visited.add(current.parentId);
-    current = project.nodes[current.parentId];
-  }
-  const ancestor = resolveAncestorIdea(project, node);
-  return ancestor?.id === ancestorId;
-}
-
 export function resolveWritingChain(
   project: FilmProject,
   selectedIdeaId?: string | null,
@@ -82,7 +65,7 @@ export function resolveWritingChain(
 
   const allScripts = listStageNodes(project, 'script', project.activeScriptId);
   const scripts = activeStory
-    ? allScripts.filter((script) => isDescendantOf(project, script, activeStory.id) || !script.parentId)
+    ? allScripts.filter((script) => script.parentId === activeStory.id)
     : allScripts;
 
   const activeScript =

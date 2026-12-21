@@ -46,4 +46,23 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
 - Never assert on things that depend on this machine's services (the footer's GlitchTip/Langfuse health probes a real local stack and times out under parallel load): stub them with `page.route`, as `project-history-save-as` does for `/api/monitoring`.
 
+## Token efficiency
+
+- Read only relevant functions and file ranges.
+- Avoid rereading unchanged files within a task.
+- Batch independent inspections where practical.
+- Limit exploratory command output to 1,500 tokens per command.
+- Redirect test output to temporary logs.
+- Report test summaries and investigate failures only.
+- Prefer longer command waits over frequent polling.
+- Run targeted tests during implementation.
+- Run full verification once per milestone.
+- Use Graphify for codebase navigation and dependency discovery.
+- Query relevant portions of the graph instead of loading the full report.
+- Refresh the graph after significant structural changes with `graphify update .`.
+- Document only non-obvious architectural decisions and rationale.
+- Avoid maintaining documentation that duplicates the codebase graph.
+- Provide a short handoff at major milestones.
+- Keep plans and progress updates brief.
+
 @RTK.md

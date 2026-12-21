@@ -28,7 +28,6 @@ interface ScriptEditorProps {
   scriptNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureScriptNode: () => Promise<VersionNode | undefined>;
-  onFlushSave: () => Promise<boolean>;
   selectedSceneIndex: number;
   onSelectSceneIndex: (index: number) => void;
   onRegisterElementTypeHandler?: (
@@ -94,7 +93,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   scriptNode,
   onUpdateProject,
   onEnsureScriptNode,
-  onFlushSave,
   selectedSceneIndex,
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
@@ -257,30 +255,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   useHudDraft(isDirty, saveScript, { signature: scenesSignature, valid: scriptValid });
-
-  const handleActivateVariant = async () => {
-    const target = scriptNodeRef.current;
-    if (!target) return;
-    const ok = await onFlushSave();
-    if (!ok) return;
-    try {
-      const latest = projectRef.current;
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${latest.id}/nodes/${target.id}/activate-variant`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision: projectRevision(latest.id) }),
-        },
-      );
-      if (res.project) {
-        onUpdateProject(res.project);
-        toast.success('Script variant set as active');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not activate script variant');
-    }
-  };
 
   const updateScene = (index: number, updater: (scene: ScreenplayScene) => ScreenplayScene) => {
     setScenes((prev) => prev.map((sc, idx) => (idx === index ? updater(sc) : sc)));
@@ -508,19 +482,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <span>Element</span>
                   </button>
                 </div>
-
-                {scriptNode && scriptNode.id !== project.activeScriptId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      void handleActivateVariant();
-                    }}
-                    className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    Set Active
-                  </button>
-                )}
 
                 <div className="px-1 text-[11px] text-text-muted/75">
                   Enter: next element

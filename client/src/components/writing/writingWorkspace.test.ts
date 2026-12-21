@@ -1,4 +1,4 @@
-import { listWritingDrafts, draftSections } from './writingBranches';
+import { writingHierarchy, draftSections } from './writingBranches';
 import { replacePassage } from '../../../../server/src/domain/writing';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
@@ -54,23 +54,20 @@ describe('writingUtils', () => {
     const script2 = makeNode({ id: 'script_2', stage: 'script', parentId: 'story_2' });
     const treatment = makeNode({ id: 'treat_1', stage: 'treatment' });
 
-    const project = makeProject(
-      [idea1, idea2, story1, story2, storyOther, script1, script2, treatment],
-      {
-        activeStoryId: 'story_2',
-        activeScriptId: 'script_2',
-        edges: {
-          e1: {
-            id: 'e1',
-            sourceNodeId: 'treat_1',
-            sourcePortId: 'out',
-            targetNodeId: 'story_2',
-            targetPortId: 'in',
-            type: 'treatment',
-          },
+    const project = makeProject([idea1, idea2, story1, story2, storyOther, script1, script2, treatment], {
+      activeStoryId: 'story_2',
+      activeScriptId: 'script_2',
+      edges: {
+        e1: {
+          id: 'e1',
+          sourceNodeId: 'treat_1',
+          sourcePortId: 'out',
+          targetNodeId: 'story_2',
+          targetPortId: 'in',
+          type: 'treatment',
         },
       },
-    );
+    });
 
     const chain = resolveWritingChain(project, 'idea_1');
     expect(chain.activeIdea?.id).toBe('idea_1');
@@ -137,23 +134,52 @@ describe('writingUtils', () => {
 
 describe('writing drafts', () => {
   it('includes each script and each unscripted story once and selects the production script', () => {
-    const project = makeProject([
-      makeNode({id:'root',stage:'ideation',artifacts:{pitch:'Original'}}),
-      makeNode({id:'a',stage:'story',parentId:'root'}),
-      makeNode({id:'b',stage:'story',parentId:'root',artifacts:{writingIdea:{pitch:'Different'}}}),
-      makeNode({id:'s1',stage:'script',parentId:'a'}),
-      makeNode({id:'s2',stage:'script',parentId:'a',versionLabel:'At dawn'}),
-    ],{activeStoryId:'a',activeScriptId:'s2'});
-    const drafts = listWritingDrafts(project);
-    expect(drafts.map(d=>[d.id,d.name,d.active])).toEqual([['s1','Main draft',false],['s2','At dawn',true],['b','b',false]]);
-    expect(draftSections(project,drafts[2])[0]).toBe('Different');
-    expect(resolveWritingChain(project,null,'b').activeIdea?.artifacts.pitch).toBe('Different');
+    const project = makeProject(
+      [
+        makeNode({ id: 'root', stage: 'ideation', artifacts: { pitch: 'Original' } }),
+        makeNode({ id: 'a', stage: 'story', parentId: 'root' }),
+        makeNode({
+          id: 'b',
+          stage: 'story',
+          parentId: 'root',
+          artifacts: { writingIdea: { pitch: 'Different' } },
+        }),
+        makeNode({ id: 's1', stage: 'script', parentId: 'a' }),
+        makeNode({ id: 's2', stage: 'script', parentId: 'a', versionLabel: 'At dawn' }),
+      ],
+      { activeStoryId: 'a', activeScriptId: 's2' },
+    );
+    const stories = resolveWritingChain(project).stories;
+    const tree = writingHierarchy(project, stories, new Map([['a', 's1']]));
+    expect(tree.map((story) => [story.id, story.scriptId])).toEqual([
+      ['a', 's1'],
+      ['b', undefined],
+    ]);
+    expect(tree[0].scripts.map((script) => [script.id, script.name, script.active])).toEqual([
+      ['s1', 's1', false],
+      ['s2', 'At dawn', true],
+    ]);
+    expect(tree[1].scripts).toEqual([]);
+    expect(writingHierarchy(project, stories, new Map())[0].scriptId).toBe('s2');
+    expect(draftSections(project, tree[1])[0]).toBe('Different');
+    expect(resolveWritingChain(project, null, 'b').activeIdea?.artifacts.pitch).toBe('Different');
     expect(project.nodes.root.artifacts.pitch).toBe('Original');
-    expect(listWritingDrafts(makeProject([]))[0]).toMatchObject({id:'main',name:'Main draft',active:true});
+    expect(writingHierarchy(makeProject([]), [], new Map())).toEqual([]);
+  });
+  it('does not borrow a screenplay from another story or an unlinked node', () => {
+    const project = makeProject([
+      makeNode({ id: 'story', stage: 'story' }),
+      makeNode({ id: 'other', stage: 'story' }),
+      makeNode({ id: 'script', stage: 'script', parentId: 'other' }),
+      makeNode({ id: 'orphan', stage: 'script' }),
+    ]);
+    const chain = resolveWritingChain(project, null, 'story', 'script');
+    expect(chain.scripts).toEqual([]);
+    expect(chain.activeScript).toBeUndefined();
   });
   it('edits only the exact selection and rejects a changed passage', () => {
-    const edit = {field:'notes' as const,start:4,original:'day',replacement:'night'};
-    expect(replacePassage('day day',edit)).toBe('day night');
-    expect(()=>replacePassage('day dawn',edit)).toThrow(/changed/);
+    const edit = { field: 'notes' as const, start: 4, original: 'day', replacement: 'night' };
+    expect(replacePassage('day day', edit)).toBe('day night');
+    expect(() => replacePassage('day dawn', edit)).toThrow(/changed/);
   });
 });
