@@ -2,13 +2,8 @@ import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
-  Bold,
-  Heading2,
   ImagePlus,
-  Italic,
-  List,
   Loader2,
-  Quote,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +28,7 @@ import { MoodPicker, presetMoods } from '../ui/mood-picker';
 import { visualLooks } from '../ui/look-picker';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import { AiActionButton } from '../ai/AiActionButton';
+import { StageActionsMenu } from './StageActionsMenu';
 
 interface IdeaEditorProps {
   project: FilmProject;
@@ -134,6 +130,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   const [showSharpen, setShowSharpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
   const storedMood = treatmentNode?.treatment?.mood || '';
@@ -166,9 +163,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     payoff?: string;
   } | null>(null);
 
-  const pitchRef = useRef<HTMLTextAreaElement>(null);
-  const notesRef = useRef<HTMLTextAreaElement>(null);
-  const activeFieldRef = useRef<'pitch' | 'notes'>('pitch');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sharpenSelectedRef = useRef<Record<number, string>>({});
   const sharpenCustomRef = useRef<Record<number, string>>({});
@@ -263,32 +257,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   };
 
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
-
-  const applyFormat = (kind: 'bold' | 'italic' | 'heading' | 'bullet' | 'quote') => {
-    const field = activeFieldRef.current;
-    const el = field === 'notes' ? notesRef.current : pitchRef.current;
-    const value = draft[field];
-    if (!el) return;
-
-    const start = el.selectionStart ?? value.length;
-    const end = el.selectionEnd ?? value.length;
-    const selected = value.slice(start, end);
-
-    let replacement = selected;
-    if (kind === 'bold') replacement = `**${selected || 'bold text'}**`;
-    else if (kind === 'italic') replacement = `*${selected || 'italic text'}*`;
-    else if (kind === 'heading') replacement = `\n## ${selected || 'Section'}\n`;
-    else if (kind === 'bullet') replacement = `\n- ${selected || 'Note'}`;
-    else if (kind === 'quote') replacement = `\n> ${selected || 'Quote'}`;
-
-    const next = value.slice(0, start) + replacement + value.slice(end);
-    setDraft((prev) => ({ ...prev, [field]: next }));
-    requestAnimationFrame(() => {
-      el.focus();
-      const cursor = start + replacement.length;
-      el.setSelectionRange(cursor, cursor);
-    });
-  };
 
   const handleCoverUpload = async (file: File) => {
     setUploadingCover(true);
@@ -573,92 +541,86 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* Quiet Secondary Action Bar */}
-      <div
-        data-art-exclusion
-        className="mx-auto flex w-full max-w-[840px] flex-wrap items-center justify-between gap-3 px-6 pt-4 pb-2 sm:px-8"
-      >
-        <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Idea formatting and tools">
-          <button
-            type="button"
-            onClick={() => setShowOnboarding((v) => !v)}
-            aria-expanded={showOnboarding}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
-              showOnboarding
-                ? 'bg-white/[0.1] text-text-primary'
-                : 'text-text-muted hover:bg-white/[0.06] hover:text-text-primary'
-            }`}
-          >
-            <SlidersHorizontal className="size-3.5" />
-            <span>Format &amp; Mood</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={uploadingCover}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-          >
-            {uploadingCover ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
-            <span>{coverRelative ? 'Replace cover' : 'Cover'}</span>
-          </button>
-
-          <div className="mx-1 hidden h-4 w-px bg-subtle sm:block" aria-hidden="true" />
-
-          <div className="hidden items-center gap-0.5 sm:flex">
-            {(
-              [
-                { id: 'bold', label: 'Bold', Icon: Bold },
-                { id: 'italic', label: 'Italic', Icon: Italic },
-                { id: 'heading', label: 'Heading', Icon: Heading2 },
-                { id: 'bullet', label: 'Bullet list', Icon: List },
-                { id: 'quote', label: 'Blockquote', Icon: Quote },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                aria-label={label}
-                title={label}
-                onClick={() => applyFormat(id)}
-                className="flex size-7 items-center justify-center rounded-md text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-              >
-                <Icon className="size-3.5" />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={developingStory}
-          onClick={async () => {
-            const ok = await onFlushSave();
-            if (!ok) return;
-            const ensured = ideaNodeRef.current ?? (await onEnsureIdeaNode());
-            if (ensured) await onDevelopStory(ensured.id);
-          }}
-          className="inline-flex h-9 items-center gap-2 rounded-full bg-text-primary px-4 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          {developingStory ? (
-            <>
-              <Loader2 className="size-3.5 animate-spin" />
-              <span>Developing…</span>
-            </>
-          ) : (
-            <>
-              <span>Develop story</span>
-              <ArrowRight className="size-3.5" />
-            </>
-          )}
-        </button>
-      </div>
-
       {/* Document Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-12 sm:px-8">
-        <div data-art-exclusion className="mx-auto w-full max-w-[840px] space-y-10">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+        <div
+          data-art-exclusion
+          data-writing-editor="idea"
+          className="group/doc relative mx-auto w-full max-w-[840px] space-y-10"
+        >
+          <div className="absolute right-0 top-0 z-20">
+            <StageActionsMenu
+              label="Idea actions"
+              open={actionsOpen}
+              onOpenChange={setActionsOpen}
+            >
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOnboarding((v) => !v);
+                    setActionsOpen(false);
+                  }}
+                  aria-expanded={showOnboarding}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-focus ${
+                    showOnboarding
+                      ? 'bg-card text-text-primary'
+                      : 'text-text-muted hover:bg-card hover:text-text-primary'
+                  }`}
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                  <span>Format &amp; Mood</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploadingCover}
+                  onClick={() => {
+                    setActionsOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {uploadingCover ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ImagePlus className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>{coverRelative ? 'Replace cover' : 'Cover'}</span>
+                </button>
+
+                <div className="my-1 h-px bg-subtle" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  disabled={developingStory}
+                  onClick={async () => {
+                    setActionsOpen(false);
+                    const ok = await onFlushSave();
+                    if (!ok) return;
+                    const ensured = ideaNodeRef.current ?? (await onEnsureIdeaNode());
+                    if (ensured) await onDevelopStory(ensured.id);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {developingStory ? (
+                    <>
+                      <span>Developing…</span>
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Develop story</span>
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </StageActionsMenu>
+          </div>
+
           {/* Project Title */}
-          <div ref={titleSectionRef} className="space-y-5">
+          <div ref={titleSectionRef} className="!mt-0 space-y-5 pr-10">
             <label htmlFor="write-idea-title" className="sr-only">
               Project title
             </label>
@@ -711,10 +673,10 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             )}
           </div>
 
-          {/* Premise on Wide Framed Canvas with Contextual Ask Questions */}
+          {/* Open Premise Section with Contextual Ask Questions */}
           <div
             ref={premiseSectionRef}
-            className="rounded-dialog border border-subtle bg-surface p-5 sm:p-7 space-y-4"
+            className="space-y-3"
           >
             <div className="flex items-center justify-between gap-3">
               <label
@@ -738,10 +700,9 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
             <AutoGrowTextarea
               id="write-idea-premise"
-              ref={pitchRef}
+              data-selection-prose="true"
               rows={3}
               value={draft.pitch}
-              onFocus={() => { activeFieldRef.current = 'pitch'; }}
               onChange={(e) => setDraft((prev) => ({ ...prev, pitch: e.target.value }))}
               placeholder="A story, a scene, a character. What do you have in mind?"
               className="w-full bg-transparent text-[20px] leading-[1.6] text-text-primary placeholder:text-text-muted/55 focus:outline-none sm:text-[22px]"
@@ -793,10 +754,9 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               </label>
               <AutoGrowTextarea
                 id="write-idea-notes"
-                ref={notesRef}
+                data-selection-prose="true"
                 rows={3}
                 value={draft.notes}
-                onFocus={() => { activeFieldRef.current = 'notes'; }}
                 onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
                 placeholder="Character fragments, visual motifs, or freeform notes…"
                 className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
@@ -989,6 +949,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           {showOnboarding && (
             <div
               ref={formatSectionRef}
+              data-no-selection-toolbar="true"
               className="rounded-dialog border border-subtle bg-surface p-6 space-y-8"
             >
               <div className="flex items-center justify-between gap-3">

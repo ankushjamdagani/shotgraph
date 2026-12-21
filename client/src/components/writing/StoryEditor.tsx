@@ -27,6 +27,7 @@ import {
   type StoryBeatCard,
 } from './writingUtils';
 import { StoryDirections, type StoryDirectionChoice } from './StoryDirections';
+import { StageActionsMenu } from './StageActionsMenu';
 
 export type StoryViewMode = 'document' | 'beats';
 
@@ -89,6 +90,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [uploadingBeatId, setUploadingBeatId] = useState<string | null>(null);
   const [keepingStale, setKeepingStale] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const beatFileInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetBeatId = useRef<string | null>(null);
   const actRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -265,112 +267,137 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
         }}
       />
 
-      {/* Quiet Story Action Bar */}
-      <div
-        data-art-exclusion
-        className="mx-auto flex w-full max-w-[840px] flex-wrap items-center justify-between gap-3 px-6 pt-4 pb-2 sm:px-8"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Document / Beats Toggle */}
-          <div
-            role="tablist"
-            aria-label="Story view mode"
-            className="inline-flex rounded-full bg-white/[0.06] p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'beats'}
-              onClick={() => onViewModeChange('beats')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
-                viewMode === 'beats'
-                  ? 'bg-white/[0.12] text-text-primary'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              <LayoutGrid className="size-3.5" />
-              <span>Beats</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'document'}
-              onClick={() => onViewModeChange('document')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
-                viewMode === 'document'
-                  ? 'bg-white/[0.12] text-text-primary'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              <BookOpen className="size-3.5" />
-              <span>Document</span>
-            </button>
-          </div>
-
-          <label htmlFor="write-story-structure" className="sr-only">
-            Story structure
-          </label>
-          <select
-            id="write-story-structure"
-            value={draft.structure}
-            onChange={(e) => setDraft((prev) => ({ ...prev, structure: e.target.value as StoryStructure }))}
-            className="h-8 rounded-lg bg-transparent px-2 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus:outline-none"
-          >
-            {Object.entries(STORY_STRUCTURE_LABELS).map(([value, label]) => (
-              <option key={value} value={value} className="bg-surface text-text-primary">{label}</option>
-            ))}
-          </select>
-
-          {storyNode && storyNode.id !== project.activeStoryId && (
-            <button
-              type="button"
-              onClick={() => void handleActivateVariant()}
-              className="h-8 rounded-lg px-2.5 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-            >
-              Set Active
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => addBeat(DEFAULT_STORY_ACTS[0])}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Plus className="size-3.5" />
-            <span>Add beat</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={draftingScript}
-            onClick={async () => {
-              const ok = await onFlushSave();
-              if (!ok) return;
-              const ensured = storyNodeRef.current ?? (await onEnsureStoryNode());
-              if (ensured) await onDraftScript(ensured.id);
-            }}
-            className="inline-flex h-9 items-center gap-2 rounded-full bg-text-primary px-4 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            {draftingScript ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>Drafting…</span>
-              </>
-            ) : (
-              <>
-                <span>Draft script</span>
-                <ArrowRight className="size-3.5" />
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
       {/* Main Content */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-12 sm:px-8">
-        <div data-art-exclusion className="mx-auto w-full max-w-[840px] space-y-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+        <div
+          data-art-exclusion
+          data-writing-editor="story"
+          className="group/doc relative mx-auto w-full max-w-[840px] space-y-8"
+        >
+          <div className="absolute right-0 top-0 z-20">
+            <StageActionsMenu
+              label="Story actions"
+              open={actionsOpen}
+              onOpenChange={setActionsOpen}
+            >
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <span className="block px-1 text-[11px] font-medium text-text-muted">
+                    View mode
+                  </span>
+                  <div
+                    role="tablist"
+                    aria-label="Story view mode"
+                    className="grid grid-cols-2 rounded-xl bg-card p-0.5 border border-subtle"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={viewMode === 'beats'}
+                      onClick={() => onViewModeChange('beats')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-focus ${
+                        viewMode === 'beats'
+                          ? 'bg-surface text-text-primary shadow-sm'
+                          : 'text-text-muted hover:text-text-primary'
+                      }`}
+                    >
+                      <LayoutGrid className="size-3.5" aria-hidden="true" />
+                      <span>Beats</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={viewMode === 'document'}
+                      onClick={() => onViewModeChange('document')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-focus ${
+                        viewMode === 'document'
+                          ? 'bg-surface text-text-primary shadow-sm'
+                          : 'text-text-muted hover:text-text-primary'
+                      }`}
+                    >
+                      <BookOpen className="size-3.5" aria-hidden="true" />
+                      <span>Document</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="write-story-structure"
+                    className="block px-1 text-[11px] font-medium text-text-muted"
+                  >
+                    Structure
+                  </label>
+                  <select
+                    id="write-story-structure"
+                    value={draft.structure}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, structure: e.target.value as StoryStructure }))}
+                    className="h-8 w-full rounded-xl border border-subtle bg-card px-2.5 text-xs text-text-primary transition hover:bg-surface focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    {Object.entries(STORY_STRUCTURE_LABELS).map(([value, label]) => (
+                      <option key={value} value={value} className="bg-surface text-text-primary">
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1 pt-0.5">
+                  {storyNode && storyNode.id !== project.activeStoryId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsOpen(false);
+                        void handleActivateVariant();
+                      }}
+                      className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      Set Active
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addBeat(DEFAULT_STORY_ACTS[0]);
+                      setActionsOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Add beat</span>
+                  </button>
+                </div>
+
+                <div className="h-px bg-subtle" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  disabled={draftingScript}
+                  onClick={async () => {
+                    setActionsOpen(false);
+                    const ok = await onFlushSave();
+                    if (!ok) return;
+                    const ensured = storyNodeRef.current ?? (await onEnsureStoryNode());
+                    if (ensured) await onDraftScript(ensured.id);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {draftingScript ? (
+                    <>
+                      <span>Drafting…</span>
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Draft script</span>
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </StageActionsMenu>
+          </div>
           {/* Upstream Stale Banner (never overwrites automatically) */}
           {storyNode?.isStale && (
             <div
@@ -395,7 +422,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           )}
 
           {/* Story Title */}
-          <div>
+          <div className="!mt-0 pr-10">
             <label htmlFor="write-story-title" className="sr-only">
               Story title
             </label>
@@ -442,6 +469,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
                 </label>
                 <textarea
                   id="write-story-synopsis"
+                  data-selection-prose="true"
                   rows={10}
                   value={draft.synopsis}
                   onChange={(e) => setDraft((prev) => ({ ...prev, synopsis: e.target.value }))}
@@ -595,6 +623,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
                                 />
                                 <textarea
                                   rows={2}
+                                  data-selection-prose="true"
                                   value={beat.summary}
                                   aria-label="Beat summary"
                                   onChange={(e) => updateBeat(beat.id, { summary: e.target.value })}

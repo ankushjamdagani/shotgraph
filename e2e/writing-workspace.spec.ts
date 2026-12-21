@@ -140,3 +140,114 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(scriptNode?.artifacts?.scenes?.[0]?.slugline).toContain('WATCH WORKSHOP');
   expect(scriptNode?.artifacts?.scenes?.[0]?.elements?.[0]?.description).toContain('Brass gears');
 });
+
+test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask AI prefill, and stage action popovers', async ({
+  page,
+  request,
+  ports,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  await page.route('**/api/monitoring', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, services: [] }),
+    });
+  });
+
+  let partnerCalled = false;
+  await page.route('**/api/projects/*/ai/writing-partner', async (route) => {
+    partnerCalled = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, reply: 'Stubbed reply' }),
+    });
+  });
+
+  const uniqueTitle = `Distraction Free ${Date.now()}`;
+  await page.goto('/projects/new');
+  await page.getByLabel('Idea', { exact: true }).fill('A cartographer maps a vanishing island.');
+  await page.getByLabel('Project name', { exact: true }).fill(uniqueTitle);
+
+  const createResponsePromise = page.waitForResponse(
+    (res) => res.url().endsWith('/api/projects/create') && res.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
+  const createResponse = await createResponsePromise;
+  expect(createResponse.ok()).toBeTruthy();
+  const { project } = await createResponse.json();
+  const projectId = project.id as string;
+
+  // 1. Select text via keyboard (Shift+ArrowLeft) in Idea Premise -> toolbar appears, Escape dismisses
+  const premise = page.getByLabel('Premise', { exact: true });
+  await premise.click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 7; i += 1) {
+    await page.keyboard.press('Shift+ArrowLeft');
+  }
+  const toolbar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(toolbar).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toBeHidden();
+
+  // 2. Collapse selection to End, re-select 7 chars via keyboard, apply Bold formatting, and verify autosave persists
+  await page.keyboard.press('End');
+  for (let i = 0; i < 7; i += 1) {
+    await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(premise).toHaveValue(/\*\*island\.\*\*/);
+
+  await page.waitForTimeout(1200);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  const persistedRes = await request.get(`http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`);
+  expect(persistedRes.ok()).toBeTruthy();
+  const persisted = await persistedRes.json();
+  const ideaNode = (Object.values(persisted.nodes) as Array<any>).find((n) => n.stage === 'ideation');
+  expect(ideaNode?.artifacts?.pitch).toContain('**island.**');
+
+  // 3. Ask AI opens Writing Partner composer prefilled with selected passage and focused without sending
+  await premise.click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 11; i += 1) {
+    await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Ask AI', exact: true }).click();
+
+  const composer = page.getByLabel('Ask anything', { exact: true });
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue(/\*\*island\.\*\*/);
+  expect(partnerCalled).toBe(false);
+
+  // Collapse partner before testing stage action popovers
+  await page.getByRole('button', { name: 'Collapse writing partner', exact: true }).click();
+
+  // 4. Stage action popovers work without any text selection
+  await page.getByRole('button', { name: 'Idea actions', exact: true }).click();
+  const ideaDialog = page.getByRole('dialog', { name: 'Idea actions' });
+  await expect(ideaDialog).toBeVisible();
+  await ideaDialog.getByRole('button', { name: 'Format & Mood', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Format & Mood', exact: true })).toBeVisible();
+
+  // Story actions popover
+  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Story', exact: true }).click();
+  await page.getByRole('button', { name: 'Story actions', exact: true }).click();
+  const storyDialog = page.getByRole('dialog', { name: 'Story actions' });
+  await expect(storyDialog).toBeVisible();
+  await storyDialog.getByRole('tab', { name: 'Document', exact: true }).click();
+  await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
+
+  // Script actions popover
+  await page.getByRole('navigation', { name: 'Writing stages' }).getByRole('button', { name: 'Script', exact: true }).click();
+  await page.getByRole('button', { name: 'Script actions', exact: true }).click();
+  const scriptDialog = page.getByRole('dialog', { name: 'Script actions' });
+  await expect(scriptDialog).toBeVisible();
+  await scriptDialog.getByRole('button', { name: 'Scene', exact: true }).click();
+  await expect(page.getByLabel('Scene heading', { exact: true })).toBeVisible();
+});

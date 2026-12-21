@@ -11,6 +11,7 @@ import { getDefaultStartAppearance, getPageBackground } from '../ui/page-backgro
 import { WritingTopBar, type TopWorkspaceTab } from './WritingTopBar';
 import { WritingSidebar, type OutlineItem } from './WritingSidebar';
 import { WritingPartnerPanel } from './WritingPartnerPanel';
+import { WritingSelectionToolbar } from './WritingSelectionToolbar';
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor, type StoryViewMode } from './StoryEditor';
 import { ScriptEditor } from './ScriptEditor';
@@ -22,7 +23,7 @@ import {
   type WritingSection,
 } from './writingUtils';
 import type { WritingPartnerSuggestion } from '../../../../server/src/routes/writingPartnerRoutes';
-import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
+import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { describeTreatment, effectiveTreatment } from '../../../../server/src/domain/treatment';
 import { scriptCharacters } from '../../utils/scriptCharacters';
 import type { StoryDirectionChoice } from './StoryDirections';
@@ -92,6 +93,25 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [partnerExpanded, setPartnerExpanded] = useState(false);
+  const [partnerPrefill, setPartnerPrefill] = useState<{ id: number; text: string } | null>(null);
+  const scriptElementTypeHandlerRef = useRef<((elementId: string, kind: ScriptBeat['kind']) => void) | null>(null);
+
+  const registerScriptElementTypeHandler = useCallback(
+    (handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null) => {
+      scriptElementTypeHandlerRef.current = handler;
+    },
+    [],
+  );
+
+  const handleAskAiSelection = useCallback((selectedText: string) => {
+    const trimmed = selectedText.trim();
+    if (!trimmed) return;
+    setPartnerExpanded(true);
+    setPartnerPrefill({
+      id: Date.now(),
+      text: `> ${trimmed}\n\n`,
+    });
+  }, []);
 
   const [ideaScrollTarget, setIdeaScrollTarget] = useState<string | null>(null);
   const [storyViewMode, setStoryViewMode] = useState<StoryViewMode>('beats');
@@ -970,9 +990,19 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             onFlushSave={flushBeforeSwitch}
             selectedSceneIndex={scriptSceneIdx}
             onSelectSceneIndex={setScriptSceneIdx}
+            onRegisterElementTypeHandler={registerScriptElementTypeHandler}
           />
         )}
       </main>
+
+      <WritingSelectionToolbar
+        activeSection={activeSection}
+        activeNodeId={activeNodeId}
+        onAskAi={handleAskAiSelection}
+        onChangeScriptElementType={(elementId, kind) => {
+          scriptElementTypeHandlerRef.current?.(elementId, kind);
+        }}
+      />
 
       <WritingPartnerPanel
         project={project}
@@ -986,6 +1016,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onUpdateProject={commitProjectUpdate}
         onInsertSuggestion={handleInsertSuggestion}
         onIdeaPortalMount={setIdeaPortalEl}
+        prefillRequest={partnerPrefill}
       />
     </div>
   );

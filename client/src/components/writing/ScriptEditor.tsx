@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,6 +21,7 @@ import {
   createScreenplayElement,
   makeWritingId,
 } from './writingUtils';
+import { StageActionsMenu } from './StageActionsMenu';
 
 interface ScriptEditorProps {
   project: FilmProject;
@@ -30,6 +31,9 @@ interface ScriptEditorProps {
   onFlushSave: () => Promise<boolean>;
   selectedSceneIndex: number;
   onSelectSceneIndex: (index: number) => void;
+  onRegisterElementTypeHandler?: (
+    handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
+  ) => void;
 }
 
 const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
@@ -93,6 +97,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onFlushSave,
   selectedSceneIndex,
   onSelectSceneIndex,
+  onRegisterElementTypeHandler,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
     () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
@@ -107,6 +112,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   scriptNodeRef.current = scriptNode;
 
   const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const elementRefs = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
 
   const safeIdx = Math.min(Math.max(0, selectedSceneIndex), Math.max(0, scenes.length - 1));
@@ -301,6 +307,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     });
   };
 
+  const changeElementTypeRef = useRef<(elementId: string, newKind: ScriptBeat['kind']) => void>(() => {});
+
   const changeElementType = (elementId: string, newKind: ScriptBeat['kind']) => {
     if (!activeScene) return;
     updateActiveScene((sc) => ({
@@ -331,6 +339,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       }),
     }));
   };
+
+  changeElementTypeRef.current = changeElementType;
+
+  useEffect(() => {
+    if (!onRegisterElementTypeHandler) return;
+    onRegisterElementTypeHandler((elementId, kind) => {
+      changeElementTypeRef.current(elementId, kind);
+    });
+    return () => onRegisterElementTypeHandler(null);
+  }, [onRegisterElementTypeHandler]);
 
   const focusedElement = activeScene?.elements.find((e) => e.id === focusedElementId);
   const currentElementKind: ScriptBeat['kind'] = focusedElement?.kind ?? 'action';
@@ -369,124 +387,144 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* Unobtrusive Script Toolbar */}
-      <div
-        data-art-exclusion
-        className="mx-auto flex w-full max-w-[840px] flex-wrap items-center justify-between gap-2 px-6 pt-4 pb-2 sm:px-8"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Scene Navigation */}
-          <div className="flex items-center gap-1 rounded-full bg-white/[0.06] p-0.5">
-            <button
-              type="button"
-              disabled={safeIdx <= 0}
-              onClick={() => onSelectSceneIndex(Math.max(0, safeIdx - 1))}
-              aria-label="Previous scene"
-              className="flex size-7 items-center justify-center rounded-full text-text-muted transition hover:bg-white/[0.08] hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-white"
+      {/* Warm Ivory Screenplay Page */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-8 pb-16 sm:px-8 sm:pt-10">
+        <div
+          data-writing-editor="script"
+          className="group/doc relative mx-auto w-full max-w-[820px]"
+        >
+          <div className="absolute right-3 top-3 z-20">
+            <StageActionsMenu
+              label="Script actions"
+              open={actionsOpen}
+              onOpenChange={setActionsOpen}
             >
-              <ChevronLeft className="size-3.5" />
-            </button>
-            <label htmlFor="write-script-scene-nav" className="sr-only">
-              Select scene
-            </label>
-            <select
-              id="write-script-scene-nav"
-              value={scenes.length > 0 ? String(safeIdx) : ''}
-              onChange={(e) => onSelectSceneIndex(Number(e.target.value))}
-              disabled={scenes.length === 0}
-              className="h-7 max-w-[200px] bg-transparent px-1.5 text-xs text-text-primary focus:outline-none"
-            >
-              {scenes.length === 0 ? (
-                <option value="" className="bg-surface">No scenes</option>
-              ) : (
-                scenes.map((sc, i) => (
-                  <option key={sc.id} value={String(i)} className="bg-surface text-text-primary">
-                    {i + 1}. {sc.slugline || `Scene ${i + 1}`}
-                  </option>
-                ))
-              )}
-            </select>
-            <button
-              type="button"
-              disabled={safeIdx >= scenes.length - 1}
-              onClick={() => onSelectSceneIndex(Math.min(scenes.length - 1, safeIdx + 1))}
-              aria-label="Next scene"
-              className="flex size-7 items-center justify-center rounded-full text-text-muted transition hover:bg-white/[0.08] hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-white"
-            >
-              <ChevronRight className="size-3.5" />
-            </button>
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <span className="block px-1 text-[11px] font-medium text-text-muted">
+                    Scene navigation
+                  </span>
+                  <div className="flex items-center gap-1 rounded-xl border border-subtle bg-card p-1">
+                    <button
+                      type="button"
+                      disabled={safeIdx <= 0}
+                      onClick={() => onSelectSceneIndex(Math.max(0, safeIdx - 1))}
+                      aria-label="Previous scene"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <ChevronLeft className="size-3.5" aria-hidden="true" />
+                    </button>
+                    <label htmlFor="write-script-scene-nav" className="sr-only">
+                      Select scene
+                    </label>
+                    <select
+                      id="write-script-scene-nav"
+                      value={scenes.length > 0 ? String(safeIdx) : ''}
+                      onChange={(e) => onSelectSceneIndex(Number(e.target.value))}
+                      disabled={scenes.length === 0}
+                      className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs text-text-primary focus:outline-none"
+                    >
+                      {scenes.length === 0 ? (
+                        <option value="" className="bg-surface">No scenes</option>
+                      ) : (
+                        scenes.map((sc, i) => (
+                          <option key={sc.id} value={String(i)} className="bg-surface text-text-primary">
+                            {i + 1}. {sc.slugline || `Scene ${i + 1}`}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={safeIdx >= scenes.length - 1}
+                      onClick={() => onSelectSceneIndex(Math.min(scenes.length - 1, safeIdx + 1))}
+                      aria-label="Next scene"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <ChevronRight className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="write-script-element-type"
+                    className="block px-1 text-[11px] font-medium text-text-muted"
+                  >
+                    Element type
+                  </label>
+                  <select
+                    id="write-script-element-type"
+                    aria-label="Screenplay element type"
+                    value={currentElementKind}
+                    disabled={!activeScene}
+                    onChange={(e) => {
+                      const kind = e.target.value as ScriptBeat['kind'];
+                      if (focusedElementId) {
+                        changeElementType(focusedElementId, kind);
+                      } else if (activeScene) {
+                        insertElementAfter(activeScene.elements.length - 1, kind);
+                      }
+                    }}
+                    className="h-8 w-full rounded-xl border border-subtle bg-card px-2.5 text-xs text-text-primary transition hover:bg-surface focus:outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-40"
+                  >
+                    {ELEMENT_TYPES.map((t) => (
+                      <option key={t.value} value={t.value} className="bg-surface text-text-primary">
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addScene();
+                      setActionsOpen(false);
+                    }}
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-subtle bg-card px-2.5 text-xs font-medium text-text-primary transition hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Scene</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeScene}
+                    onClick={() => {
+                      if (!activeScene) return;
+                      insertElementAfter(activeScene.elements.length - 1, currentElementKind);
+                      setActionsOpen(false);
+                    }}
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-subtle bg-card px-2.5 text-xs font-medium text-text-primary transition hover:bg-surface disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Element</span>
+                  </button>
+                </div>
+
+                {scriptNode && scriptNode.id !== project.activeScriptId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void handleActivateVariant();
+                    }}
+                    className="flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    Set Active
+                  </button>
+                )}
+
+                <div className="px-1 text-[11px] text-text-muted/75">
+                  Enter: next element
+                </div>
+              </div>
+            </StageActionsMenu>
           </div>
 
-          <button
-            type="button"
-            onClick={addScene}
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Plus className="size-3.5" />
-            <span>Scene</span>
-          </button>
-
-          <div className="mx-0.5 h-4 w-px bg-subtle" aria-hidden="true" />
-
-          {/* Element Type Dropdown */}
-          <label htmlFor="write-script-element-type" className="sr-only">
-            Element
-          </label>
-          <select
-            id="write-script-element-type"
-            aria-label="Screenplay element type"
-            value={currentElementKind}
-            disabled={!activeScene}
-            onChange={(e) => {
-              const kind = e.target.value as ScriptBeat['kind'];
-              if (focusedElementId) {
-                changeElementType(focusedElementId, kind);
-              } else if (activeScene) {
-                insertElementAfter(activeScene.elements.length - 1, kind);
-              }
-            }}
-            className="h-8 rounded-lg bg-transparent px-2 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus:outline-none disabled:opacity-40"
-          >
-            {ELEMENT_TYPES.map((t) => (
-              <option key={t.value} value={t.value} className="bg-surface text-text-primary">
-                {t.label}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            disabled={!activeScene}
-            onClick={() => {
-              if (!activeScene) return;
-              insertElementAfter(activeScene.elements.length - 1, currentElementKind);
-            }}
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Plus className="size-3.5" />
-            <span>Element</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {scriptNode && scriptNode.id !== project.activeScriptId && (
-            <button
-              type="button"
-              onClick={() => void handleActivateVariant()}
-              className="h-8 rounded-lg px-2.5 text-xs text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-            >
-              Set Active
-            </button>
-          )}
-          <span className="hidden text-xs text-text-muted/70 lg:inline">
-            Enter: next element
-          </span>
-        </div>
-      </div>
-
-      {/* Warm Ivory Screenplay Page */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-12 sm:px-8">
-        {!activeScene ? (
+          {!activeScene ? (
           <div
             data-art-exclusion
             className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-sm bg-[#F7F3E9] px-12 py-24 text-center text-[#111111] shadow-2xl"
@@ -513,7 +551,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             className="mx-auto min-h-[720px] w-full max-w-[820px] rounded-sm bg-[#F7F3E9] px-8 pb-16 pt-10 text-[#111111] shadow-2xl sm:px-14"
           >
             {/* Screenplay Page Number */}
-            <div className="mb-5 flex justify-end">
+            <div className="mb-5 flex justify-end pr-10">
               <span
                 aria-label={`Page ${safeIdx + 1}`}
                 className="text-xs font-medium tabular-nums text-[#525252]"
@@ -580,6 +618,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         rows={Math.max(1, Math.ceil((el.description.length || 1) / 56))}
                         value={el.description}
                         aria-label={`Action line ${idx + 1}`}
+                        data-script-element-id={el.id}
+                        data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
@@ -605,6 +645,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         type="text"
                         value={el.speaker}
                         aria-label={`Character name ${idx + 1}`}
+                        data-script-element-id={el.id}
+                        data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onChange={(e) =>
                           updateActiveScene((sc) => ({
@@ -624,6 +666,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         type="text"
                         value={el.delivery ?? ''}
                         aria-label={`Parenthetical ${idx + 1}`}
+                        data-script-element-id={el.id}
+                        data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onChange={(e) =>
                           updateActiveScene((sc) => ({
@@ -642,6 +686,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         rows={Math.max(1, Math.ceil((el.line.length || 1) / 34))}
                         value={el.line}
                         aria-label={`Dialogue line ${idx + 1}`}
+                        data-script-element-id={el.id}
+                        data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
@@ -667,6 +713,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         type="text"
                         value={el.beatNote}
                         aria-label={`Silence beat ${idx + 1}`}
+                        data-script-element-id={el.id}
+                        data-script-element-kind={el.kind}
                         onFocus={() => setFocusedElementId(el.id)}
                         onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                         onChange={(e) =>
@@ -691,6 +739,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       type="text"
                       value={el.description}
                       aria-label={`Cue ${idx + 1}`}
+                      data-script-element-id={el.id}
+                      data-script-element-kind={el.kind}
                       onFocus={() => setFocusedElementId(el.id)}
                       onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
                       onChange={(e) =>
@@ -710,6 +760,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

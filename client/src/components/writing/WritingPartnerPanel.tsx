@@ -81,6 +81,7 @@ interface WritingPartnerPanelProps {
     options?: { speakerId?: string },
   ) => Promise<boolean>;
   onIdeaPortalMount?: (el: HTMLDivElement | null) => void;
+  prefillRequest?: { id: number; text: string } | null;
 }
 
 const CONTEXTUAL_PROMPTS: Record<WritingSection, Array<{ label: string; prompt: string }>> = {
@@ -140,6 +141,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   onUpdateProject,
   onInsertSuggestion,
   onIdeaPortalMount,
+  prefillRequest,
 }) => {
   const [messagesByScope, setMessagesByScope] = useState<Record<string, PartnerMessage[]>>({});
   const [composer, setComposer] = useState('');
@@ -148,6 +150,19 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   const [selectedSpeakerByMsgId, setSelectedSpeakerByMsgId] = useState<Record<string, string>>({});
   const [errorByScope, setErrorByScope] = useState<Record<string, string>>({});
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!prefillRequest) return;
+    setComposer(prefillRequest.text);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  }, [prefillRequest]);
 
   const availableCharacters = useMemo(() => {
     const byId = new Map<string, { id: string; name: string }>();
@@ -493,6 +508,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
             Ask anything
           </label>
           <textarea
+            ref={composerRef}
             id="writing-partner-composer"
             rows={1}
             value={composer}
