@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, ImagePlus, Loader2, ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, ImagePlus, Loader2, ChevronDown, Sparkles, Trash2 } from 'lucide-react';
 import type { AspectRatio, FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -128,8 +128,38 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const options = [
     { key: 'logLine', id: 'logline', label: 'Logline', hint: 'Who wants what, and what could they lose?' },
     { key: 'dramaticQuestion', id: 'whatif', label: 'What if', hint: 'What question keeps us watching?' },
+    { key: 'payoff', id: 'payoff', label: 'Ending payoff', hint: 'How does it resolve?' },
     { key: 'notes', id: 'notes', label: 'Notes', hint: 'Save a character, image or line of dialogue.' },
   ] as const;
+  type Field = (typeof options)[number]['key'];
+  const [suggestions, setSuggestions] = useState<{
+    field: Field;
+    context: string;
+    values?: string[];
+    error?: string;
+  }>();
+  const pending = useRef<AbortController | null>(null);
+  const context = JSON.stringify({
+    draft: Object.fromEntries(
+      Object.entries(draft).map(([key, value]) => [key, String(value).slice(0, 2600)]),
+    ),
+    genre: project.projectIntent?.genre,
+    tone: project.projectIntent?.tone,
+    mood: treatmentNode?.treatment?.mood,
+    durationSeconds: project.targetDurationSec,
+    aspectRatio: project.aspectRatio,
+  });
+  const canSuggest = !!(
+    draft.pitch.trim() ||
+    draft.logLine.trim() ||
+    draft.notes.trim() ||
+    draft.dramaticQuestion.trim() ||
+    draft.payoff.trim()
+  );
+  useEffect(() => {
+    setSuggestions(undefined);
+    return () => pending.current?.abort();
+  }, [context, privateStoryId, ideaNode?.id]);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
@@ -332,6 +362,52 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove cover');
     }
+  };
+
+  const suggest = async (field: Field) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setSuggestions({ field, context });
+    try {
+      const result = await apiJson<{ options: string[] }>(
+        `/api/projects/${project.id}/writing/idea-options`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            field,
+            context,
+            modelEngine: activeEngine,
+            modelName: sharpenAction.model?.modelName,
+          }),
+        },
+      );
+      if (controller.signal.aborted) return;
+      const values = result.options.filter((value) => value.trim() !== draft[field].trim());
+      if (!values.length) throw new Error('No new suggestions. Try again.');
+      setSuggestions({ field, context, values });
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setSuggestions({
+          field,
+          context,
+          error: error instanceof Error ? error.message : 'Could not load suggestions.',
+        });
+    }
+  };
+
+  const writeField = (field: Field, id: string, value?: string) => {
+    pending.current?.abort();
+    setSuggestions(undefined);
+    setPrompts((prev) => (prev.includes(field) ? prev : [...prev, field]));
+    if (value)
+      setDraft((prev) => ({
+        ...prev,
+        [field]: field === 'notes' && prev.notes.trim() ? prev.notes + '\n' + value : value,
+      }));
+    requestAnimationFrame(() => document.getElementById('write-idea-' + id)?.focus());
   };
 
   const startSharpen = async () => {
@@ -695,13 +771,51 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               <h2 className="text-lg font-medium tracking-tight">Shape the idea</h2>
               <span className="text-xs text-text-muted">Optional</span>
             </div>
-            {options.map(
-              ({ key, id, label, hint }) =>
-                (draft[key] || prompts.includes(key)) && (
-                  <div key={key} className="space-y-1">
-                    <label htmlFor={'write-idea-' + id} className="block text-sm font-medium text-text-muted">
-                      {label}
-                    </label>
+            {options.map(({ key, id, label, hint }) => {
+              const open =
+                suggestions?.field === key && suggestions.context === context ? suggestions : undefined;
+              const loading = open && !open.values && !open.error;
+              const editing = key === 'payoff' || draft[key] || prompts.includes(key);
+              return (
+                <div key={key} className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {editing ? (
+                      <label htmlFor={'write-idea-' + id} className="text-sm font-medium text-text-muted">
+                        {label}
+                      </label>
+                    ) : (
+                      <span className="text-sm font-medium">{label}</span>
+                    )}
+                    <div className="flex items-center gap-3 text-xs">
+                      {canSuggest && (
+                        <button
+                          aria-label={'Suggest ' + label}
+                          disabled={!!loading}
+                          onClick={() => void suggest(key)}
+                          className="flex items-center gap-1.5 rounded-lg border border-subtle px-3 py-2 hover:bg-card disabled:opacity-60"
+                        >
+                          {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                          {loading
+                            ? 'Thinking…'
+                            : open?.error
+                              ? 'Try again'
+                              : open
+                                ? 'More ideas'
+                                : 'Suggest'}
+                        </button>
+                      )}
+                      {(!editing || open) && (
+                        <button
+                          aria-label={'Add ' + label}
+                          onClick={() => writeField(key, id)}
+                          className="py-2 text-text-muted hover:text-text-primary"
+                        >
+                          {open && draft[key] ? 'Keep mine' : 'Write my own'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {editing && (
                     <AutoGrowTextarea
                       id={'write-idea-' + id}
                       data-selection-prose="true"
@@ -712,59 +826,51 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                       placeholder={hint}
                       className="w-full bg-transparent text-[19px] leading-relaxed placeholder:text-text-muted/60 focus:outline-none"
                     />
-                  </div>
-                ),
-            )}
-            {options.some(({ key }) => !draft[key] && !prompts.includes(key)) && (
-              <div className="grid gap-3 sm:grid-cols-3">
-                {options
-                  .filter(({ key }) => !draft[key] && !prompts.includes(key))
-                  .map(({ key, id, label, hint }) => (
-                    <button
-                      key={key}
-                      aria-label={'Add ' + label}
-                      className="group rounded-xl border border-subtle bg-card/50 p-4 text-left transition hover:border-control hover:bg-card focus-visible:outline-focus"
-                      onClick={() => {
-                        setPrompts((prev) => [...prev, key]);
-                        requestAnimationFrame(() => document.getElementById('write-idea-' + id)?.focus());
-                      }}
-                    >
-                      <span className="flex items-center justify-between text-sm font-medium">
-                        {label}
-                        <Plus size={15} />
-                      </span>
-                      <span className="mt-2 block text-xs leading-relaxed text-text-muted">{hint}</span>
-                    </button>
-                  ))}
-              </div>
-            )}
-            <div className="grid gap-6 border-t border-subtle pt-5 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label htmlFor="write-idea-payoff" className="block text-sm font-medium text-text-muted">
-                  Ending payoff
-                </label>
-                <AutoGrowTextarea
-                  id="write-idea-payoff"
-                  rows={1}
-                  value={draft.payoff}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, payoff: e.target.value }))}
-                  placeholder="How does it resolve?"
-                  className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
-                />
-              </div>
+                  )}
+                  {open?.error && (
+                    <p role="alert" className="text-sm text-text-muted">
+                      {open.error}
+                    </p>
+                  )}
+                  {open?.values && (
+                    <div role="group" aria-label={label + ' suggestions'} className="space-y-2">
+                      <p className="text-xs text-text-muted">
+                        {key === 'notes'
+                          ? 'Choose a detail to add to your notes.'
+                          : draft[key]
+                            ? 'Choose a replacement or keep your version.'
+                            : 'Choose a starting point. You can edit it afterwards.'}
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {open.values.map((value) => (
+                          <button
+                            key={value}
+                            onClick={() => writeField(key, id, value)}
+                            className="flex items-start rounded-xl border border-subtle bg-card p-4 text-left text-sm leading-relaxed transition hover:border-control hover:bg-hover focus-visible:outline-focus"
+                          >
+                            {value}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <div className="border-t border-subtle pt-5">
               <div className="space-y-2">
                 <label
                   htmlFor="write-idea-format-notes"
                   className="block text-sm font-medium text-text-muted"
                 >
-                  Format notes
+                  Creative constraints
                 </label>
                 <AutoGrowTextarea
                   id="write-idea-format-notes"
                   rows={1}
                   value={draft.formatNotes}
                   onChange={(e) => setDraft((prev) => ({ ...prev, formatNotes: e.target.value }))}
-                  placeholder="e.g. Single-location chamber piece, 60s"
+                  placeholder="One location, no dialogue, a single continuous shot…"
                   className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
                 />
               </div>

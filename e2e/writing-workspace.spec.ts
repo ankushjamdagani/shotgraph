@@ -72,6 +72,24 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     'page',
   );
 
+  // Suggestions use the latest draft and only change a field after explicit selection.
+  const choices = ['The watch stops at midnight.', 'The watch runs backwards.', 'Time stands still.'];
+  const contexts: Array<{field:string; context:string}> = [];
+  await page.route('**/writing/idea-options', route => {
+    contexts.push(route.request().postDataJSON());
+    return route.fulfill({json:{options:choices}});
+  });
+  await page.getByRole('button', {name:'Suggest What if'}).click();
+  await page.getByRole('button', {name:choices[1]}).click();
+  await expect(page.getByLabel('What if',{exact:true})).toHaveValue(choices[1]);
+  await page.getByRole('button', {name:'Suggest Ending payoff'}).click();
+  await expect(page.getByRole('button',{name:choices[0]})).toBeVisible();
+  expect(contexts[1].field).toBe('payoff');
+  expect(JSON.parse(contexts[1].context).draft.dramaticQuestion).toBe(choices[1]);
+  await expect(page.locator('#write-idea-payoff')).toHaveValue('');
+  await page.locator('#write-idea-payoff').fill('The watch finally breaks.');
+  await expect(page.getByRole('button',{name:choices[0]})).toHaveCount(0);
+
   // 2. Manual editing in Idea + autosave
   const loglinePrompt = page.getByRole('button', { name: 'Add Logline' });
   if (await loglinePrompt.isVisible()) await loglinePrompt.click();
