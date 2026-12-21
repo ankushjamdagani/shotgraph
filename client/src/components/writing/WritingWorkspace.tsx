@@ -125,7 +125,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const [developingStory, setDevelopingStory] = useState(false);
   const [draftingScript, setDraftingScript] = useState(false);
-  const [ideaPortalEl, setIdeaPortalEl] = useState<HTMLDivElement | null>(null);
 
   const storyAction = useAiAction(project, 'story.refine', commitProjectUpdate);
   const scriptAction = useAiAction(project, 'script.write', commitProjectUpdate);
@@ -990,8 +989,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             onDevelopStory={handleDevelopStory}
             developingStory={developingStory}
             scrollTarget={ideaScrollTarget}
-            partnerPortalEl={ideaPortalEl}
-            onOpenPartnerPanel={() => setPartnerExpanded(true)}
           />
         </section>
         <section
@@ -1141,7 +1138,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         sceneSpeakers={activeSceneSpeakers}
         onUpdateProject={commitProjectUpdate}
         onInsertSuggestion={handleInsertSuggestion}
-        onIdeaPortalMount={setIdeaPortalEl}
         prefillRequest={partnerPrefill}
       />
     </div>

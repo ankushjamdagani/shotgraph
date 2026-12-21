@@ -13,11 +13,11 @@ export function WritingChoices({
 }: {
   project: FilmProject;
   context: string;
-  field: 'dramaticQuestion' | 'payoff';
+  field: 'payoff';
   label: string;
   onChoose: (text: string) => void;
 }) {
-  const action = useAiAction(project, field === 'payoff' ? 'story.refine' : 'idea.sharpen');
+  const action = useAiAction(project, 'story.refine');
   const [result, setResult] = useState<{ context: string; values?: string[]; error?: string }>();
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -61,13 +61,7 @@ export function WritingChoices({
           disabled={loading}
         >
           {loading ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
-          {loading
-            ? 'Thinking…'
-            : current?.values
-              ? field === 'dramaticQuestion'
-                ? 'More possibilities'
-                : 'More options'
-              : label}
+          {loading ? 'Thinking…' : current?.values ? 'More options' : label}
         </button>
         {current && (
           <button
@@ -98,9 +92,7 @@ export function WritingChoices({
               className="flex flex-col justify-between gap-5 rounded-xl border border-subtle bg-card p-4 text-left text-sm leading-relaxed transition hover:border-control hover:bg-hover"
             >
               {value}
-              <span className="text-xs text-text-muted">
-                {field === 'dramaticQuestion' ? 'Add to premise' : 'Use ending'}
-              </span>
+              <span className="text-xs text-text-muted">Use ending</span>
             </button>
           ))}
         </div>

@@ -18,6 +18,14 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     });
   });
 
+  await page.route('**/ai/models?output=*', (route) =>
+    route.fulfill({
+      json: {
+        defaultId: 'codex-cli',
+        models: [{ id: 'codex-cli', available: true, label: 'Test', location: 'local' }],
+      },
+    }),
+  );
   const captureDir = process.env.WRITE_CAPTURE;
   const captureStage = async (name: string) => {
     if (!captureDir) return;
@@ -74,27 +82,55 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   // Suggestions use the latest draft and only change a field after explicit selection.
   const choices = ['The watch stops at midnight.', 'The watch runs backwards.', 'Time stands still.'];
-  const contexts: Array<{ field: string; context: string }> = [];
-  await page.route('**/writing/idea-options', (route) => {
-    contexts.push(route.request().postDataJSON());
-    return route.fulfill({ json: { options: choices } });
+  await page.route('**/writing/idea-options', (route) => route.fulfill({ json: { options: choices } }));
+  const questions = [
+    'What changes first?',
+    'What does the watchmaker see?',
+    'Who notices?',
+    'What is at stake?',
+  ];
+  const requests: Array<{
+    premise: string;
+    history: Array<{ answer?: string; skipped?: boolean }>;
+    more: boolean;
+  }> = [];
+  await page.route('**/writing/next-question', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const index = body.history.length - (body.more ? 1 : 0);
+    return route.fulfill({
+      json: {
+        question: questions[index],
+        options: body.more
+          ? ['The gears melt.', 'The glass cracks.', 'The case opens.']
+          : index === 0
+            ? choices
+            : ['Option A ' + index, 'Option B ' + index, 'Option C ' + index],
+      },
+    });
   });
   const premise = page.getByLabel('Premise', { exact: true });
   const original = await premise.inputValue();
-  await expect(page.getByLabel('Logline', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Explore possibilities' }).click();
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: /Ask questions|Explore possibilities|logline/i }),
+  ).toHaveCount(0);
+  await click('Explore idea');
+  await expect(page.getByText(questions[0])).toBeVisible();
+  await click('More options');
+  await expect(page.getByText('The gears melt.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: choices[1] }).click();
   await expect(premise).toHaveValue(original + '\n\n' + choices[1]);
-  await page.getByRole('button', { name: 'Write my own' }).click();
-  await page.getByLabel('Your possibility').fill('The hands disappear.');
-  await page.getByRole('button', { name: 'Add to premise', exact: true }).click();
-  await expect(page.getByRole('button', { name: /logline/i })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Explore possibilities' }).click();
-  await expect(page.getByRole('button', { name: choices[0] })).toBeVisible();
-  expect(contexts[1].field).toBe('dramaticQuestion');
-  const ideaContext = JSON.parse(contexts[1].context).draft;
-  expect(ideaContext.pitch).toContain('The hands disappear.');
-  expect(ideaContext).not.toHaveProperty('logLine');
+  await expect(page.getByText(questions[1])).toBeVisible();
+  await click('Write my own');
+  await page.getByLabel('Your answer').fill('The hands disappear.');
+  await click('Add to premise');
+  await expect(page.getByText(questions[2])).toBeVisible();
+  await click('Skip question');
+  await expect(page.getByText(questions[3])).toBeVisible();
+  expect(requests.at(-1)?.premise).toContain('The hands disappear.');
+  expect(requests.at(-1)?.history[2].skipped).toBe(true);
+  await expect(page.getByText(choices[0], { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add context' }).click();
   await page.getByLabel('Additional context', { exact: true }).fill('Ticking motif; warm tungsten workshop.');
 
@@ -154,6 +190,9 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     'page',
   );
 
+  await expect(page.getByText(questions[0])).toBeVisible();
+  await expect(page.getByText('The gears melt.', { exact: true })).toBeVisible();
+  await expect(page.getByText(questions[3])).toBeVisible();
   // 6. Assert persistence via server API after delay (catches late autosave overwrites)
   await page.waitForTimeout(1200);
   const persistedRes = await request.get(
@@ -168,6 +207,10 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   const storyNode = nodes.find((n) => n.stage === 'story');
   const scriptNode = nodes.find((n) => n.stage === 'script');
 
+  expect(ideaNode?.artifacts?.ideaTurns).toHaveLength(4);
+  expect(ideaNode?.artifacts?.ideaTurns[0].options).toHaveLength(6);
+  expect(ideaNode?.artifacts?.ideaTurns[1].answer).toBe('The hands disappear.');
+  expect(ideaNode?.artifacts?.ideaTurns[2].skipped).toBe(true);
   expect(ideaNode?.artifacts?.pitch).toContain('The hands disappear.');
   expect(ideaNode?.artifacts).not.toHaveProperty('logLine');
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
@@ -313,6 +356,23 @@ test('one document branches a passage, compares, previews and activates without 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
+  await page.route('**/ai/models?output=*', (route) =>
+    route.fulfill({
+      json: {
+        defaultId: 'codex-cli',
+        models: [{ id: 'codex-cli', available: true, label: 'Test', location: 'local' }],
+      },
+    }),
+  );
+  const branchQuestion = 'What is Arthur leaving behind?';
+  await page.route('**/writing/next-question', (r) =>
+    r.fulfill({
+      json: {
+        question: branchQuestion,
+        options: ['A letter.', 'A coat.', 'A photograph.'],
+      },
+    }),
+  );
   await page.route('**/writing/alternatives', (r) =>
     r.fulfill({ json: { alternatives: ['At midnight', 'Before sunrise', 'After dark'] } }),
   );
@@ -351,12 +411,22 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(premise).toHaveValue('Before sunrise');
   await expect(page.getByRole('button', { name: 'Switch draft' })).toContainText('Preview');
   expect((await snapshot()).activeScriptId).toBe(before.activeScriptId);
+  await click('Explore idea');
+  await expect(page.getByText(branchQuestion)).toBeVisible();
+  await expect
+    .poll(async () =>
+      Object.values((await snapshot()).nodes).some(
+        (node: any) => node.artifacts.writingIdea?.ideaTurns?.[0]?.question === branchQuestion,
+      ),
+    )
+    .toBe(true);
   await page.getByLabel('Action line 1').fill('He runs.');
   await click('Switch draft');
   await click('Compare drafts');
   await expect(page.getByRole('dialog')).toContainText('He runs.');
   await expect(page.getByRole('dialog')).toContainText('He waits.');
   await click('Open Main draft');
+  await expect(page.getByText(branchQuestion)).toHaveCount(0);
   await expect(premise).toHaveValue('Arthur boards.');
   await expect(page.getByLabel('Action line 1')).toHaveValue('He waits.');
   await click('Switch draft');
@@ -370,6 +440,8 @@ test('one document branches a passage, compares, previews and activates without 
   await page.reload();
   await click('Write');
   await expect(premise).toHaveValue('Before sunrise');
+  await expect(page.getByText(branchQuestion)).toBeVisible();
+  await expect(page.getByRole('button', { name: /A photograph/ })).toBeVisible();
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   await click('Switch draft');
   await click('Explore another direction');

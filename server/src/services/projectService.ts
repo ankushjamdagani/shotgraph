@@ -176,6 +176,7 @@ export interface VersionNode {
   soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
     textContent?: string;
+    ideaTurns?: import('../domain/writing.js').IdeaTurn[];
     writingIdea?: import('../domain/writing.js').WritingIdea;
     pitch?: string;
     logLine?: string;

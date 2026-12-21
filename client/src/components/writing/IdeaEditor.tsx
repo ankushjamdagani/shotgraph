@@ -1,5 +1,4 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ArrowRight, ImagePlus, Loader2, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import type { AspectRatio, FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
@@ -7,18 +6,11 @@ import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { useSyncedDraft } from './useSyncedDraft';
 import { mediaUrl } from '../timeline/productionAssembly';
-import {
-  collectIdeaAnswers,
-  IdeaQuestionsCard,
-  type IdeaAnswer,
-  type IdeaQuestion,
-} from '../idea/IdeaSharpenFlow';
 import { GENRE_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from '../canvas/hud/directionSuggestions';
 import { MoodPicker, presetMoods } from '../ui/mood-picker';
 import { visualLooks } from '../ui/look-picker';
-import { textModelEngine, useAiAction } from '../ai/useAiAction';
-import { AiActionButton } from '../ai/AiActionButton';
-import { WritingChoices } from './WritingChoices';
+import { IdeaConversation } from './IdeaConversation';
+import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { StageActionsMenu } from './StageActionsMenu';
 
 interface IdeaEditorProps {
@@ -32,13 +24,12 @@ interface IdeaEditorProps {
   onDevelopStory: (ideaNodeId: string) => Promise<void>;
   developingStory?: boolean;
   scrollTarget?: string | null;
-  partnerPortalEl?: HTMLDivElement | null;
-  onOpenPartnerPanel?: () => void;
 }
 
 interface IdeaDraftState {
   title: string;
   pitch: string;
+  ideaTurns: IdeaTurn[];
   dramaticQuestion: string;
   notes: string;
   payoff: string;
@@ -49,6 +40,7 @@ function readIdeaDraft(project: FilmProject, node?: VersionNode): IdeaDraftState
   const a = node?.artifacts ?? {};
   return {
     title: project.name || node?.title || '',
+    ideaTurns: a.ideaTurns ?? [],
     pitch: a.pitch ?? node?.prompt ?? '',
     dramaticQuestion: a.dramaticQuestion ?? '',
     notes: a.notes ?? '',
@@ -108,8 +100,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   onDevelopStory,
   developingStory = false,
   scrollTarget,
-  partnerPortalEl,
-  onOpenPartnerPanel,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     ideaNode?.id,
@@ -121,39 +111,12 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const ideaNodeRef = useRef(ideaNode);
   ideaNodeRef.current = ideaNode;
 
-  const [showSharpen, setShowSharpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(true);
   const [showContext, setShowContext] = useState(false);
-  const [custom, setCustom] = useState<string | null>(null);
 
   useEffect(() => {
-    setCustom(null);
     setShowContext(false);
   }, [privateStoryId, ideaNode?.id]);
-  const context = JSON.stringify({
-    draft: Object.fromEntries(
-      Object.entries(draft).map(([key, value]) => [key, String(value).slice(0, 2600)]),
-    ),
-    genre: project.projectIntent?.genre,
-    tone: project.projectIntent?.tone,
-    mood: treatmentNode?.treatment?.mood,
-    durationSeconds: project.targetDurationSec,
-    aspectRatio: project.aspectRatio,
-  });
-  const addPossibility = (value: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      pitch: [prev.pitch.trimEnd(), value.trim()].filter(Boolean).join('\n\n'),
-      dramaticQuestion: prev.dramaticQuestion === value ? '' : prev.dramaticQuestion,
-    }));
-    setCustom(null);
-
-    requestAnimationFrame(() => {
-      const editor = document.getElementById('write-idea-premise') as HTMLTextAreaElement | null;
-      editor?.focus();
-      editor?.setSelectionRange(editor.value.length, editor.value.length);
-    });
-  };
   const [actionsOpen, setActionsOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
@@ -171,39 +134,17 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     }
   }, [storedMood]);
 
-  // Progressive Sharpen Q&A state
-  const sharpenAction = useAiAction(project, 'idea.sharpen', onUpdateProject);
-  const activeEngine = textModelEngine(sharpenAction.model?.id);
-  const [questions, setQuestions] = useState<IdeaQuestion[]>([]);
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [loadingQuestions, setLoadingQuestions] = useState(false);
-  const [loadingNextQuestion, setLoadingNextQuestion] = useState(false);
-  const [synthesizing, setSynthesizing] = useState(false);
-  const [sharpenError, setSharpenError] = useState('');
-  const [sharpenPreview, setSharpenPreview] = useState<{
-    pitch?: string;
-    dramaticQuestion?: string;
-    payoff?: string;
-  } | null>(null);
-
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const sharpenSelectedRef = useRef<Record<number, string>>({});
-  const sharpenCustomRef = useRef<Record<number, string>>({});
-  const portalFocusRef = useRef<HTMLDivElement>(null);
-
   const titleSectionRef = useRef<HTMLDivElement>(null);
   const premiseSectionRef = useRef<HTMLDivElement>(null);
-  const sharpenSectionRef = useRef<HTMLDivElement>(null);
   const formatSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!scrollTarget) return;
-    if (scrollTarget === 'sharpen') setShowSharpen(true);
     if (scrollTarget === 'format') setFormatOpen(true);
     const map: Record<string, React.RefObject<HTMLDivElement | null>> = {
       title: titleSectionRef,
       premise: premiseSectionRef,
-      sharpen: sharpenSectionRef,
       format: formatSectionRef,
     };
     const target = map[scrollTarget]?.current;
@@ -263,6 +204,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             artifacts: {
               ...(targetNode.artifacts ?? {}),
               pitch: snapshot.pitch,
+              ideaTurns: snapshot.ideaTurns,
               dramaticQuestion: snapshot.dramaticQuestion,
               notes: snapshot.notes,
               payoff: snapshot.payoff,
@@ -353,147 +295,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
       if (res.project) onUpdateProject(res.project);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove cover');
-    }
-  };
-
-  const startSharpen = async () => {
-    if (!sharpenAction.ready || !activeEngine) {
-      toast.error(sharpenAction.unavailableReason || 'Choose a text model first.');
-      return;
-    }
-    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
-    if (!rawIdea) {
-      toast.error('Write a brief premise first.');
-      return;
-    }
-    setShowSharpen(true);
-    onOpenPartnerPanel?.();
-    setSharpenError('');
-    setSharpenPreview(null);
-    sharpenSelectedRef.current = {};
-    sharpenCustomRef.current = {};
-    setLoadingQuestions(true);
-    try {
-      const res = await apiJson<{
-        success: boolean;
-        result?: { question?: IdeaQuestion; done?: boolean };
-        error?: string;
-      }>('/api/skills/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          skillId: 'skill-idea-sharpen',
-          projectId: project.id,
-          modelEngine: activeEngine,
-          modelName: sharpenAction.model?.modelName,
-          input: {
-            mode: 'next_question',
-            rawIdea,
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
-            answers: [],
-            maxQuestions: 4,
-          },
-        }),
-      });
-      if (res.result?.question) {
-        setQuestions([res.result.question]);
-        setQuestionIndex(0);
-        requestAnimationFrame(() => portalFocusRef.current?.focus());
-      } else {
-        setSharpenError(res.error || 'No questions returned.');
-      }
-    } catch (err) {
-      setSharpenError(err instanceof Error ? err.message : 'Failed to start sharpen flow');
-    } finally {
-      setLoadingQuestions(false);
-    }
-  };
-
-  const requestNextQuestion = async (
-    answersSoFar: IdeaAnswer[],
-    fromIndex: number,
-  ): Promise<'next' | 'done' | 'error'> => {
-    if (!activeEngine) return 'error';
-    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
-    setLoadingNextQuestion(true);
-    setSharpenError('');
-    try {
-      const res = await apiJson<{ success: boolean; result?: { question?: IdeaQuestion; done?: boolean } }>(
-        '/api/skills/execute',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            skillId: 'skill-idea-sharpen',
-            projectId: project.id,
-            modelEngine: activeEngine,
-            modelName: sharpenAction.model?.modelName,
-            input: {
-              mode: 'next_question',
-              rawIdea,
-              genre: project.projectIntent?.genre,
-              targetDurationSec: project.targetDurationSec,
-              answers: answersSoFar,
-              maxQuestions: 4,
-            },
-          }),
-        },
-      );
-      if (res.result?.done || !res.result?.question) return 'done';
-      setQuestions((prev) => [...prev.slice(0, fromIndex + 1), res.result!.question!]);
-      return 'next';
-    } catch (err) {
-      setSharpenError(err instanceof Error ? err.message : 'Failed to load next question');
-      return 'error';
-    } finally {
-      setLoadingNextQuestion(false);
-    }
-  };
-
-  const synthesizeSharpen = async (answers: IdeaAnswer[]) => {
-    if (!activeEngine) return;
-    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
-    setSynthesizing(true);
-    setSharpenError('');
-    try {
-      const res = await apiJson<{
-        success: boolean;
-        result?: {
-          idea?: {
-            pitch?: string;
-            dramaticQuestion?: string;
-            payoff?: string;
-          };
-        };
-        error?: string;
-      }>('/api/skills/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          skillId: 'skill-idea-sharpen',
-          projectId: project.id,
-          modelEngine: activeEngine,
-          modelName: sharpenAction.model?.modelName,
-          input: {
-            mode: 'synthesize',
-            premiseOnly: true,
-            rawIdea,
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
-            answers,
-          },
-        }),
-      });
-      if (res.result?.idea) {
-        setSharpenPreview(res.result.idea);
-      } else {
-        setSharpenError(res.error || 'Could not synthesize sharpened idea.');
-      }
-    } catch (err) {
-      setSharpenError(err instanceof Error ? err.message : 'Failed to synthesize sharpened idea');
-    } finally {
-      setSynthesizing(false);
     }
   };
 
@@ -682,23 +483,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             )}
           </div>
 
-          {/* Open Premise Section with Contextual Ask Questions */}
           <div ref={premiseSectionRef} className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="write-idea-premise" className="text-sm font-medium text-text-muted">
                 Premise
               </label>
-              <AiActionButton
-                action={sharpenAction}
-                label={questions.length > 0 ? 'Restart Q&A' : 'Ask questions'}
-                busyLabel="Thinking…"
-                busy={loadingQuestions}
-                size="sm"
-                onClick={() => {
-                  setShowSharpen(true);
-                  void startSharpen();
-                }}
-              />
             </div>
 
             <AutoGrowTextarea
@@ -713,56 +502,23 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           </div>
 
           <div className="space-y-5 border-t border-subtle pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-medium tracking-tight">Where could this go?</h2>
-              <button
-                className="text-sm text-text-muted hover:text-text-primary"
-                onClick={() => setCustom((prev) => prev ?? '')}
-              >
-                Write my own
-              </button>
-            </div>
-            {draft.dramaticQuestion && (
-              <button
-                className="block w-full rounded-xl border border-subtle bg-card p-4 text-left"
-                onClick={() => addPossibility(draft.dramaticQuestion)}
-              >
-                <span className="block text-xs text-text-muted">Add saved possibility to premise</span>
-                {draft.dramaticQuestion}
-              </button>
-            )}
-            {custom !== null && (
-              <div className="space-y-2">
-                <AutoGrowTextarea
-                  autoFocus
-                  aria-label="Your possibility"
-                  rows={2}
-                  className="w-full rounded-xl border border-control bg-card p-3"
-                  placeholder="What if…"
-                  value={custom}
-                  onChange={(e) => setCustom(e.target.value)}
-                />
-                <div className="flex justify-end gap-4 text-sm">
-                  <button onClick={() => setCustom(null)}>Cancel</button>
-                  <button
-                    disabled={!custom.trim()}
-                    className="disabled:opacity-40"
-                    onClick={() => addPossibility(custom)}
-                  >
-                    Add to premise
-                  </button>
-                </div>
-              </div>
-            )}
-            {draft.pitch.trim() && (
-              <WritingChoices
-                project={project}
-                field="dramaticQuestion"
-                context={context}
-                label="Explore possibilities"
-                onChoose={addPossibility}
-              />
-            )}
+            <IdeaConversation
+              key={privateStoryId ?? 'active'}
+              project={project}
+              onUpdateProject={onUpdateProject}
+              premise={draft.pitch}
+              turns={draft.ideaTurns}
+              context={JSON.stringify({
+                notes: draft.notes,
+                constraints: draft.formatNotes,
+                possibility: draft.dramaticQuestion,
+                mood: treatmentNode?.treatment?.mood,
+                genre: project.projectIntent?.genre,
+                tone: project.projectIntent?.tone,
+                durationSeconds: project.targetDurationSec,
+              })}
+              onChange={(pitch, ideaTurns) => setDraft((prev) => ({ ...prev, pitch, ideaTurns }))}
+            />
             <div className="space-y-4 border-t border-subtle pt-4">
               {showContext || draft.notes || draft.formatNotes ? (
                 <div>
@@ -796,134 +552,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               )}
             </div>
           </div>
-
-          {showSharpen && !partnerPortalEl && (questions.length > 0 || sharpenError || sharpenPreview) && (
-            <div ref={sharpenSectionRef} className="text-xs text-text-muted">
-              Guided questions are shown below while the Writing Partner is collapsed.
-            </div>
-          )}
-
-          {/* Guided Questions & Synthesis Preview (portaled into Writing Partner when expanded) */}
-          {(questions.length > 0 || loadingQuestions || synthesizing || sharpenError || sharpenPreview) &&
-            (() => {
-              const guidedContent = (
-                <div
-                  ref={portalFocusRef}
-                  tabIndex={-1}
-                  aria-label="Idea guided questions"
-                  className="space-y-3 rounded-xl border border-subtle bg-card p-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-text-muted">Guided questions</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuestions([]);
-                        setSharpenPreview(null);
-                        setSharpenError('');
-                        sharpenSelectedRef.current = {};
-                        sharpenCustomRef.current = {};
-                      }}
-                      className="rounded px-1.5 py-0.5 text-xs text-text-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  {loadingQuestions && questions.length === 0 && (
-                    <div className="flex items-center gap-2 text-xs text-text-muted">
-                      <Loader2 className="size-3.5 animate-spin" />
-                      <span>Preparing first question…</span>
-                    </div>
-                  )}
-
-                  {questions.length > 0 && (
-                    <IdeaQuestionsCard
-                      compact
-                      rawIdea={draft.pitch}
-                      questions={questions}
-                      currentIndex={questionIndex}
-                      onIndexChange={setQuestionIndex}
-                      isLoadingNext={loadingNextQuestion}
-                      isSynthesizing={synthesizing}
-                      error={sharpenError}
-                      onAnswersStateChange={(sel, cust) => {
-                        sharpenSelectedRef.current = sel;
-                        sharpenCustomRef.current = cust;
-                      }}
-                      onRequestNextQuestion={requestNextQuestion}
-                      onTruncateAfter={(idx) => setQuestions((prev) => prev.slice(0, idx + 1))}
-                      onComplete={(answers) => void synthesizeSharpen(answers)}
-                      onSkipRemaining={() => {
-                        const partial = collectIdeaAnswers(
-                          questions,
-                          sharpenSelectedRef.current,
-                          sharpenCustomRef.current,
-                          true,
-                        );
-                        void synthesizeSharpen(partial);
-                      }}
-                      onCancel={() => {
-                        setQuestions([]);
-                        setSharpenPreview(null);
-                        sharpenSelectedRef.current = {};
-                        sharpenCustomRef.current = {};
-                      }}
-                    />
-                  )}
-
-                  {sharpenError && !questions.length && (
-                    <p role="alert" className="text-xs text-red-400">
-                      {sharpenError}
-                    </p>
-                  )}
-
-                  {sharpenPreview && (
-                    <div className="space-y-3 rounded-xl border border-subtle bg-surface p-3.5">
-                      <div className="text-xs font-semibold text-text-primary">Suggested refinement</div>
-                      {sharpenPreview.pitch && (
-                        <p className="text-xs text-text-muted">
-                          <span className="font-medium text-text-primary">Premise: </span>
-                          {sharpenPreview.pitch}
-                        </p>
-                      )}
-                      {sharpenPreview.dramaticQuestion && (
-                        <p className="text-xs text-text-muted">
-                          <span className="font-medium text-text-primary">What if: </span>
-                          {sharpenPreview.dramaticQuestion}
-                        </p>
-                      )}
-                      <div className="flex justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setSharpenPreview(null)}
-                          className="rounded-lg px-2.5 py-1 text-xs text-text-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-                        >
-                          Dismiss
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraft((prev) => ({
-                              ...prev,
-                              ...(sharpenPreview.pitch ? { pitch: sharpenPreview.pitch } : {}),
-                              ...(sharpenPreview.dramaticQuestion
-                                ? { dramaticQuestion: sharpenPreview.dramaticQuestion }
-                                : {}),
-                            }));
-                            setSharpenPreview(null);
-                          }}
-                          className="rounded-lg bg-text-primary px-3 py-1 text-xs font-medium text-[var(--bg-app)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-white"
-                        >
-                          Apply to Idea
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-              return partnerPortalEl ? createPortal(guidedContent, partnerPortalEl) : guidedContent;
-            })()}
 
           <div ref={formatSectionRef} className="scroll-mt-6 border-t border-subtle py-6">
             <h2>

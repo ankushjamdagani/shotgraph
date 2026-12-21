@@ -80,7 +80,6 @@ interface WritingPartnerPanelProps {
     suggestion: WritingPartnerSuggestion,
     options?: { speakerId?: string },
   ) => Promise<boolean>;
-  onIdeaPortalMount?: (el: HTMLDivElement | null) => void;
   prefillRequest?: { id: number; text: string } | null;
 }
 
@@ -140,7 +139,6 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   sceneSpeakers = [],
   onUpdateProject,
   onInsertSuggestion,
-  onIdeaPortalMount,
   prefillRequest,
 }) => {
   const [messagesByScope, setMessagesByScope] = useState<Record<string, PartnerMessage[]>>({});
@@ -303,10 +301,6 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
-              {activeSection === 'idea' && (
-                <div ref={onIdeaPortalMount} className="empty:hidden space-y-3" />
-              )}
-
               {messages.length === 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {CONTEXTUAL_PROMPTS[activeSection].map((item) => (

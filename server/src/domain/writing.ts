@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import type { IdeaFields } from './idea.js';
 
-export type WritingIdea = Omit<IdeaFields, 'logLine'> & { notes?: string };
+export const ideaTurnSchema = z.object({
+  question: z.string().trim().min(1).max(600),
+  options: z.array(z.string().trim().min(1).max(1200)).min(1),
+  answer: z.string().trim().min(1).max(4000).optional(),
+  skipped: z.boolean().optional(),
+});
+export type IdeaTurn = z.infer<typeof ideaTurnSchema>;
+
+export type WritingIdea = Omit<IdeaFields, 'logLine'> & { notes?: string; ideaTurns?: IdeaTurn[] };
 
 /** Only narrative text branches. The title, cover and project settings stay shared. */
 export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): WritingIdea {
@@ -13,6 +21,7 @@ export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): 
     formatNotes: a.formatNotes ?? '',
     tags: a.tags ?? [],
     notes: a.notes ?? '',
+    ideaTurns: a.ideaTurns ?? [],
   };
 }
 
