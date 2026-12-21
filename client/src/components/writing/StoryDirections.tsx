@@ -78,7 +78,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           : '',
       payoff: typeof ideaArtifacts?.payoff === 'string' ? ideaArtifacts.payoff : '',
       formatNotes:
-        typeof ideaArtifacts?.formatNotes === 'string' ? ideaArtifacts.formatNotes : '',
+        [ideaArtifacts?.notes,ideaArtifacts?.formatNotes].filter(Boolean).join('\n\n'),
       tags: Array.isArray(ideaArtifacts?.tags) ? ideaArtifacts.tags : [],
     };
     const hasIdeaFields = Boolean(

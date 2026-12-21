@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, ImagePlus, Loader2, ChevronDown, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRight, ImagePlus, Loader2, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import type { AspectRatio, FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -18,6 +18,7 @@ import { MoodPicker, presetMoods } from '../ui/mood-picker';
 import { visualLooks } from '../ui/look-picker';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import { AiActionButton } from '../ai/AiActionButton';
+import { WritingChoices } from './WritingChoices';
 import { StageActionsMenu } from './StageActionsMenu';
 
 interface IdeaEditorProps {
@@ -50,7 +51,7 @@ function readIdeaDraft(project: FilmProject, node?: VersionNode): IdeaDraftState
   return {
     title: project.name || node?.title || '',
     pitch: a.pitch ?? node?.prompt ?? '',
-    logLine: a.logLine ?? '',
+    logLine: a.logLine === (a.pitch ?? node?.prompt) ? '' : (a.logLine ?? ''),
     dramaticQuestion: a.dramaticQuestion ?? '',
     notes: a.notes ?? '',
     payoff: a.payoff ?? '',
@@ -124,21 +125,15 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   const [showSharpen, setShowSharpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(true);
-  const [prompts, setPrompts] = useState<string[]>([]);
-  const options = [
-    { key: 'logLine', id: 'logline', label: 'Logline', hint: 'Who wants what, and what could they lose?' },
-    { key: 'dramaticQuestion', id: 'whatif', label: 'What if', hint: 'What question keeps us watching?' },
-    { key: 'payoff', id: 'payoff', label: 'Ending payoff', hint: 'How does it resolve?' },
-    { key: 'notes', id: 'notes', label: 'Notes', hint: 'Save a character, image or line of dialogue.' },
-  ] as const;
-  type Field = (typeof options)[number]['key'];
-  const [suggestions, setSuggestions] = useState<{
-    field: Field;
-    context: string;
-    values?: string[];
-    error?: string;
-  }>();
-  const pending = useRef<AbortController | null>(null);
+  const [showContext, setShowContext] = useState(false);
+  const [showLogline, setShowLogline] = useState(false);
+  const [custom, setCustom] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCustom(null);
+    setShowContext(false);
+    setShowLogline(false);
+  }, [privateStoryId, ideaNode?.id]);
   const context = JSON.stringify({
     draft: Object.fromEntries(
       Object.entries(draft).map(([key, value]) => [key, String(value).slice(0, 2600)]),
@@ -149,17 +144,20 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     durationSeconds: project.targetDurationSec,
     aspectRatio: project.aspectRatio,
   });
-  const canSuggest = !!(
-    draft.pitch.trim() ||
-    draft.logLine.trim() ||
-    draft.notes.trim() ||
-    draft.dramaticQuestion.trim() ||
-    draft.payoff.trim()
-  );
-  useEffect(() => {
-    setSuggestions(undefined);
-    return () => pending.current?.abort();
-  }, [context, privateStoryId, ideaNode?.id]);
+  const addPossibility = (value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      pitch: [prev.pitch.trimEnd(), value.trim()].filter(Boolean).join('\n\n'),
+      dramaticQuestion: prev.dramaticQuestion === value ? '' : prev.dramaticQuestion,
+    }));
+    setCustom(null);
+
+    requestAnimationFrame(() => {
+      const editor = document.getElementById('write-idea-premise') as HTMLTextAreaElement | null;
+      editor?.focus();
+      editor?.setSelectionRange(editor.value.length, editor.value.length);
+    });
+  };
   const [actionsOpen, setActionsOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
@@ -362,52 +360,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove cover');
     }
-  };
-
-  const suggest = async (field: Field) => {
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    setSuggestions({ field, context });
-    try {
-      const result = await apiJson<{ options: string[] }>(
-        `/api/projects/${project.id}/writing/idea-options`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            field,
-            context,
-            modelEngine: activeEngine,
-            modelName: sharpenAction.model?.modelName,
-          }),
-        },
-      );
-      if (controller.signal.aborted) return;
-      const values = result.options.filter((value) => value.trim() !== draft[field].trim());
-      if (!values.length) throw new Error('No new suggestions. Try again.');
-      setSuggestions({ field, context, values });
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setSuggestions({
-          field,
-          context,
-          error: error instanceof Error ? error.message : 'Could not load suggestions.',
-        });
-    }
-  };
-
-  const writeField = (field: Field, id: string, value?: string) => {
-    pending.current?.abort();
-    setSuggestions(undefined);
-    setPrompts((prev) => (prev.includes(field) ? prev : [...prev, field]));
-    if (value)
-      setDraft((prev) => ({
-        ...prev,
-        [field]: field === 'notes' && prev.notes.trim() ? prev.notes + '\n' + value : value,
-      }));
-    requestAnimationFrame(() => document.getElementById('write-idea-' + id)?.focus());
   };
 
   const startSharpen = async () => {
@@ -766,114 +718,125 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             />
           </div>
 
-          <div className="space-y-6 border-t border-subtle pt-6">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="text-lg font-medium tracking-tight">Shape the idea</h2>
-              <span className="text-xs text-text-muted">Optional</span>
+          <div className="space-y-5 border-t border-subtle pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-medium tracking-tight">Where could this go?</h2>
+              <button
+                className="text-sm text-text-muted hover:text-text-primary"
+                onClick={() => setCustom((prev) => prev ?? '')}
+              >
+                Write my own
+              </button>
             </div>
-            {options.map(({ key, id, label, hint }) => {
-              const open =
-                suggestions?.field === key && suggestions.context === context ? suggestions : undefined;
-              const loading = open && !open.values && !open.error;
-              const editing = key === 'payoff' || draft[key] || prompts.includes(key);
-              return (
-                <div key={key} className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {editing ? (
-                      <label htmlFor={'write-idea-' + id} className="text-sm font-medium text-text-muted">
-                        {label}
-                      </label>
-                    ) : (
-                      <span className="text-sm font-medium">{label}</span>
-                    )}
-                    <div className="flex items-center gap-3 text-xs">
-                      {canSuggest && (
-                        <button
-                          aria-label={'Suggest ' + label}
-                          disabled={!!loading}
-                          onClick={() => void suggest(key)}
-                          className="flex items-center gap-1.5 rounded-lg border border-subtle px-3 py-2 hover:bg-card disabled:opacity-60"
-                        >
-                          {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                          {loading
-                            ? 'Thinking…'
-                            : open?.error
-                              ? 'Try again'
-                              : open
-                                ? 'More ideas'
-                                : 'Suggest'}
-                        </button>
-                      )}
-                      {(!editing || open) && (
-                        <button
-                          aria-label={'Add ' + label}
-                          onClick={() => writeField(key, id)}
-                          className="py-2 text-text-muted hover:text-text-primary"
-                        >
-                          {open && draft[key] ? 'Keep mine' : 'Write my own'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {editing && (
-                    <AutoGrowTextarea
-                      id={'write-idea-' + id}
-                      data-selection-prose="true"
-                      rows={1}
-                      value={draft[key]}
-                      onFocus={() => setPrompts((prev) => (prev.includes(key) ? prev : [...prev, key]))}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                      placeholder={hint}
-                      className="w-full bg-transparent text-[19px] leading-relaxed placeholder:text-text-muted/60 focus:outline-none"
-                    />
-                  )}
-                  {open?.error && (
-                    <p role="alert" className="text-sm text-text-muted">
-                      {open.error}
-                    </p>
-                  )}
-                  {open?.values && (
-                    <div role="group" aria-label={label + ' suggestions'} className="space-y-2">
-                      <p className="text-xs text-text-muted">
-                        {key === 'notes'
-                          ? 'Choose a detail to add to your notes.'
-                          : draft[key]
-                            ? 'Choose a replacement or keep your version.'
-                            : 'Choose a starting point. You can edit it afterwards.'}
-                      </p>
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        {open.values.map((value) => (
-                          <button
-                            key={value}
-                            onClick={() => writeField(key, id, value)}
-                            className="flex items-start rounded-xl border border-subtle bg-card p-4 text-left text-sm leading-relaxed transition hover:border-control hover:bg-hover focus-visible:outline-focus"
-                          >
-                            {value}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            <div className="border-t border-subtle pt-5">
+            {draft.dramaticQuestion && (
+              <button
+                className="block w-full rounded-xl border border-subtle bg-card p-4 text-left"
+                onClick={() => addPossibility(draft.dramaticQuestion)}
+              >
+                <span className="block text-xs text-text-muted">Add saved possibility to premise</span>
+                {draft.dramaticQuestion}
+              </button>
+            )}
+            {custom !== null && (
               <div className="space-y-2">
-                <label
-                  htmlFor="write-idea-format-notes"
-                  className="block text-sm font-medium text-text-muted"
-                >
-                  Creative constraints
-                </label>
                 <AutoGrowTextarea
-                  id="write-idea-format-notes"
-                  rows={1}
-                  value={draft.formatNotes}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, formatNotes: e.target.value }))}
-                  placeholder="One location, no dialogue, a single continuous shot…"
-                  className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+                  autoFocus
+                  aria-label="Your possibility"
+                  rows={2}
+                  className="w-full rounded-xl border border-control bg-card p-3"
+                  placeholder="What if…"
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
                 />
+                <div className="flex justify-end gap-4 text-sm">
+                  <button onClick={() => setCustom(null)}>Cancel</button>
+                  <button
+                    disabled={!custom.trim()}
+                    className="disabled:opacity-40"
+                    onClick={() => addPossibility(custom)}
+                  >
+                    Add to premise
+                  </button>
+                </div>
               </div>
+            )}
+            {draft.pitch.trim() && (
+              <WritingChoices
+                project={project}
+                field="dramaticQuestion"
+                context={context}
+                label="Explore possibilities"
+                onChoose={addPossibility}
+              />
+            )}
+            <div className="space-y-4 border-t border-subtle pt-4">
+              {showContext || draft.notes || draft.formatNotes ? (
+                <div>
+                  <label className="text-sm text-text-muted" htmlFor="write-idea-notes">
+                    Additional context
+                  </label>
+                  <AutoGrowTextarea
+                    id="write-idea-notes"
+                    data-selection-prose="true"
+                    rows={1}
+                    placeholder="Character details, references, creative constraints…"
+                    className="mt-2 w-full bg-transparent text-lg focus:outline-none"
+                    value={[draft.notes, draft.formatNotes].filter(Boolean).join('\n\n')}
+                    onFocus={() => setShowContext(true)}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, notes: e.target.value, formatNotes: '' }))
+                    }
+                  />
+                </div>
+              ) : (
+                <button
+                  className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-text-primary"
+                  onClick={() => {
+                    setShowContext(true);
+                    requestAnimationFrame(() => document.getElementById('write-idea-notes')?.focus());
+                  }}
+                >
+                  <Plus size={15} />
+                  Add context
+                </button>
+              )}
+              {(showLogline || draft.logLine) && (
+                <div>
+                  <label htmlFor="write-idea-logline" className="text-sm text-text-muted">
+                    Logline
+                  </label>
+                  <AutoGrowTextarea
+                    rows={1}
+                    id="write-idea-logline"
+                    data-selection-prose="true"
+                    value={draft.logLine}
+                    className="mt-2 w-full bg-transparent text-lg focus:outline-none"
+                    placeholder="Pitch the film in a sentence…"
+                    onFocus={() => setShowLogline(true)}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, logLine: e.target.value }))}
+                  />
+                </div>
+              )}
+              {!showLogline && !draft.logLine && (
+                <button
+                  className="ml-5 text-sm text-text-muted hover:text-text-primary"
+                  onClick={() => {
+                    setShowLogline(true);
+                    requestAnimationFrame(() => document.getElementById('write-idea-logline')?.focus());
+                  }}
+                >
+                  Write a logline
+                </button>
+              )}
+              {draft.pitch.trim() && (
+                <WritingChoices
+                  project={project}
+                  field="logLine"
+                  context={context}
+                  label="Generate logline"
+                  onChoose={(value) => setDraft((prev) => ({ ...prev, logLine: value }))}
+                />
+              )}
             </div>
           </div>
 
@@ -979,12 +942,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                           {sharpenPreview.dramaticQuestion}
                         </p>
                       )}
-                      {sharpenPreview.payoff && (
-                        <p className="text-xs text-text-muted">
-                          <span className="font-medium text-text-primary">Payoff: </span>
-                          {sharpenPreview.payoff}
-                        </p>
-                      )}
                       <div className="flex justify-end gap-2 pt-1">
                         <button
                           type="button"
@@ -1003,7 +960,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                               ...(sharpenPreview.dramaticQuestion
                                 ? { dramaticQuestion: sharpenPreview.dramaticQuestion }
                                 : {}),
-                              ...(sharpenPreview.payoff ? { payoff: sharpenPreview.payoff } : {}),
                             }));
                             setSharpenPreview(null);
                           }}
@@ -1019,11 +975,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               return partnerPortalEl ? createPortal(guidedContent, partnerPortalEl) : guidedContent;
             })()}
 
-          <div
-            ref={formatSectionRef}
-            data-no-selection-toolbar="true"
-            className="scroll-mt-6 border-t border-subtle py-6"
-          >
+          <div ref={formatSectionRef} className="scroll-mt-6 border-t border-subtle py-6">
             <h2>
               <button
                 type="button"
@@ -1067,7 +1019,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                 )}
               </button>
             </h2>
-            <div id="write-format-panel" hidden={!formatOpen}>
+            <div id="write-format-panel" data-no-selection-toolbar="true" hidden={!formatOpen}>
               {formatOpen && (
                 <div className="space-y-6 pt-6">
                   {/* MoodPicker Cover Flow with real images */}

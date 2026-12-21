@@ -57,13 +57,19 @@ export function draftSections(project: FilmProject, draft: WritingDraft) {
   const idea = story?.artifacts.writingIdea ?? (root && writingIdea(root));
   const a = story?.artifacts;
   return [
-    [idea?.pitch, idea?.logLine, idea?.dramaticQuestion, idea?.notes, idea?.payoff, idea?.formatNotes],
+    [
+      idea?.pitch,
+      idea?.logLine === idea?.pitch ? undefined : idea?.logLine,
+      idea?.dramaticQuestion,
+      idea?.notes,
+      idea?.formatNotes,
+    ],
     [
       story?.title,
       a?.angle,
       a?.synopsis ?? a?.textContent,
       ...readStoryBeats(story).map((b) => [b.act, b.title, b.summary].join(' · ')),
-      a?.payoff,
+      a?.payoff ?? idea?.payoff,
     ],
     (script?.artifacts.scenes ?? []).flatMap((scene) => [
       scene.slugline,

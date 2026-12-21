@@ -24,11 +24,13 @@ import {
   type StoryBeatCard,
 } from './writingUtils';
 import { StoryDirections, type StoryDirectionChoice } from './StoryDirections';
+import { WritingChoices } from './WritingChoices';
 import { StageActionsMenu } from './StageActionsMenu';
 
 interface StoryEditorProps {
   project: FilmProject;
   storyNode?: VersionNode;
+  ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
@@ -48,13 +50,13 @@ interface StoryDraftState {
   beats: StoryBeatCard[];
 }
 
-function readStoryDraft(node?: VersionNode): StoryDraftState {
+function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftState {
   const a = node?.artifacts ?? {};
   return {
     title: node?.title ?? '',
     angle: a.angle ?? '',
     synopsis: a.synopsis ?? a.textContent ?? '',
-    payoff: a.payoff ?? '',
+    payoff: a.payoff ?? legacyPayoff ?? '',
     structure: (a.structure as StoryStructure) || 'three_act',
     beats: readStoryBeats(node),
   };
@@ -63,6 +65,7 @@ function readStoryDraft(node?: VersionNode): StoryDraftState {
 export const StoryEditor: React.FC<StoryEditorProps> = ({
   project,
   storyNode,
+  ideaNode,
   onUpdateProject,
   onEnsureStoryNode,
   onFlushSave,
@@ -74,7 +77,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
-    readStoryDraft(storyNode),
+    readStoryDraft(storyNode, ideaNode?.artifacts.payoff),
     project.id,
   );
   const projectRef = useRef(project);
@@ -420,6 +423,26 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               </div>
             </div>
           </div>
+          <WritingChoices
+            project={project}
+            field="payoff"
+            label="Suggest endings"
+            context={JSON.stringify({
+              premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
+              context: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes]
+                .filter(Boolean)
+                .join('\n')
+                .slice(0, 2000),
+              story: draft.synopsis.slice(0, 7000),
+              angle: draft.angle.slice(0, 1000),
+              payoff: draft.payoff.slice(0, 1000),
+              beats: draft.beats
+                .map((b) => b.title + ' ' + b.summary)
+                .join('\n')
+                .slice(0, 4500),
+            })}
+            onChoose={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
+          />
           <div className="space-y-6 border-t border-subtle pt-6">
             <div>
               <h3 className="text-lg font-medium">Story beats</h3>

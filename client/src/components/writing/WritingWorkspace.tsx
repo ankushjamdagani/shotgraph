@@ -392,7 +392,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const logLine = typeof a.logLine === 'string' ? a.logLine.trim() : '';
       const dramaticQuestion = typeof a.dramaticQuestion === 'string' ? a.dramaticQuestion.trim() : '';
       const payoff = typeof a.payoff === 'string' ? a.payoff.trim() : '';
-      const formatNotes = typeof a.formatNotes === 'string' ? a.formatNotes.trim() : '';
+      const formatNotes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
       const tags = Array.isArray(a.tags) ? a.tags : [];
       const hasIdeaInput = Boolean(pitch || logLine || dramaticQuestion || payoff);
 
@@ -489,7 +489,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           rawSynopsis,
           beatsText && rawSynopsis ? `STORY BEATS:\n${beatsText}` : beatsText,
           latestStory.artifacts?.angle ? `Creative angle: ${latestStory.artifacts.angle}` : '',
-          latestStory.artifacts?.payoff ? `Intended ending payoff: ${latestStory.artifacts.payoff}` : '',
+          (latestStory.artifacts?.payoff ?? latestChain.activeIdea?.artifacts.payoff)
+            ? `Intended ending payoff: ${latestStory.artifacts.payoff ?? latestChain.activeIdea?.artifacts.payoff}`
+            : '',
+          ...[latestChain.activeIdea?.artifacts.notes, latestChain.activeIdea?.artifacts.formatNotes]
+            .filter(Boolean)
+            .map((text) => 'Additional context: ' + text),
         ]
           .filter(Boolean)
           .join('\n\n');
@@ -555,7 +560,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
 
     const allowedFields: Record<WritingSection, readonly string[]> = {
-      idea: ['pitch', 'logLine', 'dramaticQuestion', 'payoff', 'notes'],
+      idea: ['pitch', 'logLine', 'dramaticQuestion', 'notes'],
       story: ['angle', 'synopsis', 'payoff', 'beat'],
       script: ['action', 'dialogue'],
     };
@@ -817,7 +822,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         `Premise: ${a.pitch ?? chain.activeIdea?.prompt ?? ''}`,
         a.logLine ? `Logline: ${a.logLine}` : '',
         a.dramaticQuestion ? `Dramatic question: ${a.dramaticQuestion}` : '',
-        a.notes ? `Notes: ${a.notes}` : '',
+        [a.notes, a.formatNotes].filter(Boolean).join('\n\n'),
       ]
         .filter(Boolean)
         .join('\n')
@@ -1017,6 +1022,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             <StoryEditor
               project={project}
               storyNode={chain.activeStory}
+              ideaNode={chain.activeIdea}
               onUpdateProject={commitProjectUpdate}
               onEnsureStoryNode={ensureStoryNode}
               onFlushSave={flushBeforeSwitch}

@@ -15,7 +15,7 @@ const WRITING_PARTNER_MAX_TITLE = 120;
 const WRITING_PARTNER_MAX_SPEAKER = 120;
 
 const ALLOWED_TARGET_FIELDS_BY_STAGE = {
-  idea: ['pitch', 'logLine', 'dramaticQuestion', 'payoff', 'notes'],
+  idea: ['pitch', 'logLine', 'dramaticQuestion', 'notes'],
   story: ['angle', 'synopsis', 'payoff', 'beat'],
   script: ['action', 'dialogue'],
 } as const;
@@ -212,6 +212,10 @@ export function registerWritingPartnerRoutes(
         );
       } else {
         const a = story.artifacts.writingIdea;
+        if (field === 'notes' && a.formatNotes) {
+          a.notes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
+          a.formatNotes = '';
+        }
         a[field] = replacePassage(a[field], edit);
         story.isStale = true;
         story.staleReason = 'Idea changed. Review this story.';
