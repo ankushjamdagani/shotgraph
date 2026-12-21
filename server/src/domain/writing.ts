@@ -6,6 +6,12 @@ export const ideaTurnSchema = z.object({
   options: z.array(z.string().trim().min(1).max(1200)).min(1),
   answer: z.string().trim().min(1).max(4000).optional(),
   skipped: z.boolean().optional(),
+  previousAnswers: z.array(z.string().max(4000)).optional(),
+  review: z.object({
+    status: z.enum(['pending','revise','remove']),
+    reason: z.string().max(600).optional(),
+    suggestion: z.string().max(4000).optional(),
+  }).optional(),
 });
 export type IdeaTurn = z.infer<typeof ideaTurnSchema>;
 

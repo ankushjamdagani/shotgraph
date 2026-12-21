@@ -131,6 +131,28 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(requests.at(-1)?.premise).toContain('The hands disappear.');
   expect(requests.at(-1)?.history[2].skipped).toBe(true);
   await expect(page.getByText(choices[0], { exact: true })).toBeVisible();
+  const replacement = 'The gears fall silent.';
+  await page.route('**/writing/review-answers', (route) =>
+    route.fulfill({
+      json: {
+        reviews: [{ index: 1, status: 'revise', reason: 'The clock has stopped.', suggestion: replacement }],
+      },
+    }),
+  );
+  await page.getByRole('button', { name: choices[0] }).click();
+  await expect(premise).toHaveValue(original + '\n\n' + choices[0] + '\n\nThe hands disappear.');
+  await expect(page.getByText(replacement)).toBeVisible();
+  await click('Use revision');
+  await expect(premise).toHaveValue(original + '\n\n' + choices[0] + '\n\n' + replacement);
+  await expect(page.getByRole('button', { name: /The hands disappear/ })).toBeVisible();
+  await click('Keep question');
+  await expect(page.getByRole('button', {name:'Keep question'})).toHaveCount(0);
+  await premise.fill(original + '\n\nMy handwritten ending.');
+  await page.getByRole('button', { name: choices[1] }).click();
+  await expect(page.getByLabel('Review premise')).toHaveValue(/My handwritten ending/);
+  await click('Cancel');
+  await expect(premise).toHaveValue(original + '\n\nMy handwritten ending.');
+  await premise.fill(original + '\n\n' + choices[0] + '\n\n' + replacement);
   await page.getByRole('button', { name: 'Add context' }).click();
   await page.getByLabel('Additional context', { exact: true }).fill('Ticking motif; warm tungsten workshop.');
 
@@ -158,7 +180,8 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   // 3. Switch to Story, add a beat, and autosave
   await page.getByRole('button', { name: 'Start story', exact: true }).click();
   await page.getByRole('button', { name: 'Suggest endings' }).click();
-  await page.getByRole('button', { name: choices[2] }).click();
+  await page.getByRole('group', { name: 'Suggest endings' })
+    .getByRole('button', { name: choices[2] }).click();
   await expect(page.getByLabel('Ending payoff')).toHaveValue(choices[2]);
   await page.getByRole('button', { name: 'Add beat', exact: true }).first().click();
   await page.getByLabel('Beat title', { exact: true }).first().fill('The Reversed Chime');
@@ -209,9 +232,12 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   expect(ideaNode?.artifacts?.ideaTurns).toHaveLength(4);
   expect(ideaNode?.artifacts?.ideaTurns[0].options).toHaveLength(6);
-  expect(ideaNode?.artifacts?.ideaTurns[1].answer).toBe('The hands disappear.');
+  expect(ideaNode?.artifacts?.ideaTurns[0].answer).toBe(choices[0]);
+  expect(ideaNode?.artifacts?.ideaTurns[1].answer).toBe(replacement);
+  expect(ideaNode?.artifacts?.ideaTurns[1].previousAnswers).toContain('The hands disappear.');
+  expect(nodes.filter((n) => n.stage === 'story')).toHaveLength(1);
   expect(ideaNode?.artifacts?.ideaTurns[2].skipped).toBe(true);
-  expect(ideaNode?.artifacts?.pitch).toContain('The hands disappear.');
+  expect(ideaNode?.artifacts?.pitch).toContain(replacement);
   expect(ideaNode?.artifacts).not.toHaveProperty('logLine');
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');

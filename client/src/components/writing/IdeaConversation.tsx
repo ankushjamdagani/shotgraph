@@ -1,3 +1,4 @@
+import { reviseIdeaAnswer } from './reviseIdeaAnswer';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, PenLine } from 'lucide-react';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
@@ -18,6 +19,11 @@ interface Props {
 export function IdeaConversation({ project, onUpdateProject, premise, context, turns, onChange }: Props) {
   const action = useAiAction(project, 'idea.sharpen', onUpdateProject);
   const [custom, setCustom] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
+  const [preview, setPreview] = useState<
+    (ReturnType<typeof reviseIdeaAnswer> & { index: number; version: string }) | null
+  >(null);
+  const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -31,6 +37,85 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
 
   // Start the follow-up only after the answer is part of the editor draft.
   const advance = useRef(false);
+  const checkLater = useRef(false);
+  const applyChange = ({ pitch, history }: ReturnType<typeof reviseIdeaAnswer>) => {
+    setPreview(null);
+    setEditing(null);
+    setError('');
+    checkLater.current = history.some((t) => t.answer && t.review?.status === 'pending');
+    onChange(pitch, history);
+  };
+  const change = (index: number, text?: string) => {
+    if (busy) return;
+    const answer = text?.trim() || undefined;
+    if (turns[index].answer === answer) {
+      setEditing(null);
+      return;
+    }
+    const result = reviseIdeaAnswer(premise, turns, index, answer);
+    if (result.needsConfirmation) setPreview({ ...result, index, version });
+    else applyChange(result);
+  };
+  const keep = (index: number) =>
+    onChange(
+      premise,
+      turns.map((t, i) => (i === index ? { ...t, review: undefined } : t)),
+    );
+  const reviewAnswers = async () => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setReviewing(true);
+    try {
+      const { reviews } = await apiJson<{
+        reviews: Array<{
+          index: number;
+          status: 'keep' | 'revise' | 'remove';
+          suggestion?: string;
+          reason?: string;
+        }>;
+      }>(`/api/projects/${project.id}/writing/review-answers`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          premise,
+          context,
+          history: turns,
+          modelEngine: textModelEngine(action.model?.id),
+          modelName: action.model?.modelName,
+        }),
+      });
+      if (controller.signal.aborted || activeVersion.current !== version) return;
+      onChange(
+        premise,
+        turns.map((t, i) => {
+          const r = reviews.find((item) => item.index === i);
+          if (!r || t.review?.status !== 'pending') return t;
+          return {
+            ...t,
+            review:
+              r.status === 'keep'
+                ? undefined
+                : { status: r.status, reason: r.reason, suggestion: r.suggestion },
+          };
+        }),
+      );
+      setError('');
+    } catch {
+      if (!controller.signal.aborted)
+        setError(
+          'Automatic review failed. Your change is in the draft. Check the marked answers.',
+        );
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+        setReviewing(false);
+      }
+    }
+  };
   const request = async (more: boolean) => {
     if (!premise.trim() || pending.current) return;
     const controller = new AbortController();
@@ -74,6 +159,11 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
     }
   };
   useEffect(() => {
+    if (checkLater.current) {
+      checkLater.current = false;
+      void reviewAnswers();
+      return;
+    }
     if (!advance.current) return;
     advance.current = false;
     void request(false);
@@ -85,7 +175,7 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
     advance.current = true;
     onChange(text ? [premise.trimEnd(), text].filter(Boolean).join('\n\n') : premise, [
       ...turns.slice(0, -1),
-      { ...last, ...(text ? { answer: text } : { skipped: true }) },
+      { ...last, review: undefined, ...(text ? { answer: text } : { skipped: true }) },
     ]);
   };
   if (!premise.trim() && !turns.length) return null;
@@ -108,37 +198,40 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
               {turn.skipped && <span className="text-xs text-text-muted">Skipped</span>}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              {turn.options.map((value, i) => {
+              {[...turn.options, ...(turn.previousAnswers ?? [])].map((value, i) => {
                 const selected = turn.answer === value;
                 const style = 'break-words rounded-xl border p-4 text-left text-sm leading-relaxed ';
-                return current ? (
+                return (
                   <button
                     key={i}
-                    disabled={busy}
-                    onClick={() => finish(value)}
+                    disabled={busy || selected || !!preview}
+                    aria-pressed={selected}
+                    onClick={() => (current ? finish(value) : change(index, value))}
                     className={
                       style +
-                      'flex flex-col justify-between gap-4 border-subtle bg-card transition hover:border-control hover:bg-hover focus-visible:outline-focus'
+                      'flex flex-col justify-between gap-3 transition focus-visible:outline-focus ' +
+                      (selected
+                        ? 'border-control bg-card'
+                        : 'border-subtle hover:border-control hover:bg-hover ' +
+                          (current ? 'bg-card' : 'text-text-muted hover:text-text-primary'))
                     }
                   >
-                    {value}
-                    <span className="text-xs text-text-muted">Add to premise</span>
+                    <span>{value}</span>
+                    <span className="flex items-center gap-1 text-xs text-text-muted">
+                      {selected ? (
+                        <>
+                          <Check size={14} />
+                          Chosen
+                        </>
+                      ) : current ? (
+                        'Add to premise'
+                      ) : turn.skipped ? (
+                        'Use this answer'
+                      ) : (
+                        'Change answer'
+                      )}
+                    </span>
                   </button>
-                ) : (
-                  <div
-                    key={i}
-                    className={
-                      style + (selected ? 'border-control bg-card' : 'border-subtle text-text-muted')
-                    }
-                  >
-                    {value}
-                    {selected && (
-                      <span className="mt-3 flex items-center gap-1 text-xs">
-                        <Check size={14} />
-                        Chosen
-                      </span>
-                    )}
-                  </div>
                 );
               })}
             </div>
@@ -148,10 +241,98 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
                 {turn.answer}
               </p>
             )}
+            {!current &&
+              !preview &&
+              (editing?.index === index ? (
+                <div className="space-y-2">
+                  <textarea
+                    autoFocus
+                    aria-label="Edit answer"
+                    data-no-selection-toolbar="true"
+                    maxLength={4000}
+                    rows={2}
+                    value={editing.text}
+                    onChange={(e) => setEditing({ index, text: e.target.value })}
+                    className="w-full rounded-xl border border-control bg-card p-3"
+                  />
+                  <div className="flex justify-end gap-4 text-sm">
+                    <button onClick={() => setEditing(null)}>Cancel</button>
+                    <button
+                      disabled={busy || !editing.text.trim()}
+                      onClick={() => change(index, editing.text)}
+                    >
+                      Update answer
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  disabled={busy}
+                  className="flex items-center gap-2 text-xs text-text-muted hover:text-text-primary"
+                  onClick={() => setEditing({ index, text: turn.answer ?? '' })}
+                >
+                  <PenLine size={13} />
+                  Edit answer
+                </button>
+              ))}
+            {preview?.index === index && (
+              <div className="space-y-3 rounded-xl border border-control p-4 text-sm">
+                <p>
+                  The original answer no longer matches a single paragraph. Check the premise before applying
+                  this change.
+                </p>
+                <textarea
+                  aria-label="Review premise"
+                  data-no-selection-toolbar="true"
+                  rows={6}
+                  value={preview.pitch}
+                  onChange={(e) => setPreview({ ...preview, pitch: e.target.value })}
+                  className="w-full rounded-lg bg-card p-3"
+                />
+                {preview.version !== version && <p>The draft changed. Cancel and select the answer again.</p>}
+                <div className="flex justify-end gap-4">
+                  <button onClick={() => setPreview(null)}>Cancel</button>
+                  <button disabled={preview.version !== version} onClick={() => applyChange(preview)}>
+                    Update premise
+                  </button>
+                </div>
+              </div>
+            )}
+            {turn.review && (
+              <div className="space-y-2 rounded-xl border border-control bg-card p-4 text-sm">
+                <p className="text-text-muted">
+                  {reviewing && turn.answer
+                    ? 'Checking this answer…'
+                    : turn.review.reason ||
+                      (turn.answer
+                        ? 'An earlier answer changed. Does this still fit?'
+                        : 'An earlier answer changed. You can answer this question or skip it.')}
+                </p>
+                {turn.review.suggestion && <p>{turn.review.suggestion}</p>}
+                <div className="flex flex-wrap gap-4">
+                  <button disabled={busy || !!preview} onClick={() => keep(index)}>
+                    {turn.answer ? 'Keep answer' : 'Keep question'}
+                  </button>
+                  {turn.review.suggestion && (
+                    <button
+                      disabled={busy || !!preview}
+                      onClick={() => change(index, turn.review?.suggestion)}
+                    >
+                      Use revision
+                    </button>
+                  )}
+                  {turn.answer && (
+                    <button disabled={busy || !!preview} onClick={() => change(index)}>
+                      Remove answer
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         );
       })}
-      {open && custom !== null && (
+      {open && !preview && custom !== null && (
         <div className="space-y-2">
           <textarea
             autoFocus
@@ -186,12 +367,17 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
           <>
             <span role="status" className="inline-flex items-center gap-2 text-text-muted">
               <Loader2 size={15} className="animate-spin" />
-              {open ? 'Finding more options…' : 'Finding the next question…'}
+              {reviewing
+                ? 'Checking later answers…'
+                : open
+                  ? 'Finding more options…'
+                  : 'Finding the next question…'}
             </span>
             <button
               onClick={() => {
                 pending.current?.abort();
                 pending.current = null;
+                setReviewing(false);
                 setBusy(false);
               }}
             >
@@ -199,29 +385,31 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
             </button>
           </>
         ) : (
-          <>
-            <AiActionButton
-              size="sm"
-              action={action}
-              disabled={!premise.trim()}
-              label={open ? 'More options' : turns.length ? 'Next question' : 'Explore idea'}
-              onClick={() => void request(!!open)}
-            />
-            {open && custom === null && (
-              <button
-                className="flex items-center gap-2 text-text-muted hover:text-text-primary"
-                onClick={() => setCustom('')}
-              >
-                <PenLine size={14} />
-                Write my own
-              </button>
-            )}
-            {open && (
-              <button className="ml-auto text-text-muted hover:text-text-primary" onClick={() => finish()}>
-                Skip question
-              </button>
-            )}
-          </>
+          !preview && (
+            <>
+              <AiActionButton
+                size="sm"
+                action={action}
+                disabled={!premise.trim()}
+                label={open ? 'More options' : turns.length ? 'Next question' : 'Explore idea'}
+                onClick={() => void request(!!open)}
+              />
+              {open && custom === null && (
+                <button
+                  className="flex items-center gap-2 text-text-muted hover:text-text-primary"
+                  onClick={() => setCustom('')}
+                >
+                  <PenLine size={14} />
+                  Write my own
+                </button>
+              )}
+              {open && (
+                <button className="ml-auto text-text-muted hover:text-text-primary" onClick={() => finish()}>
+                  Skip question
+                </button>
+              )}
+            </>
+          )
         )}
       </div>
     </div>
