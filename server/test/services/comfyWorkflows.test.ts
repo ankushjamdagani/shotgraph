@@ -79,6 +79,54 @@ test('uses the approved Shot keyframe as a Shot workflow reference and allows an
   }
 });
 
+test('builds ComfyUI review prompt from plan action followed by extraDirection, with and without rehearsal', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-extra-'));
+  const reference = 'assets/board.png';
+  const project = makeRehearsalCurrent({ ...shotProject(), projectRoot });
+  project.nodes.shot_1.keyframes!.takes[0].mediaUrl = reference;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ Example: {} })));
+  try {
+    await mkdir(join(projectRoot, 'assets'));
+    await writeFile(join(projectRoot, reference), 'board image');
+    const workflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video fixture', kind: 'video',
+      workflow: { prompt: { class_type: 'Example', inputs: { text: '', image: '' } } },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'prompt', input: 'image' },
+      outputNodeId: 'prompt',
+    }));
+
+    const base = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id });
+    expect(base.prompt).toContain('Mara crosses the doorway and stops at the brass key.');
+
+    project.nodes.shot_1.extraDirection = 'Slowly, glancing at the window.';
+    const withExtra = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id });
+    expect(withExtra.prompt).toContain('Mara crosses the doorway and stops at the brass key.');
+    expect(withExtra.prompt).toContain('Slowly, glancing at the window.');
+    expect(withExtra.prompt.indexOf('Mara crosses the doorway and stops at the brass key.')).toBeLessThan(
+      withExtra.prompt.indexOf('Slowly, glancing at the window.'),
+    );
+
+    delete project.nodes.shot_1.sourceRehearsal;
+    delete project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal;
+    project.nodes.shot_1.keyframes!.takes[0].source = 'imported';
+    const { planSignature } = await import('../../src/domain/shotBundleReadiness.js');
+    project.nodes.shot_1.keyframes!.approval = {
+      startFrameId: 'frame_start',
+      approvedAt: '2026-01-01T00:00:00Z',
+      planSignature: planSignature(project, project.nodes.board_1, project.nodes.board_1.shotList![0]),
+    };
+    const withoutRehearsal = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id });
+    expect(withoutRehearsal.prompt).toContain('Mara crosses the doorway and stops at the brass key.');
+    expect(withoutRehearsal.prompt).toContain('Slowly, glancing at the window.');
+    expect(withoutRehearsal.prompt.indexOf('Mara crosses the doorway and stops at the brass key.')).toBeLessThan(
+      withoutRehearsal.prompt.indexOf('Slowly, glancing at the window.'),
+    );
+  } finally {
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});
+
 test('generation identity follows bound asset library edits and variants', () => {
   const project = {
     scenes: [],

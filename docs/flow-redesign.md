@@ -98,14 +98,13 @@ Removed from the row: lens, movement (go to Previs), aspect ratio (project setti
 | Section | Content |
 |---|---|
 | Viewport | 3D set, a scrub bar across the whole scene with shot ranges, and a detail-level toggle |
-| Set | Location model and placed props from Assets |
-| Blocking | Actor marks over time, one blocking for the scene |
-| Cameras | One per shot, auto-placed from shot type and subjects. Lens, height, angle, move path, 180° line. |
-| Lighting | The rig (key source, temperature, hardness, ratio, sun azimuth and elevation, practicals), auto-seeded from Treatment lighting style, Scene time of day and practicals |
+| Camera | One per shot, auto-placed from shot type and subjects. Lens, height, angle, move path, 180° line. |
+| Set and people | Set pieces belong to every shot; people belong to one shot and start where the shot before left them. A shot stores only what it changes. |
+| Light | The rig (key source, temperature, hardness, ratio, sun azimuth and elevation, practicals), auto-seeded from Treatment lighting style, Scene time of day and practicals |
 
 - **The physical camera and the lighting rig exist only here.** If a camera move changes the framing, the shot list's shot type label updates. It's one value, not a copy.
 - **Approval is per shot:** it locks camera and timing and captures the rehearsal clip and start/end frames.
-- Blocking or lighting changes mark approved shots Stale. They keep their old capture until re-approved.
+- Set or light changes mark only the approved shots they affect. Those keep their old capture until approved again, or until **Keep camera** accepts it.
 - **First approval of a shot creates its Shot node.**
 - Prompt lighting text is derived from the rig and style, never typed.
 
@@ -114,9 +113,9 @@ Removed: the Assets tab, the Export tab, "Use in timeline", "Create Shot", "Use 
 ### Shot
 One vertical flow, no tabs:
 
-1. **Header:** title, shot type, duration, rehearsal status (Stale → "Open Previs").
+1. **Header:** title, shot type, duration, rehearsal status (Stale → "Open Previs"). A frame or take made for an older camera is flagged with **Keep** or **Redo**.
 2. **Keyframes:** start frame and optional end frame, made from the previs capture, Treatment guide images and subject Assets. Versions, approve, import.
-3. **Prompt:** auto-composed from action, shot type, Treatment, continuity and dialogue timing. Editable, with an auto/edited marker. A collapsible **"What the model receives"** below it shows the request, reference images and dropped fields.
+3. **Prompt:** always composed from action, shot type, Treatment, continuity and dialogue timing, plus one optional **Extra direction** field. A collapsible **"What the model receives"** below it shows the request, reference images and dropped fields.
 4. **Generate:** source is **AI video / Code (Remotion, Three.js) / Import**. Model picker on the button. Seed and workflow under Advanced. Cost and time estimate before running.
 5. **Takes:** grid of versions: play, rate, ★ preferred, trace link. Action marks go under the take's *Align* menu.
 

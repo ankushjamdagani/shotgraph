@@ -120,7 +120,7 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
 
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(room.getByTestId('previs-shots')).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
 });
 
 test('Scene settings are one strip, opened from the film page and from the room', async ({ page, request, project }) => {

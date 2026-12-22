@@ -1,0 +1,185 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
+
+const box = (name: string, kind: string, x: number) => ({
+  name, kind, shape: 'box', color: '#94a3b8', position: [x, 0.9, 0], size: [0.5, 1.8, 0.4],
+});
+
+async function setUp(page: Page, request: APIRequestContext, project: any) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
+  const base = `/api/projects/${project.id}`;
+  const script = Object.values(project.nodes).find((n: any) => n.stage === 'script') as any;
+  const { sc_alley: alley } = await writeScriptScenes(request, base, script.id, [
+    { id: 'sc_alley', name: 'A courier pauses beneath a flickering streetlamp.' },
+  ]);
+  const plan = (id: string, label: string) => ({
+    id, label, shotType: 'WS', action: `${label} action.`, notes: '', duration: 4,
+  });
+  const ok = async (response: any) => {
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  await ok(await request.patch(`${base}/nodes/${alley.id}`, {
+    data: { shotList: [plan('p-wide', 'Alley entrance'), plan('p-close', 'Lantern close-up')] },
+  }));
+  const { node: previs } = await ok(await request.post(`${base}/nodes`, {
+    data: { stage: 'previs', parentId: alley.id, planId: 'p-wide' },
+  }));
+  const read = async () => (await request.get(base)).json();
+  const setBlocking = async (objects: object[], planId?: string) => ok(await request.put(`${base}/nodes/${previs.id}/previs-blocking`, {
+    data: { blocking: { objects }, revision: (await read()).revision, ...(planId ? { planId } : {}) },
+  }));
+  await setBlocking([box('Mara', 'actor', 0), box('Crate', 'prop', 2)]);
+  const strip = page.getByRole('navigation', { name: 'Film strip' });
+  const room = page.getByRole('region', { name: 'Shot room' });
+  const open = async (step: 'Plan' | 'Previs' | 'Shoot') => {
+    await page.goto(`/?projectId=${project.id}&workspace=linear`);
+    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await room.getByRole('tab', { name: step, exact: true }).click();
+  };
+  return { base, alley, previs, read, setBlocking, ok, strip, room, open };
+}
+
+test('Previs: what you move decides its reach, and a set change flags approved shots', async ({ page, request, project }) => {
+  test.setTimeout(120_000);
+  const { previs, read, setBlocking, room, open } = await setUp(page, request, project);
+  const stored = async () => (await read()).nodes[previs.id];
+  // This shot moves Mara only.
+  await setBlocking([box('Mara', 'actor', -1), box('Crate', 'prop', 2)], 'p-wide');
+  expect(Object.keys((await stored()).previsShots['p-wide'].changes.items)).toHaveLength(1);
+
+  await open('Previs');
+  for (const name of ['Camera', 'Set and people', 'Light']) await expect(room.getByRole('tab', { name, exact: true })).toBeVisible();
+  await expect(room.getByTestId('previs-shots')).toHaveCount(0);
+  await room.getByRole('button', { name: 'Approve camera' }).click();
+  const shoot = room.getByRole('button', { name: 'Go to shoot' });
+  await expect(shoot).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAccessibleDescription('Done');
+  const approvedId = (await stored()).previsShots['p-wide'].approvedRehearsal.id;
+
+  await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
+  await room.getByRole('button', { name: /^Mara/ }).click();
+  await expect(room.getByText('Moves in this shot')).toBeVisible();
+  await room.getByRole('button', { name: /^Crate/ }).click();
+  await expect(room.getByText('Moves in all 2 shots')).toBeVisible();
+
+  await room.getByText('Position coordinates').click();
+  await room.getByRole('spinbutton', { name: 'X', exact: true }).fill('3');
+  await expect(room.getByText(/This changes 1 approved shot\b/)).toBeVisible();
+  expect((await stored()).previsBlocking.objects.find((o: any) => o.name === 'Crate').position[0]).toBe(2);
+  await room.getByRole('button', { name: 'Apply to all shots' }).click();
+  await expect.poll(async () => (await stored()).previsBlocking.objects.find((o: any) => o.name === 'Crate').position[0]).toBe(3);
+
+  // The shot kept its own move, and its picture, but asks for a look.
+  await expect(room.getByText('The scene changed since you approved this camera.')).toBeVisible();
+  await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAccessibleDescription('Needs a look');
+  await room.getByRole('button', { name: 'Keep camera' }).click();
+  await expect(shoot).toBeVisible();
+  const after = (await stored()).previsShots['p-wide'];
+  expect(after.approvedRehearsal.id).toBe(approvedId);
+  expect(Object.keys(after.changes.items)).toHaveLength(1);
+
+  await shoot.click();
+  await expect(room.getByRole('tab', { name: 'Shoot', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(room.getByRole('button', { name: 'Generate frame', exact: true })).toBeVisible();
+});
+
+test('Shoot: one button walks from frame to take, and a new camera asks to keep or redo', async ({ page, request, project, scratch, ports }) => {
+  test.setTimeout(150_000);
+  const mp4 = join(scratch, 'take.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4]);
+  const video = await readFile(mp4);
+  const prompts: string[] = [];
+  const jobs = new Set<string>();
+  let release = false;
+  const provider = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const json = (value: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
+    if (url.pathname === '/object_info') return json({ Prompt: {}, SaveVideo: {} });
+    if (url.pathname === '/prompt') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      prompts.push(JSON.parse(Buffer.concat(chunks).toString()).prompt.text.inputs.text);
+      const id = randomUUID();
+      jobs.add(id);
+      return json({ prompt_id: id });
+    }
+    if (url.pathname === '/queue') return json({ queue_running: [], queue_pending: [...jobs].map((id) => [0, id]) });
+    if (url.pathname.startsWith('/history/')) {
+      const id = url.pathname.split('/').at(-1)!;
+      return json(release && jobs.has(id) ? { [id]: { status: { status_str: 'success', completed: true },
+        outputs: { save: { gifs: [{ filename: 'take.mp4', subfolder: '', type: 'output' }] } } } } : {});
+    }
+    if (url.pathname === '/view') return res.end(video);
+    res.statusCode = 404;
+    return json({ error: 'Unexpected provider request' });
+  });
+  await new Promise<void>((resolve, reject) => { provider.once('error', reject); provider.listen(ports.comfy, '127.0.0.1', resolve); });
+  try {
+    const { base, previs, read, ok, strip, room, open } = await setUp(page, request, project);
+    const { workflow } = await ok(await request.post(`${base}/comfy/workflows`, { data: {
+      name: 'Video fixture', kind: 'video', outputNodeId: 'save',
+      workflow: { text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } }, save: { class_type: 'SaveVideo', inputs: {} } },
+      prompt: { nodeId: 'text', input: 'text' }, seed: { nodeId: 'text', input: 'seed' },
+    } }));
+    await ok(await request.patch(`${base}/ai/action-models`, {
+      data: { revision: (await read()).revision, action: 'take.generate', modelId: `workflow:${workflow.id}` },
+    }));
+    const approveCamera = async () => ok(await request.post(`${base}/nodes/${previs.id}/shots/p-wide/approve`));
+    const { shotId } = await approveCamera();
+    const shot = async () => (await read()).nodes[shotId];
+    const takes = async () => Object.values((await read()).nodes).filter((n: any) => n.stage === 'footage' && n.parentId === shotId) as any[];
+
+    await open('Shoot');
+    const main = (name: string) => room.getByRole('button', { name, exact: true });
+    await expect(main('Generate frame')).toBeVisible();
+    await room.getByLabel('Import a frame').setInputFiles({ name: 'start.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1X1, 'base64') });
+    await expect(room.getByText('Not approved').first()).toBeVisible();
+    await main('Approve frame').click();
+    await expect(main('Generate take')).toBeEnabled();
+
+    // Extra direction is added to the plan, and saved before leaving.
+    await room.getByRole('textbox', { name: 'Extra direction' }).fill('Rain runs off her sleeve.');
+    await strip.getByRole('button', { name: /Scene 5, shot 2/ }).click();
+    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
+    await expect(room.getByRole('textbox', { name: 'Extra direction' })).toHaveValue('Rain runs off her sleeve.');
+
+    await main('Generate take').click();
+    await expect(room.getByRole('button', { name: /^Generating take/ })).toBeDisabled();
+    await expect.poll(() => prompts.length).toBe(1);
+    expect(prompts[0]).toContain('Alley entrance action');
+    expect(prompts[0].indexOf('Rain runs off her sleeve')).toBeGreaterThan(prompts[0].indexOf('Alley entrance action'));
+
+    // Leaving does not cancel it; the take is there on return.
+    await strip.getByRole('button', { name: /Scene 5, shot 2/ }).click();
+    release = true;
+    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
+    await expect(main('Generate another take')).toBeVisible({ timeout: 20_000 });
+    expect(await takes()).toHaveLength(1);
+
+    // A new camera flags the frame first, then the take made from it.
+    await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-wide`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
+    const { project: revised } = await approveCamera();
+    const newest = revised.nodes[previs.id].previsShots['p-wide'].approvedRehearsal.id;
+    await open('Shoot');
+    await expect(room.getByText('The camera changed after this frame.')).toBeVisible();
+    await expect(main('Generate another take')).toHaveCount(0);
+    await main('Keep').click();
+    await expect.poll(async () => (await shot()).sourceRehearsal.id).toBe(newest);
+    await expect(room.getByText('The camera changed after this take.')).toBeVisible();
+    await main('Keep').click();
+    await expect(room.getByText('The camera changed after this take.')).toHaveCount(0);
+    await expect(main('Generate another take')).toBeEnabled();
+    expect(await takes()).toHaveLength(1);
+  } finally {
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  }
+});

@@ -41,11 +41,18 @@ export function planSignature(project: FilmProject, board: VersionNode, panel: S
   return shotPlanSignature(panel, { aspectRatio });
 }
 
+export function shotFingerprint(project: FilmProject, shotId: string) {
+  const found = resolvePlan(project.nodes, shotId);
+  if (!found?.shot) throw Object.assign(new Error('Shot plan not found.'), { statusCode: 404 });
+  return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id]);
+}
+
 // Pure callers can check stored visual inputs. Server callers supply the full evaluation including the prompt hash.
 function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: ShotPlan) {
   const frames = approvedKeyframes(shot);
   const approval = shot.keyframes?.approval;
   if (!frames || !approval || (!frames.end && (shot.keyframes?.endFrame === 'wanted' || approval.endFrameId))) return false;
+  if (approval.keptFor === shotFingerprint(project, shot.id)) return true;
   const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return [frames.start, frames.end].every(frame => {
     if (!frame) return true;

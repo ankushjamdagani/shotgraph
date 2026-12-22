@@ -44,7 +44,7 @@ it('returns a scene draft without saving and accepts only an unchanged blocking 
     expect(saved.statusCode, saved.body).toBe(200);
     expect(saved.json().project.nodes.set.previsBlocking.objects[0].facingDeg).toBe(90);
     expect((await save({ objects: [] }, null)).statusCode).toBe(409);
-    expect((await save({ objects: [] }, response.json().layout)).statusCode).toBe(200);
+    expect((await save({ objects: [] }, saved.json().project.nodes.set.previsBlocking)).statusCode).toBe(200);
   } finally {
     await app.close();
     vi.unstubAllEnvs();

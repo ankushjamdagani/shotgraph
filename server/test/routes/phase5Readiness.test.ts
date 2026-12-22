@@ -1,3 +1,4 @@
+import { shotChanges } from '../../src/domain/shotSet.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
@@ -294,7 +295,7 @@ describe('Phase 5 entry points', () => {
     };
     const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
     const withLayout = previs.project as FilmProject;
-    withLayout.nodes[previs.node.id]!.previsShots![panel.id].blocking = layout as never;
+    withLayout.nodes[previs.node.id]!.previsShots![panel.id].changes = shotChanges(undefined, layout as never);
     await ProjectService.saveProject(withLayout);
     const route = `/api/projects/${project.id}/nodes/${previs.node.id}/shots/${panel.id}/approve`;
     const accepted = await app.inject({ method: 'POST', url: route, headers });

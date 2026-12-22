@@ -4,7 +4,7 @@ import type { FilmProject } from './projectService.js';
 export interface ShotVideoRequest {
   nodeId: string;
   modelId: string;
-  prompt: string;
+  prompt?: string;
   reference?: string;
   seed?: number;
   fresh?: boolean;

@@ -263,11 +263,13 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   const environment = rehearsal?.context?.scene.environment;
   // A shot drawn straight from its keyframe has no rehearsal: describe the live scene's rig, scene-relative.
   const lightRig = environment?.lightRig ?? previs?.lightRig;
-    const sections: ShotBundle['text']['sections'] = {
+  const extraDirection = shot.extraDirection?.trim() || undefined;
+  const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
     action: stripCoordinates(sentenceJoin([
       main,
       ...rest.map(text => beatSentences.length ? text : `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
+      extraDirection,
       ...extraActions.map(text => `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
       motionWords.length ? `Screen direction: ${motionWords.join('; ')}` : undefined,
       ...actionMarks.map(mark => formatActionMarkPromptLine(mark)),
@@ -284,7 +286,9 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
     ].filter(Boolean).join('; ')),
   };
   provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
-  provenance['text.sections.action'] = provenance['motion.action']!;
+  provenance['text.sections.action'] = extraDirection
+    ? { ...provenance['motion.action']!, note: 'Includes shot extraDirection' }
+    : provenance['motion.action']!;
   provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
   provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment', note: lightRig ? `light rig from Previs ${previs?.id ?? ''}`.trim() : undefined };
   provenance['text.sections.style'] = { stage: 'treatment', path: 'effectiveTreatment(shot)' };

@@ -39,8 +39,11 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const marked = await request.put(`${root}/nodes/${previsId}/previs-blocking`, { data: { blocking: shotBlocking, planId: plan.id, revision: approved.revision } });
   expect(marked.ok(), await marked.text()).toBeTruthy();
   const afterMarks = (await marked.json()).project;
-  expect(afterMarks.nodes[previsId].previsBlocking).toEqual(set);
-  expect(afterMarks.nodes[previsId].previsShots[plan.id].blocking).toEqual(shotBlocking);
+  expect(afterMarks.nodes[previsId].previsBlocking).toMatchObject(set);
+  // The shot stores only what it changed.
+  const [change, ...others] = Object.values(afterMarks.nodes[previsId].previsShots[plan.id].changes.items) as any[];
+  expect(change.place.endPosition).toEqual([1.5, 1, 0]);
+  expect(others).toHaveLength(0);
   const timed = await request.patch(`${root}/nodes/${previsId}/shots/${plan.id}`, { data: { revision: afterMarks.revision, plannedDurationSec: 5 } });
   expect(timed.ok(), await timed.text()).toBeTruthy();
   const revisedResponse = await approve();
@@ -101,13 +104,15 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   await expect(inspector).toHaveAttribute('data-expanded', 'true');
   await expect(inspector.getByLabel('Camera playhead')).toHaveValue('0.5');
 
-  await inspector.getByRole('tab', { name: 'Blocking', exact: true }).click();
-  await inspector.getByRole('button', { name: /Shared set ·/ }).click();
-  await inspector.getByRole('button', { name: 'Add stand-in' }).click();
+  await inspector.getByRole('tab', { name: 'Set and people', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Add set piece' }).click();
   // Unsaved blocking locks the shot picker.
   await expect(shots.getByRole('button', { name: /Key insert/ })).toBeEnabled();
   await expect(shots.getByRole('button').first()).toBeDisabled();
+  // It would flag the approved shot, so it waits for a decision instead of saving itself.
+  await expect(inspector.getByText(/This changes 1 approved shot\b/)).toBeVisible();
   await inspector.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(shots.getByRole('button').first()).toBeEnabled();
 
   await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
   await expect(inspector.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
@@ -176,7 +181,9 @@ test('a Previs variant re-rehearses the Scene and an approved alternative can ta
   await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const branchResponse = page.waitForResponse(response => response.url().endsWith('/api/tree/branch'));
-  await inspector.getByRole('button', { name: 'Create variant', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Open full screen' }).click();
+  await inspector.getByLabel('More shot actions').click();
+  await inspector.getByRole('button', { name: 'Duplicate scene Previs' }).click();
   const branched = await branchResponse;
   expect(branched.ok(), await branched.text()).toBeTruthy();
   const { node: variant, project: afterBranch } = await branched.json();
@@ -283,7 +290,8 @@ test('virtual camera records a move, edits a key and approves the saved path', a
   expect((await read()).approvedRehearsal.camera.path).toEqual(path);
 });
 
-test('draw a camera move on the set and review lighting in the same workspace', async ({ page, project }) => {
+test('draw a camera move on the set and review lighting in the same workspace', async ({ page, request, project }) => {
+  const previs = async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes.node_previs_1;
   await page.setViewportSize({ width: 1374, height: 768 });
   await page.goto(`/?projectId=${project.id}`);
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
@@ -298,7 +306,7 @@ test('draw a camera move on the set and review lighting in the same workspace', 
   await page.keyboard.press('Escape');
   await expect(inspector.getByRole('button', { name: 'Clean preview' })).toBeVisible();
   await expect(inspector).toHaveAttribute('data-expanded', 'true');
-  await inspector.getByRole('tab', { name: 'Blocking' }).click();
+  await inspector.getByRole('tab', { name: 'Set and people' }).click();
   await inspector.getByRole('button', { name: 'Draw path' }).click();
   const surface = inspector.getByLabel('Draw camera path');
   const rect = (await surface.boundingBox())!;
@@ -309,18 +317,17 @@ test('draw a camera move on the set and review lighting in the same workspace', 
   await expect(inspector.getByRole('button', { name: /Camera key at/ }).first()).toBeVisible();
   await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
   await expect(inspector.getByText(/Custom path ·/)).toBeVisible();
-  await inspector.getByRole('tab', { name: 'Lighting' }).click();
+  // The new path means this shot is no longer approved, so lighting has nothing approved to warn about and saves itself.
+  await expect.poll(async () => JSON.stringify((await previs()).previsShots) !== JSON.stringify(project.nodes.node_previs_1.previsShots), { timeout: 15_000 }).toBe(true);
+  await inspector.getByRole('tab', { name: 'Light' }).click();
   const rig = inspector.getByRole('region', { name: 'Light rig' });
   await rig.getByRole('button', { name: 'Golden hour' }).click();
   await expect(rig.getByRole('button', { name: 'Golden hour' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(rig.getByRole('button', { name: 'Apply to scene' })).toBeEnabled();
-  await rig.getByRole('button', { name: 'Discard' }).click();
-  await expect(rig.getByRole('button', { name: 'Golden hour' })).toHaveAttribute('aria-pressed', 'false');
-  if (await rig.getByRole('button', { name: 'Customize lighting' }).isVisible()) await rig.getByRole('button', { name: 'Customize lighting' }).click();
+  await expect.poll(async () => (await previs()).lightRig?.key.colorK, { timeout: 15_000 }).toBeTruthy();
+  await expect(rig.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
   await rig.getByText('Light settings').click();
   await rig.getByLabel('Key color temperature').fill('4000');
-  await expect(rig.getByRole('button', { name: 'Apply to scene' })).toBeEnabled();
-  await rig.getByRole('button', { name: 'Discard' }).click();
+  await expect.poll(async () => (await previs()).lightRig?.key.colorK, { timeout: 15_000 }).toBe(4000);
   await expect(inspector.getByRole('tab', { name: 'Camera', exact: true })).toBeEnabled();
 });
 
@@ -345,7 +352,7 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   await names.selectOption('hidden');
   await expect(names).toHaveValue('hidden');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
-  await panel.getByRole('tab', { name: 'Lighting' }).click();
+  await panel.getByRole('tab', { name: 'Light' }).click();
   await expect(button('Record move')).toHaveCount(0);
   if (await button('Customize lighting').isVisible()) await button('Customize lighting').click();
   await panel.getByText('Light settings').click();
@@ -355,17 +362,19 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   await expect(panel.getByLabel('Key color temperature')).toHaveValue('4100');
   await expect(panel.getByLabel('Camera playhead')).toHaveValue('0');
   await expect(panel.getByRole('status').first()).toContainText('Not started');
-  await button('Discard').click();
-  await panel.getByRole('tab', {name:'Blocking'}).click();
-  await panel.getByRole('button', {name:/Shared set ·/}).click();
-  await button('Add stand-in').click();
-  await button('Discard').click();
-  await button('This shot').click();
-  await button('Add stand-in').click();
+  await expect.poll(async () => (await read()).lightRig?.key.colorK).toBe(4100);
+  await panel.getByRole('tab', {name:'Set and people'}).click();
+  const pieces = before.previsBlocking?.objects.length ?? 0;
+  // A set piece belongs to every shot, a person to this one.
+  await button('Add set piece').click();
+  await button('Apply to all shots').click();
+  await expect.poll(async () => (await read()).previsBlocking?.objects.length).toBe(pieces + 1);
+  const set = (await read()).previsBlocking;
+  await expect(button('Add person')).toBeEnabled();
+  await button('Add person').click();
   const represents = panel.getByRole('combobox', { name: 'Represents', exact: true });
   await expect(represents).toBeVisible();
   await expect(represents).toHaveValue('');
-  await expect.poll(async () => (await read()).previsShots[plan.id]?.blocking?.objects.length).toBe((before.previsBlocking?.objects.length ?? 0)+1);
-  expect((await read()).previsBlocking).toEqual(before.previsBlocking);
-  expect((await read()).lightRig).toEqual(before.lightRig);
+  await expect.poll(async () => (await read()).previsShots[plan.id]?.changes?.added?.length).toBe(1);
+  expect((await read()).previsBlocking).toEqual(set);
 });

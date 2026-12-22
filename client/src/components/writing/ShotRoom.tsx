@@ -15,11 +15,6 @@ import { apiFetch, apiJson, projectRevision } from "../../services/api";
 
 import { useProjectEditor } from "../../services/projectEditing";
 import { toast } from "../../services/toastService";
-import { PrevisFloatingHud } from "../canvas/hud/PrevisFloatingHud";
-import {
-  ShotFloatingHud,
-  type ShotHudTab,
-} from "../canvas/hud/ShotFloatingHud";
 import { MotionWorkspace } from "../timeline/MotionWorkspace";
 import { cn } from "../ui/cn";
 import type { RoomTarget } from "./FilmStage";
@@ -29,6 +24,8 @@ import { useHudDraft } from "../canvas/graph/HudDraftContext";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
 import { filmStops, shotAngles, stepDot } from "./shotRoomModel";
 import { RoomPlan } from "./room/RoomPlan";
+import { RoomPrevis } from "./room/RoomPrevis";
+import { RoomShoot } from "./room/RoomShoot";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
 
@@ -164,9 +161,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     tab?: "spline" | "stage" | "lighting";
     seq: number;
   }>({ seq: 0 });
-  const [shotTab, setShotTab] = useState<{ tab?: ShotHudTab; seq: number }>({
-    seq: 0,
-  });
   const [activeCodeTakeId, setActiveCodeTakeId] = useState<string | null>(null);
   const creatingPrevis = controller.spawningPlanId === planId;
   const [creatingShotPlanId, setCreatingShotPlanId] = useState<string | null>(
@@ -294,13 +288,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           plan.linkedShotId === node.id ||
           plan.id === node.artifacts?.metadata?.planId,
       );
-      setShotTab((prev) => ({
-        tab:
-          tab === "generate" || tab === "bundle" || tab === "takes"
-            ? tab
-            : undefined,
-        seq: prev.seq + 1,
-      }));
       await go({ step: "shots", ...(linked ? { planId: linked.id } : {}) });
     } else if (node?.stage === "scene") {
       await go({ step: "plan" });
@@ -350,7 +337,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         throw new Error(result.error || "Could not create Shot for this plan.");
       }
       if (result.project) onUpdateProject(result.project);
-      setShotTab((prev) => ({ tab: undefined, seq: prev.seq + 1 }));
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not create Shot.",
@@ -545,37 +531,29 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             flush={onFlushSave}
             buildError={buildError}
           />
-        ) : step === "previs" && previsNode && scenePlans.length > 0 ? (
-          <PrevisFloatingHud
+        ) : step === "previs" && previsNode && planId ? (
+          <RoomPrevis
             key={previsNode.id}
             node={previsNode}
             project={project}
             onUpdateProject={onUpdateProject}
-            layout="workspace"
-            focusPlanId={planId ?? undefined}
+            planId={planId}
             onPlanChange={(id) => {
               if (id !== planId) void go({ planId: id });
             }}
             initialTab={previsTab.tab}
             tabRequestId={previsTab.seq}
-            onFocusNode={(nodeId, tab) => void handleFocusNode(nodeId, tab)}
+            onGoToShoot={() => void go({ step: "shots" })}
           />
-        ) : step === "shots" && selectedShotNode ? (
-          <ShotFloatingHud
+        ) : step === "shots" && selectedShotNode && selectedPlan ? (
+          <RoomShoot
             key={selectedShotNode.id}
-            expanded
+            plan={selectedPlan}
             node={selectedShotNode}
             project={project}
             onUpdateProject={onUpdateProject}
-            initialTab={shotTab.tab}
-            tabRequestId={shotTab.seq}
             onMediaDrop={onMediaDrop}
-            onOpenPrevis={(_previsId, id, tool) => {
-              if (tool)
-                setPrevisTab((prev) => ({ tab: tool, seq: prev.seq + 1 }));
-              void go({ step: "previs", ...(id ? { planId: id } : {}) });
-            }}
-            onFocusNode={(id: string) => void handleFocusNode(id)}
+            onOpenPrevis={() => void go({ step: "previs" })}
             onOpenCodeTake={setActiveCodeTakeId}
             onPlaceTake={handlePlaceTake}
           />

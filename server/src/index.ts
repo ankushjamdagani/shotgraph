@@ -1,4 +1,5 @@
-import { createShot, bindPlanChild } from './services/shotCreation.js';
+import { shotLayout } from './domain/shotSet.js';
+import { adoptRehearsal, createShot } from './services/shotCreation.js';
 import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';
 import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './services/aiModelCatalog.js';
 import { generatedAgainst } from './domain/shotBundleReadiness.js';
@@ -7,7 +8,7 @@ import { registerShotKeyframeRoutes } from './routes/shotKeyframeRoutes.js';
 import { shotRehearsalCandidate } from './services/shotRehearsalState.js';
 import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
-import { isDeepStrictEqual } from 'node:util';
+import { stableStringify } from './domain/shotBundle.js';
 import { initTracing, langfuseTarget } from './observability/otel.js';
 import { reconcilePending, stopEvalSyncTimer } from './observability/evalDataset.js';
 import { scheduleObservabilityMaintenance, stopObservabilityMaintenance } from './observability/storeMaintenance.js';
@@ -119,7 +120,7 @@ import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { HAZE_LEVELS, treatmentFieldsSchema } from './domain/treatment.js';
-import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
+import { keepCamera, sceneChangeReach, rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
 import { sceneSettingFacts } from './domain/sceneSetting.js';
 import { lightRigSchema, sceneNodeArtifactsSchema } from './domain/scene.js';
@@ -1384,24 +1385,30 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   const candidate = project && shot && source && (previsId !== undefined
     ? { previs: project.nodes[previsId], planId: source.plan.id }
     : shotRehearsalCandidate(project, shot));
-  const approved = project && candidate && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
-  if (!project || !shot || !source || !candidate || candidate.previs?.stage !== 'previs' ||
-    candidate.previs.parentId !== source.planOwner.id || !approved || approved.id !== rehearsalId) {
+  const approved = project && shot && candidate && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
+  if (!project || !shot || !candidate || !approved || approved.id !== rehearsalId ||
+    !adoptRehearsal(project, shot, candidate)) {
     return reply.code(409).send({ error: 'Choose an approved rehearsal from this Shot’s shot plan.' });
   }
-  if (shot.parentId !== candidate.previs.id) {
-    bindPlanChild(project, shot.id, candidate.previs.id);
-    shot.parentId = candidate.previs.id;
-  }
-  const previousAction = shot.sourceRehearsal?.action ?? source.plan.action;
-  if (approved.action !== undefined && (!shot.prompt || shot.prompt === previousAction)) shot.prompt = approved.action;
-  shot.sourceRehearsal = structuredClone(approved);
-  shot.plannedDurationSec = approved.durationSec;
-  shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
-  shot.artifacts.metadata = { ...shot.artifacts.metadata, referenceUrl: approved.referenceUrl };
-  syncDownstreamAssetStaleness(project);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Shot from rehearsal' });
   return { project };
+});
+
+server.post('/api/projects/:id/nodes/:takeId/keep-video-take', async (req, reply) => {
+  const { id, takeId } = req.params as { id: string; takeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const take = project?.nodes[takeId];
+  const shot = project?.nodes[take?.shotId ?? take?.parentId ?? ''];
+  if (!project || take?.stage !== 'footage' || shot?.stage !== 'shot') {
+    return reply.code(404).send({ error: 'Video take not found.' });
+  }
+  const against = generatedAgainst(shot);
+  if (!against) {
+    return reply.code(409).send({ error: 'Approve a frame first.' });
+  }
+  take.keptAgainst = against;
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Kept video take' });
+  return { project, node: take };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/archive-video-take', async (req, reply) => {
@@ -1559,8 +1566,8 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   const scene = project.nodes[node.parentId ?? ''];
   const plan = input.planId ? scene?.shotList?.find(entry => entry.id === input.planId) : undefined;
   if (input.planId && (!scene || !plan)) return reply.code(404).send({ error: 'Shot plan not found in this Previs.' });
-  const stored = plan ? node.previsShots?.[plan.id]?.blocking : node.previsBlocking;
-  const untouched = input.base !== undefined && isDeepStrictEqual(stored ?? null, input.base);
+  const stored = plan ? shotLayout(node, scene.shotList, plan.id) : node.previsBlocking;
+  const untouched = input.base !== undefined && stableStringify(stored ?? null) === stableStringify(input.base);
   if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
   if (!plan && !sceneStageSchema.safeParse(input.blocking).success) {
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
@@ -1569,6 +1576,7 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   const resolvedDrafts = input.appliedDrafts?.length
     ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout')
     : undefined;
+  const before = { ...node };
   applyPrevisBlocking(project, nodeId, {
     blocking: input.blocking,
     planId: plan?.id,
@@ -1576,6 +1584,33 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     requestTraceId: currentTraceId(),
   });
   await ProjectService.saveProject(project, undefined, { historyLabel: plan ? 'Updated shot blocking' : 'Updated Previs set' });
+  return { success: true, project, affectedPlanIds: plan ? undefined : sceneChangeReach(project, before, node) };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/set-visibility', async (req, reply) => {
+  const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
+  const match = planById(project.nodes, nodeId, planId);
+  if (!match) return reply.code(404).send({ error: 'Shot plan not found.' });
+  const { hideSet } = z.object({ hideSet: z.boolean() }).parse(req.body);
+  const shot = ensurePrevisShot(project, node, match.planOwner, match.plan);
+  const changes = { ...shot.changes };
+  if (hideSet) changes.hideSet = true;
+  else delete changes.hideSet;
+  shot.changes = Object.keys(changes).length ? changes : undefined;
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated set visibility' });
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/keep-camera', async (req, reply) => {
+  const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
+  if (!keepCamera(project, node, planId)) return reply.code(409).send({ error: 'Approve the camera again.' });
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Kept approved camera' });
   return { success: true, project };
 });
 
@@ -1609,7 +1644,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
   const aspectRatio = rehearsalPanelAspectRatio(panel, camera.data.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   // Judge the camera that will actually be rendered, not only the layout's side: cutaways can move it across the line.
-  const layout = shotRecord!.blocking ?? node.previsBlocking;
+  const layout = shotLayout(node, board.shotList, panel.id);
   const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
   const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
   const plannedFrames = camera.data.path ? pathFrames(camera.data.path, durationSec) : layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
@@ -1646,7 +1681,9 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
     action: rehearsalAction(context.panel),
     referenceUrl: context.panel.referenceUrl,
     detailLevel: node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
-    blocking: structuredClone(record.blocking ?? node.previsBlocking),
+    blocking: structuredClone(layout),
+    ownChanges: structuredClone(record.changes),
+    ownCamera: structuredClone(record.camera ?? {}),
     ...(record.actionMarks?.length ? { actionMarks: structuredClone(sortActionMarks(record.actionMarks)) } : {}),
   };
   const firstApproval = !project.nodes[panel.linkedShotId ?? ''];
@@ -1823,7 +1860,9 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
       description: [asset.coreDescription, variant.promptDelta].filter(Boolean).join('. '),
     }));
     const previsSeed = resolveShotPrevisSeed(project, shot, node.artifacts.metadata?.motion?.durationSec);
-    const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project.nodes, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
+    const brief = shotGenerationBrief(project, shot.id);
+    const shotAction = [brief?.action || shot.prompt, shot.extraDirection?.trim()].filter(Boolean).join('\n');
+    const planning = { shot: { title: shot.title, prompt: shotAction, ...(shot.extraDirection?.trim() ? { extraDirection: shot.extraDirection.trim() } : {}), plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project.nodes, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
     let ancestor = project.nodes[shot.parentId ?? ''];
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.synopsis || ancestor.artifacts.logLine || ancestor.artifacts.pitch || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff, formatNotes: ancestor.artifacts.formatNotes, tags: ancestor.artifacts.tags } : {}), ...(ancestor.stage === 'story' ? { angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     await withSpan('context.resolve motion-planning', 'context', { 'studio.shot.id': shot.id, 'studio.scene.id': scene?.id }, span => recordInput({ planning, ancestorIds: planningAncestorIds(project, shot), previsSeed: Boolean(previsSeed) }, span));
@@ -1949,7 +1988,10 @@ const comfyJobInput = z.object({
   fresh: z.boolean().optional(),
 }).strict();
 
-const shotVideoInput = comfyJobInput.omit({ workflowId: true }).extend({ modelId: z.string().min(1), reviewId: z.string().optional() }).strict();
+const shotVideoInput = comfyJobInput.omit({ workflowId: true, prompt: true }).extend({
+  modelId: z.string().min(1),
+  reviewId: z.string().optional(),
+}).strict();
 
 server.post('/api/projects/:id/shot-video/:providerId/:action', async (req, reply) => {
   const { id, providerId, action } = z.object({
@@ -3105,9 +3147,8 @@ server.post('/api/projects/:id/nodes/:nodeId/resolve-stale', async (req, reply) 
 
 server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { action, performanceBeatIds } = z.object({
-    // An empty action returns the Shot to its shot plan's action.
-    action: z.string().trim().max(12000),
+  const { extraDirection, performanceBeatIds } = z.object({
+    extraDirection: z.string().trim().max(2000),
     performanceBeatIds: z.array(z.string().min(1)).max(100),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
@@ -3118,7 +3159,7 @@ server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) =>
     return reply.code(422).send({ error: 'A selected beat is no longer on this scene. Review the screenplay.' });
   }
   const node = await ProjectService.updateNode(project, nodeId, {
-    prompt: action === brief.planAction ? '' : action, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
+    extraDirection: extraDirection || undefined, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
   });
   return { project, node, brief: shotGenerationBrief(project, nodeId) };
 });

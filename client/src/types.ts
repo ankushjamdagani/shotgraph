@@ -125,7 +125,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   actionAlignment?: import('../../server/src/domain/generationTiming').ActionAlignment;
   previsDetailLevel?: import('../../server/src/domain/previsDetail').PrevisDetailLevel;
   previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
-  /** Previs: one record per shot plan of its Scene (camera, duration, own blocking, marks, approved rehearsal). */
+  /** Previs: one record per shot plan of its Scene (camera, duration, set changes, marks, approved rehearsal). */
   previsShots?: Record<string, import('../../server/src/services/projectService').PrevisShot>;
   /** Previs: the Scene's lighting. */
   lightRig?: import('../../server/src/domain/scene').LightRig;

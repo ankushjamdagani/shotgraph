@@ -62,6 +62,9 @@ export type ProductionStage =
   | 'assembly';   // Timeline record and its text/overlay sources; none of them are graph nodes
 
 export interface RehearsalSnapshot {
+  ownChanges?: import('../domain/shotSet.js').ShotSetChanges;
+  ownCamera?: VersionNode['shotContextOverrides'];
+  keptFor?: string;
   id: string;
   durationSec: number;
   camera: NonNullable<VersionNode['shotContextOverrides']>;
@@ -86,8 +89,7 @@ export interface RehearsalFrames {
 
 /** One shot's camera and rehearsal inside a Scene's Previs, keyed by shot plan id. */
 export interface PrevisShot {
-  /** Shot blocking: moving stand-ins and the camera layout. Without it the shot uses the Previs set. */
-  blocking?: import('./previsLayout.js').PrevisLayout;
+  changes?: import('../domain/shotSet.js').ShotSetChanges;
   /** Camera move, lens, offsets and other rehearsal camera settings. */
   camera?: VersionNode['shotContextOverrides'];
   plannedDurationSec?: number;
@@ -120,6 +122,8 @@ export interface VersionNode {
   lightRig?: import('../domain/scene.js').LightRig;
   keyframes?: import('../domain/storyboard.js').ShotKeyframes;
   generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
+  keptAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
+  extraDirection?: string;
   sourceRehearsal?: RehearsalSnapshot;
   actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: ActionAlignment;
@@ -1252,6 +1256,7 @@ export class ProjectService {
         : undefined;
     const planChanged = current.stage === 'shot' && (
       (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
+      ('extraDirection' in patch && (patch.extraDirection || undefined) !== (current.extraDirection || undefined)) ||
       (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
       (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
@@ -1283,6 +1288,9 @@ export class ProjectService {
     };
     if ((mergedPatch as { staleReason?: string | null }).staleReason === null || (mergedPatch.isStale === false && mergedPatch.staleReason === undefined)) {
       delete updatedNode.staleReason;
+    }
+    if ('extraDirection' in mergedPatch && !mergedPatch.extraDirection) {
+      delete updatedNode.extraDirection;
     }
     project.nodes[nodeId] = updatedNode;
 

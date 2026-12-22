@@ -10,6 +10,7 @@ export function motionIdentity(project: FilmProject, node: VersionNode): string 
         plan.push([
             ancestor.id,
             ancestor.prompt,
+            ancestor.extraDirection,
             ancestor.artifacts.textContent,
             ...(ancestor.stage === 'ideation'
                 ? [{ pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff }]

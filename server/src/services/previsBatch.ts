@@ -1,3 +1,4 @@
+import { applyChanges, inheritedLayout, isPerformer, shotChanges, shotLayout, withItemIds } from '../domain/shotSet.js';
 import { planById, scenePrevis } from '../domain/shotPlan.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
@@ -101,9 +102,30 @@ export function applyPrevisBlocking(
   if (node?.stage !== 'previs') throw Object.assign(new Error('Previs not found.'), { statusCode: 404 });
   const shot = options.planId ? node.previsShots?.[options.planId] : undefined;
   if (options.planId && !shot) throw Object.assign(new Error('This shot is not in the Previs.'), { statusCode: 404 });
-  const changesContent = !isDeepStrictEqual((shot ? shot.blocking : node.previsBlocking) ?? null, options.blocking);
-  if (shot) shot.blocking = options.blocking;
-  else node.previsBlocking = options.blocking;
+  const plans = project.nodes[node.parentId ?? '']?.shotList;
+  const stored = options.planId ? shotLayout(node, plans, options.planId) : node.previsBlocking;
+  const changesContent = !isDeepStrictEqual(stored, options.blocking);
+  if (shot && options.planId) {
+    const inherited = inheritedLayout(node, plans, options.planId);
+    if (shot.changes?.hideSet) {
+      // Invisible set pieces and their overrides must survive performer edits.
+      const visible = shotChanges(applyChanges(inherited, { hideSet: true }), options.blocking);
+      const hiddenSet = (id: string) => inherited?.objects.some(o => o.id === id && !isPerformer(o));
+      const items = Object.fromEntries(Object.entries(shot.changes.items ?? {}).filter(([id]) => hiddenSet(id)));
+      const added = [...(shot.changes.added ?? []).filter(o => !isPerformer(o)), ...visible?.added ?? []];
+      const hidden = [...(shot.changes.hidden ?? []).filter(hiddenSet), ...visible?.hidden ?? []];
+      const combined = { ...items, ...visible?.items };
+      const camera = isDeepStrictEqual(options.blocking.camera, stored?.camera) ? shot.changes.camera : visible?.camera;
+      shot.changes = {
+        hideSet: true,
+        ...(shot.changes.axis !== undefined ? { axis: shot.changes.axis } : {}),
+        ...(camera ? { camera } : {}),
+        ...(Object.keys(combined).length ? { items: combined } : {}),
+        ...(added.length ? { added } : {}),
+        ...(hidden.length ? { hidden } : {}),
+      };
+    } else shot.changes = shotChanges(inherited, options.blocking);
+  } else node.previsBlocking = withItemIds(options.blocking, node.previsBlocking);
   applyNodeSaveAttribution(node, {
     appliedDrafts: options.appliedDrafts,
     changesContent,
@@ -215,7 +237,7 @@ export async function generatePrevisLayout(options: {
     ...previsNode,
     shotContextOverrides: shotRecord.camera,
     plannedDurationSec: rehearsalDuration(panel, shotRecord),
-    previsBlocking: shotRecord.blocking,
+    previsBlocking: shotLayout(previsNode, board.shotList, panel.id),
   };
 
   const aspectRatio = rehearsalPanelAspectRatio(
@@ -237,10 +259,9 @@ export async function generatePrevisLayout(options: {
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
     .filter(item => inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
   const previous = previsContinuityObjects(earlier.map(item => {
-    const shot = previsNode.previsShots?.[item.id];
-    return shot?.blocking ?? shot?.approvedRehearsal?.blocking;
+    return shotLayout(previsNode, panels, item.id);
   }));
-  const sceneMarks = stageSeeds(sceneLayout, node.previsBlocking, previous);
+  const sceneMarks = shotRecord.changes ? node.previsBlocking?.objects ?? [] : stageSeeds(sceneLayout, undefined, previous);
   const continuity = previsContinuityObjects([{ objects: previous }, sceneLayout]);
   const move = node.shotContextOverrides?.cameraMovement as string | undefined;
   // What each subject is, in the film's words: cast roles, asset descriptions and the panels' action.
@@ -322,7 +343,7 @@ export async function generatePrevisLayout(options: {
           panelIntent: intent,
           scene,
           subjects,
-          sceneMarksFrom: node.previsBlocking ? `previsShots.${panel.id}.blocking` : sceneLayout ? 'previsBlocking' : undefined,
+          sceneMarksFrom: shotRecord.changes ? `previsShots.${panel.id}.changes` : sceneLayout ? 'previsBlocking' : undefined,
           continuityFromPanels: earlier
             .filter((item) => item.id !== panel.id && previsNode.previsShots?.[item.id])
             .map((item) => ({ planId: item.id, previsId: nodeId })),
@@ -391,7 +412,7 @@ export async function generatePrevisLayout(options: {
     sceneMarks: {
       stage: 'previs',
       nodeId,
-      path: node.previsBlocking ? `previsShots.${panel.id}.blocking.objects` : 'previsBlocking.objects',
+      path: shotRecord.changes ? `previsShots.${panel.id}.changes` : 'previsBlocking.objects',
     },
     continuity: {
       stage: 'previs',
@@ -529,7 +550,7 @@ function previsPanelBasis(
       previsDetailLevel: previs.previsDetailLevel,
       camera: shot?.camera,
       plannedDurationSec: shot?.plannedDurationSec,
-      previsBlocking: previs.previsBlocking,
+      previsBlocking: shotLayout(previs, board.shotList, planId),
     },
     owner: {
       id: board.id,
@@ -599,7 +620,7 @@ async function runPrevisBatchJob(
                   const record = existing?.previsShots?.[freshPanel.id];
                   if (existing && record) {
                     previsId = existing.id;
-                    if (record.blocking && !options.overwrite) skipReason = 'already.has_blocking';
+                    if (record.changes && !options.overwrite) skipReason = 'already.has_changes';
                     return false;
                   }
                   // A static Insert or ECU needs no rehearsal: its keyframe comes straight from the spec and assets.
@@ -653,7 +674,7 @@ async function runPrevisBatchJob(
                 | 'committed'
                 | 'panel.removed'
                 | 'panel.changed'
-                | 'already.has_blocking' = 'committed';
+                | 'already.has_changes' = 'committed';
 
               await ProjectService.mutateProject(
                 options.projectRoot,
@@ -687,8 +708,8 @@ async function runPrevisBatchJob(
                     commitOutcome = 'panel.changed';
                     return false;
                   }
-                  if (freshRecord.blocking && !options.overwrite) {
-                    commitOutcome = 'already.has_blocking';
+                  if (freshRecord.changes && !options.overwrite) {
+                    commitOutcome = 'already.has_changes';
                     return false;
                   }
                   applyPrevisBlocking(fresh, previsId!, {

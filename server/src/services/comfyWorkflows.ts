@@ -136,7 +136,7 @@ const pending = new Map<string, Promise<MediaJob | undefined>>();
 const fileFor = (project: FilmProject, id: string) =>
   join(directory(project), 'job-' + z.string().regex(/^[a-f0-9]{64}$/).parse(id) + '.json');
 
-type MediaJobInput = { nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string };
+type MediaJobInput = { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string };
 
 export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string) {
   const target = project.nodes[nodeId];
@@ -158,8 +158,13 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   // Motion in words (screen direction, toward/away from camera): video models cannot use coordinates or metres.
   const movingStandIns = rehearsalMotion(rehearsal).map(({ name, words }) => `${name} moves ${words}`);
   const directionText = performance.map(beat => `${beat.kind}: ${beat.text}${beat.detail ? ` (${beat.detail})` : ''}`);
+  const baseAction = target.stage === 'shot'
+    ? (brief?.action || target.prompt || target.title)
+    : (promptOverride?.trim() || target.prompt || target.title);
+  const extraDirection = target.stage === 'shot' ? target.extraDirection?.trim() : undefined;
   const shotConcept = [
-    promptOverride?.trim() || target.prompt || target.title,
+    baseAction,
+    extraDirection,
     brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
     sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
     sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
@@ -313,7 +318,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
-  const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;
+  const plan = resolveNodeCreativePlan(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt)!;
   const { active, sections: planSections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
   const prompt = active.prompt;
   const promptSections = locateSections(prompt, planSections);

@@ -1,3 +1,4 @@
+import { shotLayout } from '../../src/domain/shotSet.js';
 import { registerShotKeyframeRoutes } from '../../src/routes/shotKeyframeRoutes.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -52,7 +53,7 @@ function approveRehearsal(project: FilmProject) {
     camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, shot.camera).aperture ?? defaults.aperture },
     context: resolveRehearsalContext(project, board, panel, ratio, previs),
     detailLevel: DEFAULT_PREVIS_DETAIL,
-    blocking: structuredClone(shot.blocking),
+    ownChanges: structuredClone(shot.changes), blocking: shotLayout(previs, board.shotList, 'panel_1'),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
   };
 }

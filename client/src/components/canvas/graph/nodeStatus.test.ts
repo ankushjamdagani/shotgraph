@@ -42,13 +42,9 @@ function makeRehearsal(id = 'reh_1'): NonNullable<NonNullable<VersionNode['previ
     aspectRatio: '16:9',
     detailLevel: 'blocking',
     camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime' },
+    ownChanges: { added: [{ id:'a', name:'A', kind:'actor',shape:'box',position:[0,0,0],size:[1,1,1],color:'#123456' }] },
     blocking: {
-      objects: [],
-      camera: {
-        angle: 'eye',
-        side: 'front',
-        subjects: [],
-      },
+      objects: [{ id:'a', name:'A', kind:'actor',shape:'box',position:[0,0,0],size:[1,1,1],color:'#123456' }],
     },
   };
 }
@@ -151,7 +147,7 @@ describe('nodeStatus', () => {
       sceneId: 'scene_1',
       previsShots: { panel_1: {
         plannedDurationSec: 4,
-        blocking: rehearsal.blocking,
+        changes: rehearsal.ownChanges,
         approvedRehearsal: {
           ...rehearsal,
           context: {
@@ -175,7 +171,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      previsShots: { panel_1: { plannedDurationSec: 4, blocking: rehearsal.blocking, approvedRehearsal: { ...rehearsal, context } } },
+      previsShots: { panel_1: { plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: { ...rehearsal, context } } },
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: approvedPrevis }), approvedPrevis)).toEqual({
       state: 'approved',
@@ -202,7 +198,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      previsShots: { panel_1: { plannedDurationSec: 4, blocking: rehearsal.blocking, approvedRehearsal: rehearsal } },
+      previsShots: { panel_1: { plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: rehearsal } },
     });
 
     // 1. Not ready -> stale targeting previs

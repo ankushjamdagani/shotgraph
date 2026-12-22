@@ -1,0 +1,166 @@
+import { stableStringify } from './shotBundle.js';
+import {
+  previsSubjectKey,
+  resolveLookAt,
+  type PrevisLayout,
+  type PrevisObject,
+} from '../services/previsLayout.js';
+import { samplePrevisObject } from './previs/motion.js';
+import { inCut, type ShotPlan } from './storyboard.js';
+
+type OtherKeys = Exclude<
+  keyof PrevisObject,
+  'id' | 'position' | 'endPosition' | 'motion' | 'facingDeg' | 'lookAt'
+>;
+export interface ShotItemChange {
+  place?: Pick<PrevisObject, 'position' | 'endPosition' | 'motion'>;
+  gaze?: Pick<PrevisObject, 'facingDeg' | 'lookAt'>;
+  fields?: { [K in OtherKeys]?: PrevisObject[K] | null };
+}
+export interface ShotSetChanges {
+  items?: Record<string, ShotItemChange>;
+  added?: PrevisObject[];
+  hidden?: string[];
+  hideSet?: boolean;
+  axis?: PrevisLayout['axis'] | null;
+  camera?: PrevisLayout['camera'];
+}
+
+export function isPerformer(item: PrevisObject) {
+  return item.kind === 'actor' || item.kind === 'bird' || item.kind === 'vehicle';
+}
+
+export function withItemIds(layout: PrevisLayout, inherited?: PrevisLayout): PrevisLayout {
+  const used = new Set(layout.objects.map((o) => o.id).filter(Boolean));
+  const previous = inherited && withItemIds(inherited).objects;
+  return {
+    ...layout,
+    objects: layout.objects.map((o) => {
+      if (o.id) return o;
+      const key = previsSubjectKey(o.name) || 'item';
+      const match = previous?.find(
+        (p) => !used.has(p.id) && previsSubjectKey(p.name) === previsSubjectKey(o.name),
+      );
+      let id = match?.id ?? key;
+      for (let i = 2; used.has(id) || (!match && previous?.some((p) => p.id === id)); i++) id = key + '-' + i;
+      used.add(id);
+      return { ...o, id };
+    }),
+  };
+}
+
+export function itemId(object: PrevisObject, layout: PrevisLayout) {
+  return object.id ?? withItemIds(layout).objects[layout.objects.indexOf(object)].id!;
+}
+
+function parts({ position, endPosition, motion, lookAt, facingDeg, id, ...fields }: PrevisObject) {
+  return { id, place: { position, endPosition, motion }, gaze: lookAt ? { lookAt } : { facingDeg }, fields };
+}
+const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+
+export function shotChanges(inherited: PrevisLayout | undefined, next: PrevisLayout): ShotSetChanges | undefined {
+  const base = inherited && withItemIds(inherited);
+  const { objects, axis, camera } = withItemIds(next, base);
+  const changes: ShotSetChanges = {};
+  for (const obj of objects) {
+    const prev = base?.objects.find((o) => o.id === obj.id);
+    if (!prev) {
+      const added = { ...obj };
+      if (added.lookAt) delete added.facingDeg;
+      (changes.added ??= []).push(added);
+      continue;
+    }
+    const a = parts(prev),
+      b = parts(obj);
+    const edit: ShotItemChange = {};
+    if (!same(a.place, b.place)) edit.place = b.place;
+    if (!same(a.gaze, b.gaze)) edit.gaze = b.gaze;
+    for (const key of new Set([...Object.keys(a.fields), ...Object.keys(b.fields)] as OtherKeys[])) {
+      if (!same(a.fields[key], b.fields[key]))
+        Object.assign((edit.fields ??= {}), { [key]: b.fields[key] ?? null });
+    }
+    if (Object.keys(edit).length) (changes.items ??= Object.create(null))[obj.id!] = edit;
+  }
+  for (const o of base?.objects ?? [])
+    if (!objects.some((n) => n.id === o.id)) (changes.hidden ??= []).push(o.id!);
+  if (!same(axis, base?.axis)) changes.axis = axis ?? null;
+  if (camera && !same(camera, base?.camera)) changes.camera = camera;
+  return Object.keys(changes).length ? changes : undefined;
+}
+
+export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}): PrevisLayout | undefined {
+  if (!base && !Object.keys(changes).length) return;
+  const objects = [
+    ...(base?.objects ?? []).filter((o) => !changes.added?.some((a) => a.id === o.id)).map((o) => {
+      const change = changes.items?.[o.id!];
+      const { place, gaze, fields, id } = parts(o);
+      const result = { id, ...fields, ...(change?.place ?? place), ...(change?.gaze ?? gaze) };
+      for (const [key, value] of Object.entries(change?.fields ?? {})) {
+        if (value === null) Reflect.deleteProperty(result, key);
+        else Object.assign(result, { [key]: value });
+      }
+      return result as PrevisObject;
+    }),
+    ...(changes.added ?? []).map((o) => ({ ...o })),
+  ].filter((o) => !changes.hidden?.includes(o.id!) && (!changes.hideSet || isPerformer(o)));
+  function subject(name: string) {
+    const matches = objects.filter((o) => o.name === name);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  for (const o of objects)
+    if (o.lookAt) {
+      delete o.facingDeg;
+      if (!subject(o.lookAt) || o.lookAt === o.name) delete o.lookAt;
+    }
+  const layout: PrevisLayout = { objects };
+  const axis = changes.axis === undefined ? base?.axis : changes.axis;
+  if (axis) {
+    const a = subject(axis.a)?.position,
+      b = subject(axis.b)?.position;
+    if (a && b && Math.hypot(a[0] - b[0], a[2] - b[2]) >= 0.5) layout.axis = axis;
+  }
+  const camera = changes.camera ?? base?.camera;
+  if (camera) {
+    const exists = (name: string) =>
+      objects.some((o) => [o.name, o.subjectId].some((n) => n && previsSubjectKey(n) === previsSubjectKey(name)));
+    let subjects = camera.subjects.filter(exists);
+    if (!subjects.length)
+      subjects = objects
+        .filter(isPerformer)
+        .slice(0, 4)
+        .map((o) => o.name);
+    if (subjects.length) {
+      layout.camera = { ...camera, subjects };
+      if (camera.reveal && !exists(camera.reveal.subject)) delete layout.camera.reveal;
+    }
+  }
+  return resolveLookAt(layout);
+}
+
+type Source = { previsBlocking?: PrevisLayout; previsShots?: Record<string, { changes?: ShotSetChanges }> };
+export function inheritedLayout(previs: Source, plans: ShotPlan[] = [], planId: string) {
+  if (!previs.previsBlocking) return;
+  const base = withItemIds(previs.previsBlocking);
+  const target = plans.find((p) => p.id === planId);
+  for (const plan of plans) {
+    if (plan.id === planId) break;
+    if (!inCut(plan) || (target?.coverageGroupId && plan.coverageGroupId === target.coverageGroupId)) continue;
+    const previous = applyChanges(base, previs.previsShots?.[plan.id]?.changes)!;
+    for (const o of previous.objects.filter(isPerformer)) {
+      const index = base.objects.findIndex((p) => p.id === o.id);
+      if (index < 0) continue;
+      const end = samplePrevisObject(o, 1);
+      const item = { ...base.objects[index], position: end.position.toArray() as PrevisObject['position'] };
+      delete item.motion;
+      delete item.endPosition;
+      if (!item.lookAt && !o.lookAt && (o.facingDeg !== undefined || o.motion || o.endPosition))
+        item.facingDeg = (end.yaw * 180) / Math.PI;
+      base.objects[index] = item;
+    }
+  }
+  return applyChanges(base);
+}
+
+export function shotLayout(previs: Source, plans: ShotPlan[] | undefined, planId: string) {
+  return applyChanges(inheritedLayout(previs, plans, planId), previs.previsShots?.[planId]?.changes);
+}

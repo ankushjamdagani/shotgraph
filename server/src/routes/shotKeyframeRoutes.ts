@@ -10,7 +10,7 @@ import { recordFailedAttemptSafely } from '../services/generationLedger.js';
 import { resolveModelForProvider } from '../services/imageProviders.js';
 import { emitJobChange } from '../services/jobEvents.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
-import { createShot } from '../services/shotCreation.js';
+import { adoptRehearsal, createShot } from '../services/shotCreation.js';
 import { shotRehearsalState } from '../services/shotRehearsalState.js';
 import { resolveShotComposition } from '../services/storyboardFramePrompt.js';
 import { persistStoryboardFrame, shotFingerprint, updateShotFrame } from '../services/storyboardFrames.js';
@@ -141,6 +141,24 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       };
     }, { historyLabel: input.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
     if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', ...conflict });
+    return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
+  });
+
+  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval/keep', async ({ params }, reply) => {
+    const { projectRoot } = await load(params.id);
+    let rejection: string | undefined;
+    const project = await ProjectService.mutateProject(projectRoot, fresh => {
+      const { shot } = target(fresh, params.shotId);
+      const approval = shot.keyframes?.approval;
+      if (!approval) { rejection = 'Nothing is approved.'; return false; }
+      const rehearsalState = shotRehearsalState(fresh, shot);
+      if (rehearsalState.kind === 'outdated') { rejection = 'Approve the camera again first.'; return false; }
+      if (rehearsalState.kind === 'update_available') {
+        adoptRehearsal(fresh, shot, { previs: fresh.nodes[rehearsalState.previsId], planId: rehearsalState.planId });
+      }
+      approval.keptFor = shotFingerprint(fresh, shot.id);
+    }, { historyLabel: 'Kept keyframe approval' });
+    if (rejection) return reply.code(409).send({ success: false, error: rejection });
     return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
   });
 

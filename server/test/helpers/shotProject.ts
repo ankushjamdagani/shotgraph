@@ -1,3 +1,4 @@
+import { shotChanges } from '../../src/domain/shotSet.js';
 import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
 import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
@@ -19,14 +20,14 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
   const layout = {
     camera: { subjects: ['Mara'], angle: 'eye', side: 'right', follow: false },
     objects: [{
-      name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5],
+      id: 'mara', name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5],
       position: [0, 0.85, 0], endPosition: [3, 0.85, 0],
     }],
   } as const;
   const rehearsal = {
     id: 'rehearsal_1', durationSec: 2, aspectRatio: '16:9', fps: 24,
     camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: 'f/2' },
-    blocking: structuredClone(layout),
+    blocking: structuredClone(layout), ownChanges: shotChanges(undefined, layout as never),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
     context: {
       panel: { id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', look: 'R->L' },
@@ -48,7 +49,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
   });
   const previs = node('previs_1', 'previs', {
     parentId: 'board_1', sceneId: 'scene_a', type: 'previs.threejs',
-    previsShots: { panel_1: { plannedDurationSec: 2, approvedRehearsal: rehearsal as never, blocking: structuredClone(layout) as never } },
+    previsShots: { panel_1: { plannedDurationSec: 2, approvedRehearsal: rehearsal as never, changes: shotChanges(undefined, layout as never) } },
   });
   const shot = node('shot_1', 'shot', {
     parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', plannedDurationSec: 2,

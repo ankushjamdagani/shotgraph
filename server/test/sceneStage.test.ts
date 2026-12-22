@@ -1,3 +1,4 @@
+import { shotChanges, applyChanges, withItemIds } from '../src/domain/shotSet.js';
 import { expect, it, vi } from 'vitest';
 import { cutIssues, screenFactsForPanel } from '../src/domain/cutContinuity.js';
 import { currentApprovedRehearsal } from '../src/domain/shotRehearsal.js';
@@ -71,8 +72,8 @@ it('invalidates inherited approvals for axis, marks and gaze edits', () => {
   shot.camera = approved.camera;
   approved.context = undefined;
   approved.referenceUrl = project.nodes.board_1.shotList![0].frame?.mediaUrl;
-  shot.blocking = undefined;
-  approved.blocking = stage;
+  shot.changes = approved.ownChanges = undefined;
+  approved.blocking = applyChanges(withItemIds(stage));
   node.previsBlocking = structuredClone(stage);
   expect(currentApprovedRehearsal(project, node, 'panel_1')).toBe(approved);
   for (const change of [{ axis: undefined }, { objects: [{ ...a, marks: [] }, b] }, { objects: [{ ...a, lookAt: undefined }, b] }]) {
@@ -99,11 +100,11 @@ it('includes stage links in the shot prompt, retains an offscreen target and ign
   const project = shotProject();
   const node = project.nodes.previs_1;
   node.modelEngine = 'codex-cli';
-  node.previsShots!.panel_1.blocking = undefined;
+  node.previsShots!.panel_1.changes = undefined;
   node.previsBlocking = stage;
   const board = project.nodes.board_1;
   board.shotList!.push({ id: 'next', action: '', notes: '' });
-  node.previsShots!.next = { blocking: { objects: [{ ...a, position: [99, 1, 0] }] } };
+  node.previsShots!.next = { changes: shotChanges(stage, { objects: [{ ...a, position: [99, 1, 0] }] }) };
   vi.mocked(runModelJson).mockResolvedValueOnce({ objects: [{ ...a, lookAt: undefined, marks: undefined }], camera });
   const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: node.id, planId: 'panel_1', generationCache: {} as never });
   const prompt = vi.mocked(runModelJson).mock.calls.at(-1)![0];
@@ -114,7 +115,7 @@ it('includes stage links in the shot prompt, retains an offscreen target and ign
   expect(draft.layout.objects[1].name).toBe('Jo');
 });
 
-it('compares the captured shared stage even with independent shot blocking', async () => {
+it('flags axis edits only when the shot inherits the axis', async () => {
   const { resolveRehearsalContext } = await import('../src/services/rehearsalContext.js');
   const project = shotProject();
   const node = project.nodes.previs_1;
@@ -124,7 +125,8 @@ it('compares the captured shared stage even with independent shot blocking', asy
   const approved = shot.approvedRehearsal!;
   shot.camera = approved.camera;
   approved.context = resolveRehearsalContext(project, board, board.shotList![0], '16:9', node);
-  Object.assign(approved.context.scene, { stage });
+  shot.changes = approved.ownChanges = undefined;
+  approved.blocking = applyChanges(withItemIds(stage));
   expect(currentApprovedRehearsal(project, node, 'panel_1')).toBe(approved);
   node.previsBlocking!.axis = undefined;
   expect(currentApprovedRehearsal(project, node, 'panel_1')).toBeUndefined();

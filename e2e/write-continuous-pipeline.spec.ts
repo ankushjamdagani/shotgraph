@@ -116,20 +116,21 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
   await step('Previs').click();
-  await expect(room.getByTestId('previs-shots')).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(
     (res) => res.url().includes('/shots/plan-alley-wide/approve') && res.request().method() === 'POST',
   );
-  await room.getByRole('button', { name: /Approve/i }).click();
+  await room.getByRole('button', { name: 'Approve camera' }).click();
   const approval = await approvalResponse;
   expect(approval.ok(), await approval.text()).toBeTruthy();
-  await room.getByRole('button', { name: /Open Shot/i }).click();
+  await room.getByRole('button', { name: 'Go to shoot' }).click();
   await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
-  await expect(room.getByText('Rehearsal approved')).toBeVisible();
+  await expect(room.getByRole('region', { name: 'Guided by' })).toContainText('Approved camera');
   await capture('04-room-shoot');
-  await room.getByRole('button', { name: /Open Previs/i }).click();
+  await step('Previs').click();
   await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
+  await step('Previs').blur();
 
   // 4. The arrow keys run through the film, across the scene end; the strip follows and also switches shots.
   await page.keyboard.press('ArrowRight');

@@ -3,7 +3,8 @@ import { Check, Loader2 } from 'lucide-react';
 import type { LightRig } from '../../../../../server/src/domain/scene';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
-import { toast } from '../../../services/toastService';
+import { sceneChangeReach } from '../../../../../server/src/domain/shotRehearsal';
+import { useHudDraft } from '../graph/HudDraftContext';
 
 const DEFAULT_LIGHT_RIG: LightRig = {
   sun: { azimuthDeg: 45, elevationDeg: 35 },
@@ -45,7 +46,10 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
   const patch = (next: Partial<LightRig>) => rig && setDraft({ ...rig, ...next });
   const patchKey = (next: Partial<LightRig['key']>) => rig && setDraft({ ...rig, key: { ...rig.key, ...next } });
 
+  const [error,setError] = useState('');
+  const reach = dirty ? sceneChangeReach(project,previsNode,{...previsNode,lightRig:rig}).length : 0;
   const save = async () => {
+    setError('');
     setSaving(true);
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${previsNode.id}`, {
@@ -57,16 +61,17 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
       if (!response.ok || !result.project) throw new Error(result.error || 'Could not save the light rig.');
       onUpdateProject(result.project);
       setDraft(null);
-      toast.success('Light rig saved');
+      return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save the light rig.');
+      setError(error instanceof Error ? error.message : 'Could not save the light rig.'); return false;
     } finally {
       setSaving(false);
     }
   };
 
+  useHudDraft(dirty,save,{signature:JSON.stringify(rig ?? null),valid:!reach});
   return (
-    <section aria-label="Light rig" className="space-y-3">
+    <section aria-label="Light rig" className="space-y-3" inert={saving}>
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold">Light rig</h4>
@@ -86,7 +91,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
 
       {shotCount && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lighting presets">
         {Object.entries(looks).map(([name,look])=><button type="button" key={name} disabled={saving}
-          className="rounded border border-subtle px-2 py-1 hover:bg-card aria-pressed:border-amber-400"
+          className="rounded border border-subtle px-2 py-1 hover:bg-card aria-pressed:border-focus"
           aria-pressed={JSON.stringify(look)===JSON.stringify(rig)} onClick={()=>setDraft(structuredClone(look))}>{name}</button>)}
       </div>}
       {rig && (
@@ -109,9 +114,9 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
           </label>
           {shotCount && <>
             <label className="col-span-2">Warm → Cool · {rig.key.colorK ?? 5600} K
-              <input className="w-full accent-amber-400" type="range" min="1500" max="12000" step="100" value={rig.key.colorK ?? 5600} onChange={e=>patchKey({colorK:e.target.valueAsNumber})}/></label>
+              <input className="w-full accent-focus" type="range" min="1500" max="12000" step="100" value={rig.key.colorK ?? 5600} onChange={e=>patchKey({colorK:e.target.valueAsNumber})}/></label>
             <label className="col-span-2">Contrast · {rig.keyToFill} to 1
-              <input className="w-full accent-amber-400" type="range" min="1" max="32" step=".5" value={rig.keyToFill} onChange={e=>patch({keyToFill:e.target.valueAsNumber})}/></label>
+              <input className="w-full accent-focus" type="range" min="1" max="32" step=".5" value={rig.keyToFill} onChange={e=>patch({keyToFill:e.target.valueAsNumber})}/></label>
           </>}
           {rig.sun && (
             <div className="col-span-2">
@@ -126,7 +131,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
                 }}>
                 <div className="absolute inset-x-0 top-[90%] border-t border-subtle" />
                 <div className="absolute inset-y-0 left-1/2 border-l border-subtle" />
-                <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400"
+                <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-text-primary"
                   style={{ left: ((rig.sun.azimuthDeg + 360) % 360)/3.6 + '%', top: (90-rig.sun.elevationDeg) + '%' }} />
               </div>
             </div>
@@ -175,6 +180,8 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
         </div>
       )}
 
+      {dirty && !!reach && <p role="note">This changes {reach} approved {reach === 1 ? 'shot. It keeps its picture until you approve it' : 'shots. They keep their pictures until you approve them'} again.</p>}
+      {dirty && error && <p role="alert" className="text-danger">{error}</p>}
       {dirty && (
         <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-subtle bg-surface py-2">
           <button type="button" disabled={saving} onClick={() => setDraft(null)}
@@ -184,7 +191,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
           <button type="button" disabled={saving} onClick={() => void save()}
             className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-[11px] font-medium text-surface disabled:opacity-40">
             {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-            {shotCount ? 'Apply to scene' : 'Save rig'}
+            {error?'Retry':'Apply'}
           </button>
         </div>
       )}

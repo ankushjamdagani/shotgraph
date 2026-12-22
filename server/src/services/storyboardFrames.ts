@@ -1,6 +1,4 @@
-import { computeStyleHash } from '../domain/styleTreatment.js';
-import { planSignature } from '../domain/shotBundleReadiness.js';
-import { resolvePlan } from '../domain/shotPlan.js';
+import { shotFingerprint } from '../domain/shotBundleReadiness.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -194,11 +192,7 @@ export async function updateShotPlanFrame(
     : new Error('Could not update the shot plan.');
 }
 
-export function shotFingerprint(project: FilmProject, shotId: string) {
-  const found = resolvePlan(project.nodes, shotId);
-  if (!found?.shot) throw Object.assign(new Error('Shot plan not found.'), { statusCode: 404 });
-  return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id]);
-}
+export { shotFingerprint };
 
 // mutateProject serializes the reload and commit under the project write lock.
 export async function updateShotFrame(root: string, shotId: string, which: 'start' | 'end',

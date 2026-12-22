@@ -1,3 +1,4 @@
+import { shotLayout } from '../domain/shotSet.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { parseRehearsalMove } from '../domain/rehearsalIntent.js';
@@ -51,13 +52,12 @@ export function resolveShotPrevisSeed(
   fallbackDurationSec?: number,
 ): ShotPrevisSeed | undefined {
   if (!shot || shot.stage !== 'shot') return undefined;
-  const { previs: previsNode, previsShot } = resolvePlan(project.nodes, shot.id) ?? {};
+  const { previs: previsNode, previsShot, planOwner, plan } = resolvePlan(project.nodes, shot.id) ?? {};
   const rehearsal = shot.sourceRehearsal ?? previsShot?.approvedRehearsal;
   const blocking =
     shot.sourceRehearsal?.blocking ??
     previsShot?.approvedRehearsal?.blocking ??
-    previsShot?.blocking ??
-    previsNode?.previsBlocking;
+    (previsNode && plan ? shotLayout(previsNode, planOwner?.shotList, plan.id) : undefined);
 
   const camera = rehearsal?.camera ?? shot.shotContextOverrides;
   if (!camera?.path?.keys.length && (!blocking || (blocking.objects.length === 0 && !blocking.camera))) {

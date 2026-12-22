@@ -1,3 +1,4 @@
+import { rehearsalChange, sceneChangeReach } from '../../src/domain/shotRehearsal.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,9 +30,9 @@ afterAll(async () => {
 
 async function setup(name = 'sync') {
   const project = await ProjectService.initProject(path.join(root, name), name, { initGit: false, basePresetId: 'naturalist_doc' });
-  const request = async (method: InjectOptions['method'], route: string, payload?: Record<string, unknown>) => {
+  const request = async (method: InjectOptions['method'], route: string, payload?: Record<string, unknown>, status = 200) => {
     const response = await app.inject({ method, url: `/api/projects/${project.id}${route}`, headers, payload });
-    expect(response.statusCode, response.body).toBe(200);
+    expect(response.statusCode, response.body).toBe(status);
     return response.json();
   };
   const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
@@ -70,6 +71,59 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PATCH', `/nodes/${previsId}/shots/over`, { revision: project.revision ?? 0, camera: { shotType: 'extreme_close_up', cameraMovement: 'static' } });
     project = await load();
     expect(plan(project, sceneId, 'over').shotType).toBe('ECU');
+  });
+
+  it('keeps only inherited changes, preserving the capture until the next edit', async () => {
+    const { request, previsId, load } = await setup('keep-camera');
+    const url = '/nodes/' + previsId;
+    const wide = url + '/shots/wide';
+    await request('POST', wide + '/approve');
+    const before = await load();
+    const approved = before.nodes[previsId].previsShots!.wide.approvedRehearsal!;
+    await request('PATCH', url, { lightRig: { key: { source: 'window', hardness: 'soft' }, keyToFill: 4 } });
+    await request('POST', wide + '/keep-camera');
+    const kept = await load();
+    expect(currentGenerationRehearsal(kept, kept.nodes[previsId], 'wide')).toMatchObject(approved);
+    await request('PATCH', url, { lightRig: { key: { source: 'window', hardness: 'soft' }, keyToFill: 5 } });
+    const next = await load();
+    expect(rehearsalChange(next, next.nodes[previsId], 'wide')).toBe('scene');
+    await request('PATCH', wide, { revision: next.revision, camera: { shotType: 'close_up', cameraMovement: 'static' } });
+    const changed = await load();
+    expect(rehearsalChange(changed, changed.nodes[previsId], 'wide')).toBe('shot');
+    expect(await request('POST', wide + '/keep-camera', {}, 409)).toMatchObject({ error: 'Approve the camera again.' });
+  });
+
+  it('compares a stale editor with the resolved layout and saves only its changes', async () => {
+    const { request, previsId, load } = await setup('resolved-save');
+    const url = '/nodes/' + previsId + '/previs-blocking';
+    const table = { name: 'Desk', kind: 'prop', shape: 'box', color: '#886644', size: [1,1,1], position: [0,0,0] };
+    await request('PUT',url,{blocking:{objects:[table]},revision:(await load()).revision});
+    const project = await load();
+    const base = project.nodes[previsId].previsBlocking!;
+    expect(base.objects[0].id).toBe('desk');
+    const edit = {planId:'wide',revision:project.revision,base,blocking:{objects:[{...base.objects[0],name:'Counter'}]}};
+    await request('PUT',url,{blocking:{objects:[{...base.objects[0],color:'#123456'}]},revision:project.revision});
+    await request('PUT',url,edit,409);
+    const updated = (await load()).nodes[previsId].previsBlocking!;
+    await request('PUT',url,{...edit,base:updated,blocking:{objects:[{...updated.objects[0],name:'Counter'}]}});
+    expect((await load()).nodes[previsId].previsShots!.wide.changes).toEqual({items:{desk:{fields:{name:'Counter'}}}});
+  });
+
+  it('counts only visible inherited set edits', async () => {
+    const { request, previsId, load } = await setup('reach');
+    const url = '/nodes/' + previsId;
+    const table = { name: 'Desk', kind: 'prop', shape: 'box', color: '#886644', size: [1,1,1], position: [0,0,0] };
+    await request('PUT', url + '/previs-blocking', { blocking: {objects:[table]}, revision: (await load()).revision });
+    await request('PATCH', url + '/shots/over', { revision: (await load()).revision, camera: { shotType: 'close_up', cameraMovement: 'static' } });
+    await request('POST', url + '/shots/over/set-visibility', {hideSet:true});
+    for (const id of ['over','wide']) await request('POST', url + '/shots/' + id + '/approve');
+    const project = await load();
+    const node = project.nodes[previsId];
+    const next = structuredClone(node);
+    next.previsBlocking!.objects[0].position[0] = 5;
+    expect(sceneChangeReach(project, node, next)).toEqual(['wide']);
+    expect(rehearsalChange(project, next, 'over')).toBe('current');
+    expect(rehearsalChange(project, next, 'wide')).toBe('scene');
   });
 
   it('a light rig or set change makes approved shots stale and keeps their capture', async () => {

@@ -32,7 +32,7 @@ describe('previsAllPanels', () => {
         { planId: 'a', status: 'running' }, { planId: 'b', status: 'queued' },
       ] } })
       .mockResolvedValueOnce({ job: { ...job, status: 'complete', panels: [
-        { planId: 'a', status: 'done' }, { planId: 'b', status: 'skipped', reason: 'already.has_blocking' },
+        { planId: 'a', status: 'done' }, { planId: 'b', status: 'skipped', reason: 'already.has_changes' },
       ] } })
       .mockResolvedValueOnce(updated);
     const onProject = vi.fn();

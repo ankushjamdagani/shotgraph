@@ -1,4 +1,5 @@
-import { planSignature } from '../../src/domain/shotBundleReadiness.js';
+import { planSignature, shotFingerprint } from '../../src/domain/shotBundleReadiness.js';
+import { takeFlag } from '../../src/domain/takeFreshness.js';
 import { expect, it } from 'vitest';
 import { shotKeyframeFreshness, shotApprovalState } from '../../src/services/frameFreshness.js';
 import { continuityReferenceFrames, buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
@@ -96,4 +97,59 @@ it('uses approved neighbour pictures for continuity and only falls back to sketc
   delete keys.approval;
   expect(refs(true)).toEqual([]);
   expect(refs(false)).toEqual(['assets/sketch.png']);
+});
+
+it('allows keptFor to keep stale or reconfirm approvals, but never invalid, missing-end, or style-conflict', () => {
+  const { project, panel, generate } = fixture();
+  const shot = project.nodes.shot_1;
+  const keys = shot.keyframes!;
+  keys.takes = [generate('start')];
+  keys.approval = { startFrameId: 'start', approvedAt: 'today' };
+
+  panel.action += ' Changed';
+  expect(shotApprovalState(project, shot).status).toBe('stale');
+
+  keys.approval.keptFor = shotFingerprint(project, shot.id);
+  expect(shotApprovalState(project, shot).status).toBe('approved');
+
+  // Wanted end frame missing stays incomplete even with keptFor
+  keys.endFrame = 'wanted';
+  expect(shotApprovalState(project, shot).status).toBe('incomplete');
+  keys.endFrame = 'none';
+
+  // Style conflict still applies
+  const prevTokens = project.styleTokens;
+  project.styleTokens = { negativeConstraints: ['warm'] };
+  keys.approval.styleConflictFingerprint = 'old';
+  expect(shotApprovalState(project, shot).status).toBe('reconfirm');
+  delete keys.approval.styleConflictFingerprint;
+  project.styleTokens = prevTokens;
+  expect(shotApprovalState(project, shot).status).toBe('approved');
+
+  // Invalid (missing frame) never becomes approved
+  keys.takes = [];
+  expect(shotApprovalState(project, shot).status).toBe('invalid');
+});
+
+it('flags generated takes when frames or camera change, and respects keptAgainst', () => {
+  const project = shotProject();
+  const shot = project.nodes.shot_1;
+  const take = {
+    ...shot,
+    id: 'take_1',
+    stage: 'footage' as const,
+    parentId: 'shot_1',
+    shotId: 'shot_1',
+    generatedAgainst: { startFrameId: 'frame_start', rehearsalId: 'rehearsal_1' },
+  };
+  expect(takeFlag(shot, take)).toBe('current');
+  expect(takeFlag(shot, { ...take, generatedAgainst: undefined })).toBe('imported');
+
+  shot.sourceRehearsal!.id = 'rehearsal_2';
+  expect(takeFlag(shot, take)).toBe('camera_changed');
+  take.keptAgainst = { startFrameId: 'frame_start', rehearsalId: 'rehearsal_2' };
+  expect(takeFlag(shot, take)).toBe('current');
+
+  shot.keyframes!.approval!.startFrameId = 'frame_2';
+  expect(takeFlag(shot, take)).toBe('frame_changed');
 });

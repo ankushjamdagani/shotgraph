@@ -126,7 +126,7 @@ describe('previsBatch', () => {
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     for (const panelState of finalJob?.panels ?? []) {
       expect(panelState.previsId).toBeTruthy();
-      expect(reloaded.nodes[panelState.previsId!]?.previsShots?.[panelState.planId]?.blocking?.objects[0]?.name).toBe(
+      expect(reloaded.nodes[panelState.previsId!]?.previsShots?.[panelState.planId]?.changes?.added?.[0]?.name).toBe(
         `Hero_${panelState.planId}`,
       );
     }
@@ -157,7 +157,7 @@ describe('previsBatch', () => {
     });
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previsId = finalJob?.panels[0].previsId!;
-    expect(reloaded.nodes[previsId]?.previsShots?.['pnl-1']?.blocking).toBeUndefined();
+    expect(reloaded.nodes[previsId]?.previsShots?.['pnl-1']?.changes).toBeUndefined();
   });
 
   it('skips a panel removed mid-run with panel.removed', async () => {
@@ -214,7 +214,7 @@ describe('previsBatch', () => {
     expect(finalSecond?.panels[0]).toMatchObject({
       planId: 'pnl-1',
       status: 'skipped',
-      reason: 'already.has_blocking',
+      reason: 'already.has_changes',
     });
     expect(finalSecond?.panels[1]).toMatchObject({
       planId: 'pnl-2',
@@ -234,7 +234,7 @@ describe('previsBatch', () => {
     expect(finalOverwrite?.panels[0]).toMatchObject({ planId: 'pnl-1', status: 'done' });
     const afterOverwrite = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previs1 = afterOverwrite.nodes[finalOverwrite?.panels[0].previsId!];
-    expect(previs1.previsShots?.['pnl-1']?.blocking?.objects[0]?.name).toBe('Overwritten');
+    expect(previs1.previsShots?.['pnl-1']?.changes?.added?.[0]?.name).toBe('Overwritten');
   });
 
   it("reuses the Scene's Previs when retrying a partial batch", async () => {
@@ -274,7 +274,7 @@ describe('previsBatch', () => {
     expect(retryResult?.panels[0]).toMatchObject({
       planId: 'pnl-1',
       status: 'skipped',
-      reason: 'already.has_blocking',
+      reason: 'already.has_changes',
       previsId: pnl1PrevisId,
     });
     expect(retryResult?.panels[1]).toMatchObject({

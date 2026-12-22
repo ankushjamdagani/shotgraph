@@ -1,3 +1,4 @@
+import { shotChanges } from '../../src/domain/shotSet.js';
 import { describe, expect, test } from 'vitest';
 import { PerspectiveCamera } from 'three';
 import fs from 'node:fs/promises';
@@ -161,7 +162,7 @@ describe('previs seeding for motion', () => {
       expect(fromPrevisApproved?.cameraPlan).toEqual(sampleBlocking.camera);
 
       record.approvedRehearsal.blocking = undefined;
-      record.blocking = structuredClone(sampleBlocking);
+      record.changes = shotChanges(undefined, sampleBlocking);
       const fromLiveBlocking = resolveShotPrevisSeed(project, shot, 4);
       expect(fromLiveBlocking?.objects).toHaveLength(2);
     } finally {

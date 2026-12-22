@@ -197,26 +197,24 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect(settings.getByLabel('Reference image')).toBeVisible();
 
     const brief = hud.getByRole('group', { name: 'Shot prompt' });
-    await expect(brief.getByTestId('prompt-source')).toHaveText('Auto · from shot plan');
-    await brief.getByRole('textbox', { name: 'What happens in this shot' }).fill('Camera follows the lead across the bridge.');
-    await expect(brief.getByTestId('prompt-source')).toHaveText('Edited');
-    await expect(hud.getByRole('button', { name: 'Generate video', exact: true })).toBeDisabled();
+    await brief.getByRole('textbox', { name: 'Extra direction' }).fill('Camera follows the lead across the bridge.');
     await brief.getByText(/Dialogue and cues timed into this shot/).click();
     await brief.getByRole('checkbox', { name: /We made it/ }).check();
     await brief.getByRole('checkbox', { name: /Hold for a breath/ }).check();
-    await brief.getByRole('button', { name: 'Save prompt' }).click();
-    await expect(brief.getByRole('button', { name: 'Save prompt' })).toHaveCount(0);
-    expect((await (await request.get(api)).json()).nodes[shot.id].prompt).toBe('Camera follows the lead across the bridge.');
-    const input = { nodeId: shot.id, workflowId: videoWorkflow, prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
-    const videoRequest = { nodeId: shot.id, modelId: videoWorkflow, prompt: input.prompt, reference: input.reference };
+    await expect.poll(async () => {
+      const saved = (await (await request.get(api)).json()).nodes[shot.id];
+      return [saved.extraDirection, saved.shotPerformanceBeatIds?.length];
+    }, { timeout: 15_000 }).toEqual(['Camera follows the lead across the bridge.', 2]);
+    const videoRequest = { nodeId: shot.id, modelId: videoWorkflow, reference: reference.artifacts.mediaUrl };
     const review = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(review.ok(), await review.text()).toBeTruthy();
     const { review: reviewed } = await review.json();
     expect(reviewed.prompt).toContain('Reach the far side.');
+    expect(reviewed.prompt).toContain('Camera follows the lead across the bridge.');
     expect(reviewed.prompt).toContain('We made it.');
     expect(reviewed.prompt.indexOf('Hold for a breath.')).toBeLessThan(reviewed.prompt.indexOf('We made it.'));
     const reviewId = reviewed.reviewId;
-    const changed = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId, prompt: 'Changed after review' } });
+    const changed = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId, seed: 7 } });
     expect(changed.status()).toBe(409);
     const generated = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId } });
     expect(generated.ok(), await generated.text()).toBeTruthy();

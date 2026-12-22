@@ -1,0 +1,157 @@
+import { useMemo, useState } from 'react';
+import { inheritedLayout, shotLayout, withItemIds } from '../../../../../../server/src/domain/shotSet';
+import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehearsal';
+import { stableStringify } from '../../../../../../server/src/domain/shotBundle';
+import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
+import type { PrevisLayout, PrevisObject } from '../../../../../../server/src/services/previsLayout';
+import { apiFetch } from '../../../../services/api';
+import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
+import type { FilmProject, VersionNode } from '../../../../types';
+import { useHudDraft } from '../../graph/HudDraftContext';
+import { renameSubject, updateGaze } from '../BlockingEditor';
+import { itemReach } from './itemReach';
+
+type Draft = {
+  set: boolean;
+  layout: PrevisLayout;
+  base: PrevisLayout | null;
+  revision: number;
+  suggestion?: boolean;
+};
+export function useShotSet(
+  project: FilmProject,
+  node: VersionNode,
+  plans: ShotPlan[],
+  planId: string,
+  update: (p: FilmProject) => void,
+) {
+  const [draft, setDraft] = useState<Draft>();
+  const [local, setLocal] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const attribution = useAppliedDrafts();
+  const effective = useMemo(() => shotLayout(node, plans, planId), [node, plans, planId]);
+  const changes = node.previsShots?.[planId]?.changes;
+  const preview = useMemo(() => (draft?.set ? { ...node, previsBlocking: draft.layout } : node), [node, draft]);
+  const layout = useMemo(
+    () => (draft?.set ? shotLayout(preview, plans, planId) : (draft?.layout ?? effective)),
+    [preview, draft, plans, planId, effective],
+  );
+  const reach = useMemo(
+    () => (draft?.set ? sceneChangeReach(project, node, preview).length : 0),
+    [project, node, preview, draft],
+  );
+  const discard = () => {
+    setDraft(undefined);
+    setError('');
+    attribution.clear();
+  };
+  const start = (next: PrevisLayout, set: boolean, suggestion = false) => {
+    const base = (set ? node.previsBlocking : effective) ?? null;
+    const value = withItemIds(next, base ?? undefined);
+    if (!suggestion && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
+    setError('');
+    setDraft({
+      ...(draft?.set === set ? draft : { base, revision: project.revision ?? 0 }),
+      set,
+      layout: value,
+      suggestion: suggestion || draft?.suggestion,
+    });
+  };
+  const save = async () => {
+    if (!draft) return false;
+    setSaving(true);
+    setError('');
+    try {
+      const appliedDrafts = attribution.list();
+      const response = await apiFetch('/api/projects/' + project.id + '/nodes/' + node.id + '/previs-blocking', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          blocking: draft.layout,
+          revision: draft.revision,
+          base: draft.base,
+          planId: draft.set ? undefined : planId,
+          appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Check the names and positions.');
+      update(result.project);
+      discard();
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save positions.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  useHudDraft(!!draft, save, {
+    signature: stableStringify(draft),
+    valid: !reach && !draft?.suggestion,
+    reviewOnClose: true,
+  });
+  const only = (o: PrevisObject) => local.includes(o.id!) || itemReach(o, changes) === 'shot';
+  const change = (input: PrevisLayout, forceShot = false) => {
+    const before = layout ?? { objects: [] };
+    const next = withItemIds(updateGaze(before, input), before);
+    const replacement = (o: PrevisObject) => next.objects.find((n) => n.id === o.id);
+    // A gaze adjustment is a consequence of moving its target, not an edit to the watcher.
+    const authored = (o: PrevisObject) => stableStringify(o.lookAt ? { ...o, facingDeg: undefined } : o);
+    const old =
+      before.objects.find((o) => !replacement(o)) ??
+      before.objects.find((o) => replacement(o)?.name !== o.name) ??
+      before.objects.find((o) => authored(o) !== authored(replacement(o)!));
+    const added = next.objects.find((o) => !before.objects.some((n) => n.id === o.id));
+    const target = added ?? old;
+    const axisChanged = !target && stableStringify(next.axis) !== stableStringify(before.axis);
+    const set = !forceShot && (target ? !only(target) : axisChanged);
+    if (draft && draft.set !== set) {
+      setError('Finish the pending edit before changing another item.');
+      return;
+    }
+    if (!set) return start(next, false);
+    // Apply just the edited piece to the static set. Never copy the other performers' resolved poses.
+    let stage = withItemIds(preview.previsBlocking ?? { objects: [] });
+    if (added) {
+      // Undo also restores references that removal had to clear.
+      const prior = node.previsBlocking;
+      if (draft?.set && prior?.objects.some((o) => o.id === added.id)) return discard();
+      stage.objects.push(added);
+    } else if (old) {
+      const i = stage.objects.findIndex((o) => o.id === old.id);
+      if (i < 0) return start(next, false);
+      const replacement = next.objects.find((o) => o.id === old.id);
+      if (!replacement || replacement.name !== old.name) stage = renameSubject(stage, i, replacement?.name);
+      if (replacement) stage.objects[i] = replacement;
+    } else stage.axis = next.axis;
+    start(updateGaze(preview.previsBlocking, stage), true);
+  };
+  const reset = (o: PrevisObject) => {
+    setLocal(local.filter((id) => id !== o.id));
+    const inherited = inheritedLayout(node, plans, planId)?.objects.find((p) => p.id === o.id);
+    if (!layout || !inherited) return;
+    const renamed = renameSubject(layout, layout.objects.indexOf(o), inherited.name);
+    start({ ...renamed, objects: renamed.objects.map((p) => (p.id === o.id ? inherited : p)) }, false);
+  };
+  return {
+    draft,
+    saving,
+    error,
+    save,
+    discard,
+    layout,
+    effective,
+    reach,
+    change,
+    only,
+    reset,
+    mark: (o: PrevisObject) => setLocal([...local, o.id!]),
+    toShot: () => layout && start(layout, false),
+    suggest: (value: PrevisLayout, set: boolean, id: string) => {
+      attribution.set(id);
+      start(value, set, true);
+    },
+  };
+}

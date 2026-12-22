@@ -96,13 +96,14 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   await finder.press('Escape');
   await page.locator(`.react-flow__node[data-id="${previs.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await inspector.getByRole('button', { name: 'Open full screen' }).click();
-  await inspector.getByRole('tab', { name: 'Lighting', exact: true }).click();
+  await inspector.getByRole('tab', { name: 'Light', exact: true }).click();
   await inspector.getByRole('button', { name: 'Customize lighting', exact: true }).click();
   await inspector.getByText('Light settings').click();
   await inspector.getByRole('textbox', { name: 'Key source' }).fill('skylight');
   await inspector.getByRole('combobox', { name: 'Key hardness' }).selectOption('hard');
-  await inspector.getByRole('button', { name: 'Apply to scene', exact: true }).click();
-  await expect(inspector.getByRole('button', { name: 'Apply to scene', exact: true })).toHaveCount(0);
+  // No shot is approved yet, so the light saves itself.
+  await expect.poll(async () => (await latest()).nodes[previs.id].lightRig?.key.hardness, { timeout: 15_000 }).toBe('hard');
+  await expect(inspector.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
   const lit = await latest();
   expect(lit.nodes[previs.id].lightRig).toMatchObject({ key: { source: 'skylight', hardness: 'hard' }, keyToFill: 4 });
   expect(lit.nodes[scene.id].artifacts.environment).toEqual({ weather: 'Light rain on the skylight', practicals: ['Desk lamp'] });

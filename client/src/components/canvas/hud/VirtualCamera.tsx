@@ -11,6 +11,7 @@ import { simplifyCameraPath } from './simplifyCameraPath';
 type Key = CameraPathKey;
 const interruptedTakes = new Map<string, CameraPath>();
 type Props = {
+  tray?: HTMLElement|null;
   unavailable: boolean;
   clean: boolean;
   reveal: () => void;
@@ -70,7 +71,7 @@ function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   return { ...key, position: position.toArray(), target: aim.add(position).toArray() };
 }
 
-export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
+export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
   const path = view.path;
@@ -173,16 +174,17 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
   };
   const active = preview ?? current;
   const previewPath: CameraPath | undefined = preview ? { easing: 'linear', keys: [preview] } : path;
+  const inTray = (element:React.ReactNode) => tray ? createPortal(element,tray) : element;
   return <>
-    {!clean && !unavailable && !lighting && !view.isPlaying && <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
+    {!clean && !unavailable && !lighting && !view.isPlaying && inTray(<div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
       {stage && map ? null : stage ? <>
         {selected && ([['translate','Move'],['rotate','Rotate'],['scale','Scale']] as const).map(([id,label]) =>
           <button key={id} type="button" aria-pressed={mode === id} disabled={view.isPlaying}
-            className={button + ' aria-pressed:border-amber-400 aria-pressed:text-amber-400'}
+            className={button + ' aria-pressed:border-focus aria-pressed:text-warning'}
             onClick={() => setMode(id)}>{label}</button>)}
         <button className={button} aria-pressed={drawing} onClick={()=>setMode(drawing?'translate':'draw')}>{drawing?'Cancel drawing':'Draw path'}</button>
         {path && !drawing && (['position','target'] as const).map(field =>
-          <button key={field} className={button + ' aria-pressed:border-amber-400 aria-pressed:text-amber-400'}
+          <button key={field} className={button + ' aria-pressed:border-focus aria-pressed:text-warning'}
             aria-pressed={mode === field} disabled={view.isPlaying}
             onClick={() => {
               setMode(field);
@@ -199,7 +201,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
         <button className={button} onClick={()=>{onPath(recovered);setRecovered(undefined);interruptedTakes.delete(takeId);}}>Recover take</button>
         <button onClick={()=>{setRecovered(undefined);interruptedTakes.delete(takeId);}}>Dismiss</button>
       </>}
-      <button title="Starts at zero from the current pose. Undo restores the previous path." className={button + (recording ? ' bg-red-600 text-white' : '')} disabled={disabled}
+      <button title="Starts at zero from the current pose. Undo restores the previous path." className={button + (recording ? ' bg-danger text-surface' : '')} disabled={disabled}
         onClick={() => {
           if (recording) { finish(); return; }
           const start = { ...pose(), at: 0 };
@@ -209,15 +211,15 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
           onRecording(true);
           screen.current?.focus();
         }}>
-        {recording ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-red-500 text-red-500" />}
+        {recording ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-danger text-danger" />}
         {recording ? 'Stop recording' : 'Record move'}
       </button>
-      {recording && <span className="text-amber-400">{Math.max(0,duration-sec).toFixed(2)}s left · Stop holds the last pose</span>}
+      {recording && <span className="text-warning">{Math.max(0,duration-sec).toFixed(2)}s left · Stop holds the last pose</span>}
       {recording ? <button className={button} onClick={() => {
         show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
       }}>Discard recording</button> : <>
       {!current && <button className={button} disabled={disabled} onClick={() => write(pose())}>
-        <Diamond className="size-3 text-amber-400" />Add key
+        <Diamond className="size-3 text-warning" />Add key
       </button>}
       </>}</>}
       {!recording && onUndo && <button className={button} disabled={!onUndo || recording || view.isPlaying} onClick={onUndo} aria-label="Undo camera edit" title="Undo last camera path change"><Undo2 className="size-3.5" /></button>}
@@ -228,7 +230,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
         </select>
         <button disabled={recording} className={button} onClick={() => { setMode('translate'); onPath(undefined); }}>Restore {view.moveType?.replaceAll("_"," ")}</button>
       </>}
-    </div>}
+    </div>)}
     <div data-camera-surface className="relative min-h-0 flex-1 p-2">
       {map ?? <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
         pathHandle={handle ? current?.[handle] : undefined}
@@ -236,7 +238,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
         transformMode={mode === 'rotate' || mode === 'scale' ? mode : 'translate'} onDrawPath={drawing ? drawPath : undefined}
         onBlockingChange={drawing || handle ? undefined : view.onBlockingChange} />}
       {!disabled && <div ref={screen} tabIndex={0} role="group" aria-label="Virtual camera"
-        className="absolute inset-2 touch-none cursor-crosshair rounded-lg focus:outline focus:outline-amber-400/60"
+        className="absolute inset-2 touch-none cursor-crosshair rounded-lg focus:outline focus:outline-focus"
         onKeyDown={e => {
           const key = e.key === 'Shift' ? 'Shift' : e.key.toLowerCase();
           if (e.metaKey || e.ctrlKey || !['w','s','a','d','e','q','Shift'].includes(key)) return;
@@ -266,7 +268,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
           onEnded={undefined} showOverlay={false} />
       </div>}
     </div>
-    {!clean && <div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
+    {!clean && inTray(<div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
       {!unavailable && !lighting && !view.isPlaying && !recording && <div className="flex flex-wrap items-center justify-between gap-1 text-text-secondary">
         <span>{hints && (map ? 'Drag a stand-in on the map' : handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor · Tracking is sampled once per stroke' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag or fly to set a key · WASD move · Q/E height · Shift fast')}</span>
         <button className="ml-auto" aria-expanded={hints} onClick={()=>{sessionStorage.setItem("previs-hide-tips",hints?"yes":"no");setHints(!hints);}}>{hints?'Hide tips':'Shortcuts'}</button>
@@ -318,17 +320,17 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
           </div>
         </details>
       </div>}
-      {collision && <p role="alert" className="text-amber-400">{collision}</p>}
+      {collision && <p role="alert" className="text-warning">{collision}</p>}
       <div ref={ruler} className="overflow-x-auto">
       <div className="px-2" style={{width:(path && !lighting ? zoom:1)*100+'%'}}>
       {!recording && tracks}
       <div className="relative h-8">
-        {ghost!==undefined && <span className="pointer-events-none absolute top-0 z-20 rounded bg-amber-400 px-1 text-black" style={{left:`clamp(0px, ${ghost*100}%, 100% - 55px)`}}>{(ghost*duration).toFixed(2)}s</span>}
+        {ghost!==undefined && <span className="pointer-events-none absolute top-0 z-20 rounded bg-text-primary px-1 text-surface" style={{left:`clamp(0px, ${ghost*100}%, 100% - 55px)`}}>{(ghost*duration).toFixed(2)}s</span>}
         <input type="range" aria-label="Camera playhead" min={0} max={duration} step="0.001" value={at*duration}
-          disabled={recording} onChange={e => onSeek(e.target.valueAsNumber)} className="absolute bottom-0 w-full accent-amber-400" />
+          disabled={recording} onChange={e => onSeek(e.target.valueAsNumber)} className="absolute bottom-0 w-full accent-focus" />
         {!lighting && !recording && path?.keys.map(key => <button key={key.at} type="button" disabled={recording}
           aria-label={`Camera key at ${(key.at * duration).toFixed(3)} seconds`} aria-pressed={key === current}
-          className="absolute top-0 -translate-x-1/2 text-text-muted hover:text-white aria-pressed:z-10 aria-pressed:text-amber-400"
+          className="absolute top-0 -translate-x-1/2 text-text-muted hover:text-text-primary aria-pressed:z-10 aria-pressed:text-warning"
           style={{ left: `${key.at * 100}%` }}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -357,6 +359,6 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
           <Diamond className="size-3 fill-current" />
         </button>)}
       </div></div></div>
-    </div>}
+    </div>)}
   </>;
 }

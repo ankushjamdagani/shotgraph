@@ -114,7 +114,7 @@ export const shotKeyframesSchema = z.object({
   selection: frameIds,
   approval: frameIds.extend({
     startFrameId: z.string().min(1), approvedAt: z.string().min(1), styleConflictFingerprint: z.string().optional(),
-    planSignature: z.string().optional(), rehearsalId: z.string().optional(),
+    planSignature: z.string().optional(), rehearsalId: z.string().optional(), keptFor: z.string().optional(),
   }).optional(),
   errors: z.object({ start: z.string().optional(), end: z.string().optional() }).strict().optional(),
   endFrame: z.enum(['none', 'wanted']).optional(),

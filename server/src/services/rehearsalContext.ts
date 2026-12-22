@@ -1,5 +1,5 @@
 import { pathFrames } from '../domain/previs/camera.js';
-import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
+export { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
@@ -55,8 +55,6 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
         ? (({ lightRig: _sceneRig, ...rest }) => ({ ...rest, ...(previs.lightRig ? { lightRig: previs.lightRig } : {}) }))(sceneContext.environment ?? {})
         : sceneContext.environment,
       continuity: sceneContext.continuity,
-      // The shared set at approval: a later set edit makes rehearsals with their own blocking stale too.
-      stage: previs?.previsBlocking ?? null,
     },
     assets: [...subjects.values()].map(describeRehearsalAsset),
   };
@@ -64,16 +62,6 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
 
 export function rehearsalAction(panel: ReturnType<typeof rehearsalPanelIntent>) {
   return [panel.action, panel.composition && `Composition: ${panel.composition}`].filter(Boolean).join('\n');
-}
-
-export function currentGenerationRehearsal(project: FilmProject, previs: VersionNode | undefined, planId: string | undefined) {
-  const approved = currentApprovedRehearsal(project, previs, planId);
-  if (!approved?.context) return approved;
-  const board = project.nodes[previs?.parentId ?? ''];
-  const panel = board?.shotList?.find(item => item.id === approved.context?.panel.id);
-  if (!board || !panel) return undefined;
-  const current = resolveRehearsalContext(project, board, panel, approved.aspectRatio, previs);
-  return JSON.stringify(current) === JSON.stringify(approved.context) ? approved : undefined;
 }
 
 export function rehearsalCameraFrames(rehearsal: RehearsalSnapshot) {

@@ -1,3 +1,4 @@
+import { shotLayout } from '../../../../server/src/domain/shotSet';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
 import { BLACK_AND_WHITE } from '../../../../server/src/domain/treatment';
@@ -277,7 +278,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               setActivePlan(next?.id);
             }}
             renderConfig={previsRenderConfigFor(data.project, node)}
-            blocking={record?.blocking ?? node.previsBlocking}
+            blocking={panel ? shotLayout(node, board?.shotList, panel.id) : node.previsBlocking}
             detailLevel={node.previsDetailLevel}
             path={overrides.path}
             cameraOffset={overrides.cameraOffset}

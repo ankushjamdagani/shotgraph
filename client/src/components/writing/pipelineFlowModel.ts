@@ -143,7 +143,7 @@ function resolveRehearsalState(
   if (record?.approvedRehearsal) {
     return currentGenerationRehearsal(project, previsNode, planId) ? 'approved' : 'stale';
   }
-  return record?.blocking || record?.camera ? 'draft' : 'none';
+  return record?.changes || record?.camera ? 'draft' : 'none';
 }
 
 /** Where a shot stands, in words, and the room step where its next piece of work happens. */

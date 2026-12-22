@@ -1,16 +1,12 @@
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
 import { effectiveOptics } from '../../../../../server/src/domain/previs/camera';
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
-import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
 import type { FilmProject, VersionNode } from '../../../types';
-import { apiFetch } from '../../../services/api';
-import { toast } from '../../../services/toastService';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { AiActionButton } from '../../ai/AiActionButton';
-import { parseImageModelId, useAiAction } from '../../ai/useAiAction';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
@@ -18,22 +14,14 @@ import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from 
 import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { FRAME_STYLE_OPTIONS } from './FrameProviderPicker';
 import { StyleConflictDialog } from './StyleConflictDialog';
+import {
+  useShotFrames,
+  type FrameRefinement as Refinement,
+  type KeyframeEnd,
+  type KeyframesStatusResponse,
+} from './shot/useShotFrames';
 
-type KeyframeEnd = 'start' | 'end';
-
-export interface KeyframesStatusResponse {
-  approval: {
-    status: 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
-    reasons: string[];
-  };
-  takes: Record<string, 'fresh' | 'stale' | 'imported'>;
-  composition: { start?: string; end?: string };
-  rehearsal: {
-    kind: 'unrehearsed' | 'adopted' | 'update_available' | 'outdated';
-    rehearsalId?: string;
-    previsId?: string;
-  };
-}
+export type { KeyframesStatusResponse };
 
 export interface ShotFramesPanelProps {
   project: FilmProject;
@@ -75,11 +63,42 @@ export function ShotFramesPanel({
   onStatus,
   onReference,
 }: ShotFramesPanelProps) {
-  const [status, setStatus] = useState<KeyframesStatusResponse>();
-  type Refinement = NonNullable<StoryboardFrame['refinement']>;
-  const [edits, setEdits] = useState<Record<string, Refinement>>({});
-  const editKey = (which: KeyframeEnd, take?: StoryboardFrame) => which + ':' + (take?.id ?? 'new');
-  const settings = (which: KeyframeEnd, take?: StoryboardFrame) => edits[editKey(which, take)] ?? take?.refinement ?? {};
+  const {
+    status,
+    statusError,
+    keyframes,
+    endWanted,
+    startTakes,
+    endTakes,
+    startWorkingTake,
+    endWorkingTake,
+    generating,
+    importing,
+    selecting,
+    togglingEndIntent,
+    approving,
+    localErrors,
+    styleConflict,
+    setStyleConflict,
+    startKeyframeAction,
+    endKeyframeAction,
+    styleFor,
+    setFrameStyle,
+    settings,
+    updateRefinement,
+    handleToggleEndIntent,
+    handleGenerate,
+    handleImport,
+    handleSelectTake,
+    handleApproval,
+  } = useShotFrames({
+    project,
+    node,
+    onUpdateProject,
+    onApproved: () => choose(),
+    onEndToggled: (wanted) => choose(wanted ? 'end' : undefined),
+  });
+
   const choices = Object.values(project.assets ?? {}).flatMap((asset) =>
     asset.variants.flatMap((v) =>
       v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl)
@@ -95,279 +114,6 @@ export function ShotFramesPanel({
   useEffect(() => {
     if (status) onStatus(status);
   }, [status, onStatus]);
-  const [statusError, setStatusError] = useState('');
-  const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
-  const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
-  const [selecting, setSelecting] = useState(false);
-  const [togglingEndIntent, setTogglingEndIntent] = useState(false);
-  const [approving, setApproving] = useState(false);
-  const [localErrors, setLocalErrors] = useState<Partial<Record<KeyframeEnd, string>>>({});
-  const [styleConflict, setStyleConflict] = useState<{
-    startFrameId: string;
-    endFrameId?: string;
-    conflicts: StyleConflict[];
-    source: StyleConflictSource;
-  } | null>(null);
-
-  const startKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
-    requireReference: Boolean(status?.composition?.start),
-  });
-  const endKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
-    requireReference: Boolean(status?.composition?.end),
-  });
-  const [frameStyles, setFrameStyles] = useState<Partial<Record<KeyframeEnd, StoryboardFrameStyle>>>({});
-  const styleFor = (which: KeyframeEnd, workingTake?: StoryboardFrame): StoryboardFrameStyle =>
-    frameStyles[which] ?? workingTake?.style ?? 'storyboard_sketch';
-  const statusAbortRef = useRef<AbortController | null>(null);
-
-  const fetchStatus = useCallback(async () => {
-    statusAbortRef.current?.abort();
-    const controller = new AbortController();
-    statusAbortRef.current = controller;
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/status`, {
-        signal: controller.signal,
-        errorToast: false,
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || 'Could not load frame status.');
-      }
-      const data = (await response.json()) as KeyframesStatusResponse;
-      if (!controller.signal.aborted) {
-        setStatus(data);
-        setStatusError('');
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setStatusError(err instanceof Error ? err.message : 'Could not load frame status.');
-    }
-  }, [project.id, node.id]);
-
-  // Refetch status when project changes (debounced).
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void fetchStatus();
-    }, 200);
-    return () => {
-      window.clearTimeout(timer);
-      statusAbortRef.current?.abort();
-    };
-  }, [fetchStatus, project]);
-
-  const keyframes = node.keyframes;
-  const takes = keyframes?.takes ?? [];
-  const endWanted = keyframes?.endFrame === 'wanted';
-  const startTakes = takes.filter((t) => (t.which ?? 'start') === 'start');
-  const endTakes = takes.filter((t) => t.which === 'end');
-
-  const startWorkingTake = startTakes.find((t) => t.id === keyframes?.selection?.startFrameId) ?? startTakes.at(-1);
-  const endWorkingTake = endTakes.find((t) => t.id === keyframes?.selection?.endFrameId) ?? endTakes.at(-1);
-
-  const handleToggleEndIntent = async () => {
-    setTogglingEndIntent(true);
-    try {
-      const nextIntent = endWanted ? 'none' : 'wanted';
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/end-intent`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endFrame: nextIntent }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not update end frame setting.');
-      choose(endWanted ? undefined : 'end');
-      if (result.project) onUpdateProject(result.project);
-      await fetchStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update end frame setting.');
-    } finally {
-      setTogglingEndIntent(false);
-    }
-  };
-
-  // Generation runs as a job (202); poll it until it finishes, then the response carries the saved project.
-  const pollKeyframeJob = async (jobId: string) => {
-    for (let attempt = 0; attempt < 240; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 300 : 1200));
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/plan-jobs/${jobId}`, {
-        errorToast: false,
-        signal: AbortSignal.timeout(15_000),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not check frame generation.');
-      if (data.job?.status === 'complete') return data;
-      if (data.job?.status === 'failed' || data.job?.status === 'cancelled') {
-        const fresh = await apiFetch(`/api/projects/${project.id}`, { errorToast: false });
-        return { ...data, project: fresh.ok ? await fresh.json() : undefined };
-      }
-    }
-    throw new Error('Generation timed out.');
-  };
-
-  const handleGenerate = async (which: KeyframeEnd) => {
-    const workingTake = which === 'start' ? startWorkingTake : endWorkingTake;
-    const action = which === 'end' ? endKeyframeAction : startKeyframeAction;
-    if (!action.ready) {
-      toast.error(action.unavailableReason || 'Choose a model first.');
-      return;
-    }
-    const parsed = parseImageModelId(action.model?.id);
-    if (!parsed) return;
-    if (which === 'end' && !status?.composition?.end) return;
-
-    setGenerating((prev) => ({ ...prev, [which]: true }));
-    setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
-    try {
-      const hasComposition = Boolean(status?.composition?.[which]);
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          which,
-          refinement: settings(which, workingTake),
-          providerId: parsed.providerId,
-          modelId: parsed.modelId,
-          workflowId: parsed.workflowId,
-          ...(hasComposition ? {} : { style: styleFor(which, workingTake) }),
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const message = result.error || `Could not generate ${which} frame.`;
-        setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-        return;
-      }
-      const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
-      if (final.project) onUpdateProject(final.project);
-      if (final.job?.status === 'failed') {
-        const message = final.job.error || `Could not generate ${which} frame.`;
-        setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-      } else if (final.stale || final.job?.stale) {
-        toast.warning('The shot changed while this frame was drawn. It is kept in history but not picked.');
-      }
-      await fetchStatus();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : `Could not generate ${which} frame.`;
-      setLocalErrors((prev) => ({ ...prev, [which]: message }));
-      toast.error(message);
-    } finally {
-      setGenerating((prev) => ({ ...prev, [which]: false }));
-    }
-  };
-
-  const handleImport = async (which: KeyframeEnd, file: File) => {
-    if (file.size > 12 * 1024 * 1024) {
-      const msg = 'Frame image must be under 12 MB.';
-      setLocalErrors((prev) => ({ ...prev, [which]: msg }));
-      toast.error(msg);
-      return;
-    }
-    setImporting((prev) => ({ ...prev, [which]: true }));
-    setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
-    try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ''));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(file);
-      });
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/import`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ base64, which }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const message = result.error || `Could not import ${which} frame.`;
-        setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-        return;
-      }
-      if (result.project) onUpdateProject(result.project);
-      await fetchStatus();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : `Could not import ${which} frame.`;
-      setLocalErrors((prev) => ({ ...prev, [which]: message }));
-      toast.error(message);
-    } finally {
-      setImporting((prev) => ({ ...prev, [which]: false }));
-    }
-  };
-
-  const handleSelectTake = async (which: KeyframeEnd, frameId: string) => {
-    setSelecting(true);
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/select`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ which, frameId }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not select frame.');
-      if (result.project) onUpdateProject(result.project);
-      await fetchStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not select frame.');
-    } finally {
-      setSelecting(false);
-    }
-  };
-
-  const handleApproval = async (approved: boolean, acknowledged?: { startFrameId: string; endFrameId?: string }) => {
-    const startFrameId = acknowledged?.startFrameId ?? startWorkingTake?.id;
-    const endFrameId = acknowledged ? acknowledged.endFrameId : endWanted ? endWorkingTake?.id : undefined;
-
-    if (approved && !startFrameId) {
-      toast.error('Generate or import a start frame before approving.');
-      return;
-    }
-
-    setApproving(true);
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframe-approval`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          approved
-            ? {
-                startFrameId,
-                ...(endFrameId ? { endFrameId } : {}),
-                approved: true,
-                ...(acknowledged ? { acknowledgeStyleConflict: true } : {}),
-              }
-            : {
-                startFrameId: keyframes?.approval?.startFrameId ?? startFrameId ?? '',
-                approved: false,
-              },
-        ),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (response.status === 409 && result.code === 'style_conflict') {
-        setStyleConflict({
-          startFrameId: startFrameId!,
-          endFrameId,
-          conflicts: result.conflicts ?? [],
-          source: result.source,
-        });
-        return;
-      }
-      if (!response.ok) throw new Error(result.error || 'Could not update frame approval.');
-      if (approved) choose();
-      if (result.project) onUpdateProject(result.project);
-      await fetchStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update frame approval.');
-    } finally {
-      setApproving(false);
-    }
-  };
 
   const renderColumn = (which: KeyframeEnd) => {
     const isEnd = which === 'end';
@@ -386,8 +132,7 @@ export function ShotFramesPanel({
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
     const refinement = settings(which, workingTake);
-    const update = (patch: Partial<Refinement>) =>
-      setEdits((old) => ({ ...old, [editKey(which, workingTake)]: { ...refinement, ...patch } }));
+    const update = (patch: Partial<Refinement>) => updateRefinement(which, workingTake, patch);
     const refs = refinement.references ?? [];
     const showReference = Boolean(previsSrc && (!workingSrc || (active && reference)));
     const snapshot = !isEnd ? node.sourceRehearsal : undefined;
@@ -594,7 +339,7 @@ export function ShotFramesPanel({
                       aria-label="Frame style"
                       value={currentStyle}
                       onValueChange={(nextStyle) =>
-                        setFrameStyles((prev) => ({ ...prev, [which]: nextStyle as StoryboardFrameStyle }))
+                        setFrameStyle(which, nextStyle as StoryboardFrameStyle)
                       }
                     >
                       <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">

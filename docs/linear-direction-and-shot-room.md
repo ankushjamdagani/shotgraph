@@ -1,6 +1,6 @@
 # Linear: brief, treatment and shot room
 
-Status: **approved** 2026-12-22. Slices 1 to 3 are built; slices 4 to 6 are not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md` and `2026-12-22-shot-room-plan-scene-strip.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-22. Slices 1 to 5 are built; slice 6 is not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md`, `2026-12-22-shot-room-plan-scene-strip.md` and `2026-12-22-shoot-and-previs.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
@@ -156,9 +156,9 @@ Each slice removes what it replaces, works on its own and is verified before the
 |---|---|---|
 | 1 ✅ | Brief and treatment fields, resolvers, prompt rules | `server/src/domain/creativeBrief.ts`, `treatment.ts`, `creativePlan.ts`, prompt builders |
 | 2 ✅ | Brief sentence, Story line, Treatment section | `client/src/components/writing/` |
-| 3 | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
-| 4 | Shoot | Parts of `ShotFloatingHud.tsx` |
-| 5 | Previs tabs, reach by item, per-shot differences | `PrevisFloatingHud.tsx`, previs domain and routes |
+| 3 ✅ | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
+| 4 ✅ | Shoot | Parts of `ShotFloatingHud.tsx` |
+| 5 ✅ | Previs tabs, reach by item, per-shot differences | `PrevisFloatingHud.tsx`, previs domain and routes |
 | 6 | Where, with a set and rig per place | Shot plan schema, previs domain, Plan and film strip |
 
 ## Testing

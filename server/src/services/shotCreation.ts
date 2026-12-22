@@ -1,8 +1,9 @@
 import { nanoid } from 'nanoid';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
-import { scenePrevis } from '../domain/shotPlan.js';
+import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../domain/rehearsalIntent.js';
 import type { ShotPlan } from '../domain/storyboard.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
 import { placeDirectorChild } from './directorSequence.js';
 import { getDefaultPortsForType } from './graphEngine.js';
@@ -58,4 +59,28 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
     }
   }
   return shot;
+}
+
+export function adoptRehearsal(
+  project: FilmProject,
+  shot: VersionNode,
+  candidate: { previs?: VersionNode; planId: string },
+) {
+  const source = resolvePlan(project.nodes, shot.id);
+  const approved = candidate.previs && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
+  if (!source || !candidate.previs || candidate.previs.stage !== 'previs' ||
+    candidate.previs.parentId !== source.planOwner.id || !approved) {
+    return undefined;
+  }
+  if (shot.parentId !== candidate.previs.id) {
+    bindPlanChild(project, shot.id, candidate.previs.id);
+    shot.parentId = candidate.previs.id;
+  }
+  if (approved.action !== undefined) shot.prompt = approved.action;
+  shot.sourceRehearsal = structuredClone(approved);
+  shot.plannedDurationSec = approved.durationSec;
+  shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
+  shot.artifacts.metadata = { ...shot.artifacts.metadata, referenceUrl: approved.referenceUrl };
+  syncDownstreamAssetStaleness(project);
+  return approved;
 }

@@ -47,6 +47,7 @@ const layoutFields = z.object({
   axis: z.object({ a: name, b: name }).strict().optional(),
   camera: cameraSchema.optional(),
   objects: z.array(z.object({
+    id: z.string().min(1).optional(),
     name,
     subjectId: name.optional(),
     marks: z.array(z.object({ label: name, position: vector }).strict()).max(40).optional(),
@@ -77,6 +78,8 @@ export function resolveLookAt(layout: PrevisLayout): PrevisLayout {
 }
 
 export const previsLayoutSchema = layoutFields.superRefine(({ objects, axis }, ctx) => {
+  const ids = objects.flatMap(o=>o.id ? [o.id] : []);
+  if (new Set(ids).size !== ids.length) ctx.addIssue({code:'custom',path:['objects'],message:'Each item needs a unique id.'});
   const subject = (value: string) => {
     const matches = objects.filter(item => item.name === value);
     return matches.length === 1 ? matches[0] : undefined;

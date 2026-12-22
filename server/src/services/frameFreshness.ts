@@ -1,4 +1,4 @@
-import { planSignature, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
+import { planSignature, shotFingerprint, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { keyframeStyleGate } from './styleConflictInputs.js';
 import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type ShotPlan } from '../domain/storyboard.js';
@@ -54,14 +54,16 @@ export function shotApprovalState(project: FilmProject, shot: VersionNode): Shot
   const result = (status: ShotApprovalState['status'], ...reasons: string[]) => ({ status, reasons, start, end });
   const found = resolvePlan(project.nodes, shot.id);
   if (!found || start === 'missing' || end === 'missing') return result('invalid', 'Approved frame missing or assigned to the wrong end.');
-  if (keys.endFrame === 'wanted' && (!end || end === 'stale')) return result('incomplete', 'A current end keyframe is required.');
+  if (keys.endFrame === 'wanted' && !end) return result('incomplete', 'A current end keyframe is required.');
+  const gate = keyframeStyleGate(project, shot.id);
+  if ((gate.conflicts.length ? gate.fingerprint : undefined) !== approval.styleConflictFingerprint) return result('reconfirm', 'Style conflicts changed.');
+  if (approval.keptFor === shotFingerprint(project, shot.id)) return result('approved');
+  if (keys.endFrame === 'wanted' && end === 'stale') return result('incomplete', 'A current end keyframe is required.');
   if (start === 'stale' || end === 'stale') {
     const uncomposed = shot.sourceRehearsal && ((start === 'stale' && !first?.compositionSource) || (end === 'stale' && !last?.compositionSource));
     return result('stale', uncomposed ? 'Rehearsal adopted after this frame was drawn' : 'Keyframe inputs changed.');
   }
   if ((start === 'imported' || end === 'imported') && (approval.rehearsalId !== shot.sourceRehearsal?.id ||
     approval.planSignature !== planSignature(project, found.planOwner, found.plan))) return result('reconfirm', 'The plan or adopted rehearsal changed.');
-  const gate = keyframeStyleGate(project, shot.id);
-  if ((gate.conflicts.length ? gate.fingerprint : undefined) !== approval.styleConflictFingerprint) return result('reconfirm', 'Style conflicts changed.');
   return result('approved');
 }

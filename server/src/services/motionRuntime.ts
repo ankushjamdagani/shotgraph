@@ -1,3 +1,5 @@
+import { shotLayout } from '../domain/shotSet.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { generationFailure } from './generationPolicy.js';
 import { ATTR, currentTraceId, PAYLOAD_PREFIX, recordEvent, withSpan } from '../observability/trace.js';
 import { log } from '../observability/logger.js';
@@ -411,11 +413,13 @@ async function validateGeneratedMotionUntraced(project: FilmProject, nodeId: str
 function planningSignature(project: FilmProject, nodeId: string) {
   const node = motionNode(project, nodeId);
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
+  const linked = resolvePlan(project.nodes, shot.id);
   let current = shot;
   while (current) {
     ancestors.push({
       id: current.id,
       prompt: current.prompt,
+      extraDirection: current.extraDirection,
       text: current.artifacts.textContent,
       ...(current.stage === 'ideation'
         ? {
@@ -436,7 +440,8 @@ function planningSignature(project: FilmProject, nodeId: string) {
       duration: current.plannedDurationSec,
       context: current.shotContextOverrides,
       shotList: current.shotList,
-      blocking: current.sourceRehearsal?.blocking ?? current.previsBlocking,
+      blocking: current.sourceRehearsal?.blocking ?? (current === linked?.previs
+        ? shotLayout(current, linked.planOwner.shotList, linked.plan.id) : current.previsBlocking),
     });
     current = project.nodes[current.parentId ?? ''];
   }

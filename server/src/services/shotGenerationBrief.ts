@@ -18,10 +18,8 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
   const selectedBeatIds = shot.shotPerformanceBeatIds ?? [];
   return {
     selectedBeatIds,
-    action: shot.prompt || panel?.action || '',
-    /** `plan` while the Shot follows its shot plan's action; `edited` once someone rewrote it for this Shot. */
-    actionSource: shot.prompt && shot.prompt !== panel?.action ? 'edited' as const : 'plan' as const,
-    planAction: panel?.action ?? '',
+    action: approved?.panel.action || panel?.action || '',
+    extraDirection: shot.extraDirection ?? '',
     story: story && { id: story.id, title: story.title, payoff: story.artifacts.payoff },
     scene: approved ? { id: scene?.id, title: approved.scene.title, objective: approved.scene.objective } : scene && { id: scene.id, title: screenplay?.slugline ?? scene.title, objective: screenplay?.objective },
     plan: panel && { id: panel.id, label: panel.label, reference: shot.sourceRehearsal?.referenceUrl },

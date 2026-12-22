@@ -16,6 +16,7 @@ import { ShotGenerationReview } from './ShotGenerationReview';
 import { ShotBundlePanel } from './ShotBundlePanel';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { ShotFramesPanel, type KeyframesStatusResponse } from './ShotFramesPanel';
+import { useShotTakes } from './shot/useShotTakes';
 
 export type ShotHudTab = 'frames' | 'generate' | 'bundle' | 'takes';
 
@@ -67,7 +68,19 @@ export function ShotFloatingHud({
   const [focus, setFocus] = useState<{ section: string; seq: number }>();
   const [source, setSource] = useState<'ai' | 'code' | 'import'>('ai');
   const [editingBrief, setEditingBrief] = useState(false);
-  const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
+  const {
+    takes,
+    visibleTakes,
+    currentTake,
+    otherTakes,
+    setTakeId,
+    showArchived,
+    setShowArchived,
+    takeBusy,
+    setTakeBusy,
+    pendingImportId,
+    updateTakes,
+  } = useShotTakes({ project, node, onUpdateProject, focusTakeId, onOpenCodeTake });
   useEffect(() => {
     if (focusTakeId) {
       setTakeId(focusTakeId);
@@ -88,36 +101,21 @@ export function ShotFloatingHud({
   const placements = cut?.sequence.filter((clip) => clip.shotId === node.id) ?? [];
   // Split pieces of the Shot share its ★ take; the first piece shows the alignment.
   const placement = placements[0];
-  const [showArchived, setShowArchived] = useState(false);
-  const [takeBusy, setTakeBusy] = useState(false);
   const [aligning, setAligning] = useState(false);
   const [takePlayheadSec, setTakePlayheadSec] = useState(0);
   const [selectedMarkId, setSelectedMarkId] = useState('');
-  const [pendingImportId, setPendingImportId] = useState<string>();
   const importInput = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const takes = Object.values(project.nodes).filter((entry) => entry.stage === 'footage' && entry.parentId === node.id);
-  const visibleTakes = takes.filter((take) => showArchived || !take.videoTakeArchived);
-  const currentTake =
-    visibleTakes.find((take) => take.id === takeId) ??
-    visibleTakes.find((take) => take.id === node.preferredVideoTakeId) ??
-    visibleTakes
-      .slice()
-      .reverse()
-      .find((take) => take.artifacts.mediaUrl) ??
-    visibleTakes.at(-1);
   const currentTakeWithMarks = currentTake;
   const previousCount = useRef(takes.length);
   useEffect(() => {
     if (takes.length > previousCount.current) {
-      setTakeId(takes.at(-1)?.id);
       setFrame(undefined);
       setCreate(false);
       setReference(undefined);
     }
     previousCount.current = takes.length;
   }, [takes.length]);
-  const otherTakes = visibleTakes.filter((t) => t.id !== currentTake?.id && t.artifacts.mediaUrl);
   const [compareId, setCompareId] = useState('');
   const other = otherTakes.find((t) => t.id === compareId) ?? otherTakes[0];
   const secondVideo = useRef<HTMLVideoElement>(null);
@@ -158,53 +156,6 @@ export function ShotFloatingHud({
   const previs = resolvedPlan?.previs;
   const rehearsalState = shotRehearsalState(project, node);
   const needsRehearsal = rehearsalState.kind !== 'adopted';
-  const updateTakes = async (operation: 'add' | 'code' | 'prefer' | 'archive' | 'pull', id?: string, previsId?: string) => {
-    setTakeBusy(true);
-    try {
-      const root = `/api/projects/${project.id}/nodes`;
-      const url =
-        operation === 'add' || operation === 'code'
-          ? root
-          : operation === 'archive'
-            ? `${root}/${id}/archive-video-take`
-            : `${root}/${node.id}/${operation === 'pull' ? 'pull-rehearsal' : 'prefer-video-take'}`;
-      const input =
-        operation === 'add'
-          ? { stage: 'footage', parentId: node.id, title: `Take ${takes.length + 1}` }
-          : operation === 'code'
-            ? {
-                stage: 'footage',
-                parentId: node.id,
-                source: 'code',
-                title: `Code take ${takes.filter((take) => take.type === 'source.motion').length + 1}`,
-              }
-            : operation === 'archive'
-              ? { archived: !currentTake?.videoTakeArchived }
-              : operation === 'pull'
-                ? { rehearsalId: id, ...(previsId ? { previsId } : {}) }
-                : { takeId: id };
-      const response = await apiFetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not update the take.');
-      onUpdateProject(result.project);
-      if (operation === 'add') {
-        setTakeId(result.node.id);
-        setPendingImportId(result.node.id);
-      }
-      if (operation === 'code') {
-        setTakeId(result.node.id);
-        onOpenCodeTake?.(result.node.id);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not update the take.');
-    } finally {
-      setTakeBusy(false);
-    }
-  };
 
   // Where the ★ take stands in the timeline: playing, or offered as an update to an edited placement.
   const inTimeline = !!currentTake && placements.some((clip) => clip.sourceId === currentTake.id);
@@ -920,7 +871,7 @@ function ShotSection({
 }
 
 /** What a code take is set up as and whether it has been rendered. */
-function CodeTakeInfo({ take }: { take: VersionNode }) {
+export function CodeTakeInfo({ take }: { take: VersionNode }) {
   const info = motionTakeInfo(take.artifacts.metadata);
   const rendered = takeMediaInfo(take.artifacts);
   return (
@@ -938,7 +889,7 @@ function CodeTakeInfo({ take }: { take: VersionNode }) {
   );
 }
 
-function TakeChecks({ metadata }: { metadata?: Record<string, unknown> }) {
+export function TakeChecks({ metadata }: { metadata?: Record<string, unknown> }) {
   const check = metadata?.firstFrameCheck as { similarity?: number; matches?: boolean } | undefined;
   const hash = typeof metadata?.bundleHash === 'string' ? metadata.bundleHash : undefined;
   if (!check && !hash) return null;

@@ -227,3 +227,51 @@ it('blocks video when the approved start has become stale', () => {
   expect(shotBundleGaps(project, project.nodes.shot_1).map(gap => gap.code)).toEqual(['keyframe_not_current']);
   expect(buildShotBundle(project, 'shot_1')).toMatchObject({ blockers: ['Doorway needs current keyframe approval.'] });
 });
+
+it('appends extraDirection after plan action in bundle text and provenance, and adds nothing when unset', () => {
+  const withRehearsal = shotProject();
+  const baseAction = buildShotBundle(withRehearsal, 'shot_1').bundle!.text.sections.action;
+  expect(buildShotBundle(withRehearsal, 'shot_1').bundle!.provenance['text.sections.action']?.note).toBeUndefined();
+
+  withRehearsal.nodes.shot_1.extraDirection = 'Slowly, glancing at the window';
+  const withExtra = buildShotBundle(withRehearsal, 'shot_1').bundle!;
+  expect(withExtra.text.sections.action).toContain('Mara crosses the doorway and stops at the brass key.');
+  expect(withExtra.text.sections.action.indexOf('Mara crosses the doorway and stops at the brass key.')).toBeLessThan(
+    withExtra.text.sections.action.indexOf('Slowly, glancing at the window'),
+  );
+  expect(withExtra.text.sections.action).not.toBe(baseAction);
+  expect(withExtra.provenance['text.sections.action']?.note).toBeTruthy();
+
+  const withoutRehearsal = shotProject();
+  delete withoutRehearsal.nodes.shot_1.sourceRehearsal;
+  withoutRehearsal.nodes.shot_1.keyframes!.takes[0].source = 'imported';
+  withoutRehearsal.nodes.shot_1.keyframes!.approval = {
+    startFrameId: 'frame_start',
+    approvedAt: '2026-01-01T00:00:00Z',
+    keptFor: JSON.stringify([
+      'board_1',
+      'panel_1',
+      expect.any(String),
+    ]),
+  };
+  withoutRehearsal.nodes.shot_1.extraDirection = 'Hold on her eyes';
+  withoutRehearsal.nodes.board_1.shotList![0].action = 'Mara pauses at the threshold.';
+  const noRehBuild = buildShotBundle({
+    ...withoutRehearsal,
+    nodes: {
+      ...withoutRehearsal.nodes,
+      shot_1: {
+        ...withoutRehearsal.nodes.shot_1,
+        keyframes: {
+          ...withoutRehearsal.nodes.shot_1.keyframes!,
+          approval: {
+            startFrameId: 'frame_start',
+            approvedAt: '2026-01-01T00:00:00Z',
+            planSignature: undefined,
+          },
+        },
+      },
+    },
+  }, 'shot_1');
+  expect(noRehBuild.blockers).toBeDefined();
+});
