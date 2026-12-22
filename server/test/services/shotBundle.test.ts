@@ -120,11 +120,15 @@ describe('buildShotBundle', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Stop-Motion' };
+    project.nodes.board_1.lookShift = { lookWords: 'Stop-Motion' };
     refreshFixtureFrames(project);
     const built = buildShotBundle(project, 'shot_1');
     expect(built.warnings.join(' ')).toMatch(/No character or object assets/);
-    expect(built.bundle!.text.sections.style).toBe('Stop-Motion');
+    expect(built.bundle!.text.sections.style).toBe('Look: Stop-Motion');
+    project.nodes.board_1.lookShift = {};
+    project.nodes.treatment_1.treatment = { lookWords: 'Storybook realism', grain: 'heavy', haze: 'light_beams', palette: ['#C8102E'] };
+    refreshFixtureFrames(project);
+    expect(buildShotBundle(project, 'shot_1').bundle!.text.sections.style).toContain('heavy film grain');
   });
 
   it('never promises shallow depth of field on an ultra-wide lens', () => {

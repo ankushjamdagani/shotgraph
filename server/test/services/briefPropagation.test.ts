@@ -24,6 +24,13 @@ describe('propagateBriefChange', () => {
     expect(project.nodes.empty.isStale).toBeUndefined();
   });
 
+  it('treats an empty Story value as following the Idea', () => {
+    const project = film();
+    project.nodes.follows.creativeBrief = { genre: '' };
+    propagateBriefChange(project, 'idea', { genre: 'Mystery' }, { genre: 'Comedy' });
+    expect(project.nodes.follows.staleReason).toBe('Idea changed: Genre');
+  });
+
   it('adds to an existing flag and ignores an unchanged brief', () => {
     const project = film();
     propagateBriefChange(project, 'idea', { genre: 'Mystery' }, { genre: 'Mystery' });

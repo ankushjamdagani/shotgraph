@@ -1,6 +1,6 @@
 # Linear: brief, treatment and shot room
 
-Status: **approved** 2026-12-22, not built yet. Slice 1 plan: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-22. Slice 1 is built; slices 2 to 6 are not. Slice 1 plan: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
@@ -154,7 +154,7 @@ Each slice removes what it replaces, works on its own and is verified before the
 
 | # | Slice | Main areas |
 |---|---|---|
-| 1 | Brief and treatment fields, resolvers, prompt rules | `server/src/domain/creativeBrief.ts`, `treatment.ts`, `creativePlan.ts`, prompt builders |
+| 1 ✅ | Brief and treatment fields, resolvers, prompt rules | `server/src/domain/creativeBrief.ts`, `treatment.ts`, `creativePlan.ts`, prompt builders |
 | 2 | Brief sentence, Story line, Treatment section | `client/src/components/writing/` |
 | 3 | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
 | 4 | Shoot | Parts of `ShotFloatingHud.tsx` |

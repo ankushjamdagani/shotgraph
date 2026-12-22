@@ -39,7 +39,8 @@ import {
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
-import type { TreatmentFields } from '../domain/treatment.js';
+import { BLACK_AND_WHITE, treatmentFieldsSchema, type TreatmentFields, type TreatmentImage } from '../domain/treatment.js';
+import { LOOK_PRESETS } from '../domain/lookPresets.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
@@ -107,8 +108,7 @@ export interface VersionNode {
   creativeBrief?: import('../domain/creativeBrief.js').CreativeBrief;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
-  moodboard?: import('../domain/treatment.js').MoodboardImage[];
-  styleFrames?: import('../domain/treatment.js').StyleFrame[];
+  images?: TreatmentImage[];
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   /** Previs: the scene's set (static stand-ins and marks), shared by every shot. */
@@ -165,7 +165,7 @@ export interface VersionNode {
     elevation?: string;
     aspectRatio?: string;
     lightingStyle?: string;
-    hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
+    haze?: 'none' | 'subtle' | 'light_beams' | 'heavy';
   };
   continuitySnapshot?: ShotContinuitySnapshot;
   externalFallback?: {
@@ -311,6 +311,12 @@ export interface GenesisBranchConfig {
 
 export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
 
+/** A picked look is stored as its preset; anything else is the director's own words. */
+function lookFromWizard(look: string | undefined): Pick<TreatmentFields, 'lookPresetId' | 'lookWords'> {
+  const preset = LOOK_PRESETS.find(({ name }) => name === look?.trim());
+  return preset ? { lookPresetId: preset.id } : look?.trim() ? { lookWords: look.trim().slice(0, 500) } : {};
+}
+
 export interface GenesisProjectConfig {
   mood?: string;
   customMood?: string;
@@ -319,7 +325,6 @@ export interface GenesisProjectConfig {
   look?: string;
   lighting?: string;
   paletteAccent?: string;
-  grainIntensity?: number;
   monochrome?: boolean;
   negativeGuards?: string[];
   modelEngine?: ModelEngineType;
@@ -385,7 +390,7 @@ export function propagateBriefChange(
   flagStoriesOfIdea(project, ideaNodeId, (story) => {
     const written = story.artifacts.synopsis?.trim()
       || Object.values(project.nodes).some((node) => node.stage === 'script' && node.parentId === story.id && node.artifacts.scenes?.length);
-    return written ? changed.filter((field) => story.creativeBrief?.[field] === undefined).map((field) => BRIEF_LABELS[field]) : [];
+    return written ? changed.filter((field) => !story.creativeBrief?.[field]).map((field) => BRIEF_LABELS[field]) : [];
   });
 }
 
@@ -513,6 +518,14 @@ export class ProjectService {
     let finalScenes = scenes;
     if (options?.emptyDAG && !options.ideaPrompt?.trim()) {
       finalScenes = [];
+      // The brief lives on the Idea, so a blank project created with one starts with an empty Idea to hold it.
+      if (options.projectIntent || options.targetDurationSec) {
+        initialNodes.node_idea_01 = {
+          id: 'node_idea_01', parentId: null, stage: 'ideation', title: name, versionLabel: 'v1.0',
+          modelEngine: 'external', prompt: '', position: { x: 120, y: 120 }, artifacts: {},
+          metadata: { createdAt: new Date().toISOString(), status: 'idle' },
+        };
+      }
     } else if (options?.emptyDAG) {
       finalScenes = []; // No scenes until scripted!
       const ideaPrompt =
@@ -582,18 +595,15 @@ export class ProjectService {
         },
         metadata: { ...metadata },
       };
-      const treatmentFields: TreatmentFields = {
-        ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
-        ...(genConfig.tone ? { tone: genConfig.tone } : {}),
-        ...(genConfig.pacing?.trim() ? { cutRhythm: genConfig.pacing.trim() } : {}),
-        ...(branch.customLook || genConfig.look || branch.aesthetic ? { look: branch.customLook || genConfig.look || branch.aesthetic } : {}),
-        ...(options?.basePresetId ? { basePresetId: options.basePresetId } : {}),
-        ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
-        ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
-        ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
-        ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
-        ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
-      };
+      const treatmentFields: TreatmentFields = treatmentFieldsSchema.parse({
+        feel: [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined,
+        ...lookFromWizard(branch.customLook || genConfig.look || branch.aesthetic),
+        lighting: genConfig.lighting || undefined,
+        palette: genConfig.monochrome ? BLACK_AND_WHITE
+          : /^#[0-9a-f]{6}$/i.test(genConfig.paletteAccent ?? '') ? [genConfig.paletteAccent] : undefined,
+        pace: genConfig.pacing?.trim().slice(0, 500) || undefined,
+        avoid: genConfig.negativeGuards?.length ? genConfig.negativeGuards : undefined,
+      });
       initialNodes.node_treatment_01 = {
         id: 'node_treatment_01',
         parentId: null,
@@ -618,7 +628,7 @@ export class ProjectService {
       add('node_story_01', 'story', 'node_idea_01', name, { position: { x: 520, y: 120 } });
       add('node_treatment_01', 'treatment', null, 'Treatment', {
         type: 'treatment',
-        treatment: options?.basePresetId ? { basePresetId: options.basePresetId } : {},
+        treatment: {},
         position: { x: 120, y: 400 },
       });
       // One sample location; each scene its own time of day, so sluglines (derived on save) stay distinct.
@@ -697,9 +707,6 @@ export class ProjectService {
       source: 'wizard',
       imageTreatment: {
         renderStyle: derivedTreatment.renderStyle,
-        ...(typeof options?.genesisConfig?.grainIntensity === 'number'
-          ? { grainIntensity: options.genesisConfig.grainIntensity }
-          : {}),
         ...(typeof options?.genesisConfig?.monochrome === 'boolean'
           ? { monochrome: options.genesisConfig.monochrome }
           : {}),
@@ -1465,20 +1472,15 @@ export class ProjectService {
           ...getDefaultPortsForType('story'),
         };
 
-        const treatmentFields: TreatmentFields = {
-          ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
-          ...(genConfig.tone ? { tone: genConfig.tone } : {}),
-          ...(genConfig.pacing?.trim() ? { cutRhythm: genConfig.pacing.trim() } : {}),
-          ...(branch.customLook || genConfig.look || branch.aesthetic
-            ? { look: branch.customLook || genConfig.look || branch.aesthetic }
-            : {}),
-          ...(fresh.basePresetId ? { basePresetId: fresh.basePresetId } : {}),
-          ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
-          ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
-          ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
-          ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
-          ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
-        };
+        const treatmentFields: TreatmentFields = treatmentFieldsSchema.parse({
+          feel: [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined,
+          ...lookFromWizard(branch.customLook || genConfig.look || branch.aesthetic),
+          lighting: genConfig.lighting || undefined,
+          palette: genConfig.monochrome ? BLACK_AND_WHITE
+            : /^#[0-9a-f]{6}$/i.test(genConfig.paletteAccent ?? '') ? [genConfig.paletteAccent] : undefined,
+          pace: genConfig.pacing?.trim().slice(0, 500) || undefined,
+          avoid: genConfig.negativeGuards?.length ? genConfig.negativeGuards : undefined,
+        });
 
         const treatmentNode: VersionNode = {
           id: treatmentNodeId,

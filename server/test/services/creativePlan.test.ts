@@ -1,8 +1,9 @@
+import type { TreatmentFields } from '../../src/domain/treatment.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { resolveCreativePlan, buildPlatformPromptsFromPlan } from '../../src/domain/creativePlan.js';
+import { type CreativePlanInput, resolveCreativePlan, buildPlatformPromptsFromPlan } from '../../src/domain/creativePlan.js';
 import { skillPromptSynthesizer } from '../../src/skills/prompt/skillPromptSynthesizer.js';
 import { enrichPromptWithCreativeSkills } from '../../src/skills/external/creativeSuite.js';
 import { ProjectRegistry } from '../../src/services/projectRegistry.js';
@@ -71,8 +72,8 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
       cameraElevation: 'Eye Level',
       cameraMovement: 'static_lock',
       lightingStyle: 'soft diffused motivated key light, no rim light',
-      hazeAtmosphere: 'none',
-      grainIntensity: 0,
+      haze: 'none',
+      grain: 'none',
       creativeSkills: ['video-director', 'take-one', 'rossark-motion'],
       continuitySnapshot: {
         shotId: 'shot_01',
@@ -106,8 +107,8 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
         cameraElevation: 'Eye Level',
         cameraMovement: 'static_lock',
         lightingStyle: 'soft diffused motivated key light, no rim light',
-        hazeAtmosphere: 'none',
-        grainIntensity: 0,
+        haze: 'none',
+        grain: 'none',
         creativeSkills: ['video-director', 'take-one', 'rossark-motion'],
         continuityContext: plan.continuityContext,
       },
@@ -118,8 +119,8 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
     expect(out.finalPrompt).toContain('deep focus');
     expect(out.finalPrompt).toContain('24fps');
     expect(out.finalPrompt).toContain('static lock');
-    expect(out.finalPrompt).toContain('no haze');
-    expect(out.finalPrompt).toContain('clean grain-free');
+    expect(out.finalPrompt).toContain('clear air without haze');
+    expect(out.finalPrompt).toContain('clean image without film grain');
     expect(out.finalPrompt).toContain('eyeline: camera-right subject');
     expect(out.finalPrompt).toContain('requested_duration: 4s');
     expect(out.finalPrompt).toContain('provider_duration: 5s');
@@ -207,24 +208,53 @@ describe('monochrome resolution', () => {
   const plan = (input: Record<string, unknown>) => resolveCreativePlan({ shotConcept: 'A sparrow dives between wet rooftops', ...input } as never);
   const generatedStyle = '### 2. Photographed Image & Lighting\n- Lighting Mood: `Motivated Natural Key`\n- Monochrome: No\n- Contrast / Saturation: balanced / natural';
 
-  it('reads the generated STYLE.md line "Monochrome: No" as colour', () => {
-    const resolved = plan({ styleGuideMd: generatedStyle, direction: { look: 'teal noir' } });
+  it('ignores STYLE.md monochrome settings', () => {
+    const resolved = plan({ styleGuideMd: generatedStyle, direction: { lookWords: 'teal noir' } });
     expect(resolved.monochrome).toBe(false);
     expect(buildPlatformPromptsFromPlan(resolved, resolved.shotConcept).active.prompt).not.toContain('black-and-white');
-    expect(plan({ styleGuideMd: generatedStyle.replace('Monochrome: No', 'Monochrome: Yes') })).toMatchObject({ monochrome: true, monochromeSource: 'project_style' });
+    expect(plan({ styleGuideMd: generatedStyle.replace('Monochrome: No', 'Monochrome: Yes') })).toMatchObject({ monochrome: false, treatment: {} });
   });
 
   it('honours negated prose and appended "monochrome: false" direction text', () => {
-    expect(plan({ styleGuideMd: 'Shoot in colour, not black and white.' }).monochrome).toBe(false);
-    expect(plan({ styleGuideMd: 'look: teal noir\nmonochrome: false' }).monochrome).toBe(false);
-    expect(plan({ styleGuideMd: 'no rim light, monochrome silver tones' }).monochrome).toBe(true);
+    expect(plan({ direction: { lookWords: 'Shoot in colour, not black and white.' } }).monochrome).toBe(false);
+    expect(plan({ direction: { lookWords: 'look: teal noir\nmonochrome: false' } }).monochrome).toBe(false);
+    expect(plan({ direction: { lookWords: 'no rim light, monochrome silver tones' } }).monochrome).toBe(true);
   });
 
   it('lets explicit settings and specific prose beat project-wide style', () => {
-    expect(plan({ styleGuideMd: '- Monochrome: Yes', direction: { monochrome: false } })).toMatchObject({ monochrome: false, monochromeSource: 'direction_node' });
-    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, direction: { look: 'shoot it in black and white' } })).toMatchObject({ monochrome: true, monochromeSource: 'direction_node' });
-    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, monochrome: false })).toMatchObject({ monochrome: false, monochromeSource: 'shot' });
-    expect(plan({ styleTokens: { imageTreatment: { monochrome: false } }, styleGuideMd: 'monochrome' })).toMatchObject({ monochrome: false, monochromeSource: 'project_style' });
-    expect(plan({})).toMatchObject({ monochrome: false, monochromeSource: 'default' });
+    expect(plan({ styleGuideMd: '- Monochrome: Yes', direction: { palette: ['#FF0000'] } })).toMatchObject({ monochrome: false });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, direction: { lookWords: 'shoot it in black and white' } })).toMatchObject({ monochrome: true });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, shotConcept: 'monochrome', direction: { palette: ['#000000'] } })).toMatchObject({ monochrome: false });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: false } }, styleGuideMd: 'monochrome' })).toMatchObject({ monochrome: false });
+    expect(plan({})).toMatchObject({ monochrome: false });
+  });
+});
+
+describe('treatment in shot prompts', () => {
+  const words = (direction: TreatmentFields, extra: Partial<CreativePlanInput> = {}) => {
+    const plan = resolveCreativePlan({ shotConcept: 'A kite over rooftops', direction, ...extra });
+    return buildPlatformPromptsFromPlan(plan, plan.shotConcept).active.prompt;
+  };
+
+  it('adds no look words when the Treatment is empty, whatever the project style holds', () => {
+    const prompt = words({}, { styleTokens: { palette: { background: '#0F172A', accent: '#38BDF8' }, imageTreatment: { grainIntensity: 40, monochrome: true }, cinematography: { lightingMood: 'Noir' } } });
+    for (const banned of ['grain', 'haze', '#0F172A', '#38BDF8', 'palette', 'black-and-white', 'Noir', 'key light']) {
+      expect(prompt).not.toContain(banned);
+    }
+  });
+
+  it('carries every Treatment field except pace and avoid', () => {
+    const prompt = words({ feel: 'Playful', lookWords: 'Storybook realism', grain: 'subtle', haze: 'none', lighting: 'Late sun', palette: ['#C8102E'], pace: 'Quick', avoid: ['neon'] });
+    for (const wanted of ['Playful', 'Storybook realism', 'subtle film grain', 'clear air without haze', 'Late sun', '#C8102E']) expect(prompt).toContain(wanted);
+    expect(prompt).not.toContain('Quick');
+    expect(prompt).not.toContain('neon');
+  });
+
+  it('lets a shot setting win over the Treatment', () => {
+    const prompt = words({ haze: 'heavy', lighting: 'Late sun' }, { haze: 'none', lightingStyle: 'Moonlight' });
+    expect(prompt).toContain('clear air without haze');
+    expect(prompt).not.toContain('dense haze');
+    expect(prompt).toContain('Moonlight');
+    expect(prompt).not.toContain('Late sun');
   });
 });

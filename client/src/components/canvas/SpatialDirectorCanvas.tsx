@@ -1,4 +1,4 @@
-import { targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
+import { briefContext, effectiveBrief, targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
@@ -2452,6 +2452,7 @@ function SpatialDirectorCanvasInner({
                         ...(ideaArtifacts.tags?.length ? { tags: ideaArtifacts.tags } : {}),
                       }
                     : undefined;
+                  const brief = effectiveBrief(project, sourceNode);
                   setGeneratingStory(true);
                   setStoryError("");
                   try {
@@ -2463,7 +2464,9 @@ function SpatialDirectorCanvasInner({
                         errorToast: false,
                         body: JSON.stringify({
                           prompt,
-                          duration: targetRuntimeSec(project),
+                          duration: targetRuntimeSec(project, sourceNode),
+                          genre: brief.genre?.trim() || undefined,
+                          directive: briefContext(brief) || undefined,
                           modelEngine: textModelEngine(storyDirectionsAction.model?.id),
                           modelName: storyDirectionsAction.model?.modelName,
                           draftId: storyDraft.current,

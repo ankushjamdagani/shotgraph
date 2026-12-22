@@ -98,9 +98,8 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
       'A cinematic film concept';
 
     const treatmentFields = treatment?.treatment;
-    const mood = treatmentFields?.mood?.trim() || undefined;
-    const tone = treatmentFields?.tone?.trim() || undefined;
-    const pacing = treatmentFields?.cutRhythm?.trim() || undefined;
+    const mood = treatmentFields?.feel?.trim() || undefined;
+    const pacing = treatmentFields?.pace?.trim() || undefined;
 
     setIsGenerating(true);
     setError('');
@@ -121,7 +120,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           modelEngine: selectedEngine,
           mood,
           genre: brief.genre?.trim() || undefined,
-          tone,
           pacing,
           directive: [briefContext(brief), 'Structure: ' + STORY_STRUCTURE_LABELS[
             (storyId && project.nodes[storyId]?.artifacts?.structure) || 'three_act'

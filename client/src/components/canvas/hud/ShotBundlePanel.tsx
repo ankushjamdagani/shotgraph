@@ -82,7 +82,7 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
             <img src={resolveMediaPreviewSrc(project.id, frame.url)} alt={frame.label} className="aspect-video w-full rounded border border-subtle bg-black object-contain" />
             <span className="block text-text-muted">{frame.label}</span>
           </li>)}
-          {bundle.images.references.map((reference, index) => <li key={reference.source === 'asset' ? `${reference.assetId}:${reference.variantId}` : `${reference.treatmentNodeId}:${reference.frameId}:${index}`} className="w-24 shrink-0 space-y-1">
+          {bundle.images.references.map((reference, index) => <li key={reference.source === 'asset' ? `${reference.assetId}:${reference.variantId}` : `${reference.treatmentNodeId}:${reference.imageId}:${index}`} className="w-24 shrink-0 space-y-1">
             <img src={resolveMediaPreviewSrc(project.id, reference.url)} alt={`${reference.name} reference`} className="aspect-video w-full rounded border border-subtle bg-black object-contain" />
             <span className="block truncate" title={reference.name}>{reference.name}</span>
             <Badge>{reference.role}</Badge>

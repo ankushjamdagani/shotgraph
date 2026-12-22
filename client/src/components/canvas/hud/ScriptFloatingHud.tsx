@@ -1,6 +1,7 @@
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { STORY_STRUCTURE_LABELS } from '../../../../../server/src/domain/story';
-import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
+import { effectiveTreatment } from '../../../../../server/src/domain/treatment';
+import { describeTreatment } from '../../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
 import { useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -401,6 +402,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine: writeEngine,
       modelName: writeAction.model?.modelName,
       input: {
+        creativeBrief: brief,
         direction: describeTreatment(effectiveTreatment(project, node)),
         premise: (premise || synopsis).slice(0, 4000),
         synopsis,
@@ -415,6 +417,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       // Trace-only: which node/field each input came from.
       contextSources: {
         direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(script)' },
+        creativeBrief: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node)' },
         premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
         synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
         characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },

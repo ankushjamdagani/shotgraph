@@ -179,9 +179,9 @@ export interface CreativeSkillConstraints {
   deepFocus?: boolean;
   aspectRatio?: string;
   cameraMovement?: string;
-  hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
+  haze?: 'none' | 'subtle' | 'light_beams' | 'heavy';
   allowRimLight?: boolean;
-  grainIntensity?: number;
+  grain?: 'none' | 'subtle' | 'moderate' | 'heavy';
   styleGuideMd?: string;
   projectMode?: string;
 }
@@ -226,7 +226,7 @@ export function enrichPromptWithCreativeSkills(
   const fStopMatch = constraints.aperture?.match(/f\s*\/?\s*(\d+(?:\.\d+)?)/i);
   const fStop = fStopMatch ? Number(fStopMatch[1]) : undefined;
   const deepFocus = Boolean(constraints.deepFocus || (fStop !== undefined && fStop >= 5.6) || asksFor(contextText, /\bdeep\s+focus\b/i));
-  const noHaze = constraints.hazeAtmosphere === 'none' || /\bno\s+(?:haze|fog|mist|volumetric)\b|\bhaze[-\s]?free\b/i.test(contextText);
+  const noHaze = constraints.haze === 'none' || /\bno\s+(?:haze|fog|mist|volumetric)\b|\bhaze[-\s]?free\b/i.test(contextText);
   const noRim = constraints.allowRimLight === false || /\bno\s+rim(?:\s+light)?\b/i.test(contextText);
   const staticCam = (constraints.cameraMovement ?? '').toLowerCase().includes('static');
   const fps = constraints.fps;
@@ -243,7 +243,7 @@ export function enrichPromptWithCreativeSkills(
     } else {
       overriddenDirectives.push('Skipped unsolicited anamorphic lens override (preserving selected framing)');
     }
-    if (!noHaze && (constraints.hazeAtmosphere === 'volumetric' || constraints.hazeAtmosphere === 'heavy')) {
+    if (!noHaze && (constraints.haze === 'light_beams' || constraints.haze === 'heavy')) {
       addClause('volumetric atmospheric depth');
     } else if (noHaze) {
       overriddenDirectives.push('Suppressed volumetric haze (no haze requested)');
@@ -260,9 +260,8 @@ export function enrichPromptWithCreativeSkills(
     if (constraints.projectMode !== 'animation') {
       addClause('natural surface and skin micro-texture');
     }
-    if (!noRim) {
-      addClause('motivated key separation');
-    } else {
+    // Lighting words come from the Treatment only.
+    if (noRim) {
       overriddenDirectives.push('Suppressed rim-lit silhouette (no rim light requested)');
     }
   }

@@ -1,18 +1,31 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Check, Copy, ImagePlus, Loader2, Palette, Trash2, X } from 'lucide-react';
-import { apiFetch, apiJson } from '../../../services/api';
+import { Check, Copy, ImagePlus, Loader2, Palette, Trash2 } from 'lucide-react';
+import { LOOK_PRESETS } from '../../../../../server/src/domain/lookPresets';
+import {
+  MAX_GUIDE_IMAGES,
+  MAX_TREATMENT_IMAGES,
+  type TreatmentFields,
+  type TreatmentImage,
+} from '../../../../../server/src/domain/treatment';
+import { describeTreatment } from '../../../../../server/src/domain/treatmentPrompt';
+import { apiFetch, apiJson, isGuideLimitError } from '../../../services/api';
 import { toast } from '../../../services/toastService.js';
-import type { FilmProject, StyleFrame, TreatmentFields, VersionNode } from '../../../types';
+import type { FilmProject, VersionNode } from '../../../types';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { AiActionButton } from '../../ai/AiActionButton';
 import { parseImageModelId, useAiAction } from '../../ai/useAiAction';
 import { isActiveProjectJob, type ProjectJob } from '../../activity/projectJobs';
+import { GrainSelect, HazeSelect, PaletteInput } from '../../treatment/TreatmentFieldInputs';
 import {
   Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Label,
   Select,
@@ -20,7 +33,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
   Textarea,
 } from '../../ui';
 import { cn } from '../../ui/cn';
@@ -30,22 +42,10 @@ import { ChipListEditor } from './ChipListEditor';
 import {
   LIGHTING_SUGGESTIONS,
   NEGATIVE_GUARD_SUGGESTIONS,
-  TONE_SUGGESTIONS,
+  PACING_SUGGESTIONS,
 } from './directionSuggestions';
 
-interface StylePresetOption {
-  id: string;
-  name: string;
-}
-
-const FALLBACK_LOOK_PRESETS: StylePresetOption[] = [
-  { id: 'editorial_grain', name: 'Editorial Grain' },
-  { id: 'kinetic_type', name: 'Kinetic Type' },
-  { id: 'analog_16mm', name: 'Analog 16mm' },
-  { id: 'hyper_clean', name: 'Hyper Clean' },
-  { id: 'pop_bold', name: 'Pop Bold' },
-];
-
+const NOT_SET = '__not_set__';
 const sectionHeadingClass = 'text-[11px] font-semibold uppercase tracking-wider text-text-muted';
 const fieldLabelClass = 'block text-[10px] font-mono uppercase text-text-muted';
 
@@ -82,37 +82,24 @@ function SuggestionChips({
   );
 }
 
-function cleanTreatmentFields(fields: TreatmentFields): TreatmentFields {
-  const next: TreatmentFields = {};
-  const stringKeys = [
-    'mood',
-    'tone',
-    'shotLength',
-    'cutRhythm',
-    'holds',
-    'basePresetId',
-    'look',
-    'paletteAccent',
-    'lighting',
-  ] as const;
-  for (const key of stringKeys) {
-    const val = fields[key]?.trim();
-    if (val) next[key] = val;
-  }
-  if (typeof fields.grainIntensity === 'number' && Number.isFinite(fields.grainIntensity)) {
-    next.grainIntensity = fields.grainIntensity;
-  }
-  if (fields.hazeAtmosphere) {
-    next.hazeAtmosphere = fields.hazeAtmosphere;
-  }
-  if (typeof fields.monochrome === 'boolean') {
-    next.monochrome = fields.monochrome;
-  }
-  if (Array.isArray(fields.negativeGuards)) {
-    const cleaned = fields.negativeGuards.map((g) => g.trim()).filter(Boolean);
-    if (cleaned.length > 0) next.negativeGuards = cleaned;
-  }
-  return next;
+export function cleanTreatment(fields: TreatmentFields): TreatmentFields {
+  return Object.fromEntries(
+    Object.entries(fields)
+      .map(([key, value]) => [
+        key,
+        typeof value === 'string'
+          ? value.trim()
+          : Array.isArray(value)
+            ? value.map((item) => item.trim()).filter(Boolean)
+            : value,
+      ])
+      .filter(
+        ([, value]) =>
+          value !== undefined && value !== '' && !(Array.isArray(value) && !value.length),
+      )
+      // Stable order: the server may return the same fields in another order.
+      .sort(([a], [b]) => String(a).localeCompare(String(b))),
+  );
 }
 
 export function shouldResetTreatmentDraft(
@@ -121,7 +108,7 @@ export function shouldResetTreatmentDraft(
   nextNodeId: string,
   nextTreatment: TreatmentFields | undefined,
 ): { reset: boolean; serialized: string } {
-  const serialized = JSON.stringify(cleanTreatmentFields(nextTreatment ?? {}));
+  const serialized = JSON.stringify(cleanTreatment(nextTreatment ?? {}));
   return {
     reset: prevNodeId !== nextNodeId || prevSerialized !== serialized,
     serialized,
@@ -139,25 +126,27 @@ export function TreatmentFloatingHud({
   projectJobs?: ProjectJob[];
   onUpdateProject: (project: FilmProject) => void;
 }) {
-  const initialTreatment = useMemo(() => cleanTreatmentFields(node.treatment ?? {}), [node.treatment]);
+  const initialTreatment = useMemo(() => cleanTreatment(node.treatment ?? {}), [node.treatment]);
   const [draft, setDraft] = useState<TreatmentFields>(() => ({ ...(node.treatment ?? {}) }));
-  const [presets, setPresets] = useState<StylePresetOption[]>(FALLBACK_LOOK_PRESETS);
   const [copied, setCopied] = useState(false);
-  const [uploadingMoodboard, setUploadingMoodboard] = useState(false);
-  const [dragOverMoodboard, setDragOverMoodboard] = useState(false);
-  const [frameCount, setFrameCount] = useState('4');
-  const [startingFrames, setStartingFrames] = useState(false);
-  const [busyFrameId, setBusyFrameId] = useState<string | null>(null);
-  const [previewFrame, setPreviewFrame] = useState<StyleFrame | null>(null);
-  const moodboardInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [dragOverImages, setDragOverImages] = useState(false);
+  const [generateCount, setGenerateCount] = useState('4');
+  const [startingImages, setStartingImages] = useState(false);
+  const [busyImageId, setBusyImageId] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<TreatmentImage | null>(null);
+  const [replacePrompt, setReplacePrompt] = useState<{ imageId: string; guideIds: string[] } | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
-  const styleFramesAction = useAiAction(project, 'treatment.styleFrames', onUpdateProject);
+  const imagesAction = useAiAction(project, 'treatment.images', onUpdateProject);
   const nodeJob = jobForNode(project, projectJobs, node.id);
-  const activeStyleJob = nodeJob && nodeJob.kind === 'style-frames' && isActiveProjectJob(nodeJob) ? nodeJob : undefined;
-  const isGeneratingFrames = startingFrames || Boolean(activeStyleJob);
+  const activeImagesJob =
+    nodeJob && nodeJob.kind === 'treatment-images' && isActiveProjectJob(nodeJob) ? nodeJob : undefined;
+  const isGeneratingImages = startingImages || Boolean(activeImagesJob);
 
+  const lastSentRef = useRef<string | undefined>(undefined);
   const prevNodeIdRef = useRef(node.id);
-  const prevTreatmentSerializedRef = useRef(JSON.stringify(cleanTreatmentFields(node.treatment ?? {})));
+  const prevTreatmentSerializedRef = useRef(JSON.stringify(cleanTreatment(node.treatment ?? {})));
 
   useEffect(() => {
     const check = shouldResetTreatmentDraft(
@@ -166,33 +155,25 @@ export function TreatmentFloatingHud({
       node.id,
       node.treatment,
     );
+    const nodeChanged = prevNodeIdRef.current !== node.id;
     prevNodeIdRef.current = node.id;
     prevTreatmentSerializedRef.current = check.serialized;
-    if (check.reset) {
+    // The answer to our own save must not replace what was typed since.
+    if (check.reset && (nodeChanged || check.serialized !== lastSentRef.current)) {
       setDraft({ ...(node.treatment ?? {}) });
     }
   }, [node.id, node.treatment]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    apiFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
-      .then(async (res) => (res.ok ? (res.json() as Promise<StylePresetOption[]>) : null))
-      .then((list) => {
-        if (!controller.signal.aborted && Array.isArray(list) && list.length > 0) {
-          setPresets(list);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  const cleanedDraft = useMemo(() => cleanTreatmentFields(draft), [draft]);
+  const cleanedDraft = useMemo(() => cleanTreatment(draft), [draft]);
   const isDirty = useMemo(
     () => JSON.stringify(cleanedDraft) !== JSON.stringify(initialTreatment),
     [cleanedDraft, initialTreatment],
   );
 
-  const handleSave = async () => {
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const sendDraft = async () => {
+    lastSentRef.current = JSON.stringify(cleanedDraft);
     try {
       const data = await apiJson<{ success: boolean; project?: FilmProject }>(
         `/api/projects/${project.id}/nodes/${node.id}`,
@@ -203,6 +184,7 @@ export function TreatmentFloatingHud({
         },
       );
       if (data.project) {
+        projectRef.current = data.project;
         onUpdateProject(data.project);
         return true;
       }
@@ -211,24 +193,44 @@ export function TreatmentFloatingHud({
     }
     return false;
   };
+  const pendingSave = useRef<Promise<boolean> | undefined>(undefined);
+  const handleSave = () => {
+    // Autosave and Generate may both ask to save the same draft; send it once.
+    if (pendingSave.current && lastSentRef.current === JSON.stringify(cleanedDraft)) return pendingSave.current;
+    const pending = sendDraft().finally(() => {
+      if (pendingSave.current === pending) pendingSave.current = undefined;
+    });
+    pendingSave.current = pending;
+    return pending;
+  };
+  // Latest draft state for work that waits for a save.
+  const latest = useRef({ isDirty, handleSave });
+  latest.current = { isDirty, handleSave };
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const flushDraft = async (): Promise<boolean> => {
+    await pendingSave.current;
+    await nextFrame();
+    if (latest.current.isDirty && !(await latest.current.handleSave())) return false;
+    await nextFrame();
+    return true;
+  };
 
-  useHudDraft(isDirty, handleSave);
+  useHudDraft(isDirty, handleSave, { signature: JSON.stringify(cleanedDraft) });
 
-  const guards = draft.negativeGuards ?? [];
-  const moodboard = node.moodboard ?? [];
-  const styleFrames = useMemo(() => [...(node.styleFrames ?? [])].reverse(), [node.styleFrames]);
-  const approvedCount = useMemo(
-    () => (node.styleFrames ?? []).filter((frame) => frame.approved).length,
-    [node.styleFrames],
+  const avoidList = draft.avoid ?? [];
+  const images = useMemo(() => [...(node.images ?? [])].reverse(), [node.images]);
+  const guideCount = useMemo(
+    () => (node.images ?? []).filter((image) => image.guideAt).length,
+    [node.images],
   );
 
-  const uploadMoodboardFiles = async (files: FileList | File[]) => {
+  const uploadImageFiles = async (files: FileList | File[]) => {
     const list = Array.from(files).filter((file) => file.type.startsWith('image/'));
     if (list.length === 0) {
       toast.error('Choose an image file.');
       return;
     }
-    setUploadingMoodboard(true);
+    setUploadingImages(true);
     let currentProject = project;
     try {
       for (const file of list) {
@@ -236,13 +238,9 @@ export function TreatmentFloatingHud({
         form.append('file', file);
         form.append('revision', String(currentProject.revision ?? 0));
         const res = await apiFetch(
-          `/api/projects/${project.id}/treatment/${node.id}/moodboard`,
+          `/api/projects/${project.id}/treatment/${node.id}/images`,
           { method: 'POST', body: form },
         );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || 'Failed to upload moodboard image.');
-        }
         const data = (await res.json()) as { project?: FilmProject };
         if (data.project) {
           currentProject = data.project;
@@ -250,88 +248,86 @@ export function TreatmentFloatingHud({
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to upload moodboard image.');
+      toast.error(error instanceof Error ? error.message : 'Failed to upload image.');
     } finally {
-      setUploadingMoodboard(false);
+      setUploadingImages(false);
     }
   };
 
-  const handleRemoveMoodboard = async (imageId: string) => {
-    try {
-      const data = await apiJson<{ success: boolean; project?: FilmProject }>(
-        `/api/projects/${project.id}/treatment/${node.id}/moodboard/${imageId}`,
-        {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision: project.revision ?? 0 }),
-        },
-      );
-      if (data.project) onUpdateProject(data.project);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove moodboard image.');
-    }
-  };
-
-  const handleMoodboardDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handleImagesDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    setDragOverMoodboard(false);
+    setDragOverImages(false);
     if (event.dataTransfer.files?.length) {
-      void uploadMoodboardFiles(event.dataTransfer.files);
+      void uploadImageFiles(event.dataTransfer.files);
     }
   };
 
-  const handleGenerateStyleFrames = async () => {
-    if (!styleFramesAction.ready) return;
-    const parsed = parseImageModelId(styleFramesAction.model?.id);
-    setStartingFrames(true);
+  const handleGenerateImages = async () => {
+    if (!imagesAction.ready) return;
+    const parsed = parseImageModelId(imagesAction.model?.id);
+    setStartingImages(true);
     try {
+      // Images are made from the saved Treatment.
+      if (!(await flushDraft())) return;
       await apiJson<{ success: boolean }>(
-        `/api/projects/${project.id}/treatment/${node.id}/style-frames`,
+        `/api/projects/${project.id}/treatment/${node.id}/images/generate`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            count: Number(frameCount) || 4,
+            count: Number(generateCount) || 4,
             ...(parsed ?? {}),
-            revision: project.revision ?? 0,
+            revision: projectRef.current.revision ?? 0,
           }),
         },
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to start style frame generation.');
+      toast.error(error instanceof Error ? error.message : 'Failed to start image generation.');
     } finally {
-      setStartingFrames(false);
+      setStartingImages(false);
     }
   };
 
-  const handleToggleApproveFrame = async (frame: StyleFrame) => {
-    setBusyFrameId(frame.id);
+  const handleSetGuide = async (image: TreatmentImage, guide: boolean, replaceId?: string) => {
+    setBusyImageId(image.id);
+    setReplacePrompt(null);
     try {
-      const data = await apiJson<{ success: boolean; frame?: StyleFrame; project?: FilmProject }>(
-        `/api/projects/${project.id}/treatment/${node.id}/style-frames/${frame.id}`,
+      const data = await apiJson<{ success: boolean; project?: FilmProject }>(
+        `/api/projects/${project.id}/treatment/${node.id}/images/${image.id}`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
+          errorToast: false,
           body: JSON.stringify({
-            approved: !frame.approved,
+            guide,
+            ...(replaceId ? { replaceId } : {}),
             revision: project.revision ?? 0,
           }),
         },
       );
-      if (data.project) onUpdateProject(data.project);
-      if (data.frame && previewFrame?.id === frame.id) setPreviewFrame(data.frame);
+      if (data.project) {
+        onUpdateProject(data.project);
+        const updated = data.project.nodes[node.id]?.images?.find((item) => item.id === image.id);
+        if (updated && previewImage?.id === image.id) setPreviewImage(updated);
+      }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update style frame.');
+      const guideIds = isGuideLimitError(error);
+      if (guideIds) {
+        setPreviewImage(null); // the replace menu opens on the image in the grid
+        setReplacePrompt({ imageId: image.id, guideIds });
+      } else {
+        toast.error(error instanceof Error ? error.message : 'Failed to update guide image.');
+      }
     } finally {
-      setBusyFrameId(null);
+      setBusyImageId(null);
     }
   };
 
-  const handleDeleteFrame = async (frameId: string) => {
-    setBusyFrameId(frameId);
+  const handleDeleteImage = async (imageId: string) => {
+    setBusyImageId(imageId);
     try {
       const data = await apiJson<{ success: boolean; project?: FilmProject }>(
-        `/api/projects/${project.id}/treatment/${node.id}/style-frames/${frameId}`,
+        `/api/projects/${project.id}/treatment/${node.id}/images/${imageId}`,
         {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
@@ -339,34 +335,25 @@ export function TreatmentFloatingHud({
         },
       );
       if (data.project) onUpdateProject(data.project);
-      if (previewFrame?.id === frameId) setPreviewFrame(null);
+      if (previewImage?.id === imageId) setPreviewImage(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to delete style frame.');
+      toast.error(error instanceof Error ? error.message : 'Failed to delete image.');
     } finally {
-      setBusyFrameId(null);
+      setBusyImageId(null);
     }
   };
 
   const handleCopy = () => {
-    const lines = [
-      cleanedDraft.mood && `MOOD: ${cleanedDraft.mood}`,
-      cleanedDraft.tone && `TONE: ${cleanedDraft.tone}`,
-      cleanedDraft.shotLength && `SHOT LENGTH: ${cleanedDraft.shotLength}`,
-      cleanedDraft.cutRhythm && `CUT RHYTHM: ${cleanedDraft.cutRhythm}`,
-      cleanedDraft.holds && `HOLDS: ${cleanedDraft.holds}`,
-      cleanedDraft.basePresetId && `PRESET: ${cleanedDraft.basePresetId}`,
-      cleanedDraft.look && `LOOK: ${cleanedDraft.look}`,
-      cleanedDraft.lighting && `LIGHTING: ${cleanedDraft.lighting}`,
-      cleanedDraft.paletteAccent && `PALETTE ACCENT: ${cleanedDraft.paletteAccent}`,
-      cleanedDraft.hazeAtmosphere && `HAZE: ${cleanedDraft.hazeAtmosphere}`,
-      typeof cleanedDraft.grainIntensity === 'number' && `GRAIN: ${cleanedDraft.grainIntensity}%`,
-      typeof cleanedDraft.monochrome === 'boolean' && `COLOR: ${cleanedDraft.monochrome ? 'B&W' : 'Color'}`,
-      cleanedDraft.negativeGuards?.length && `AVOID: ${cleanedDraft.negativeGuards.join(', ')}`,
-    ].filter(Boolean);
-    if (!lines.length) return;
-    void navigator.clipboard.writeText(lines.join('\n'));
+    const brief = describeTreatment(cleanedDraft);
+    if (!brief) return;
+    void navigator.clipboard.writeText(brief);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  };
+
+  const guideLabel = (guideId: string, index: number) => {
+    const found = (node.images ?? []).find((img) => img.id === guideId);
+    return found?.name || `Guide ${index + 1}`;
   };
 
   return (
@@ -390,363 +377,180 @@ export function TreatmentFloatingHud({
         </div>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
-        {/* Mood & pacing */}
-        <section className="space-y-3">
-          <h3 className={sectionHeadingClass}>Mood &amp; pacing</h3>
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="space-y-1">
+          <Label htmlFor={`treatment-feel-${node.id}`} className={fieldLabelClass}>
+            Feel
+          </Label>
+          <Input
+            id={`treatment-feel-${node.id}`}
+            className="h-8 text-xs"
+            maxLength={500}
+            value={draft.feel ?? ''}
+            placeholder="e.g. Melancholic, tense, intimate"
+            onChange={(e) => setDraft((prev) => ({ ...prev, feel: e.target.value }))}
+          />
+        </div>
 
+        <div className="space-y-1">
+          <Label htmlFor={`treatment-preset-${node.id}`} className={fieldLabelClass}>
+            Look preset
+          </Label>
+          <Select
+            value={draft.lookPresetId || NOT_SET}
+            onValueChange={(value) =>
+              setDraft((prev) => ({
+                ...prev,
+                lookPresetId: value === NOT_SET ? undefined : value,
+              }))
+            }
+          >
+            <SelectTrigger id={`treatment-preset-${node.id}`} className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NOT_SET}>Not set</SelectItem>
+              {LOOK_PRESETS.map((preset) => (
+                <SelectItem key={preset.id} value={preset.id}>
+                  {preset.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`treatment-look-words-${node.id}`} className={fieldLabelClass}>
+            Look in your words
+          </Label>
+          <Textarea
+            id={`treatment-look-words-${node.id}`}
+            rows={2}
+            maxLength={500}
+            value={draft.lookWords ?? ''}
+            placeholder="e.g. Warm 35mm film, soft halation, muted earth tones"
+            onChange={(e) => setDraft((prev) => ({ ...prev, lookWords: e.target.value }))}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1">
-            <Label htmlFor={`treatment-mood-${node.id}`} className={fieldLabelClass}>
-              Mood
+            <Label htmlFor={`treatment-grain-${node.id}`} className={fieldLabelClass}>
+              Grain
             </Label>
-            <Input
-              id={`treatment-mood-${node.id}`}
-              className="h-8 text-xs"
-              maxLength={500}
-              value={draft.mood ?? ''}
-              placeholder="e.g. Melancholic, tense, intimate"
-              onChange={(e) => setDraft((prev) => ({ ...prev, mood: e.target.value }))}
+            <GrainSelect
+              id={`treatment-grain-${node.id}`}
+              value={draft.grain}
+              onChange={(grain) => setDraft((prev) => ({ ...prev, grain }))}
             />
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor={`treatment-tone-${node.id}`} className={fieldLabelClass}>
-              Tone
-            </Label>
-            <Input
-              id={`treatment-tone-${node.id}`}
-              className="h-8 text-xs"
-              maxLength={500}
-              value={draft.tone ?? ''}
-              placeholder="e.g. Grounded & restrained"
-              onChange={(e) => setDraft((prev) => ({ ...prev, tone: e.target.value }))}
-            />
-            <SuggestionChips
-              items={TONE_SUGGESTIONS}
-              activeValue={draft.tone}
-              onPick={(tone) => setDraft((prev) => ({ ...prev, tone }))}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="space-y-1">
-              <Label htmlFor={`treatment-shot-length-${node.id}`} className={fieldLabelClass}>
-                Shot length
-              </Label>
-              <Input
-                id={`treatment-shot-length-${node.id}`}
-                className="h-8 text-xs"
-                maxLength={200}
-                value={draft.shotLength ?? ''}
-                placeholder="e.g. 4–8s"
-                onChange={(e) => setDraft((prev) => ({ ...prev, shotLength: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`treatment-cut-rhythm-${node.id}`} className={fieldLabelClass}>
-                Cut rhythm
-              </Label>
-              <Input
-                id={`treatment-cut-rhythm-${node.id}`}
-                className="h-8 text-xs"
-                maxLength={200}
-                value={draft.cutRhythm ?? ''}
-                placeholder="e.g. Measured"
-                onChange={(e) => setDraft((prev) => ({ ...prev, cutRhythm: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`treatment-holds-${node.id}`} className={fieldLabelClass}>
-                Holds
-              </Label>
-              <Input
-                id={`treatment-holds-${node.id}`}
-                className="h-8 text-xs"
-                maxLength={200}
-                value={draft.holds ?? ''}
-                placeholder="e.g. 1.5s beats"
-                onChange={(e) => setDraft((prev) => ({ ...prev, holds: e.target.value }))}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Look */}
-        <section className="space-y-3 border-t border-subtle pt-4">
-          <h3 className={sectionHeadingClass}>Look</h3>
-
-          <div className="space-y-1">
-            <Label htmlFor={`treatment-preset-${node.id}`} className={fieldLabelClass}>
-              Look preset
-            </Label>
-            <Select
-              value={draft.basePresetId || '__none__'}
-              onValueChange={(value) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  basePresetId: value === '__none__' ? undefined : value,
-                }))
-              }
-            >
-              <SelectTrigger id={`treatment-preset-${node.id}`} className="h-8 text-xs">
-                <SelectValue placeholder="Choose preset" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">None</SelectItem>
-                {presets.map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor={`treatment-look-${node.id}`} className={fieldLabelClass}>
-              Look description
+            <Label htmlFor={`treatment-haze-${node.id}`} className={fieldLabelClass}>
+              Haze
             </Label>
-            <Textarea
-              id={`treatment-look-${node.id}`}
-              rows={2}
-              maxLength={500}
-              value={draft.look ?? ''}
-              placeholder="e.g. Warm 35mm film, soft halation, muted earth tones"
-              onChange={(e) => setDraft((prev) => ({ ...prev, look: e.target.value }))}
+            <HazeSelect
+              id={`treatment-haze-${node.id}`}
+              value={draft.haze}
+              onChange={(haze) => setDraft((prev) => ({ ...prev, haze }))}
             />
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <Label htmlFor={`treatment-accent-${node.id}`} className={fieldLabelClass}>
-                Palette accent
-              </Label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="color"
-                  aria-label="Palette accent color"
-                  value={draft.paletteAccent || '#38BDF8'}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, paletteAccent: e.target.value }))}
-                  className={cn(
-                    'h-7 w-7 shrink-0 cursor-pointer rounded-md border border-subtle bg-card p-0.5 transition',
-                    !draft.paletteAccent && 'opacity-50',
-                  )}
-                />
-                <div className="relative flex flex-1 items-center">
-                  <Input
-                    id={`treatment-accent-${node.id}`}
-                    maxLength={50}
-                    value={draft.paletteAccent ?? ''}
-                    placeholder="Default"
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        paletteAccent: e.target.value || undefined,
-                      }))
-                    }
-                    className={cn(draft.paletteAccent && 'pr-6')}
-                  />
-                  {draft.paletteAccent && (
-                    <button
-                      type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, paletteAccent: undefined }))}
-                      className="absolute right-1.5 rounded p-0.5 text-text-muted transition hover:text-text-primary"
-                      title="Clear accent color"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+        <div className="space-y-1">
+          <Label htmlFor={`treatment-lighting-${node.id}`} className={fieldLabelClass}>
+            Light
+          </Label>
+          <Input
+            id={`treatment-lighting-${node.id}`}
+            className="h-8 text-xs"
+            maxLength={500}
+            value={draft.lighting ?? ''}
+            placeholder="e.g. Motivated warm tungsten, overcast daylight"
+            onChange={(e) => setDraft((prev) => ({ ...prev, lighting: e.target.value }))}
+          />
+          <SuggestionChips
+            items={LIGHTING_SUGGESTIONS}
+            activeValue={draft.lighting}
+            onPick={(lighting) => setDraft((prev) => ({ ...prev, lighting }))}
+          />
+        </div>
 
-            <div className="space-y-1">
-              <Label htmlFor={`treatment-haze-${node.id}`} className={fieldLabelClass}>
-                Haze
-              </Label>
-              <Select
-                value={draft.hazeAtmosphere ?? '__default__'}
-                onValueChange={(value) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    hazeAtmosphere:
-                      value === '__default__'
-                        ? undefined
-                        : (value as TreatmentFields['hazeAtmosphere']),
-                  }))
-                }
-              >
-                <SelectTrigger id={`treatment-haze-${node.id}`} className="h-8 text-xs">
-                  <SelectValue placeholder="Default" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__default__">Default</SelectItem>
-                  <SelectItem value="none">None</SelectItem>
-                  <SelectItem value="subtle">Subtle</SelectItem>
-                  <SelectItem value="volumetric">Volumetric</SelectItem>
-                  <SelectItem value="heavy">Heavy</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+        <div className="space-y-1">
+          <span className={fieldLabelClass}>Palette</span>
+          <PaletteInput
+            id={`treatment-palette-${node.id}`}
+            value={draft.palette}
+            onChange={(palette) => setDraft((prev) => ({ ...prev, palette }))}
+          />
+        </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <label className="flex-1 space-y-1">
-              <span className={fieldLabelClass}>Film grain ({draft.grainIntensity ?? 0}%)</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={draft.grainIntensity ?? 0}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, grainIntensity: Number(e.target.value) }))
-                }
-                className="w-full accent-accent-primary"
-              />
-            </label>
-            <div className="flex items-center gap-2 pt-3">
-              <Switch
-                id={`treatment-bw-${node.id}`}
-                checked={Boolean(draft.monochrome)}
-                onCheckedChange={(checked) =>
-                  setDraft((prev) => ({ ...prev, monochrome: checked }))
-                }
-              />
-              <Label htmlFor={`treatment-bw-${node.id}`} className="text-xs text-text-primary cursor-pointer">
-                B&amp;W
-              </Label>
-            </div>
-          </div>
+        <div className="space-y-1">
+          <Label htmlFor={`treatment-pace-${node.id}`} className={fieldLabelClass}>
+            Pace
+          </Label>
+          <Input
+            id={`treatment-pace-${node.id}`}
+            className="h-8 text-xs"
+            maxLength={500}
+            value={draft.pace ?? ''}
+            placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
+            onChange={(e) => setDraft((prev) => ({ ...prev, pace: e.target.value }))}
+          />
+          <SuggestionChips
+            items={PACING_SUGGESTIONS}
+            activeValue={draft.pace}
+            onPick={(pace) => setDraft((prev) => ({ ...prev, pace }))}
+          />
+        </div>
 
-          <div className="space-y-1">
-            <Label htmlFor={`treatment-lighting-${node.id}`} className={fieldLabelClass}>
-              Lighting style
-            </Label>
-            <Input
-              id={`treatment-lighting-${node.id}`}
-              className="h-8 text-xs"
-              maxLength={500}
-              value={draft.lighting ?? ''}
-              placeholder="e.g. Motivated warm tungsten, overcast daylight"
-              onChange={(e) => setDraft((prev) => ({ ...prev, lighting: e.target.value }))}
-            />
-            <SuggestionChips
-              items={LIGHTING_SUGGESTIONS}
-              activeValue={draft.lighting}
-              onPick={(lighting) => setDraft((prev) => ({ ...prev, lighting }))}
-            />
-          </div>
+        <div className="space-y-2">
+          <span className={fieldLabelClass}>Avoid</span>
+          <ChipListEditor
+            value={avoidList}
+            onChange={(next) =>
+              setDraft((prev) => ({
+                ...prev,
+                avoid: next.length ? next : undefined,
+              }))
+            }
+            suggestions={NEGATIVE_GUARD_SUGGESTIONS}
+          />
+        </div>
 
-          <div className="space-y-2 pt-1">
-            <span className={fieldLabelClass}>Avoid</span>
-            <ChipListEditor
-              value={guards}
-              onChange={(next) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  negativeGuards: next.length ? next : undefined,
-                }))
-              }
-              suggestions={NEGATIVE_GUARD_SUGGESTIONS}
-            />
-          </div>
-        </section>
-
-        {/* Moodboard */}
+        {/* Images */}
         <section className="space-y-3 border-t border-subtle pt-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className={sectionHeadingClass}>Moodboard</h3>
+            <h3 className={sectionHeadingClass}>Images</h3>
+            <span className="text-[11px] text-text-muted">
+              {guideCount} of {MAX_GUIDE_IMAGES} guide shots
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
             <Button
               type="button"
               size="sm"
               variant="secondary"
-              disabled={uploadingMoodboard || moodboard.length >= 12}
-              onClick={() => moodboardInputRef.current?.click()}
+              disabled={uploadingImages || (node.images?.length ?? 0) >= MAX_TREATMENT_IMAGES}
+              onClick={() => imageInputRef.current?.click()}
             >
               <ImagePlus className="size-3.5" />
-              Add images
+              Add
             </Button>
             <input
-              ref={moodboardInputRef}
+              ref={imageInputRef}
               type="file"
               accept="image/*"
               multiple
               className="hidden"
               onChange={(e) => {
-                if (e.target.files?.length) void uploadMoodboardFiles(e.target.files);
+                if (e.target.files?.length) void uploadImageFiles(e.target.files);
                 e.target.value = '';
               }}
             />
-          </div>
-
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOverMoodboard(true);
-            }}
-            onDragLeave={() => setDragOverMoodboard(false)}
-            onDrop={handleMoodboardDrop}
-            className={cn(
-              'rounded-lg border border-dashed p-2.5 transition',
-              dragOverMoodboard ? 'border-focus bg-card' : 'border-subtle',
-            )}
-          >
-            {moodboard.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 py-1">
-                <p className="text-xs text-text-muted">
-                  Drop reference images or add stills to guide style frame lookdev.
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={uploadingMoodboard}
-                  onClick={() => moodboardInputRef.current?.click()}
-                >
-                  <ImagePlus className="size-3.5" />
-                  Add images
-                </Button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {moodboard.map((img) => (
-                  <div
-                    key={img.id}
-                    className="group relative aspect-square overflow-hidden rounded-md border border-subtle bg-card"
-                  >
-                    <img
-                      src={resolveMediaPreviewSrc(project.id, img.path)}
-                      alt={img.name ?? 'Moodboard image'}
-                      className="size-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Remove ${img.name ?? 'moodboard image'}`}
-                      onClick={() => void handleRemoveMoodboard(img.id)}
-                      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full border border-subtle bg-surface/90 text-text-primary opacity-0 transition hover:bg-card group-hover:opacity-100 focus:opacity-100"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Style frames */}
-        <section className="space-y-3 border-t border-subtle pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className={sectionHeadingClass}>Style frames</h3>
-            <span className="text-[11px] text-text-muted">
-              {approvedCount} approved · sent to keyframes and takes
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Select value={frameCount} onValueChange={setFrameCount}>
-              <SelectTrigger aria-label="Style frame count" className="h-8 w-16 text-xs">
+            <Select value={generateCount} onValueChange={setGenerateCount}>
+              <SelectTrigger aria-label="Image count" className="h-8 w-16 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -758,113 +562,168 @@ export function TreatmentFloatingHud({
               </SelectContent>
             </Select>
             <AiActionButton
-              action={styleFramesAction}
-              label="Generate style frames"
+              action={imagesAction}
+              label="Generate"
               busyLabel="Generating..."
-              busy={isGeneratingFrames}
+              busy={isGeneratingImages}
               size="sm"
               className="flex-1"
-              onClick={() => void handleGenerateStyleFrames()}
+              onClick={() => void handleGenerateImages()}
             />
           </div>
 
-          {styleFrames.length === 0 && !isGeneratingFrames && (
-            <p className="text-xs text-text-muted">
-              Generate 3–6 stills from this Treatment, then approve the ones that set the look.
-            </p>
-          )}
-
-          {(styleFrames.length > 0 || isGeneratingFrames) && (
-            <div className="grid grid-cols-2 gap-2.5">
-              {isGeneratingFrames &&
-                Array.from({ length: Number(frameCount) || 4 }).map((_, idx) => (
-                  <div
-                    key={`pending-${idx}`}
-                    className="flex aspect-video items-center justify-center rounded-md border border-subtle bg-card text-text-muted"
-                  >
-                    <Loader2 className="size-4 animate-spin" />
-                  </div>
-                ))}
-              {styleFrames.map((frame) => (
-                <div
-                  key={frame.id}
-                  className={cn(
-                    'overflow-hidden rounded-md border bg-card transition',
-                    frame.approved ? 'border-text-primary' : 'border-subtle',
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPreviewFrame(frame)}
-                    className="block w-full overflow-hidden focus:outline-none"
-                    aria-label="View style frame"
-                  >
-                    <img
-                      src={resolveMediaPreviewSrc(project.id, frame.path)}
-                      alt="Style frame"
-                      className="aspect-video w-full object-cover"
-                    />
-                  </button>
-                  <div className="flex items-center justify-between gap-1 border-t border-subtle px-2 py-1.5">
-                    <button
-                      type="button"
-                      aria-pressed={frame.approved}
-                      disabled={busyFrameId === frame.id}
-                      onClick={() => void handleToggleApproveFrame(frame)}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverImages(true);
+            }}
+            onDragLeave={() => setDragOverImages(false)}
+            onDrop={handleImagesDrop}
+            className={cn(
+              'rounded-lg border border-dashed p-2.5 transition',
+              dragOverImages ? 'border-focus bg-card' : 'border-subtle',
+            )}
+          >
+            {images.length === 0 && !isGeneratingImages ? (
+              <p className="py-1 text-xs text-text-muted">
+                Add or generate images, then choose up to {MAX_GUIDE_IMAGES} to guide the shots.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                {isGeneratingImages &&
+                  Array.from({ length: Number(generateCount) || 4 }).map((_, idx) => (
+                    <div
+                      key={`pending-${idx}`}
+                      className="flex aspect-video items-center justify-center rounded-md border border-subtle bg-card text-text-muted"
+                    >
+                      <Loader2 className="size-4 animate-spin" />
+                    </div>
+                  ))}
+                {images.map((image) => {
+                  const isGuide = Boolean(image.guideAt);
+                  const replacing = replacePrompt?.imageId === image.id;
+                  return (
+                    <div
+                      key={image.id}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium transition',
-                        frame.approved
-                          ? 'bg-text-primary text-surface'
-                          : 'text-text-muted hover:bg-surface hover:text-text-primary',
+                        'overflow-hidden rounded-md border bg-card transition',
+                        isGuide ? 'border-text-primary' : 'border-subtle',
                       )}
                     >
-                      <Check className="size-3" />
-                      {frame.approved ? 'Approved' : 'Approve style frame'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Delete style frame"
-                      disabled={busyFrameId === frame.id}
-                      onClick={() => void handleDeleteFrame(frame.id)}
-                      className="rounded p-1 text-text-muted transition hover:bg-surface hover:text-text-primary"
-                    >
-                      <Trash2 className="size-3" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImage(image)}
+                        className="block w-full overflow-hidden focus:outline-none"
+                        aria-label={image.name ? `View ${image.name}` : 'View treatment image'}
+                      >
+                        <img
+                          src={resolveMediaPreviewSrc(project.id, image.path)}
+                          alt={image.name ?? 'Treatment image'}
+                          className="aspect-video w-full object-cover"
+                        />
+                      </button>
+                      <div className="flex items-center justify-between gap-1 border-t border-subtle px-2 py-1.5">
+                        {replacing ? (
+                          <DropdownMenu
+                            open
+                            onOpenChange={(open) => {
+                              if (!open) setReplacePrompt(null);
+                            }}
+                          >
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-pressed={isGuide}
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-text-muted hover:bg-surface hover:text-text-primary"
+                              >
+                                <Check className="size-3" />
+                                Guides shots
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <div className="px-3 py-1.5 text-[11px] font-medium text-text-muted">
+                                Replace which image?
+                              </div>
+                              {replacePrompt.guideIds.map((guideId, idx) => (
+                                <DropdownMenuItem
+                                  key={guideId}
+                                  onSelect={() => void handleSetGuide(image, true, guideId)}
+                                >
+                                  <img
+                                    src={resolveMediaPreviewSrc(project.id, node.images?.find((item) => item.id === guideId)?.path)}
+                                    alt=""
+                                    className="mr-2 h-6 w-10 rounded object-cover"
+                                  />
+                                  {guideLabel(guideId, idx)}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-pressed={isGuide}
+                            disabled={busyImageId === image.id}
+                            onClick={() => void handleSetGuide(image, !isGuide)}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium transition',
+                              isGuide
+                                ? 'bg-text-primary text-surface'
+                                : 'text-text-muted hover:bg-surface hover:text-text-primary',
+                            )}
+                          >
+                            <Check className="size-3" />
+                            Guides shots
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={image.name ? `Delete ${image.name}` : 'Delete image'}
+                          disabled={busyImageId === image.id}
+                          onClick={() => void handleDeleteImage(image.id)}
+                          className="rounded p-1 text-text-muted transition hover:bg-surface hover:text-text-primary"
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
       </div>
 
-      <Dialog open={Boolean(previewFrame)} onOpenChange={(open) => !open && setPreviewFrame(null)}>
+      <Dialog open={Boolean(previewImage)} onOpenChange={(open) => !open && setPreviewImage(null)}>
         <DialogContent className="max-w-3xl">
           <div className="space-y-1">
-            <DialogTitle>Style frame</DialogTitle>
-            {previewFrame?.modelId && (
-              <DialogDescription className="font-mono text-xs">{previewFrame.modelId}</DialogDescription>
+            <DialogTitle>{previewImage?.name || 'Treatment image'}</DialogTitle>
+            {previewImage?.modelId && (
+              <DialogDescription className="font-mono text-xs">{previewImage.modelId}</DialogDescription>
             )}
           </div>
-          {previewFrame && (
+          {previewImage && (
             <div className="space-y-3">
               <img
-                src={resolveMediaPreviewSrc(project.id, previewFrame.path)}
-                alt="Style frame full preview"
+                src={resolveMediaPreviewSrc(project.id, previewImage.path)}
+                alt={previewImage.name ?? 'Treatment image full preview'}
                 className="aspect-video w-full rounded-md border border-subtle bg-black object-contain"
               />
-              <p className="text-xs text-text-muted">{previewFrame.prompt}</p>
+              {previewImage.prompt && (
+                <p className="text-xs text-text-muted">{previewImage.prompt}</p>
+              )}
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant={previewFrame.approved ? 'primary' : 'secondary'}
-                  aria-pressed={previewFrame.approved}
-                  disabled={busyFrameId === previewFrame.id}
-                  onClick={() => void handleToggleApproveFrame(previewFrame)}
+                  variant={previewImage.guideAt ? 'primary' : 'secondary'}
+                  aria-pressed={Boolean(previewImage.guideAt)}
+                  disabled={busyImageId === previewImage.id}
+                  onClick={() => void handleSetGuide(previewImage, !previewImage.guideAt)}
                 >
                   <Check className="size-3.5" />
-                  {previewFrame.approved ? 'Approved' : 'Approve style frame'}
+                  Guides shots
                 </Button>
               </div>
             </div>

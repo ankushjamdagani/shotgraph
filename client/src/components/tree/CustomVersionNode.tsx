@@ -1,4 +1,6 @@
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
+import { lookPreset } from '../../../../server/src/domain/lookPresets';
+import { BLACK_AND_WHITE } from '../../../../server/src/domain/treatment';
 import type { PrevisShot } from '../../../../server/src/services/projectService';
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
@@ -162,35 +164,32 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
   const stagePreview = useMemo(() => {
     if (node.stage === "treatment" || node.type === "treatment") {
       const t = node.treatment ?? {};
-      const presetNames: Record<string, string> = {
-        editorial_grain: "Editorial Grain",
-        kinetic_type: "Kinetic Type",
-        analog_16mm: "Analog 16mm",
-        hyper_clean: "Hyper Clean",
-        pop_bold: "Pop Bold",
-      };
-      const presetLabel = t.basePresetId ? (presetNames[t.basePresetId] ?? t.basePresetId) : undefined;
-      const summary = [t.mood?.trim(), presetLabel].filter(Boolean).join(" · ");
-      const approvedFrames = (node.styleFrames ?? []).filter((f) => f.approved).slice(0, 3);
+      const presetLabel = t.lookPresetId ? (lookPreset(t.lookPresetId)?.name ?? t.lookPresetId) : undefined;
+      const summary = [t.feel?.trim(), presetLabel].filter(Boolean).join(" · ");
+      const guideImages = (node.images ?? []).filter((f) => f.guideAt).slice(0, 3);
       return (
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs text-text-secondary">
-            {t.paletteAccent && (
+            {Array.isArray(t.palette) && t.palette.map((colour, idx) => (
               <span
+                key={idx}
                 className="size-3.5 shrink-0 rounded border border-subtle"
-                style={{ backgroundColor: t.paletteAccent }}
-                title={t.paletteAccent}
+                style={{ backgroundColor: colour }}
+                title={colour}
               />
+            ))}
+            {t.palette === BLACK_AND_WHITE && (
+              <span className="shrink-0 rounded border border-subtle px-1 text-[10px] font-mono">B&amp;W</span>
             )}
-            <span className="truncate">{summary || t.look?.trim() || "No mood or preset set"}</span>
+            <span className="truncate">{summary || t.lookWords?.trim() || "No feel or preset set"}</span>
           </div>
-          {approvedFrames.length > 0 && (
+          {guideImages.length > 0 && (
             <div className="grid grid-cols-3 gap-1.5">
-              {approvedFrames.map((frame) => (
+              {guideImages.map((image) => (
                 <img
-                  key={frame.id}
-                  src={resolveMediaPreviewSrc(data.projectId, frame.path)}
-                  alt="Approved style frame"
+                  key={image.id}
+                  src={resolveMediaPreviewSrc(data.projectId, image.path)}
+                  alt={image.name ?? "Guide image"}
                   className="aspect-video w-full rounded border border-subtle bg-card object-cover"
                 />
               ))}

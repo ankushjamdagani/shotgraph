@@ -43,9 +43,9 @@ export const bundleReferenceSchema = z.discriminatedUnion('source', [
     role: z.enum(BUNDLE_REFERENCE_ROLES),
   }).strict(),
   z.object({
-    source: z.literal('styleFrame'),
+    source: z.literal('treatmentImage'),
     treatmentNodeId: z.string().min(1),
-    frameId: z.string().min(1),
+    imageId: z.string().min(1),
     name: z.string(),
     url: z.string().min(1),
     role: z.literal('style'),

@@ -1,54 +1,10 @@
+import { LOOK_PRESETS } from '../../../../server/src/domain/lookPresets';
 import { VisualChoiceList, type VisualListVariant, type VisualChoice } from './visual-choice-list';
 import { Input, Label } from './input';
 import { cn } from './cn';
 import { LOOK_SLUGS, lookImage } from './mood-visuals';
 
-export const visualLooks = [
-  {
-    value: 'Naturalistic Daylight',
-    description: 'Available light, true-to-life color and natural skin tones.',
-  },
-  {
-    value: 'Warm 35mm Film',
-    description: 'Warm tones, soft highlight roll-off and subtle organic grain.',
-  },
-  {
-    value: 'Gritty 16mm',
-    description: 'Tactile heavy grain, muted earthy palette and raw texture.',
-  },
-  {
-    value: 'Moody Chiaroscuro',
-    description: 'Deep shadows, cool hard contrast and motivated key light.',
-  },
-  {
-    value: 'Atmospheric Neon & Haze',
-    description: 'Volumetric haze, saturated practicals and moody color washes.',
-  },
-  {
-    value: 'Crisp Studio Digital',
-    description: 'Clean, sharp, grain-free and neutral controlled color.',
-  },
-  {
-    value: 'Graphic / Illustrated',
-    description: 'Painterly, comic halftone or stylized animation look.',
-  },
-  {
-    value: 'Stylised 3D Animation',
-    description: 'Clean CG animated proportions, stylized materials and sculpted studio light.',
-  },
-  {
-    value: '2D Illustrated',
-    description: 'Hand-drawn cel shading, expressive linework and bold graphic color.',
-  },
-  {
-    value: 'Stop-Motion',
-    description: 'Tactile miniature craft, claymation texture and handmade frame-by-frame charm.',
-  },
-  {
-    value: 'Monochrome Silver',
-    description: 'Classic high-contrast black and white silver halide.',
-  },
-];
+export const visualLooks = LOOK_PRESETS.map(({ name, words }) => ({ value: name, description: words }));
 
 /** The look's reference still: the genre's scene (or a neutral one) rendered in that look. */
 export function lookVisual(value: string, genre?: string) {

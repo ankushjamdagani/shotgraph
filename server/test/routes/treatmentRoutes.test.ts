@@ -1,3 +1,4 @@
+import type { TreatmentImage } from '../../src/domain/treatment.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,8 +44,8 @@ function makeProject(id = 'proj_1', revision = 1): FilmProject {
     timelines: {},
     nodes: {
       node_story_01: makeNode('node_story_01', 'story'),
-      node_treatment_a: makeNode('node_treatment_a', 'treatment', { type: 'treatment', treatment: { mood: 'Calm' } }),
-      node_treatment_b: makeNode('node_treatment_b', 'treatment', { type: 'treatment', treatment: { mood: 'Tense' } }),
+      node_treatment_a: makeNode('node_treatment_a', 'treatment', { type: 'treatment', treatment: { feel: 'Calm' } }),
+      node_treatment_b: makeNode('node_treatment_b', 'treatment', { type: 'treatment', treatment: { feel: 'Tense' } }),
       node_scene_1: makeNode('node_scene_1', 'scene', { parentId: 'node_story_01', sceneId: 'scene_1' }),
     },
   };
@@ -60,7 +61,7 @@ describe('treatment routes (production handlers)', () => {
       proj_2: {
         ...makeProject('proj_2', 1),
         nodes: {
-          other_treatment: makeNode('other_treatment', 'treatment', { type: 'treatment', treatment: { mood: 'Other' } }),
+          other_treatment: makeNode('other_treatment', 'treatment', { type: 'treatment', treatment: { feel: 'Other' } }),
           other_story: makeNode('other_story', 'story'),
         },
       },
@@ -192,39 +193,39 @@ describe('treatment routes (production handlers)', () => {
     const rejectDirection = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_story_01',
-      payload: { direction: { mood: 'Calm' } },
+      payload: { direction: { feel: 'Calm' } },
     });
     expect(rejectDirection.statusCode).toBe(400);
 
     const wrongTreatmentStage = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_story_01',
-      payload: { treatment: { mood: 'Calm' } },
+      payload: { treatment: { feel: 'Calm' } },
     });
     expect(wrongTreatmentStage.statusCode).toBe(422);
 
     const wrongLookShiftStage = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_story_01',
-      payload: { lookShift: { mood: 'Tense' } },
+      payload: { lookShift: { feel: 'Tense' } },
     });
     expect(wrongLookShiftStage.statusCode).toBe(422);
 
     const okTreatment = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_treatment_a',
-      payload: { treatment: { mood: 'Dreamlike', shotLength: '6s' } },
+      payload: { treatment: { feel: 'Dreamlike', pace: '6s' } },
     });
     expect(okTreatment.statusCode).toBe(200);
-    expect(projects.proj_1.nodes.node_treatment_a.treatment).toEqual({ mood: 'Dreamlike', shotLength: '6s' });
+    expect(projects.proj_1.nodes.node_treatment_a.treatment).toEqual({ feel: 'Dreamlike', pace: '6s' });
 
     const okLookShift = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_scene_1',
-      payload: { lookShift: { monochrome: true } },
+      payload: { lookShift: { palette: 'black_and_white' } },
     });
     expect(okLookShift.statusCode).toBe(200);
-    expect(projects.proj_1.nodes.node_scene_1.lookShift).toEqual({ monochrome: true });
+    expect(projects.proj_1.nodes.node_scene_1.lookShift).toEqual({ palette: 'black_and_white' });
   });
 });
 
@@ -233,11 +234,11 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
-describe('treatment moodboard and style frames routes', () => {
+describe('treatment image routes', () => {
   let tmpDir: string;
   let project: FilmProject;
   let app: FastifyInstance;
-  let generatedCalls: Array<{ prompt: string; referenceImagePaths?: string[] }>;
+  let generatedCalls: Array<{ prompt: string; negativePrompt?: string; referenceImagePaths?: string[] }>;
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'treatment-frames-'));
@@ -250,7 +251,7 @@ describe('treatment moodboard and style frames routes', () => {
     project.nodes.node_treatment_a = makeNode('node_treatment_a', 'treatment', {
       ...getDefaultPortsForType('treatment'),
       type: 'treatment',
-      treatment: { mood: 'Melancholic', look: '35mm halation' },
+      treatment: { feel: 'Melancholic', lookWords: '35mm halation', avoid: ['neon'] },
     });
     project.edges = {
       edge_t: {
@@ -279,7 +280,7 @@ describe('treatment moodboard and style frames routes', () => {
       },
       availability: async () => ({ status: 'ready' }),
       generate: async (req) => {
-        generatedCalls.push({ prompt: req.prompt, referenceImagePaths: req.referenceImagePaths });
+        generatedCalls.push({ prompt: req.prompt, negativePrompt: req.negativePrompt, referenceImagePaths: req.referenceImagePaths });
         return {
           providerId: 'fake-image',
           modelId: req.modelId ?? 'fake-v1',
@@ -316,49 +317,86 @@ describe('treatment moodboard and style frames routes', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
-  it('adds and removes moodboard images, enforces image validation, 12-image cap, 400/404/409', async () => {
+  async function patchImage(imageId: string, change: { guide: boolean; replaceId?: string }) {
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${imageId}`,
+      payload: { ...change, revision: project.revision },
+    });
+    if (res.statusCode === 200) project = res.json().project;
+    return res;
+  }
+
+  it('guides shots with at most 2 images and swaps one out on request', async () => {
+    project = await ProjectService.mutateProject(tmpDir, (fresh) => {
+      fresh.nodes.node_treatment_a.images = [1, 2, 3].map((i) => ({
+        id: `img_${i}`, path: `assets/treatment/node_treatment_a/img_${i}.png`,
+        source: i === 1 ? 'uploaded' : 'generated', createdAt: new Date().toISOString(),
+      }));
+    });
+    expect((await patchImage('img_1', { guide: true })).statusCode).toBe(200);
+    expect((await patchImage('img_2', { guide: true })).statusCode).toBe(200);
+    const refused = await patchImage('img_3', { guide: true });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'GUIDE_LIMIT', guideIds: ['img_1', 'img_2'] });
+    const swapped = await patchImage('img_3', { guide: true, replaceId: 'img_1' });
+    expect(swapped.statusCode).toBe(200);
+    expect(swapped.json().project.nodes.node_treatment_a.images.filter((image: TreatmentImage) => image.guideAt).map((image: TreatmentImage) => image.id)).toEqual(['img_2', 'img_3']);
+    expect((await patchImage('img_2', { guide: false })).statusCode).toBe(200);
+    expect(project.nodes.node_treatment_a.images!.filter((image) => image.guideAt).map((image) => image.id)).toEqual(['img_3']);
+  });
+
+  it('adds and removes uploaded images, enforces image validation, 24-image cap, 400/404/409', async () => {
     const notTreatment = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_story_01/moodboard`,
+      url: `/api/projects/${project.id}/treatment/node_story_01/images`,
       payload: { base64: TINY_PNG.toString('base64'), revision: project.revision },
     });
     expect(notTreatment.statusCode).toBe(400);
 
     const badImage = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
       payload: { base64: Buffer.from('not-an-image').toString('base64'), revision: project.revision },
     });
     expect(badImage.statusCode).toBe(400);
 
     const conflict = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
       payload: { base64: TINY_PNG.toString('base64'), revision: 999 },
     });
     expect(conflict.statusCode).toBe(409);
 
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 24; i++) {
       const res = await app.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+        url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
         payload: { base64: TINY_PNG.toString('base64'), name: `ref-${i}.png`, revision: project.revision },
       });
       expect(res.statusCode).toBe(200);
       project = res.json().project;
     }
-    expect(project.nodes.node_treatment_a.moodboard).toHaveLength(12);
+    expect(project.nodes.node_treatment_a.images).toHaveLength(24);
 
     const overCap = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
       payload: { base64: TINY_PNG.toString('base64'), revision: project.revision },
     });
     expect(overCap.statusCode).toBe(400);
 
+    const generationOverCap = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
+      payload: { count: 1, providerId: 'fake-image', revision: project.revision },
+    });
+    expect(generationOverCap.statusCode).toBe(400);
+    expect(generatedCalls).toHaveLength(0);
+
     const unknownDelete = await app.inject({
       method: 'DELETE',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard/mb_missing`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/mb_missing`,
       payload: { revision: project.revision },
     });
     expect(unknownDelete.statusCode).toBe(404);
@@ -366,26 +404,26 @@ describe('treatment moodboard and style frames routes', () => {
     // Missing revision is 400.
     const missingRev = await app.inject({
       method: 'DELETE',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard/${project.nodes.node_treatment_a.moodboard![0].id}`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${project.nodes.node_treatment_a.images![0].id}`,
     });
     expect(missingRev.statusCode).toBe(400);
 
     // Truncated PNG is rejected (400).
-    const firstId = project.nodes.node_treatment_a.moodboard![0].id;
-    const firstPath = project.nodes.node_treatment_a.moodboard![0].path;
+    const firstId = project.nodes.node_treatment_a.images![0].id;
+    const firstPath = project.nodes.node_treatment_a.images![0].path;
     const deleted = await app.inject({
       method: 'DELETE',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard/${firstId}`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${firstId}`,
       payload: { revision: project.revision },
     });
     expect(deleted.statusCode).toBe(200);
-    expect(deleted.json().project.nodes.node_treatment_a.moodboard).toHaveLength(11);
+    expect(deleted.json().project.nodes.node_treatment_a.images).toHaveLength(23);
     await expect(fs.stat(path.join(tmpDir, firstPath))).rejects.toThrow();
 
     const truncatedPng = TINY_PNG.subarray(0, 28);
     const truncatedRes = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
       payload: { base64: truncatedPng.toString('base64'), revision: deleted.json().project.revision },
     });
     expect(truncatedRes.statusCode).toBe(400);
@@ -398,7 +436,7 @@ describe('treatment moodboard and style frames routes', () => {
       await fs.symlink(outsideDir, path.join(tmpDir, 'assets', 'treatment'));
       const res = await app.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+        url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
         payload: { base64: TINY_PNG.toString('base64'), revision: project.revision },
       });
       expect(res.statusCode).toBe(400);
@@ -408,19 +446,22 @@ describe('treatment moodboard and style frames routes', () => {
     }
   });
 
-  it('generates style frames with moodboard references, enforces 6-approved cap, and deletes frames', async () => {
+  it('generates style frames with guide and upload references, enforces 2-guide cap, and deletes frames', async () => {
     for (let i = 0; i < 4; i++) {
       const res = await app.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/treatment/node_treatment_a/moodboard`,
+        url: `/api/projects/${project.id}/treatment/node_treatment_a/images`,
         payload: { base64: TINY_PNG.toString('base64'), name: `mb-${i}.png`, revision: project.revision },
       });
       project = res.json().project;
     }
 
+    const uploads = project.nodes.node_treatment_a.images!;
+    expect(uploads.every((image) => image.source === 'uploaded')).toBe(true);
+    expect((await patchImage(uploads[0].id, { guide: true })).statusCode).toBe(200);
     const genRes = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
       payload: { count: 3, providerId: 'fake-image', revision: project.revision },
     });
     expect(genRes.statusCode).toBe(200);
@@ -428,76 +469,68 @@ describe('treatment moodboard and style frames routes', () => {
     // Wait for background job to append all 3 frames.
     await vi.waitFor(async () => {
       const reloaded = await ProjectService.loadProject(tmpDir);
-      expect(reloaded.nodes.node_treatment_a.styleFrames).toHaveLength(3);
+      expect(reloaded.nodes.node_treatment_a.images).toHaveLength(7);
       project = reloaded;
     });
 
     expect(generatedCalls).toHaveLength(3);
-    // Newest 3 moodboard refs sent, distinct prompts per frame.
+    expect(generatedCalls[0].negativePrompt).toContain('neon');
+    expect(project.nodes.node_treatment_a.images![4]).toMatchObject({
+      source: 'generated', prompt: generatedCalls[0].prompt, modelId: 'fake-v1',
+    });
+    // Guide first, followed by newest uploads, with distinct prompts per frame.
+    expect(generatedCalls[0].referenceImagePaths).toEqual([uploads[0].path, uploads[3].path, uploads[2].path]);
     expect(generatedCalls[0].referenceImagePaths).toHaveLength(3);
     expect(new Set(generatedCalls.map((c) => c.prompt)).size).toBe(3);
     expect(generatedCalls[0].prompt).toContain('A courier crosses a flooded city.');
     expect(generatedCalls[0].prompt).toContain('cinematic still, no text, no borders, no collage');
 
-    // Generate 4 more so we have 7 frames to test the 6-approved cap.
+    // Generate another batch with the same guide.
     const genRes2 = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
       payload: { count: 4, providerId: 'fake-image', revision: project.revision },
     });
     expect(genRes2.statusCode).toBe(200);
     await vi.waitFor(async () => {
       const reloaded = await ProjectService.loadProject(tmpDir);
-      expect(reloaded.nodes.node_treatment_a.styleFrames).toHaveLength(7);
+      expect(reloaded.nodes.node_treatment_a.images).toHaveLength(11);
       project = reloaded;
     });
 
-    const frames = project.nodes.node_treatment_a.styleFrames!;
-    for (let i = 0; i < 6; i++) {
-      const patchRes = await app.inject({
-        method: 'PATCH',
-        url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames/${frames[i].id}`,
-        payload: { approved: true, revision: project.revision },
-      });
-      expect(patchRes.statusCode).toBe(200);
-      project = patchRes.json().project;
-    }
-
-    const seventhApprove = await app.inject({
-      method: 'PATCH',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames/${frames[6].id}`,
-      payload: { approved: true, revision: project.revision },
-    });
-    expect(seventhApprove.statusCode).toBe(400);
+    const frames = project.nodes.node_treatment_a.images!.filter((image) => image.source === 'generated');
+    expect(frames).toHaveLength(7);
+    expect((await patchImage(frames[0].id, { guide: true })).statusCode).toBe(200);
+    expect((await patchImage(frames[1].id, { guide: true })).statusCode).toBe(409);
 
     const unknownPatch = await app.inject({
       method: 'PATCH',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames/sf_missing`,
-      payload: { approved: true, revision: project.revision },
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/sf_missing`,
+      payload: { guide: true, revision: project.revision },
     });
     expect(unknownPatch.statusCode).toBe(404);
 
     const delRes = await app.inject({
       method: 'DELETE',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames/${frames[0].id}`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${frames[0].id}`,
       payload: { revision: project.revision },
     });
     expect(delRes.statusCode).toBe(200);
-    expect(delRes.json().project.nodes.node_treatment_a.styleFrames).toHaveLength(6);
+    expect(delRes.json().project.nodes.node_treatment_a.images.filter((image: TreatmentImage) => image.source === 'generated')).toHaveLength(6);
     await expect(fs.stat(path.join(tmpDir, frames[0].path))).rejects.toThrow();
   });
 
   it('stops style frame generation and deletes discarded file when Treatment changes mid-job', async () => {
     const genRes = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/style-frames`,
+      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
       payload: { count: 2, providerId: 'fake-image', revision: project.revision },
     });
     expect(genRes.statusCode).toBe(200);
 
     // Mutate the treatment right after job starts so the signature mismatches on persist.
     await ProjectService.mutateProject(tmpDir, (fresh) => {
-      fresh.nodes.node_treatment_a.treatment = { mood: 'Changed mid-job' };
+      fresh.nodes.node_treatment_a.treatment = { feel: 'Changed mid-job' };
     });
 
     await vi.waitFor(async () => {
@@ -505,6 +538,6 @@ describe('treatment moodboard and style frames routes', () => {
       expect(treatmentFiles).toEqual([]);
     });
     const reloaded = await ProjectService.loadProject(tmpDir);
-    expect(reloaded.nodes.node_treatment_a.styleFrames ?? []).toHaveLength(0);
+    expect(reloaded.nodes.node_treatment_a.images ?? []).toHaveLength(0);
   });
 });

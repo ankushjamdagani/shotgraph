@@ -150,8 +150,7 @@ describe('payload policy (hashes mode)', () => {
       {
         targetPlatform: 'runway',
         shotConcept: 'SENTINEL_SHOT_CONCEPT',
-        mood: sentinelMood,
-        look: sentinelLook,
+        direction: { feel: sentinelMood, lookWords: sentinelLook },
       },
       { projectRoot: '/tmp', modelEngine: 'antigravity-cli', styleGuideMd: '', styleTokensJson: {} } as any,
     );
@@ -220,7 +219,7 @@ describe('payload policy (hashes mode)', () => {
       expect(JSON.stringify(hashedSpans)).not.toContain(sentinel429);
     } finally {
       await app.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

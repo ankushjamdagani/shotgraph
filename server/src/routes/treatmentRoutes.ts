@@ -1,14 +1,12 @@
+import { describeTreatment } from '../domain/treatmentPrompt.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
-  describeTreatment,
-  MAX_APPROVED_STYLE_FRAMES,
-  MAX_MOODBOARD_IMAGES,
-  MAX_STYLE_FRAMES,
+  MAX_GUIDE_IMAGES,
+  MAX_TREATMENT_IMAGES,
   treatmentFieldsSchema,
-  type MoodboardImage,
-  type StyleFrame,
+  type TreatmentImage,
 } from '../domain/treatment.js';
 import { currentTraceId, recordEvent, withSpan, ATTR } from '../observability/trace.js';
 import { captureShotTreatment, markTreatmentChanges } from '../services/directorSequence.js';
@@ -26,15 +24,15 @@ export interface TreatmentRouteDeps {
   imageRegistry?: ImageProviderRegistry;
 }
 
-const MAX_MOODBOARD_BYTES = 12 * 1024 * 1024;
+const MAX_TREATMENT_IMAGE_BYTES = 12 * 1024 * 1024;
 
 const STYLE_FRAME_MOMENTS = [
-  'Moment 1: establishing wide environment frame showing atmosphere, architecture, and key light',
-  'Moment 2: intimate character portrait close-up showing skin tone, lens texture, and practical light',
-  'Moment 3: interior medium shot with deep shadow falloff, practical sources, and production design',
+  'Moment 1: establishing wide environment frame showing architecture and scale',
+  'Moment 2: intimate character portrait close-up showing expression and fine detail',
+  'Moment 3: interior medium shot showing staging and production design',
   'Moment 4: dynamic wide-medium action frame with foreground depth and atmospheric motion',
-  'Moment 5: tactile prop and surface detail study highlighting colour palette, grain, and contrast',
-  'Moment 6: low-angle silhouette against haze and directional backlight',
+  'Moment 5: tactile prop and surface detail study highlighting material and texture',
+  'Moment 6: low-angle view of the subject against the skyline',
 ];
 
 function fail(message: string, statusCode: number): never {
@@ -66,28 +64,29 @@ function linkedStoryForTreatment(project: FilmProject, nodeId: string) {
   return { storyId: storyNode?.id ?? '', storySummary };
 }
 
-function styleFrameInputSignature(
+function imageInputSignature(
   project: FilmProject,
   node: VersionNode,
-  moodboardIds: string[],
+  referenceIds: string[],
 ): string {
   const { storyId, storySummary } = linkedStoryForTreatment(project, node.id);
-  const currentMoodboardIds = (node.moodboard ?? []).map((img) => img.id);
+  const currentImageIds = (node.images ?? []).map((img) => img.id);
   return JSON.stringify({
     treatment: node.treatment ?? {},
     storyId,
     storySummary,
-    moodboardIds: moodboardIds.filter((id) => currentMoodboardIds.includes(id)),
-    missingMoodboard: moodboardIds.some((id) => !currentMoodboardIds.includes(id)),
+    guides: node.images?.filter((image) => image.guideAt).map(({ id, guideAt }) => [id, guideAt]) ?? [],
+    referenceIds: referenceIds.filter((id) => currentImageIds.includes(id)),
+    missingReference: referenceIds.some((id) => !currentImageIds.includes(id)),
   });
 }
 
-function buildStyleFramePrompt(project: FilmProject, node: VersionNode, momentIndex: number): string {
+export function buildTreatmentImagePrompt(project: FilmProject, node: VersionNode, momentIndex: number): string {
   const treatmentText = describeTreatment(node.treatment ?? {});
   const { storySummary } = linkedStoryForTreatment(project, node.id);
   const moment = STYLE_FRAME_MOMENTS[momentIndex % STYLE_FRAME_MOMENTS.length];
   return [
-    'Lookdev style frame for this film.',
+    'Lookdev still for this film.',
     treatmentText ? `Treatment: ${treatmentText}.` : '',
     storySummary ? `Story: ${storySummary}.` : '',
     moment,
@@ -162,7 +161,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     return { success: true, project };
   });
 
-  // ---- Moodboard ----
+  // ---- Images ----
   server.register(async (scoped) => {
     scoped.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (req: FastifyRequest, bytes: Buffer) => {
       const form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': req.headers['content-type']! } }).formData();
@@ -177,7 +176,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       };
     });
 
-    scoped.post('/api/projects/:id/treatment/:nodeId/moodboard', { bodyLimit: 17 * 1024 * 1024 }, async (req, reply) => {
+    scoped.post('/api/projects/:id/treatment/:nodeId/images', { bodyLimit: 17 * 1024 * 1024 }, async (req, reply) => {
       const { id, nodeId } = req.params as { id: string; nodeId: string };
       const body = z
         .object({
@@ -192,17 +191,17 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
       const node = project.nodes[nodeId];
       if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-      if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Moodboard belongs to a Treatment node.' });
+      if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Image belongs to a Treatment node.' });
       if (body.revision !== (project.revision ?? 0)) {
         return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
       }
-      if ((node.moodboard?.length ?? 0) >= MAX_MOODBOARD_IMAGES) {
-        return reply.code(400).send({ success: false, error: `At most ${MAX_MOODBOARD_IMAGES} moodboard images are allowed.` });
+      if ((node.images?.length ?? 0) >= MAX_TREATMENT_IMAGES) {
+        return reply.code(400).send({ success: false, error: `At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.` });
       }
 
       const bytes = Buffer.from(body.base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
-      if (bytes.length > MAX_MOODBOARD_BYTES) {
-        return reply.code(413).send({ success: false, error: 'Moodboard image exceeds 12 MB.' });
+      if (bytes.length > MAX_TREATMENT_IMAGE_BYTES) {
+        return reply.code(413).send({ success: false, error: 'Treatment image exceeds 12 MB.' });
       }
 
       let persisted: Awaited<ReturnType<typeof persistTreatmentImage>>;
@@ -210,7 +209,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
         persisted = await persistTreatmentImage({
           projectRoot,
           nodeId,
-          kind: 'moodboard',
+          kind: 'treatment-image',
           bytes,
           source: 'imported',
         });
@@ -221,11 +220,12 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
         throw err;
       }
 
-      const image: MoodboardImage = {
-        id: 'mb_' + nanoid(8),
+      const image: TreatmentImage = {
+        id: 'img_' + nanoid(8),
         path: persisted.relPath,
         ...(body.name ? { name: body.name } : {}),
-        addedAt: persisted.createdAt,
+        source: 'uploaded',
+        createdAt: persisted.createdAt,
       };
 
       let updated: FilmProject;
@@ -236,13 +236,13 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
           }
           const target = fresh.nodes[nodeId];
           if (!target) fail('Treatment node not found.', 404);
-          if (target.stage !== 'treatment') fail('Moodboard belongs to a Treatment node.', 400);
-          target.moodboard ??= [];
-          if (target.moodboard.length >= MAX_MOODBOARD_IMAGES) {
-            fail(`At most ${MAX_MOODBOARD_IMAGES} moodboard images are allowed.`, 400);
+          if (target.stage !== 'treatment') fail('Image belongs to a Treatment node.', 400);
+          target.images ??= [];
+          if (target.images.length >= MAX_TREATMENT_IMAGES) {
+            fail(`At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.`, 400);
           }
-          target.moodboard.push(image);
-        }, { historyLabel: 'Added moodboard image' });
+          target.images.push(image);
+        }, { historyLabel: 'Added treatment image' });
       } catch (err) {
         await deleteTreatmentImageIfUnreferenced(projectRoot, project, persisted.relPath);
         throw err;
@@ -252,42 +252,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     });
   });
 
-  server.delete('/api/projects/:id/treatment/:nodeId/moodboard/:imageId', async (req, reply) => {
-    const { id, nodeId, imageId } = req.params as { id: string; nodeId: string; imageId: string };
-    const revision = readRequiredRevision(req);
-    const { project, projectRoot } = await deps.resolveProjectRoot(id);
-    if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
-    const node = project.nodes[nodeId];
-    if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Moodboard belongs to a Treatment node.' });
-    if (revision !== (project.revision ?? 0)) {
-      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
-    }
-    if (!(node.moodboard ?? []).some((img) => img.id === imageId)) {
-      return reply.code(404).send({ success: false, error: 'Moodboard image not found.' });
-    }
-
-    let removedPath: string | undefined;
-    const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
-      if (revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
-      const target = fresh.nodes[nodeId];
-      if (!target) fail('Treatment node not found.', 404);
-      if (target.stage !== 'treatment') fail('Moodboard belongs to a Treatment node.', 400);
-      const existingImg = (target.moodboard ?? []).find((img) => img.id === imageId);
-      if (!existingImg) fail('Moodboard image not found.', 404);
-      removedPath = existingImg.path;
-      target.moodboard = (target.moodboard ?? []).filter((img) => img.id !== imageId);
-    }, { historyLabel: 'Removed moodboard image' });
-
-    if (removedPath) {
-      await deleteTreatmentImageIfUnreferenced(projectRoot, updated, removedPath);
-    }
-
-    return { success: true, project: updated };
-  });
-
-  // ---- Style frames ----
-  server.post('/api/projects/:id/treatment/:nodeId/style-frames', async (req, reply) => {
+  server.post('/api/projects/:id/treatment/:nodeId/images/generate', async (req, reply) => {
     const { id, nodeId } = req.params as { id: string; nodeId: string };
     const input = z
       .object({
@@ -302,7 +267,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       .strict()
       .parse(req.body ?? {});
 
-    const key = JSON.stringify(['style-frames', id, nodeId, input.requestId ?? input]);
+    const key = JSON.stringify(['treatment-images', id, nodeId, input.requestId ?? input]);
     const existing = findStoryboardJob(key);
     if (existing) return { success: true, job: existing, reused: true };
 
@@ -310,9 +275,13 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
     if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Style frames belong to a Treatment node.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
     if (input.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+    const limitError = `At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.`;
+    if ((node.images?.length ?? 0) + input.count > MAX_TREATMENT_IMAGES) {
+      return reply.code(400).send({ success: false, error: limitError });
     }
     if (!deps.imageRegistry) {
       return reply.code(503).send({ success: false, error: 'Image providers are not configured.' });
@@ -332,7 +301,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       id: 'sbj_' + nanoid(8),
       projectId: id,
       nodeId,
-      kind: 'style-frames',
+      kind: 'treatment-images',
       status: 'queued',
       createdAt: now,
       updatedAt: now,
@@ -348,17 +317,21 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       counts: { completed: 0, failed: 0, skipped: 0, stale: 0 },
     };
 
-    const candidateMoodboard = [...(node.moodboard ?? [])].reverse().slice(0, 3);
-    const candidateRefs = candidateMoodboard.map((img) => img.path);
+    const images = node.images ?? [];
+    const candidates = [
+      ...images.filter((image) => image.guideAt).sort((a, b) => a.guideAt!.localeCompare(b.guideAt!)),
+      ...images.filter((image) => !image.guideAt && image.source === 'uploaded').reverse(),
+    ].slice(0, 3);
+    const candidateRefs = candidates.map((img) => img.path);
     const referenceImagePaths = capReferenceImages(candidateRefs, provider.capabilities);
-    const usedMoodboardIds = candidateMoodboard
+    const usedReferenceIds = candidates
       .filter((img) => referenceImagePaths.includes(img.path))
       .map((img) => img.id);
-    const startSignature = styleFrameInputSignature(project, node, usedMoodboardIds);
+    const startSignature = imageInputSignature(project, node, usedReferenceIds);
     const aspectRatio = input.aspectRatio || project.aspectRatio || '16:9';
 
     registerKeyframeJob(job, key, async (signal) => {
-      await withSpan('treatment.styleFrames', 'stage', { [ATTR.nodeId]: nodeId, [ATTR.provider]: provider.id }, async () => {
+      await withSpan('treatment.images', 'stage', { [ATTR.nodeId]: nodeId, [ATTR.provider]: provider.id }, async () => {
         if (referenceImagePaths.length < candidateRefs.length) {
           recordEvent('references.capped', {
             kept: referenceImagePaths,
@@ -369,7 +342,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
 
         for (let i = 0; i < input.count; i++) {
           if (signal.aborted) return;
-          const prompt = buildStyleFramePrompt(project, node, i);
+          const prompt = buildTreatmentImagePrompt(project, node, i);
           let persistedPath: string | undefined;
           try {
             const result = await provider.generate(
@@ -377,7 +350,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
                 projectRoot,
                 assetId: `treatment_${nodeId}`,
                 prompt,
-                negativePrompt: 'text, watermark, subtitle, border, frame, split panel, collage',
+                negativePrompt: ['text, watermark, subtitle, border, frame, split panel, collage', ...(node.treatment?.avoid ?? [])].join(', '),
                 modelId,
                 workflowId: input.workflowId,
                 aspectRatio,
@@ -393,7 +366,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
             const persisted = await persistTreatmentImage({
               projectRoot,
               nodeId,
-              kind: 'style-frame',
+              kind: 'treatment-image',
               bytes: image.bytes,
               source: 'generated',
               providerId: provider.id,
@@ -408,47 +381,38 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
               return;
             }
 
-            const frame: StyleFrame = {
-              id: 'sf_' + nanoid(8),
+            const frame: TreatmentImage = {
+              id: 'img_' + nanoid(8),
               path: persisted.relPath,
               prompt,
               ...(modelId ? { modelId } : {}),
               createdAt: persisted.createdAt,
-              approved: false,
+              source: 'generated',
             };
 
             let stopError: string | undefined;
-            const evictedPaths: string[] = [];
             const mutated = await ProjectService.mutateProject(projectRoot, (fresh) => {
               const target = fresh.nodes[nodeId];
               if (!target || target.stage !== 'treatment') {
                 stopError = 'Treatment node was deleted during generation.';
                 return false;
               }
-              if (styleFrameInputSignature(fresh, target, usedMoodboardIds) !== startSignature) {
+              if (imageInputSignature(fresh, target, usedReferenceIds) !== startSignature) {
                 stopError = 'Treatment changed during generation; generate again.';
                 return false;
               }
-              const list = [...(target.styleFrames ?? []), frame];
-              while (list.length > MAX_STYLE_FRAMES) {
-                const dropIndex = list.findIndex((item) => !item.approved);
-                const [evicted] = list.splice(dropIndex >= 0 ? dropIndex : 0, 1);
-                if (evicted) evictedPaths.push(evicted.path);
+              target.images ??= [];
+              if (target.images.length >= MAX_TREATMENT_IMAGES) {
+                stopError = limitError;
+                return false;
               }
-              target.styleFrames = list;
-            }, { historyLabel: 'Generated style frame' });
+              target.images.push(frame);
+            }, { historyLabel: 'Generated treatment image' });
 
             if (stopError) {
               await deleteTreatmentImageIfUnreferenced(projectRoot, mutated, persistedPath);
-              job.counts.failed += 1;
-              job.error = stopError;
-              job.updatedAt = new Date().toISOString();
-              emitJobChange(id);
+              persistedPath = undefined;
               throw new Error(stopError);
-            }
-
-            for (const evictedPath of evictedPaths) {
-              await deleteTreatmentImageIfUnreferenced(projectRoot, mutated, evictedPath);
             }
 
             job.counts.completed += 1;
@@ -464,6 +428,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
             job.updatedAt = new Date().toISOString();
             emitJobChange(id);
             if (
+              job.error === limitError ||
               job.error === 'Treatment node was deleted during generation.' ||
               job.error === 'Treatment changed during generation; generate again.'
             ) {
@@ -477,11 +442,12 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     return { success: true, job, reused: false };
   });
 
-  server.patch('/api/projects/:id/treatment/:nodeId/style-frames/:frameId', async (req, reply) => {
-    const { id, nodeId, frameId } = req.params as { id: string; nodeId: string; frameId: string };
+  server.patch('/api/projects/:id/treatment/:nodeId/images/:imageId', async (req, reply) => {
+    const { id, nodeId, imageId } = req.params as { id: string; nodeId: string; imageId: string };
     const body = z
       .object({
-        approved: z.boolean(),
+        guide: z.boolean(),
+        replaceId: z.string().min(1).optional(),
         revision: z.number().int().nonnegative(),
       })
       .strict()
@@ -491,55 +457,59 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
     if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Style frames belong to a Treatment node.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
     if (body.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
-    const existingFrame = (node.styleFrames ?? []).find((f) => f.id === frameId);
-    if (!existingFrame) return reply.code(404).send({ success: false, error: 'Style frame not found.' });
+    const existingImage = (node.images ?? []).find((f) => f.id === imageId);
+    if (!existingImage) return reply.code(404).send({ success: false, error: 'Treatment image not found.' });
 
-    let updatedFrame: StyleFrame | undefined;
-    const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
-      if (body.revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
-      const target = fresh.nodes[nodeId];
-      if (!target) fail('Treatment node not found.', 404);
-      if (target.stage !== 'treatment') fail('Style frames belong to a Treatment node.', 400);
-      const list = target.styleFrames ?? [];
-      const frame = list.find((f) => f.id === frameId);
-      if (!frame) fail('Style frame not found.', 404);
-      if (body.approved && !frame.approved) {
-        const approvedCount = list.filter((f) => f.approved).length;
-        if (approvedCount >= MAX_APPROVED_STYLE_FRAMES) {
-          fail(`At most ${MAX_APPROVED_STYLE_FRAMES} style frames can be approved at once. Unapprove one first.`, 400);
+    try {
+      const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
+        if (body.revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
+        const target = fresh.nodes[nodeId];
+        if (!target) fail('Treatment node not found.', 404);
+        if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
+        const images = target.images ?? [];
+        const image = images.find((item) => item.id === imageId);
+        if (!image) fail('Treatment image not found.', 404);
+        const before = captureShotTreatment(fresh);
+        if (body.guide && !image.guideAt) {
+          const replaced = images.find((item) => item.id === body.replaceId);
+          if (replaced) delete replaced.guideAt;
+          const guides = images.filter((item) => item.guideAt);
+          if (guides.length >= MAX_GUIDE_IMAGES) {
+            throw Object.assign(new Error('Two images already guide the shots. Choose one to replace.'),
+              { statusCode: 409, code: 'GUIDE_LIMIT', guideIds: guides.map((item) => item.id) });
+          }
+          image.guideAt = new Date().toISOString();
+        } else if (!body.guide) {
+          delete image.guideAt;
         }
+        markTreatmentChanges(fresh, before);
+      }, { historyLabel: body.guide ? 'Set guide image' : 'Removed guide image' });
+      return { success: true, project: updated };
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'GUIDE_LIMIT' && 'guideIds' in err) {
+        return reply.code(409).send({ success: false, error: err.message, code: err.code, guideIds: err.guideIds });
       }
-      const before = captureShotTreatment(fresh);
-      frame.approved = body.approved;
-      if (body.approved) {
-        frame.approvedAt = new Date().toISOString();
-      } else {
-        delete frame.approvedAt;
-      }
-      updatedFrame = frame;
-      markTreatmentChanges(fresh, before);
-    }, { historyLabel: body.approved ? 'Approved style frame' : 'Unapproved style frame' });
-
-    return { success: true, frame: updatedFrame, project: updated };
+      throw err;
+    }
   });
 
-  server.delete('/api/projects/:id/treatment/:nodeId/style-frames/:frameId', async (req, reply) => {
-    const { id, nodeId, frameId } = req.params as { id: string; nodeId: string; frameId: string };
+  server.delete('/api/projects/:id/treatment/:nodeId/images/:imageId', async (req, reply) => {
+    const { id, nodeId, imageId } = req.params as { id: string; nodeId: string; imageId: string };
     const revision = readRequiredRevision(req);
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
     if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Style frames belong to a Treatment node.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
     if (revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
-    if (!(node.styleFrames ?? []).some((f) => f.id === frameId)) {
-      return reply.code(404).send({ success: false, error: 'Style frame not found.' });
+    if (!(node.images ?? []).some((f) => f.id === imageId)) {
+      return reply.code(404).send({ success: false, error: 'Treatment image not found.' });
     }
 
     let removedPath: string | undefined;
@@ -547,15 +517,15 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       if (revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
       const target = fresh.nodes[nodeId];
       if (!target) fail('Treatment node not found.', 404);
-      if (target.stage !== 'treatment') fail('Style frames belong to a Treatment node.', 400);
-      const list = target.styleFrames ?? [];
-      const existingFrame = list.find((f) => f.id === frameId);
-      if (!existingFrame) fail('Style frame not found.', 404);
-      removedPath = existingFrame.path;
+      if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
+      const list = target.images ?? [];
+      const existingImage = list.find((f) => f.id === imageId);
+      if (!existingImage) fail('Treatment image not found.', 404);
+      removedPath = existingImage.path;
       const before = captureShotTreatment(fresh);
-      target.styleFrames = list.filter((f) => f.id !== frameId);
+      target.images = list.filter((f) => f.id !== imageId);
       markTreatmentChanges(fresh, before);
-    }, { historyLabel: 'Deleted style frame' });
+    }, { historyLabel: 'Deleted treatment image' });
 
     if (removedPath) {
       await deleteTreatmentImageIfUnreferenced(projectRoot, updated, removedPath);

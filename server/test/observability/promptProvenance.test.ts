@@ -18,7 +18,7 @@ function makeProject() {
       stage: 'treatment',
       type: 'treatment',
       title: 'Treatment',
-      treatment: { mood: 'melancholic', tone: 'quiet', look: 'warm 35mm' },
+      treatment: { feel: 'melancholic, quiet', lookWords: 'warm 35mm' },
     }),
     scene: node({
       id: 'scene',
@@ -26,7 +26,7 @@ function makeProject() {
       parentId: 'story',
       sceneId: 'prod_1',
       title: 'Scene',
-      lookShift: { look: 'teal noir, wet streets' },
+      lookShift: { lookWords: 'teal noir, wet streets' },
       artifacts: {
         environment: { weather: 'Rain', practicals: ['Sodium lamp'] },
         continuity: { enteringState: 'Coat soaked', exitingState: 'Coat torn' },
@@ -51,9 +51,9 @@ describe('effectiveTreatmentTrace', () => {
     const traced = effectiveTreatmentTrace(project, sb);
     expect(traced.treatment).toEqual(effectiveTreatment(project, sb));
     const byField = Object.fromEntries(traced.fields.map(field => [field.field, field]));
-    expect(byField.mood).toMatchObject({ value: 'melancholic', via: 'story_treatment', nodeId: 'treatment' });
-    expect(byField.look).toMatchObject({ value: 'teal noir, wet streets', via: 'scene_shift', nodeId: 'scene', forNodeId: 'scene' });
-    expect(byField.look.overridden).toEqual([{ value: 'warm 35mm', via: 'story_treatment', nodeId: 'treatment' }]);
+    expect(byField.feel).toMatchObject({ value: 'melancholic, quiet', via: 'story_treatment', nodeId: 'treatment' });
+    expect(byField.lookWords).toMatchObject({ value: 'teal noir, wet streets', via: 'scene_shift', nodeId: 'scene', forNodeId: 'scene' });
+    expect(byField.lookWords.overridden).toEqual([{ value: 'warm 35mm', via: 'story_treatment', nodeId: 'treatment' }]);
     expect(traced.chain).toEqual(['idea', 'story', 'scene']);
   });
 });
@@ -75,9 +75,9 @@ describe('storyboard frame prompt sections', () => {
     const byKey = Object.fromEntries(result.sections.map(section => [section.key, section]));
     expect(byKey.practicals.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'artifacts.environment.practicals' });
     expect(byKey.action.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'shotList[pnl-1].action' });
-    expect(byKey.look.source).toMatchObject({ stage: 'treatment', nodeId: 'scene' });
-    expect(byKey.look.source.via).toContain('look:scene_shift@scene');
-    expect(byKey.mood_tone.source.via).toContain('mood:story_treatment@treatment');
+    expect(byKey.treatment_lookWords.source).toMatchObject({ stage: 'treatment', nodeId: 'scene' });
+    expect(byKey.treatment_lookWords.source.via).toContain('lookWords:scene_shift@scene');
+    expect(byKey.treatment_feel.source.via).toContain('feel:story_treatment@treatment');
     expect(byKey.exiting_state.source).toMatchObject({ nodeId: 'scene', path: 'artifacts.continuity.exitingState', note: 'closing panel only' });
   });
 
@@ -100,7 +100,7 @@ describe('platform and motion prompt provenance', () => {
   it('locates every plan section inside each platform prompt and names the plan field source', () => {
     const plan = resolveCreativePlan({
       shotConcept: 'A sparrow lands on a wet railing.', targetPlatform: 'runway', durationSec: 4, fps: 24,
-      shotType: 'medium_shot', lensFocalLength: '35mm', aperture: 'f/8', mood: 'tense',
+      shotType: 'medium_shot', lensFocalLength: '35mm', aperture: 'f/8', direction: { feel: 'tense' },
     } as never);
     const { allPlatformPrompts, sections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
     for (const detail of Object.values(allPlatformPrompts)) {

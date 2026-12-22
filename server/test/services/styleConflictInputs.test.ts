@@ -21,7 +21,7 @@ describe('styleConflictLookTexts', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Shot azulejo blue and tram yellow look' };
+    project.nodes.board_1.lookShift = { lookWords: 'Shot azulejo blue and tram yellow look' };
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'stylized_3d' };
 
     const result = styleConflictLookTexts(project, 'shot_1');
@@ -48,7 +48,7 @@ describe('styleConflictLookTexts', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Board azulejo blue and tram yellow look' };
+    project.nodes.board_1.lookShift = { lookWords: 'Board azulejo blue and tram yellow look' };
     project.nodes.board_1.shotList![0]!.linkedShotId = undefined;
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'photographic' };
 
@@ -76,7 +76,7 @@ describe('styleConflictLookTexts', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Board terracotta rooftops' };
+    project.nodes.board_1.lookShift = { lookWords: 'Board terracotta rooftops' };
     project.nodes.board_1.shotList![0].linkedShotId = 'missing';
 
     const result = styleConflictLookTexts(project, 'shot_1');
@@ -109,7 +109,7 @@ describe('keyframeStyleGate', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellows' };
+    project.nodes.board_1.lookShift = { lookWords: 'Saturated azulejo blues and tram yellows' };
 
     const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.source).toEqual({ direction: 'shot', nodeId: 'shot_1' });
@@ -140,7 +140,7 @@ describe('keyframeStyleGate', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellows' };
+    project.nodes.board_1.lookShift = { lookWords: 'Saturated azulejo blues and tram yellows' };
 
     const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.conflicts).toEqual([]);

@@ -169,7 +169,7 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
 });
 
 test('treatment nodes appear on the canvas and can be found by search', async ({page,project,request}, testInfo) => {
-  const created = await request.post(`/api/projects/${project.id}/nodes`, {data:{stage:'treatment',type:'treatment',title:'Emotional treatment',treatment:{mood:'Quiet dread',basePresetId:'editorial_grain',paletteAccent:'#C2412D'},position:{x:120,y:750}}});
+  const created = await request.post(`/api/projects/${project.id}/nodes`, {data:{stage:'treatment',type:'treatment',title:'Emotional treatment',treatment:{feel:'Quiet dread',lookPresetId:'warm-35mm-film',palette:['#C2412D']},position:{x:120,y:750}}});
   expect(created.ok()).toBeTruthy();
   const data = await created.json();
   const node = Object.values(data.project.nodes).find((n:any) => n.id === data.node.id) as any;
@@ -282,7 +282,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(2);
 
     await treatmentCard.getByRole('button', { name: 'Open in panel' }).press('Enter');
-    await expect(inspector).toContainText('Mood & pacing');
+    await expect(inspector).toContainText('Feel');
 
     await inspector.getByRole('button', { name: 'Close panel' }).click();
     await expect(inspector).toHaveCount(0);

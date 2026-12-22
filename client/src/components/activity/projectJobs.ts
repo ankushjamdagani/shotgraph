@@ -8,7 +8,7 @@ export interface ProjectJob {
   assetId?: string;
   planId?: string;
   title?: string;
-  kind?: 'keyframe' | 'keyframe-batch' | 'style-frames';
+  kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images';
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
   cancellationRequested?: boolean;

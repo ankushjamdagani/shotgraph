@@ -1,3 +1,4 @@
+import { targetRuntimeSec } from '../server/src/domain/creativeBrief';
 import { test as baseTest, expect } from './fixtures';
 
 const test = baseTest.extend({
@@ -103,7 +104,7 @@ test('screenplay revisions retire only untouched projections and preserve editor
   expect(revised.sequence.map((clip: any) => clip.id)).toEqual([gate.id, cut.sequence[2].id]);
   expect(revised.sequence[0].frames).toBe(24);
   // A Scene keeps its own length when another scene is removed: lengths are set once, at creation.
-  expect(revised.sequence[1].frames).toBe(Math.round(state.targetDurationSec / 3 * cut.fps));
+  expect(revised.sequence[1].frames).toBe(Math.round(targetRuntimeSec(state) / 3 * cut.fps));
   expect(revised.layers.map((layer: any) => layer.id)).toEqual([adjusted.id]);
   expect(revised.filmSources).not.toContain(street.id);
   state = await send(`/nodes/${script.id}`, { artifacts: { scenes: [scene('gate', 3), scene('porch')] } });

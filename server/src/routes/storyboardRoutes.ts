@@ -122,7 +122,7 @@ export interface KeyframeJob extends StoryboardJobBase {
   which?: 'start' | 'end' | 'both';
 }
 export interface StyleFramesJob extends StoryboardJobBase {
-  kind: 'style-frames';
+  kind: 'treatment-images';
   counts: { completed: number; failed: number; skipped: number; stale: number };
 }
 type StoryboardJob = ShotPlanJob | StoryboardBatchJob | KeyframeJob | StyleFramesJob;

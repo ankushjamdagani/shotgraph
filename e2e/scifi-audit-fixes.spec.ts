@@ -1,3 +1,4 @@
+import { targetRuntimeSec } from '../server/src/domain/creativeBrief';
 import { test, expect, replaceScriptScenes, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -65,7 +66,7 @@ test('A scene added in the Script creates its Scene node with canonical duration
   const scene = Object.values(data.nodes).find((n: any) => n.stage === 'scene' && n.artifacts.scriptSceneId === 'sc_run') as any;
   expect(scene?.parentId).toBe(script.id);
   // The canonical estimate splits the film runtime across Script scenes; the scene record agrees with the node.
-  expect(scene.plannedDurationSec).toBeCloseTo(data.targetDurationSec / scenes.length);
+  expect(scene.plannedDurationSec).toBeCloseTo(targetRuntimeSec(data) / scenes.length);
   expect(scene.plannedDurationSec).toBe(data.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec);
 
   await page.goto('/?projectId=' + project.id);

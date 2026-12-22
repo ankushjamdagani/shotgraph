@@ -7,14 +7,14 @@ Decided 2026-12-15 in a filmmaker review of every node and field. This document 
 1. **The graph is for creative decisions.** Nodes are things a filmmaker writes and branches. Generated outputs live inside nodes as versions. Assembly and delivery live in workspaces, not nodes.
 2. **One home per decision.** Each field has exactly one editable place. Nothing is mirrored read-only.
 3. **Upstream changes mark downstream as stale; they never rewrite it.** The user reviews what changed and keeps or redoes.
-4. **Images anchor consistency.** Approved style frames and asset references feed every image and video generation.
+4. **Images anchor consistency.** Treatment guide images and asset references feed every image and video generation.
 
 ## Vocabulary
 
 | Kind | Meaning | Used for | UI |
 |---|---|---|---|
 | **Variant** | A different creative direction, as sibling nodes | Idea branch, Treatment, Story, Script, Previs | Side by side on canvas. One is **Active**, and downstream follows it. |
-| **Version** | Another generation attempt at the same thing | Style frames, sketches, keyframes, takes, voice lines, SFX | Strip inside the node, one **★ preferred** |
+| **Version** | Another generation attempt at the same thing | Treatment images, sketches, keyframes, takes, voice lines, SFX | Strip inside the node, one **★ preferred** |
 | **Alternate** | Another coverage option for a shot | Shot list entries | Stacked under the shot in the strip, one chosen for the cut |
 | **Cut version** | A different edit | Timeline | Dropdown in the timeline |
 
@@ -41,17 +41,16 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 
 ### Idea (root)
 - Fields: pitch, logline, dramatic question, payoff, format notes, tags.
+- **Brief:** what the film is (format, runtime, genre, audience and so on). A Story stores only the brief fields it changes and follows the Idea for the rest.
 - **Sharpen** assist (conflict, stakes, ending questions) lives inside the panel.
 - Editing marks child Stories "idea changed". No automatic rewrite.
 - The New Project wizard only creates nodes. It finishes with Idea → Treatment → chosen Story connected on the canvas. Re-running it creates a new Idea branch. (The no-genesis sample template is reworked as later phases land.)
 
 ### Treatment (replaces Mood + Look)
-- Mood, tone, editorial pacing (shot length, cut rhythm, holds).
-- Look preset, palette accent, grain, haze, color/B&W, lighting style, **avoid list**.
-- **Moodboard:** reference images.
-- **Style frames:** 3–6 lookdev stills generated from the Treatment, stored as versions. Approved frames are sent as reference images to every image and video generation (keyframes, assets, and video takes; never to storyboard sketches, which are deliberately a drawn storyboard medium).
+- Feel, look preset, look in your own words, grain, haze, light, palette (black and white, or 1 to 3 colours), pace, **avoid list**. A field that is not set adds nothing to prompts.
+- **Images:** one list, uploaded or generated from the Treatment. Up to 2 can guide the shots: they are sent as reference images to keyframes, assets and video takes, never to storyboard sketches, which are deliberately a drawn storyboard medium.
 - Attaches to **Story** (film default) and **Scene** (override). On a Scene the override is a **look-shift delta**: only the changed fields, shown as chips. It stays live against the parent.
-- Variants are A/B looks, each with its own style frames.
+- Variants are A/B looks, each with its own images.
 
 ### Story
 | Field | Note |
@@ -116,7 +115,7 @@ Removed: the Assets tab, the Export tab, "Use in timeline", "Create Shot", "Use 
 One vertical flow, no tabs:
 
 1. **Header:** title, shot type, duration, rehearsal status (Stale → "Open Previs").
-2. **Keyframes:** start frame and optional end frame, made from the previs capture, approved style frames and subject Assets. Versions, approve, import.
+2. **Keyframes:** start frame and optional end frame, made from the previs capture, Treatment guide images and subject Assets. Versions, approve, import.
 3. **Prompt:** auto-composed from action, shot type, Treatment, continuity and dialogue timing. Editable, with an auto/edited marker. A collapsible **"What the model receives"** below it shows the request, reference images and dropped fields.
 4. **Generate:** source is **AI video / Code (Remotion, Three.js) / Import**. Model picker on the button. Seed and workflow under Advanced. Cost and time estimate before running.
 5. **Takes:** grid of versions: play, rate, ★ preferred, trace link. Action marks go under the take's *Align* menu.

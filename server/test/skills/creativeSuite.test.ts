@@ -32,7 +32,7 @@ describe('Creative Suite External Skills Integration', () => {
     const anamorphicResult = enrichPromptWithCreativeSkills(base, 'shot', ['video-director', 'take-one'], {
       aspectRatio: '2.39:1',
       aperture: 'f/1.8',
-      hazeAtmosphere: 'volumetric',
+      haze: 'light_beams',
     });
     expect(anamorphicResult.enrichedPrompt).toContain('anamorphic cinema framing');
     expect(anamorphicResult.enrichedPrompt).toContain('volumetric atmospheric depth');

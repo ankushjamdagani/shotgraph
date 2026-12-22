@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { resolveNodeAssets, type InputAssetSnapshot } from '../domain/assets.js';
 import { computeAssetSnapshots } from './assetStaleness.js';
 import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
-import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSources, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
+import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSources, type ShotType } from '../domain/creativePlan.js';
 import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
@@ -147,7 +147,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const overrides = rehearsal ? {
     ...rehearsal.camera,
     lightingStyle: target.shotContextOverrides?.lightingStyle,
-    hazeAtmosphere: target.shotContextOverrides?.hazeAtmosphere,
+    haze: target.shotContextOverrides?.haze,
   } : target.shotContextOverrides ?? {};
   const assets = resolveGenerationAssets(project, target);
   const sceneContext = rehearsal?.context?.scene;
@@ -183,7 +183,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     cameraMovement: overrides.cameraMovement,
     motionSpeed: overrides.motionSpeed,
     lightingStyle: overrides.lightingStyle,
-    hazeAtmosphere: overrides.hazeAtmosphere as HazeLevel | undefined,
+    haze: overrides.haze,
     continuityContext: [
       overrides.continuityNotes,
       rehearsal?.context?.panel.travel && `Panel travel: ${rehearsal.context.panel.travel}`,
@@ -216,7 +216,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
     rehearsalId: target.sourceRehearsal?.id,
     generatedAgainst: generatedAgainst(target),
     performance: selectedShotPerformance(shotGenerationBrief(project, nodeId)),
-    direction: { mood: plan.mood.value, look: plan.look.value, notes: plan.directorNotes.value },
+    direction: plan.treatment,
     continuity: plan.continuityContext,
     assets: plan.assets.map((a) => ({
       id: a.id,

@@ -1,3 +1,4 @@
+import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
@@ -16,7 +17,7 @@ import {
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { effectiveStyleFrames, effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
+import { guideImages, effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
 import { recordEvent } from '../observability/trace.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
 import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
@@ -81,7 +82,7 @@ export interface StoryboardFramePrompt {
   referenceTrace: ReferenceImageTrace[];
   /** Set for keyframes: the previs frame that fixes the composition (always `referenceImagePaths[0]`). */
   composition?: KeyframeComposition;
-  /** Set when keyframe style frames were skipped (e.g. because of a scene visual look shift). */
+  /** Set when guide images were skipped (e.g. because of a scene visual look shift). */
   styleFramesSkippedReason?: 'scene-look-shift';
 }
 
@@ -265,14 +266,14 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
   const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
-  const styleResult = keyframe ? effectiveStyleFrames(project, directionNode) : { frames: [] };
+  const styleResult = keyframe ? guideImages(project, directionNode) : { images: [] };
   if (keyframe && styleResult.skippedReason) {
     recordEvent('style_frames.skipped', {
       reason: styleResult.skippedReason,
       ...(styleResult.treatmentNodeId ? { treatmentNodeId: styleResult.treatmentNodeId } : {}),
     });
   }
-  const firstStyleFrame = keyframe ? styleResult.frames[0] : undefined;
+  const firstStyleFrame = keyframe ? styleResult.images[0] : undefined;
   const stylePath = firstStyleFrame && isLocalProjectPath(firstStyleFrame.path)
     ? normalizeReferencePath(firstStyleFrame.path)
     : undefined;
@@ -367,19 +368,17 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   // A keyframe is the video's first frame, so it is drawn in the film's own look, never as a board sketch.
   const treatment = project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined;
-  const isMonochrome = typeof direction.monochrome === 'boolean' ? direction.monochrome : false;
   const keyframeLead = keyframe
     ? [
-      `Final-look keyframe, the ${composition?.which === 'end' ? 'last' : 'first'} frame of the shot's video: render it in the project's look`,
-      direction.look?.trim() ? ` (${direction.look.trim().replace(/[.\s]+$/, '')})` : '',
+      `Final-look keyframe, the ${composition?.which === 'end' ? 'last' : 'first'} frame of the shot's video`,
       treatment?.renderStyle ? `, ${treatment.renderStyle.replace(/_/g, ' ')} rendering` : '',
-      isMonochrome ? ', black-and-white' : ', full colour',
+      isBlackAndWhite(direction) ? ', black-and-white' : '',
       ', finished materials and lighting, no text or captions.',
     ].join('')
     : '';
   const specSections = nonEmptySections([
     keyframe
-      ? { key: 'style_lead', text: keyframeLead, source: { stage: 'treatment', path: 'treatment.look + treatment.monochrome' } }
+      ? { key: 'style_lead', text: keyframeLead, source: { stage: 'treatment', path: 'treatment.lookWords + treatment.palette' } }
       : { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
     {
       key: 'composition_reference',
@@ -404,12 +403,10 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },
-    { key: 'look', text: direction.look ? `Visual look: ${direction.look}.` : '', source: fromDirection('look') },
-    {
-      key: 'mood_tone',
-      text: direction.mood || direction.tone ? `Mood/Tone: ${[direction.mood, direction.tone].filter(Boolean).join(', ')}.` : '',
-      source: fromDirection('mood', 'tone'),
-    },
+    ...treatmentPhrases(direction)
+      .filter(({ field }) => field !== 'pace' && field !== 'avoid')
+      .filter(({ field }) => keyframe || ['feel', 'lookPresetId', 'lookWords'].includes(field))
+      .map(({ field, text }) => ({ key: `treatment_${field}`, text: `${text}.`, source: fromDirection(field) })),
     {
       key: 'subjects',
       text: subjectDescriptions.length > 0 ? `Subjects/Assets in frame: ${subjectDescriptions.join(' | ')}.` : '',
@@ -423,7 +420,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     {
       key: 'style_reference',
       text: styleSent ? 'The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.' : '',
-      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: `styleFrames[${firstStyleFrame?.id ?? ''}]` },
+      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: `images[${firstStyleFrame?.id ?? ''}]` },
     },
   ]);
   const assembledPrompt = specSections.map((section) => section.text).join(' ');
@@ -443,7 +440,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const negativePrompt = [
     'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',
     keyframe ? input.refinement?.negative : STYLE_NEGATIVES[style],
-    ...(direction.negativeGuards ?? []),
+    ...(direction.avoid ?? []),
   ]
     .filter(Boolean)
     .join(', ');
@@ -464,7 +461,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES), ...(styleSent && stylePath ? [stylePath] : [])],
         ...(keyframe ? {
           treatmentNodeId: styleResult.treatmentNodeId ?? null,
-          approvedStyleFrameIds: styleResult.frames.map((frame) => frame.id),
+          guideImageIds: styleResult.images.map((frame) => frame.id),
         } : {}),
         aspectRatio: requestedRatio,
         renderAspectRatio,

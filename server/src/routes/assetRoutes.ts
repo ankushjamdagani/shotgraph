@@ -1,3 +1,4 @@
+import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -5,7 +6,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, buildProjectAsset, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant } from '../domain/assets.js';
 import { assetReferenceUses } from '../domain/assetReferences.js';
-import { effectiveStyleFrames, resolveHierarchyChain } from '../domain/treatment.js';
+import { guideImages, resolveHierarchyChain } from '../domain/treatment.js';
 import { syncDownstreamAssetStaleness } from '../services/assetStaleness.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
@@ -560,12 +561,9 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const baseVariant =
       asset.variants.find((v) => v.id === (body.sourceVariantId || asset.defaultVariantId)) ?? asset.variants[0];
     const sceneNode = body.sceneNodeId ? project.nodes[body.sceneNodeId] : undefined;
-    const sceneDir = sceneNode?.lookShift;
-    const sceneDelta = sceneDir
-      ? [sceneDir.mood ? `mood: ${sceneDir.mood}` : '', sceneDir.look ? `look: ${sceneDir.look}` : '']
-          .filter(Boolean)
-          .join(', ')
-      : '';
+    const sceneDelta = treatmentPhrases(sceneNode?.lookShift ?? {})
+      .filter(({ field }) => field !== 'pace' && field !== 'avoid')
+      .map(({ text }) => text).join(', ');
 
     const variantId = `var_${nanoid(6)}`;
     const framing = defaultAssetFraming(asset.category);
@@ -818,7 +816,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         let promptText = compiled.synthesizedPrompt || asset.coreDescription;
         const usingStory = resolveAssetStyleStoryNode(project, assetId);
         if (usingStory && provider.capabilities.imageToImage) {
-          const styleFrame = effectiveStyleFrames(project, usingStory).frames[0];
+          const styleFrame = guideImages(project, usingStory).images[0];
           const maxRefs = provider.capabilities.multiReference ? 4 : 1;
           if (styleFrame?.path && refPaths.length < maxRefs && !refPaths.includes(styleFrame.path)) {
             refPaths.push(styleFrame.path);

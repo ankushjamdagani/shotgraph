@@ -70,7 +70,7 @@ describe('shot bundle', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look };
+    project.nodes.board_1.lookShift = { lookWords: look };
     refreshFixtureFrames(project);
     project.nodes.shot_1.keyframes!.approval!.styleConflictFingerprint = keyframeStyleGate(project, 'shot_1').fingerprint;
     const warnings = buildShotBundle(project, 'shot_1').warnings.join('\n');

@@ -1,6 +1,6 @@
 import {layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { z } from 'zod';
-import { effectiveStyleFrames, effectiveTreatment } from '../domain/treatment.js';
+import { guideImages, effectiveTreatment } from '../domain/treatment.js';
 export { effectiveTreatment } from '../domain/treatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
@@ -58,11 +58,11 @@ export function resolveVideoSequence(project:FilmProject){
 }
 
 function shotTreatmentSignature(project: FilmProject, shot: VersionNode): string {
-  const style = effectiveStyleFrames(project, shot);
+  const style = guideImages(project, shot);
   return JSON.stringify({
     treatmentNodeId: style.treatmentNodeId ?? null,
     treatment: effectiveTreatment(project, shot),
-    styleFrameIds: style.frames.map((frame) => frame.id),
+    guideImageIds: style.images.map((frame) => frame.id),
   });
 }
 

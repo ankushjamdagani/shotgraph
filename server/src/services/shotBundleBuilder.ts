@@ -1,3 +1,4 @@
+import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { shotViewpointSubject, viewpointWords } from '../domain/storyboard.js';
@@ -8,7 +9,7 @@ import { styleConflictLookTexts } from './styleConflictInputs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
-import { effectiveStyleFrames, effectiveTreatment } from '../domain/treatment.js';
+import { guideImages, effectiveTreatment } from '../domain/treatment.js';
 import {
   SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
@@ -156,7 +157,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       warnings.push(`The approved ${label} keyframe was drawn over an older rehearsal than the one now approved.`);
   }
 
-  // References: every asset variant in the shot that has an image, characters first, then up to 2 approved style frames.
+  // References: every asset variant in the shot that has an image, characters first, then up to 2 guide images.
   const assetReferences: BundleReference[] = resolveGenerationAssets(project, shot)
     .flatMap(asset => asset.mediaUrl ? [{
       source: 'asset' as const,
@@ -170,20 +171,20 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       return reference;
     });
 
-  const styleResult = effectiveStyleFrames(project, shot);
+  const styleResult = guideImages(project, shot);
   const styleReferences: BundleReference[] = styleResult.treatmentNodeId
-    ? styleResult.frames.slice(0, 2).map((frame, i) => {
+    ? styleResult.images.map((frame, i) => {
         const index = assetReferences.length + i;
         provenance[`images.references[${index}]`] = {
           nodeId: styleResult.treatmentNodeId!,
           stage: 'treatment',
-          path: `styleFrames[${frame.id}]`,
+          path: `images[${frame.id}]`,
         };
         return {
-          source: 'styleFrame' as const,
+          source: 'treatmentImage' as const,
           treatmentNodeId: styleResult.treatmentNodeId!,
-          frameId: frame.id,
-          name: `Style frame ${i + 1}`,
+          imageId: frame.id,
+          name: `Treatment image ${i + 1}`,
           url: frame.path,
           role: 'style' as const,
         };
@@ -277,16 +278,19 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       environment?.location, environment?.timeAndWeather, environment?.practicals && `Practical lights in the set: ${environment.practicals}`,
       lightRig && `Light rig: ${describeLightRig(lightRig, rehearsal ? rehearsalCameraYawDeg(rehearsal) : undefined)}`,
     ])),
-    style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && !normalized(direction.look).includes(normalized(treatment)) && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),
+    style: stripCoordinates([
+      ...treatmentPhrases(direction).filter(({ field }) => field !== 'pace' && field !== 'avoid').map(({ text }) => text),
+      treatment && !normalized(direction.lookWords).includes(normalized(treatment)) && `${treatment.replace(/_/g, ' ')} rendering`,
+    ].filter(Boolean).join('; ')),
   };
   provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
   provenance['text.sections.action'] = provenance['motion.action']!;
   provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
   provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment', note: lightRig ? `light rig from Previs ${previs?.id ?? ''}`.trim() : undefined };
   provenance['text.sections.style'] = { stage: 'treatment', path: 'effectiveTreatment(shot)' };
-  const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.negativeGuards ?? []),
+  const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.avoid ?? []),
     ...assets.map(asset => project.assets?.[asset.id]?.negativeGuards ?? '')].filter(Boolean))].join(', ');
-  provenance['text.negative'] = { stage: 'treatment', path: 'effectiveTreatment(shot).negativeGuards + asset.negativeGuards' };
+  provenance['text.negative'] = { stage: 'treatment', path: 'effectiveTreatment(shot).avoid + asset.negativeGuards' };
 
   // Audio: the first selected dialogue line, with the speaker's voice sample when the asset has one.
   const dialogue = performance.find(beat => beat.kind === 'dialogue');

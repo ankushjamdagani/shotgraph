@@ -134,7 +134,8 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(out.targetPlatform).toBe('midjourney');
     expect(out.finalPrompt).toContain('Futuristic glass server rack');
     expect(out.finalPrompt).toContain('--ar 9:16');
-    expect(out.finalPrompt).toContain('#38BDF8');
+    expect(out.finalPrompt).not.toContain('#38BDF8');
+    expect(out.finalPrompt).not.toContain('#0F172A');
     expect(out.copyableFullString).toContain('--no');
   });
 

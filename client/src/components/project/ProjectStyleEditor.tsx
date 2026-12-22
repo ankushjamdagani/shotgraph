@@ -103,7 +103,7 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
 
   const negativeConflicts = negativeStyleConflicts(
     form.negativeConstraintsText.split('\n').map((line) => line.trim()).filter(Boolean),
-    [...new Set(Object.values(project.nodes).map((node) => node.treatment?.look ?? node.lookShift?.look))].concat(form.renderStyle.replace(/_/g, ' ')),
+    [...new Set(Object.values(project.nodes).map((node) => node.treatment?.lookWords ?? node.lookShift?.lookWords))].concat(form.renderStyle.replace(/_/g, ' ')),
   );
   return (
     <form onSubmit={handleSave} className="space-y-4">

@@ -350,7 +350,7 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   const dialog = page.getByRole('dialog', {name:'Creative brief'});
   await expect(dialog.getByLabel('Aspect Ratio')).toHaveCount(0);
   await dialog.getByLabel('Genre').fill('Mystery');
-  await dialog.getByLabel('Target duration (seconds)').fill('90');
+  await dialog.getByLabel('Runtime (seconds)').fill('90');
   await dialog.getByRole('button', {name:'Save brief'}).click();
   await expect(brief).toContainText('Mystery');
   await expect(brief).toContainText('90s');
@@ -553,7 +553,7 @@ test('one document branches a passage, compares, previews and activates without 
   await page.getByLabel('Draft name', { exact: true }).fill('Alternate ending');
   const variation = page.getByRole('dialog', {name:'Name variant'});
   await variation.getByLabel('Genre').fill('Noir');
-  await variation.getByLabel('Target duration (seconds)').fill('80');
+  await variation.getByLabel('Runtime (seconds)').fill('80');
   await click('Save variation');
   await expect(page.getByRole('button',{name:'Edit story brief'})).toContainText('Noir');
   await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveAttribute(

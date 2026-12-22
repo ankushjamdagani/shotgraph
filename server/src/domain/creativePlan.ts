@@ -5,9 +5,12 @@ import { rationalFrameRate } from './timebase.js';
 import { summarizeContinuityForPrompt, type ShotContinuitySnapshot } from './continuity.js';
 import type { CreativeBrief } from './creativeBrief.js';
 import type { PromptSection, PromptSource } from './promptProvenance.js';
-import { asksFor, mentionInProse } from './proseIntent.js';
+import { monochromeInProse } from './monochrome.js';
+import { asksFor } from './proseIntent.js';
 import { styleAllows } from './styleTreatment.js';
-import { DEFAULT_STYLE_PRESETS } from '../services/projectRegistry.js';
+import { BLACK_AND_WHITE, type TreatmentFields } from './treatment.js';
+import { lookPreset, withLookPreset } from './lookPresets.js';
+import { isBlackAndWhite, treatmentPhrases } from './treatmentPrompt.js';
 
 export const SHOT_TYPES = [
   'extreme_close_up',
@@ -26,9 +29,6 @@ export const SHOT_TYPES = [
 export const shotTypeSchema = z.enum(SHOT_TYPES);
 export type ShotType = z.infer<typeof shotTypeSchema>;
 
-export const HAZE_LEVELS = ['none', 'subtle', 'volumetric', 'heavy'] as const;
-export const hazeLevelSchema = z.enum(HAZE_LEVELS);
-export type HazeLevel = z.infer<typeof hazeLevelSchema>;
 
 export type ProvenanceSource =
   | 'explicit_request'
@@ -78,16 +78,15 @@ export interface CreativePlanInput {
   cameraMovement?: string;
   motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
   lightingStyle?: string;
-  hazeAtmosphere?: HazeLevel;
-  grainIntensity?: number;
-  monochrome?: boolean;
+  haze?: TreatmentFields['haze'];
+  grain?: TreatmentFields['grain'];
   creativeSkills?: string[];
   spokenVoiceover?: string;
   continuityContext?: string;
   continuitySnapshot?: ShotContinuitySnapshot;
   assets?: CreativePlanAsset[];
   referenceImageUrls?: string[];
-  direction?: import('./treatment.js').TreatmentFields;
+  direction?: TreatmentFields;
   styleTokens?: Record<string, any>;
   styleGuideMd?: string;
   brief?: CreativeBrief;
@@ -118,17 +117,11 @@ export interface ResolvedCreativePlan {
   cameraElevation: ResolvedField<string>;
   cameraMovement: ResolvedField<string>;
   motionSpeed: ResolvedField<'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse'>;
-  lighting: ResolvedField<string>;
+  lighting: ResolvedField<string | undefined>;
   allowRimLight: boolean;
-  hazeAtmosphere: ResolvedField<HazeLevel>;
-  grainIntensity: ResolvedField<number>;
+  treatment: TreatmentFields;
   monochrome: boolean;
-  monochromeSource: ProvenanceSource;
-  mood: ResolvedField<string | undefined>;
-  look: ResolvedField<string | undefined>;
-  directorNotes: ResolvedField<string | undefined>;
   archetype: string;
-  palette: { background: string; card: string; accent: string; text: string };
   soundIntent: {
     pointOfAudition?: string;
     dialogueIntent?: string;
@@ -295,20 +288,24 @@ export function normalizeCameraMovementKey(raw: string | undefined): string {
   return 'slow_dolly_in';
 }
 
-const MONOCHROME_WORDS = /\b(?:black[\s-]+and[\s-]+white|b&w|b\/w|monochrome|monochromatic|greyscale|grayscale)\b/gi;
-/** true / false when the text asks for or rules out black-and-white, undefined when it does not say. */
-export function monochromeInProse(text: string): boolean | undefined {
-  return mentionInProse(text, MONOCHROME_WORDS);
-}
-
 export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativePlan {
   const tokens = input.styleTokens ?? {};
   const src = input.sources ?? {};
   const direction = input.direction ?? {};
+  const treatment: TreatmentFields = {
+    ...withLookPreset(direction),
+    ...(input.haze ? { haze: input.haze } : {}),
+    ...(input.grain ? { grain: input.grain } : {}),
+    ...(input.lightingStyle?.trim() ? { lighting: input.lightingStyle.trim() } : {}),
+  };
+  const monochrome = treatment.palette
+    ? treatment.palette === BLACK_AND_WHITE
+    : isBlackAndWhite(treatment) || (monochromeInProse(input.shotConcept ?? '') ?? false);
   const styleText = [
     input.styleGuideMd ?? '',
-    direction.mood ?? '',
-    direction.look ?? '',
+    treatment.feel ?? '',
+    lookPreset(treatment.lookPresetId)?.name ?? '',
+    treatment.lookWords ?? '',
     input.shotConcept ?? '',
   ]
     .join('\n')
@@ -333,87 +330,12 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const shotType: ShotType = input.shotType ?? 'medium_shot';
   const motionSpeed = input.motionSpeed ?? 'slow_cinematic';
 
-  // Haze resolution: explicit setting or negative prose wins over default volumetric haze
-  let hazeAtmosphere: HazeLevel = input.hazeAtmosphere ?? direction.hazeAtmosphere ?? 'subtle';
-  let hazeSource: ProvenanceSource =
-    src.hazeAtmosphere ?? (input.hazeAtmosphere ? 'shot' : direction.hazeAtmosphere ? 'direction_node' : 'default');
-  if (/\bno\s+(?:haze|fog|mist|volumetric(?:\s+atmosphere)?)\b|\bhaze[-\s]?free\b/i.test(styleText)) {
-    hazeAtmosphere = 'none';
-    hazeSource = 'direction_node';
-  }
-
-  // Rim light suppression when explicitly disabled
   const allowRimLight = !/\bno\s+rim(?:\s+light)?\b/i.test(styleText);
 
-  // Monochrome: explicit settings win over prose, specific (shot, direction) over project-wide (tokens, STYLE.md).
-  // Prose is read with negation, so the generated STYLE.md line "Monochrome: No" means colour.
-  const directionProse = monochromeInProse([direction.mood, direction.look].join('\n'));
-  const conceptProse = monochromeInProse(input.shotConcept ?? '');
-  const [monochrome, monochromeSource]: [boolean, ProvenanceSource] =
-    typeof input.monochrome === 'boolean' ? [input.monochrome, src.monochrome ?? 'shot']
-    : typeof direction.monochrome === 'boolean' ? [direction.monochrome, src.monochrome ?? 'direction_node']
-    : directionProse !== undefined ? [directionProse, 'direction_node']
-    : conceptProse !== undefined ? [conceptProse, 'shot']
-    : typeof tokens.imageTreatment?.monochrome === 'boolean' ? [tokens.imageTreatment.monochrome, 'project_style']
-    : monochromeInProse(input.styleGuideMd ?? '') !== undefined ? [monochromeInProse(input.styleGuideMd ?? '')!, 'project_style']
-    : [false, 'default'];
-
-  // Grain resolution: 0 MUST stay 0!
-  const tokenGrain =
-    typeof tokens.imageTreatment?.grainIntensity === 'number'
-      ? tokens.imageTreatment.grainIntensity
-      : typeof tokens.grainIntensity === 'number'
-      ? tokens.grainIntensity
-      : undefined;
-  const grainIntensity = Math.max(
-    0,
-    Math.min(100, input.grainIntensity ?? direction.grainIntensity ?? tokenGrain ?? 0),
-  );
-  const grainSource: ProvenanceSource =
-    input.grainIntensity !== undefined
-      ? src.grainIntensity ?? 'shot'
-      : direction.grainIntensity !== undefined
-      ? 'direction_node'
-      : tokenGrain !== undefined
-      ? 'project_style'
-      : 'default';
-
-  // Lighting resolution
-  const tokenLighting =
-    typeof tokens.cinematography?.lightingMood === 'string'
-      ? tokens.cinematography.lightingMood
-      : typeof tokens.lightingMood === 'string'
-      ? tokens.lightingMood
-      : undefined;
-  const directionArchetype = direction.basePresetId
-    ? DEFAULT_STYLE_PRESETS.find((p) => p.id === direction.basePresetId)?.archetype
-    : undefined;
-  const archetype = String(directionArchetype || tokens.archetype || '');
-  const lightingValue =
-    input.lightingStyle?.trim() ||
-    direction.lighting?.trim() ||
-    tokenLighting?.trim() ||
-    (archetype === 'editorial_grain'
-      ? 'natural motivated light'
-      : archetype === 'kinetic_type'
-      ? 'high-contrast directional studio key'
-      : archetype === 'pop_bold'
-      ? 'bright flat studio lighting'
-      : 'soft diffused motivated key light');
-  const lightingSource: ProvenanceSource = input.lightingStyle
+  const archetype = String(tokens.archetype || '');
+  const lightingSource: ProvenanceSource = input.lightingStyle?.trim()
     ? src.lightingStyle ?? 'shot'
-    : direction.lighting?.trim()
-    ? 'direction_node'
-    : tokenLighting
-    ? 'project_style'
-    : 'default';
-
-  const palette = {
-    background: String(tokens.palette?.background || '#0F172A'),
-    card: String(tokens.palette?.card || '#1E293B'),
-    accent: String(direction.paletteAccent || tokens.palette?.accent || '#38BDF8'),
-    text: String(tokens.palette?.text || '#F8FAFC'),
-  };
+    : treatment.lighting ? 'direction_node' : 'default';
 
   // Technical vs Creative Negative Guards (F18)
   const technicalGuards = [
@@ -439,8 +361,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const projectNegativeConstraints: string[] = Array.isArray(tokens.negativeConstraints)
     ? tokens.negativeConstraints.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
     : [];
-  const directionNegativeConstraints: string[] = Array.isArray(direction.negativeGuards)
-    ? direction.negativeGuards.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
+  const directionNegativeConstraints: string[] = Array.isArray(treatment.avoid)
+    ? treatment.avoid.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
     : [];
 
   const candidateExclusions = [
@@ -500,26 +422,11 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       value: motionSpeed,
       source: src.motionSpeed ?? (input.motionSpeed ? 'shot' : 'default'),
     },
-    lighting: { value: lightingValue, source: lightingSource },
+    lighting: { value: treatment.lighting, source: lightingSource },
     allowRimLight,
-    hazeAtmosphere: { value: hazeAtmosphere, source: hazeSource },
-    grainIntensity: { value: grainIntensity, source: grainSource },
+    treatment,
     monochrome,
-    monochromeSource,
-    mood: {
-      value: direction.mood?.trim() || undefined,
-      source: direction.mood?.trim() ? src.mood ?? 'direction_node' : 'default',
-    },
-    look: {
-      value: direction.look?.trim() || undefined,
-      source: direction.look?.trim() ? src.look ?? 'direction_node' : 'default',
-    },
-    directorNotes: {
-      value: undefined,
-      source: 'default',
-    },
     archetype,
-    palette,
     soundIntent: {
       silenceAllowed: true,
       targetLufs: typeof tokens.audioRules?.targetLufs === 'number' ? tokens.audioRules.targetLufs : undefined,
@@ -560,6 +467,9 @@ export function creativePlanFieldSources(plan: ResolvedCreativePlan): Record<str
   for (const [key, field] of Object.entries(plan)) {
     if (field && typeof field === 'object' && 'source' in field && 'value' in field) out[key] = { value: (field as ResolvedField<unknown>).value, source: (field as ResolvedField<unknown>).source };
   }
+  for (const [field, value] of Object.entries(plan.treatment)) {
+    out[`treatment.${field}`] = { value, source: 'direction_node' };
+  }
   return out;
 }
 
@@ -586,31 +496,9 @@ export function buildPlatformPromptsFromPlan(
     CAMERA_MOVE_DESCRIPTORS[plan.cameraMovement.value] || CAMERA_MOVE_DESCRIPTORS.slow_dolly_in;
   const shotTypeLabel = SHOT_TYPE_LABELS[plan.shotType.value] || 'cinematic shot';
   const depthText = plan.deepFocus ? 'deep focus' : 'selective focus';
-  const grainText =
-    plan.grainIntensity.value === 0
-      ? 'clean grain-free image'
-      : plan.grainIntensity.value <= 25
-      ? `subtle ${plan.grainIntensity.value}% film grain`
-      : plan.grainIntensity.value <= 65
-      ? `moderate ${plan.grainIntensity.value}% tactile film grain`
-      : `pronounced ${plan.grainIntensity.value}% film grain`;
-  const hazeText =
-    plan.hazeAtmosphere.value === 'none'
-      ? 'clear crisp air with no haze'
-      : plan.hazeAtmosphere.value === 'volumetric'
-      ? 'volumetric atmospheric depth'
-      : plan.hazeAtmosphere.value === 'heavy'
-      ? 'dense atmospheric fog and haze'
-      : '';
-  const colorClause = plan.monochrome
-    ? 'monochrome black-and-white tonal palette'
-    : `color palette guided by ${plan.palette.background} and ${plan.palette.accent}`;
-  const directionParts = [
-    plan.mood.value ? `mood: ${plan.mood.value}` : '',
-    plan.look.value ? `look: ${plan.look.value}` : '',
-    plan.directorNotes.value ? `direction: ${plan.directorNotes.value}` : '',
-  ].filter(Boolean);
-  const directionClause = directionParts.length ? `, ${directionParts.join(', ')}` : '';
+  // Pace guides cutting and avoid goes to the negative prompt.
+  const lookPhrases = treatmentPhrases(plan.treatment).filter(({ field }) => field !== 'pace' && field !== 'avoid');
+  const directionClause = lookPhrases.map(({ text }) => `, ${text}`).join('');
 
   const assetDescriptions = plan.assets.map((anchor) => {
     let desc = `${anchor.name} (${anchor.coreDescription})`;
@@ -623,10 +511,7 @@ export function buildPlatformPromptsFromPlan(
     `shot on ${plan.lensFocalLength.value} lens at ${plan.aperture.value} (${depthText})`,
     `${plan.shutterAngle.value} shutter`,
     `${plan.cameraElevation.value.toLowerCase()} angle`,
-    `${plan.lighting.value}${plan.allowRimLight ? '' : ', no rim light'}`,
-    hazeText,
-    grainText,
-    colorClause,
+    plan.allowRimLight ? '' : 'no rim light',
   ]
     .filter(Boolean)
     .join(', ');
@@ -638,11 +523,10 @@ export function buildPlatformPromptsFromPlan(
     { key: 'concept', text: enrichedConcept, source: { stage: enrichedConcept === plan.shotConcept ? 'shot' : 'mixed', path: 'creativePlan.shotConcept', ...(enrichedConcept !== plan.shotConcept ? { note: 'shot concept enriched by creative skills' } : {}) } },
     { key: 'shotType', text: shotTypeLabel, source: planSource(plan, 'shotType') },
     { key: 'cameraMovement', text: moveDetails.narrative, source: planSource(plan, 'cameraMovement') },
-    { key: 'opticsAndLighting', text: opticsAndLighting.replace(`, ${colorClause}`, ''), source: planSource(plan, 'lensFocalLength', 'aperture', 'shutterAngle', 'cameraElevation', 'lighting', 'hazeAtmosphere', 'grainIntensity') },
-    { key: 'colour', text: colorClause, source: { stage: plan.monochromeSource, path: plan.monochrome ? 'creativePlan.monochrome' : 'creativePlan.palette', note: `monochrome=${plan.monochrome} from ${plan.monochromeSource}` } },
-    ...(plan.mood.value ? [{ key: 'direction.mood', text: `mood: ${plan.mood.value}`, source: planSource(plan, 'mood') }] : []),
-    ...(plan.look.value ? [{ key: 'direction.look', text: `look: ${plan.look.value}`, source: planSource(plan, 'look') }] : []),
-    ...(plan.directorNotes.value ? [{ key: 'direction.notes', text: `direction: ${plan.directorNotes.value}`, source: planSource(plan, 'directorNotes') }] : []),
+    { key: 'opticsAndLighting', text: opticsAndLighting, source: planSource(plan, 'lensFocalLength', 'aperture', 'shutterAngle', 'cameraElevation') },
+    ...lookPhrases.map(({ field, text }) => ({
+      key: `treatment.${field}`, text, source: { stage: 'treatment' as const, path: `treatment.${field}` },
+    })),
     ...(continuityText ? [{ key: 'continuity', text: continuityText.trim(), source: { stage: 'continuity', path: 'creativePlan.continuityContext' } }] : []),
     ...(spokenText ? [{ key: 'voiceover', text: spokenText.trim(), source: { stage: 'voice', path: 'creativePlan.spokenVoiceover' } }] : []),
   ];
@@ -800,12 +684,7 @@ export function buildPlatformPromptsFromPlan(
 
   // ElevenLabs (Voice)
   const voiceText = plan.spokenVoiceover || plan.shotConcept;
-  const voiceDirection = [
-    plan.mood.value ? `Mood: ${plan.mood.value}.` : '',
-    plan.directorNotes.value ? `Direction: ${plan.directorNotes.value}.` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const voiceDirection = plan.treatment.feel ? `Feel: ${plan.treatment.feel}.` : '';
   const elevenLabsFull = `${voiceDirection ? `Voice direction: ${voiceDirection} ` : ''}Spoken line: "${voiceText}"`;
   allPlatformPrompts.elevenlabs = {
     platform: 'ElevenLabs Voice',

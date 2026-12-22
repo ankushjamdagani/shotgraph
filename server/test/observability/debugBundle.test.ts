@@ -279,7 +279,7 @@ describe('buildDebugBundle', () => {
       const { root, project } = await makeProject('Context Test');
       const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
       project.nodes.node_story_01.artifacts.textContent = 'STORY_CREATIVE_TEXT ' + 'y'.repeat(filler);
-      project.nodes.node_treatment_01.treatment = { look: 'LOOK_CREATIVE_TEXT' };
+      project.nodes.node_treatment_01.treatment = { lookWords: 'LOOK_CREATIVE_TEXT' };
       sb.shotList = [{ id: 'panel_1', action: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotType: 'MCU' }] as any;
       const ref = await capture(project, sb.id, 'panel_1');
       let frameTrace = '';
@@ -316,15 +316,15 @@ describe('buildDebugBundle', () => {
       expect(story.stage).toBe('story');
       expect(story.inputs.textContent).toMatch(SHA);
       const treatmentNode = atGen.snapshot.directionNodes.find((node) => node.nodeId === 'node_treatment_01')!;
-      expect((treatmentNode.inputs.treatment as any).look).toMatch(SHA);
-      const look = atGen.snapshot.direction.fields.find((field) => field.field === 'look')!;
-      expect(look).toMatchObject({ field: 'look', nodeId: 'node_treatment_01' });
-      expect(look.via).toBe(bundle.lineageAtGeneration!.snapshot.direction.fields.find((field) => field.field === 'look')!.via);
+      expect((treatmentNode.inputs.treatment as any).lookWords).toMatch(SHA);
+      const look = atGen.snapshot.direction.fields.find((field) => field.field === 'lookWords')!;
+      expect(look).toMatchObject({ field: 'lookWords', nodeId: 'node_treatment_01' });
+      expect(look.via).toBe(bundle.lineageAtGeneration!.snapshot.direction.fields.find((field) => field.field === 'lookWords')!.via);
       expect(String(look.value)).toMatch(SHA);
-      expect(String(atGen.snapshot.direction.treatment.look)).toMatch(SHA);
+      expect(String(atGen.snapshot.direction.treatment.lookWords)).toMatch(SHA);
       // The current-graph lineage uses the same projection.
-      const lookNow = hashed.lineage!.direction.fields.find((field) => field.field === 'look')!;
-      expect(lookNow).toMatchObject({ field: 'look', nodeId: 'node_treatment_01' });
+      const lookNow = hashed.lineage!.direction.fields.find((field) => field.field === 'lookWords')!;
+      expect(lookNow).toMatchObject({ field: 'lookWords', nodeId: 'node_treatment_01' });
       expect(String(lookNow.value)).toMatch(SHA);
       expect(hashed.lineage!.steps.find((step) => step.panel)!.panel!.prompt).toMatch(SHA);
       expect(hashed.lineage!.steps.map((step) => step.nodeId)).toEqual(bundle.lineage!.steps.map((step) => step.nodeId));

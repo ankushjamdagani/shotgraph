@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { targetRuntimeSec } from '../server/src/domain/creativeBrief.js';
 import { ProjectService } from '../server/src/services/projectService.js';
 import { ProjectRegistry } from '../server/src/services/projectRegistry.js';
 import { initializeSkills, SkillRegistry } from '../server/src/skills/index.js';
@@ -26,7 +27,7 @@ async function main() {
     });
 
     console.log(`✓ Project initialized: ${project.name} (${project.id})`);
-    console.log(`✓ Aspect ratio: ${project.aspectRatio}, Duration: ${project.targetDurationSec}s, FPS: ${project.fps}`);
+    console.log(`✓ Aspect ratio: ${project.aspectRatio}, Duration: ${targetRuntimeSec(project)}s, FPS: ${project.fps}`);
     console.log(`✓ Scenes count: ${project.scenes.length}`);
 
     // Verify assets/subjects directory was created

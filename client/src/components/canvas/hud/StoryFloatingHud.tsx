@@ -1,4 +1,4 @@
-import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
+import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 import { GenerationFeedback } from '../../ui/generation-feedback';
@@ -285,6 +285,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       input: {
         synopsis: synopsisText,
         structure,
+        creativeBrief: effectiveBrief(project, node),
         durationSec: targetRuntimeSec(project, node),
         targetField,
         ...(trimmedDirection ? { direction: trimmedDirection } : {}),
@@ -297,6 +298,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       contextSources: {
         synopsis: { stage: 'story', nodeId: node.id, path: 'draft.synopsis' },
         structure: { stage: 'story', nodeId: node.id, path: 'draft.structure' },
+        creativeBrief: { stage: 'story', nodeId: node.id, path: 'effectiveBrief(node)' },
         durationSec: { stage: 'story', nodeId: node.id, path: 'effectiveBrief(node).durationSec' },
         payoff: { stage: 'story', nodeId: node.id, path: 'draft.payoff' },
         angle: { stage: 'story', nodeId: node.id, path: 'draft.angle' },

@@ -373,20 +373,27 @@ describe('nodeStatus', () => {
     });
   });
 
-  it('prompts to generate style frames on treatment nodes until at least one is approved', () => {
+  it('prompts for guide images on treatment nodes until one guides the shots', () => {
     const emptyTreatment = makeNode({ id: 'tr_1', stage: 'treatment', treatment: {} });
     expect(nodeStatus(makeProject({ tr_1: emptyTreatment }), emptyTreatment)).toEqual({
       state: 'empty',
       label: 'Empty',
-      next: { label: 'Generate style frames', nodeId: 'tr_1' },
+      next: { label: 'Add guide images', nodeId: 'tr_1' },
     });
 
     const approvedTreatment = makeNode({
       id: 'tr_2',
       stage: 'treatment',
-      treatment: { mood: 'Tense' },
-      styleFrames: [
-        { id: 'sf_1', path: 'assets/treatment/tr_2/sf_1.png', prompt: 'p', createdAt: '2026-12-01T00:00:00Z', approved: true },
+      treatment: { feel: 'Tense' },
+      images: [
+        {
+          id: 'img_1',
+          path: 'assets/treatment/tr_2/img_1.png',
+          source: 'generated',
+          prompt: 'p',
+          createdAt: '2026-12-01T00:00:00Z',
+          guideAt: '2026-12-01T00:00:01Z',
+        },
       ],
     });
     expect(nodeStatus(makeProject({ tr_2: approvedTreatment }), approvedTreatment)).toEqual({

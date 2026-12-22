@@ -2,98 +2,53 @@ import { resolveAncestorIdea } from './idea.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { z } from 'zod';
 
-export const hazeAtmosphereSchema = z.enum(['none', 'subtle', 'volumetric', 'heavy']);
+export const GRAIN_LEVELS = ['none', 'subtle', 'moderate', 'heavy'] as const;
+export const HAZE_LEVELS = ['none', 'subtle', 'light_beams', 'heavy'] as const;
+export const BLACK_AND_WHITE = 'black_and_white' as const;
+
+/** A missing field means "not set" and adds nothing to prompts. */
 export const treatmentFieldsSchema = z
   .object({
-    // Mood & pacing
-    mood: z.string().max(500).optional(),
-    tone: z.string().max(500).optional(),
-    shotLength: z.string().max(200).optional(),
-    cutRhythm: z.string().max(200).optional(),
-    holds: z.string().max(200).optional(),
-
-    // Look
-    basePresetId: z.string().max(100).optional(),
-    look: z.string().max(500).optional(),
-    paletteAccent: z.string().max(50).optional(),
-    grainIntensity: z.number().min(0).max(100).optional(),
-    hazeAtmosphere: hazeAtmosphereSchema.optional(),
-    monochrome: z.boolean().optional(),
+    feel: z.string().max(500).optional(),
+    lookPresetId: z.string().max(100).optional(),
+    lookWords: z.string().max(500).optional(),
+    grain: z.enum(GRAIN_LEVELS).optional(),
+    haze: z.enum(HAZE_LEVELS).optional(),
     lighting: z.string().max(500).optional(),
-
-    // Avoid list
-    negativeGuards: z.array(z.string().max(300)).max(30).optional(),
+    palette: z.union([z.literal(BLACK_AND_WHITE), z.array(z.string().regex(/^#[0-9a-f]{6}$/i)).min(1).max(3)]).optional(),
+    pace: z.string().max(500).optional(),
+    avoid: z.array(z.string().max(300)).max(30).optional(),
   })
   .strict();
-
 export type TreatmentFields = z.infer<typeof treatmentFieldsSchema>;
+export const TREATMENT_FIELDS = Object.keys(treatmentFieldsSchema.shape) as (keyof TreatmentFields)[];
 
-export const MAX_MOODBOARD_IMAGES = 12;
-export const MAX_STYLE_FRAMES = 24;
-export const MAX_APPROVED_STYLE_FRAMES = 6;
+export const MAX_TREATMENT_IMAGES = 24;
+/** The shot bundle sends at most this many style references. */
+export const MAX_GUIDE_IMAGES = 2;
 
-export const moodboardImageSchema = z
+export const treatmentImageSchema = z
   .object({
     id: z.string().min(1),
     path: z.string().min(1),
+    source: z.enum(['uploaded', 'generated']),
     name: z.string().max(200).optional(),
-    addedAt: z.string().min(1),
-  })
-  .strict();
-
-export type MoodboardImage = z.infer<typeof moodboardImageSchema>;
-
-export const styleFrameSchema = z
-  .object({
-    id: z.string().min(1),
-    path: z.string().min(1),
-    prompt: z.string().min(1),
+    prompt: z.string().min(1).optional(),
     modelId: z.string().max(200).optional(),
     createdAt: z.string().min(1),
-    approved: z.boolean(),
-    approvedAt: z.string().min(1).optional(),
+    /** Set while this image guides the shots; the earliest comes first. */
+    guideAt: z.string().min(1).optional(),
   })
   .strict();
+export type TreatmentImage = z.infer<typeof treatmentImageSchema>;
 
-export type StyleFrame = z.infer<typeof styleFrameSchema>;
-
-export const TREATMENT_STRING_FIELDS = [
-  'mood',
-  'tone',
-  'shotLength',
-  'cutRhythm',
-  'holds',
-  'basePresetId',
-  'look',
-  'paletteAccent',
-  'lighting',
-] as const;
+const hasValue = (value: unknown) =>
+  typeof value === 'string' ? Boolean(value.trim()) : Array.isArray(value) ? value.length > 0 : value !== undefined;
 
 function mergeTreatment(base: TreatmentFields, patch: TreatmentFields | undefined): TreatmentFields {
-  if (!patch) return base;
-  const next: TreatmentFields = { ...base };
-  for (const key of TREATMENT_STRING_FIELDS) {
-    const val = patch[key];
-    if (typeof val === 'string' && val.trim()) {
-      next[key] = val.trim();
-    }
-  }
-  if (typeof patch.grainIntensity === 'number' && Number.isFinite(patch.grainIntensity)) {
-    next.grainIntensity = patch.grainIntensity;
-  }
-  if (patch.hazeAtmosphere) {
-    next.hazeAtmosphere = patch.hazeAtmosphere;
-  }
-  if (typeof patch.monochrome === 'boolean') {
-    next.monochrome = patch.monochrome;
-  }
-  if (Array.isArray(patch.negativeGuards)) {
-    const filtered = patch.negativeGuards.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim());
-    if (filtered.length > 0 || base.negativeGuards?.length) {
-      next.negativeGuards = filtered;
-    }
-  }
-  return next;
+  const changes = Object.entries(patch ?? {}).filter(([, value]) => hasValue(value))
+    .map(([field, value]) => [field, typeof value === 'string' ? value.trim() : value]);
+  return { ...base, ...Object.fromEntries(changes) };
 }
 
 /** Idea -> ... -> target, following parents, shot -> scene and scene -> script links. */
@@ -228,69 +183,44 @@ function resolveTreatment(
   return resolved;
 }
 
+/** Feel, pace and avoid do not invalidate the Story's guide images. */
 export function hasVisualLookShift(lookShift: Partial<TreatmentFields> | undefined): boolean {
-  if (!lookShift) return false;
-  return Boolean(
-    (typeof lookShift.basePresetId === 'string' && lookShift.basePresetId.trim()) ||
-    (typeof lookShift.look === 'string' && lookShift.look.trim()) ||
-    (typeof lookShift.paletteAccent === 'string' && lookShift.paletteAccent.trim()) ||
-    (typeof lookShift.grainIntensity === 'number' && Number.isFinite(lookShift.grainIntensity)) ||
-    lookShift.hazeAtmosphere ||
-    typeof lookShift.monochrome === 'boolean' ||
-    (typeof lookShift.lighting === 'string' && lookShift.lighting.trim()),
-  );
+  return (['lookPresetId', 'lookWords', 'grain', 'haze', 'lighting', 'palette'] as const).some((field) => hasValue(lookShift?.[field]));
 }
 
-export interface EffectiveStyleFramesResult {
-  frames: StyleFrame[];
+export interface GuideImagesResult {
+  images: TreatmentImage[];
   skippedReason?: 'scene-look-shift';
   treatmentNodeId?: string;
 }
 
-export function effectiveStyleFrames(
+export function guideImages(
   project: FilmProject,
   target: VersionNode,
-): EffectiveStyleFramesResult {
+): GuideImagesResult {
   const chain = resolveHierarchyChain(project, target);
   const storyNode = chain.find((n) => n.stage === 'story');
-  if (!storyNode) return { frames: [] };
+  if (!storyNode) return { images: [] };
 
   const treatmentEdge = Object.values(project.edges ?? {}).find(
     (e) => e.targetNodeId === storyNode.id && e.type === 'treatment',
   );
   const treatmentNode = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
   if (!treatmentNode || treatmentNode.stage !== 'treatment') {
-    return { frames: [] };
+    return { images: [] };
   }
 
   const sceneNode = chain.find((n) => n.stage === 'scene');
   if (sceneNode) {
     const shift = sceneNode.id === target.id ? target.lookShift : sceneNode.lookShift;
     if (hasVisualLookShift(shift)) {
-      return { frames: [], skippedReason: 'scene-look-shift', treatmentNodeId: treatmentNode.id };
+      return { images: [], skippedReason: 'scene-look-shift', treatmentNodeId: treatmentNode.id };
     }
   }
 
-  const frames = (treatmentNode.styleFrames ?? [])
-    .filter((frame) => frame.approved)
-    .sort((a, b) => (a.approvedAt ?? a.createdAt).localeCompare(b.approvedAt ?? b.createdAt));
-  return { frames, treatmentNodeId: treatmentNode.id };
-}
-
-export function describeTreatment(fields: TreatmentFields): string {
-  return [
-    fields.look && `Look: ${fields.look}`,
-    fields.mood && `Mood: ${fields.mood}`,
-    fields.tone && `Tone: ${fields.tone}`,
-    fields.shotLength && `Shot length: ${fields.shotLength}`,
-    fields.cutRhythm && `Cut rhythm: ${fields.cutRhythm}`,
-    fields.holds && `Holds: ${fields.holds}`,
-    fields.lighting && `Lighting: ${fields.lighting}`,
-    fields.negativeGuards?.length && `Avoid: ${fields.negativeGuards.join(', ')}`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-    .slice(0, 2000);
+  const images = (treatmentNode.images ?? []).filter((image) => image.guideAt)
+    .sort((a, b) => a.guideAt!.localeCompare(b.guideAt!));
+  return { images, treatmentNodeId: treatmentNode.id };
 }
 
 // The idea often names the film's signature coverage ("shot from a head-mounted sparrow cam", "all drone aerials").

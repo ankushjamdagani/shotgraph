@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Palette, Plus, X } from 'lucide-react';
-import { describeTreatment } from '../../../../server/src/domain/treatment';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { HudDraftContext, type HudDraft } from '../canvas/graph/HudDraftContext';
+import { Palette, Plus } from 'lucide-react';
+import { describeTreatment } from '../../../../server/src/domain/treatmentPrompt';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -28,13 +29,35 @@ export const TreatmentBar: React.FC<TreatmentBarProps> = ({
   const [creating, setCreating] = useState(false);
   const [linking, setLinking] = useState(false);
 
+  const drafts = useRef(new Map<string, HudDraft>());
+  const registerDraft = useCallback((key: string, draft: HudDraft | undefined) => {
+    if (draft) drafts.current.set(key, draft);
+    else drafts.current.delete(key);
+  }, []);
+  const closing = useRef(false);
+  /** Closing right after an edit still saves it; the form stays open if the save fails. */
+  const closeDrawer = async () => {
+    if (closing.current) return;
+    closing.current = true;
+    try {
+      // save() also waits for a save in progress. Repeat for edits made while waiting.
+      do {
+        for (const draft of [...drafts.current.values()]) {
+          if (!(await draft.save())) return;
+        }
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      } while ([...drafts.current.values()].some((draft) => draft.dirty()));
+      setDrawerOpen(false);
+    } finally {
+      closing.current = false;
+    }
+  };
   const allTreatments = useMemo(() => listStageNodes(project, 'treatment'), [project]);
   const summary = treatmentNode?.treatment ? describeTreatment(treatmentNode.treatment) : '';
-  const styleFrames = useMemo(() => {
-    const frames = treatmentNode?.styleFrames ?? [];
-    const approved = frames.filter((f) => f.approved);
-    return (approved.length > 0 ? approved : frames).slice(0, 4);
-  }, [treatmentNode?.styleFrames]);
+  const guideImages = useMemo(
+    () => (treatmentNode?.images ?? []).filter((image) => image.guideAt),
+    [treatmentNode?.images],
+  );
 
   const handleCreateAndLink = async () => {
     setCreating(true);
@@ -125,20 +148,20 @@ export const TreatmentBar: React.FC<TreatmentBarProps> = ({
                 )}
               </div>
               <p className="truncate text-xs text-text-muted">
-                {summary || 'Mood, pacing, look preset, lighting, and style frames for this story.'}
+                {summary || 'Feel, pace, look preset, light, and guide images for this story.'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
-            {styleFrames.length > 0 && (
+            {guideImages.length > 0 && (
               <div className="flex -space-x-1.5">
-                {styleFrames.map((frame) => {
-                  const src = resolveMediaPreviewSrc(frame.path, project.id);
+                {guideImages.map((image) => {
+                  const src = resolveMediaPreviewSrc(project.id, image.path);
                   if (!src) return null;
                   return (
                     <img
-                      key={frame.id}
+                      key={image.id}
                       src={src}
                       alt=""
                       className="size-7 rounded-md border border-surface object-cover"
@@ -172,27 +195,21 @@ export const TreatmentBar: React.FC<TreatmentBarProps> = ({
       </div>
 
       {treatmentNode && (
-        <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <Dialog open={drawerOpen} onOpenChange={(open) => (open ? setDrawerOpen(true) : void closeDrawer())}>
           <DialogContent className="flex h-[min(85vh,760px)] w-[min(92vw,520px)] max-w-none flex-col overflow-hidden border border-subtle bg-surface p-0 text-text-primary">
             <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
               <DialogTitle className="text-sm font-semibold">
                 {treatmentNode.variantLabel || treatmentNode.title || 'Treatment'}
               </DialogTitle>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close treatment"
-                className="rounded-md p-1 text-text-muted hover:bg-card hover:text-text-primary"
-              >
-                <X className="size-4" />
-              </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <TreatmentFloatingHud
-                node={treatmentNode}
-                project={project}
-                onUpdateProject={onUpdateProject}
-              />
+              <HudDraftContext.Provider value={registerDraft}>
+                <TreatmentFloatingHud
+                  node={treatmentNode}
+                  project={project}
+                  onUpdateProject={onUpdateProject}
+                />
+              </HudDraftContext.Provider>
             </div>
           </DialogContent>
         </Dialog>

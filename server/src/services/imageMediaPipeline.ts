@@ -296,8 +296,7 @@ export async function deleteTreatmentImageIfUnreferenced(
   if (!relPath.startsWith('assets/treatment/')) return;
   const stillReferenced = Object.values(project.nodes ?? {}).some(
     (node) =>
-      (node.moodboard ?? []).some((img) => img.path === relPath) ||
-      (node.styleFrames ?? []).some((frame) => frame.path === relPath),
+      (node.images ?? []).some((image) => image.path === relPath),
   );
   if (stillReferenced) return;
   try {
@@ -319,7 +318,7 @@ export async function deleteTreatmentImageIfUnreferenced(
 export async function persistTreatmentImage(options: {
   projectRoot: string;
   nodeId: string;
-  kind: 'moodboard' | 'style-frame';
+  kind: 'treatment-image';
   bytes: Buffer;
   source: 'generated' | 'imported';
   providerId?: string;

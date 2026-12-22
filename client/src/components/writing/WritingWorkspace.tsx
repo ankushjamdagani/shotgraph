@@ -56,7 +56,8 @@ import {
 } from './writingUtils';
 import type { WritingPartnerSuggestion } from '../../../../server/src/routes/writingPartnerRoutes';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { describeTreatment, effectiveTreatment } from '../../../../server/src/domain/treatment';
+import { effectiveTreatment } from '../../../../server/src/domain/treatment';
+import { describeTreatment } from '../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../utils/scriptCharacters';
 import type { StoryDirectionChoice } from './StoryDirections';
 
@@ -575,7 +576,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 synopsis: '',
                 structure: storyNode.artifacts?.structure ?? 'three_act',
                 creativeBrief: brief,
-                durationSec: brief.durationSec ?? 45,
+                durationSec: targetRuntimeSec(latestProject, storyNode),
                 targetField: 'all',
                 idea: {
                   pitch,
@@ -680,7 +681,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 mode: brief.mode ?? 'narrative_film',
                 genre: brief.genre || '',
                 language: brief.language || 'en',
-                targetDurationSec: brief.durationSec || 45,
+                targetDurationSec: targetRuntimeSec(latestProject, latestStory),
               },
             }),
           });

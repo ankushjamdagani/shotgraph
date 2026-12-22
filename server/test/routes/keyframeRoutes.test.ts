@@ -243,7 +243,7 @@ describe('keyframes', () => {
       edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
     };
     project.nodes.board_1.parentId = 'story_1';
-    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellow' };
+    project.nodes.board_1.lookShift = { lookWords: 'Saturated azulejo blues and tram yellow' };
     project.styleTokens!.negativeConstraints = ['Lisbon: azulejo blues, tram yellow'];
     const conflict = await approve({ endFrameId });
     expect(conflict.statusCode).toBe(409);

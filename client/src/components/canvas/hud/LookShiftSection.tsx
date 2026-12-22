@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
-import { hasVisualLookShift, resolveHierarchyChain } from '../../../../../server/src/domain/treatment';
+import { LOOK_PRESETS, lookPreset } from '../../../../../server/src/domain/lookPresets';
+import {
+  BLACK_AND_WHITE,
+  hasVisualLookShift,
+  resolveHierarchyChain,
+} from '../../../../../server/src/domain/treatment';
 import { apiJson } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../types';
+import { GrainSelect, HazeSelect, PaletteInput } from '../../treatment/TreatmentFieldInputs';
 import {
   Button,
   DropdownMenu,
@@ -16,7 +22,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
 } from '../../ui';
 import { cn } from '../../ui/cn';
 import { ChipListEditor } from './ChipListEditor';
@@ -24,43 +29,44 @@ import { ChipListEditor } from './ChipListEditor';
 type TreatmentFieldKey = keyof TreatmentFields;
 
 const TREATMENT_FIELD_META: Array<{ key: TreatmentFieldKey; label: string }> = [
-  { key: 'mood', label: 'Mood' },
-  { key: 'tone', label: 'Tone' },
-  { key: 'shotLength', label: 'Shot length' },
-  { key: 'cutRhythm', label: 'Cut rhythm' },
-  { key: 'holds', label: 'Holds' },
-  { key: 'basePresetId', label: 'Preset' },
-  { key: 'look', label: 'Look' },
-  { key: 'paletteAccent', label: 'Palette accent' },
-  { key: 'grainIntensity', label: 'Grain' },
-  { key: 'hazeAtmosphere', label: 'Haze' },
-  { key: 'monochrome', label: 'Color mode' },
-  { key: 'lighting', label: 'Lighting' },
-  { key: 'negativeGuards', label: 'Avoid' },
+  { key: 'feel', label: 'Feel' },
+  { key: 'lookPresetId', label: 'Look preset' },
+  { key: 'lookWords', label: 'Look in your words' },
+  { key: 'grain', label: 'Grain' },
+  { key: 'haze', label: 'Haze' },
+  { key: 'lighting', label: 'Light' },
+  { key: 'palette', label: 'Palette' },
+  { key: 'pace', label: 'Pace' },
+  { key: 'avoid', label: 'Avoid' },
 ];
 
-const LOOK_PRESET_OPTIONS = [
-  { id: 'editorial_grain', name: 'Editorial Grain' },
-  { id: 'kinetic_type', name: 'Kinetic Type' },
-  { id: 'analog_16mm', name: 'Analog 16mm' },
-  { id: 'hyper_clean', name: 'Hyper Clean' },
-  { id: 'pop_bold', name: 'Pop Bold' },
-];
+const formatLevel = (value: unknown) => {
+  const text = String(value);
+  return text ? text[0].toUpperCase() + text.slice(1).replaceAll('_', ' ') : '—';
+};
 
 function formatFieldValue(key: TreatmentFieldKey, value: unknown): string {
   if (value === undefined || value === null) return '—';
-  if (key === 'monochrome') return value ? 'B&W' : 'Color';
-  if (key === 'grainIntensity') return `${value}%`;
-  if (key === 'negativeGuards' && Array.isArray(value)) return value.join(', ') || 'None';
-  if (key === 'basePresetId') {
-    return LOOK_PRESET_OPTIONS.find((p) => p.id === value)?.name ?? String(value);
+  if (key === 'palette') {
+    if (value === BLACK_AND_WHITE) return 'Black and white';
+    if (Array.isArray(value)) return value.join(', ') || '—';
+    return '—';
   }
+  if (key === 'avoid' && Array.isArray(value)) return value.join(', ') || 'None';
+  if (key === 'lookPresetId') {
+    return lookPreset(String(value))?.name ?? String(value);
+  }
+  if (key === 'grain' || key === 'haze') return formatLevel(value);
   return String(value) || '—';
 }
 
 function normalizeForCompare(key: TreatmentFieldKey, value: unknown): unknown {
   if (value === undefined || value === null) return undefined;
-  if (key === 'negativeGuards' && Array.isArray(value)) {
+  if (key === 'avoid' && Array.isArray(value)) {
+    const cleaned = value.map((s) => String(s).trim()).filter(Boolean);
+    return cleaned.length ? cleaned : undefined;
+  }
+  if (key === 'palette' && Array.isArray(value)) {
     const cleaned = value.map((s) => String(s).trim()).filter(Boolean);
     return cleaned.length ? cleaned : undefined;
   }
@@ -77,11 +83,9 @@ function differsFromInherited(key: TreatmentFieldKey, candidate: unknown, inheri
 
 function defaultPrefill(key: TreatmentFieldKey, inheritedValue: TreatmentFields[TreatmentFieldKey]) {
   if (inheritedValue !== undefined) return structuredClone(inheritedValue);
-  if (key === 'monochrome') return false;
-  if (key === 'grainIntensity') return 0;
-  if (key === 'hazeAtmosphere') return 'subtle' as const;
-  if (key === 'negativeGuards') return [] as string[];
-  if (key === 'basePresetId') return 'editorial_grain';
+  // Nothing is stored until the director chooses, so show these as unset.
+  if (key === 'grain' || key === 'haze' || key === 'palette' || key === 'lookPresetId') return undefined;
+  if (key === 'avoid') return [] as string[];
   return '';
 }
 
@@ -172,7 +176,7 @@ export function LookShiftSection({
     nextVal: TreatmentFields[K],
   ) => {
     setEditorDraft((prev) => (prev && prev.key === key ? { ...prev, value: nextVal } : prev));
-    if (differsFromInherited(key, nextVal, inherited[key])) {
+    if (nextVal !== undefined && differsFromInherited(key, nextVal, inherited[key])) {
       onChangeLookShift({ ...lookShift, [key]: nextVal });
     } else if (lookShift[key] !== undefined) {
       const next = { ...lookShift };
@@ -205,11 +209,14 @@ export function LookShiftSection({
     const { key, value: val } = draft;
     const meta = TREATMENT_FIELD_META.find((m) => m.key === key);
     const inheritedVal = inherited[key];
+    const controlId = `look-shift-${key}-${sceneNode.id}`;
 
     return (
       <div className="space-y-1.5 rounded-lg border border-subtle bg-card p-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-text-primary">{meta?.label ?? key}</span>
+          <label htmlFor={controlId} className="text-[11px] font-medium text-text-primary">
+            {meta?.label ?? key}
+          </label>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -228,83 +235,53 @@ export function LookShiftSection({
           </div>
         </div>
 
-        {key === 'monochrome' ? (
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={Boolean(val)}
-              onCheckedChange={(checked) => handleEditorChange('monochrome', checked)}
-            />
-            <span className="text-xs text-text-primary">{val ? 'B&W' : 'Color'}</span>
-          </div>
-        ) : key === 'grainIntensity' ? (
-          <div className="space-y-1">
-            <div className="text-[11px] text-text-muted">{Number(val ?? 0)}%</div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={Number(val ?? 0)}
-              onChange={(e) => handleEditorChange('grainIntensity', Number(e.target.value))}
-              className="w-full accent-accent-primary"
-            />
-          </div>
-        ) : key === 'hazeAtmosphere' ? (
+        {key === 'grain' ? (
+          <GrainSelect
+            id={controlId}
+            value={val as TreatmentFields['grain']}
+            unsetLabel="Same as Story"
+            onChange={(next) => handleEditorChange('grain', next)}
+          />
+        ) : key === 'haze' ? (
+          <HazeSelect
+            id={controlId}
+            value={val as TreatmentFields['haze']}
+            unsetLabel="Same as Story"
+            onChange={(next) => handleEditorChange('haze', next)}
+          />
+        ) : key === 'lookPresetId' ? (
           <Select
-            value={(val as string) || 'subtle'}
+            value={(val as string) || '__not_set__'}
             onValueChange={(value) =>
-              handleEditorChange('hazeAtmosphere', value as TreatmentFields['hazeAtmosphere'])
+              handleEditorChange('lookPresetId', value === '__not_set__' ? undefined : value)
             }
           >
-            <SelectTrigger className="h-8 text-xs">
+            <SelectTrigger id={controlId} className="h-8 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">None</SelectItem>
-              <SelectItem value="subtle">Subtle</SelectItem>
-              <SelectItem value="volumetric">Volumetric</SelectItem>
-              <SelectItem value="heavy">Heavy</SelectItem>
-            </SelectContent>
-          </Select>
-        ) : key === 'basePresetId' ? (
-          <Select
-            value={(val as string) || 'editorial_grain'}
-            onValueChange={(value) => handleEditorChange('basePresetId', value)}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {LOOK_PRESET_OPTIONS.map((preset) => (
+              <SelectItem value="__not_set__">Same as Story</SelectItem>
+              {LOOK_PRESETS.map((preset) => (
                 <SelectItem key={preset.id} value={preset.id}>
                   {preset.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        ) : key === 'paletteAccent' ? (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="color"
-              value={(typeof val === 'string' && val) || '#38BDF8'}
-              onChange={(e) => handleEditorChange('paletteAccent', e.target.value)}
-              className="h-7 w-7 shrink-0 cursor-pointer rounded-md border border-subtle bg-surface p-0.5"
-            />
-            <Input
-              maxLength={50}
-              className="h-8 text-xs"
-              value={typeof val === 'string' ? val : ''}
-              placeholder="#38BDF8"
-              onChange={(e) => handleEditorChange('paletteAccent', e.target.value)}
-            />
-          </div>
-        ) : key === 'negativeGuards' ? (
+        ) : key === 'palette' ? (
+          <PaletteInput
+            id={controlId}
+            value={val as TreatmentFields['palette']}
+            onChange={(next) => handleEditorChange('palette', next)}
+          />
+        ) : key === 'avoid' ? (
           <ChipListEditor
             value={Array.isArray(val) ? val : []}
-            onChange={(next) => handleEditorChange('negativeGuards', next)}
+            onChange={(next) => handleEditorChange('avoid', next)}
           />
         ) : (
           <Input
+            id={controlId}
             className="h-8 text-xs"
             value={typeof val === 'string' ? val : ''}
             placeholder={`Override ${meta?.label.toLowerCase() ?? key}…`}
@@ -401,15 +378,15 @@ export function LookShiftSection({
           ) : (
             <p className="text-xs text-text-muted">
               Inheriting Story Treatment
-              {inherited.mood || inherited.look
-                ? `: ${[inherited.mood, inherited.look].filter(Boolean).join(' · ')}`
+              {inherited.feel || inherited.lookPresetId || inherited.lookWords
+                ? `: ${[inherited.feel, lookPreset(inherited.lookPresetId)?.name, inherited.lookWords].filter(Boolean).join(' · ')}`
                 : '.'}
             </p>
           )}
 
           {hasVisualLookShift(lookShift) && (
             <p className="text-[11px] text-text-muted">
-              Style frames are not sent for this scene while its look is shifted.
+              Guide images are not sent for this scene while its look is shifted.
             </p>
           )}
 

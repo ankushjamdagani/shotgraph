@@ -26,7 +26,7 @@ import type {
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent, ScreenplayScene } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
-import type { MoodboardImage, StyleFrame, TreatmentFields } from '../../server/src/domain/treatment';
+import type { TreatmentFields, TreatmentImage } from '../../server/src/domain/treatment';
 import type { StoryCharacter, StoryStructure } from '../../server/src/domain/story';
 import type { ActionMark } from '../../server/src/domain/generationTiming';
 import type { ShotPlan, StoryboardFrame } from '../../server/src/domain/storyboard';
@@ -173,7 +173,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     elevation?: string;
     aspectRatio?: string;
     lightingStyle?: string;
-    hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
+    haze?: 'none' | 'subtle' | 'light_beams' | 'heavy';
     cameraBody?: import('../../server/src/domain/cameraPackage').CameraBody;
     creativeSkills?: string[];
     allowRimLight?: boolean;
@@ -203,7 +203,7 @@ export interface NodeMetadata {
 
 export type IdeaScale = 'contained' | 'multi_location' | 'expansive';
 
-export type { MoodboardImage, StyleFrame } from '../../server/src/domain/treatment';
+export type { TreatmentImage } from '../../server/src/domain/treatment';
 
 export interface VersionNode extends UniversalGraphNode {
   id: string;
@@ -213,8 +213,7 @@ export interface VersionNode extends UniversalGraphNode {
   creativeBrief?: import('../../server/src/domain/creativeBrief').CreativeBrief;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
-  moodboard?: MoodboardImage[];
-  styleFrames?: StyleFrame[];
+  images?: TreatmentImage[];
   parentId: string | null;
   stage: ProductionStage;
   title: string;

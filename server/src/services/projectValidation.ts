@@ -15,11 +15,9 @@ import { productionSceneSchema, validateDirectorSequence } from './directorSeque
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  MAX_APPROVED_STYLE_FRAMES,
-  MAX_MOODBOARD_IMAGES,
-  MAX_STYLE_FRAMES,
-  moodboardImageSchema,
-  styleFrameSchema,
+  MAX_GUIDE_IMAGES,
+  MAX_TREATMENT_IMAGES,
+  treatmentImageSchema,
 } from '../domain/treatment.js';
 import { wouldCreateCycle } from './graphEngine.js';
 import { variantRoot } from '../domain/variantFamilies.js';
@@ -130,25 +128,17 @@ export function validateProject(project: FilmProject) {
     for (const node of Object.values(project.nodes)) {
         if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
             error('Keyframes must belong to a Shot and identify the end of each take.');
-        if (node.moodboard !== undefined || node.styleFrames !== undefined) {
-            if (node.stage !== 'treatment') error('Moodboard and style frames belong to a Treatment node.');
+        if (node.images !== undefined) {
+            if (node.stage !== 'treatment') error('Images belong to a Treatment node.');
             const prefix = `assets/treatment/${node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}/`;
             const isSafeTreatmentPath = (p: string) =>
                 p.startsWith(prefix) && !p.includes('..') && !path.isAbsolute(p) && !p.includes('\\');
-            if (node.moodboard !== undefined) {
-                const parsed = z.array(moodboardImageSchema).max(MAX_MOODBOARD_IMAGES).safeParse(node.moodboard);
-                if (!parsed.success || parsed.data.some((img) => !isSafeTreatmentPath(img.path))) {
-                    error('Treatment moodboard is invalid.');
-                }
+            const parsed = z.array(treatmentImageSchema).max(MAX_TREATMENT_IMAGES).safeParse(node.images);
+            if (!parsed.success || parsed.data.some((image) => !isSafeTreatmentPath(image.path))) {
+                error('Treatment images are invalid.');
             }
-            if (node.styleFrames !== undefined) {
-                const parsed = z.array(styleFrameSchema).max(MAX_STYLE_FRAMES).safeParse(node.styleFrames);
-                if (!parsed.success || parsed.data.some((frame) => !isSafeTreatmentPath(frame.path))) {
-                    error('Treatment style frames are invalid.');
-                }
-                if (parsed.success && parsed.data.filter((frame) => frame.approved).length > MAX_APPROVED_STYLE_FRAMES) {
-                    error(`At most ${MAX_APPROVED_STYLE_FRAMES} style frames can be approved.`);
-                }
+            if (parsed.success && parsed.data.filter((image) => image.guideAt).length > MAX_GUIDE_IMAGES) {
+                error(`At most ${MAX_GUIDE_IMAGES} images can guide shots.`);
             }
         }
         if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')

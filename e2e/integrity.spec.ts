@@ -12,7 +12,8 @@ test('unknown IDs do not initialize projects and stale settings are rejected', a
     expect(reload.name).toBe('Saved');
     expect(reload.styleTokens.palette.accent).toBe('#00aabb');
     expect((await request.patch(`/api/projects/${project.id}`, { data: { revision: 0, name: 'Stale' } })).status()).toBe(409);
-    expect((await request.patch(`/api/projects/${project.id}`, { data: { targetDurationSec: -1 } })).status()).toBe(400);
+    const idea = Object.values(reload.nodes as Record<string, { id: string; stage: string }>).find((node) => node.stage === 'ideation')!;
+    expect((await request.patch(`/api/projects/${project.id}/nodes/${idea.id}`, { data: { creativeBrief: { durationSec: -1 } } })).status()).toBe(400);
 });
 test('export failure stays an error and sends the visible project', async ({ page, project }) => {
     await page.goto(`/?projectId=${project.id}`);

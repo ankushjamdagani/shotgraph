@@ -34,6 +34,15 @@ describe('ProjectService DAG and Folder Management', () => {
     expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.synopsis).toBe(concept);
   });
 
+  it('keeps the brief of a blank project on an empty Idea', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Blank with brief', {
+      initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc', targetDurationSec: 60, projectIntent: { mode: 'narrative_film', genre: 'Mystery', language: 'English' },
+    });
+    expect(Object.values(project.nodes).map((node) => node.stage)).toEqual(['ideation']);
+    expect(project.nodes.node_idea_01.creativeBrief).toMatchObject({ durationSec: 60, genre: 'Mystery' });
+    expect(project.nodes.node_idea_01.prompt).toBe('');
+  });
+
   it('persists the wizard draft ID and refreshes cached trace attribution after a save', async () => {
     const project = await ProjectService.initProject(tempDir, 'Draft project', {
       initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc', draftId: 'wizard_draft',
@@ -182,7 +191,7 @@ describe('ProjectService DAG and Folder Management', () => {
     });
     const treatment = project.nodes.node_treatment_01;
     expect(treatment).toBeDefined();
-    expect(treatment.treatment).toMatchObject({ tone: 'Dry & deadpan', look: 'Editorial 35mm' });
+    expect(treatment.treatment).toMatchObject({ feel: 'Dry & deadpan', lookWords: 'Editorial 35mm' });
     const edge = Object.values(project.edges ?? {}).find((e) => e.type === 'treatment');
     expect(edge).toMatchObject({ sourceNodeId: 'node_treatment_01', targetNodeId: 'node_story_01' });
   });

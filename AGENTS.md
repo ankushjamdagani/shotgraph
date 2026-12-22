@@ -41,6 +41,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Panel drafts autosave**: the project editor saves any `useHudDraft` that reports dirty. A panel that seeds its form from defaults differing from what the server stores (e.g. a record the server creates on first use) reads as dirty after the next project update and silently overwrites the server's values. Seed from the same shared function the server uses (`seedPrevisShot`), and in e2e wait a few seconds after a save before asserting stored values.
 
+**Autosave is opt-in**: `useHudDraft` only autosaves when it gets a `signature`. A form shown outside the canvas panel (e.g. a dialog in Linear) must also provide `HudDraftContext` and save before it closes, or closing drops the edits.
+
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 4 workers by default; `STUDIO_E2E_WORKERS=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
 - Per slice, run only the specs the slice touches. Run the full suite once at the end of a phase (about 5 min).
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.

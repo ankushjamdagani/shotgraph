@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { ProjectRegistry } from '../server/src/services/projectRegistry.js';
+import { targetRuntimeSec } from '../server/src/domain/creativeBrief.js';
 import { ProjectService } from '../server/src/services/projectService.js';
 import { SkillRegistry, initializeSkills } from '../server/src/skills/index.js';
 
@@ -28,7 +29,7 @@ async function verifyMultiProjectSystem() {
     initGit: false,
   });
   console.log(`  ✓ Project A created: "${projA.name}" (ID: ${projA.id})`);
-  console.log(`  ✓ Format: ${projA.aspectRatio}, Duration: ${projA.targetDurationSec}s`);
+  console.log(`  ✓ Format: ${projA.aspectRatio}, Duration: ${targetRuntimeSec(projA)}s`);
   console.log(`  ✓ Location: ${projA.projectRoot}`);
 
   // 2. Create Project B (16:9 YouTube Explainer)
@@ -40,7 +41,7 @@ async function verifyMultiProjectSystem() {
     initGit: false,
   });
   console.log(`  ✓ Project B created: "${projB.name}" (ID: ${projB.id})`);
-  console.log(`  ✓ Format: ${projB.aspectRatio}, Duration: ${projB.targetDurationSec}s`);
+  console.log(`  ✓ Format: ${projB.aspectRatio}, Duration: ${targetRuntimeSec(projB)}s`);
   console.log(`  ✓ Location: ${projB.projectRoot}`);
 
   // 3. Verify Central Registry

@@ -1,22 +1,11 @@
+import { LOOK_PRESETS } from '../../../../server/src/domain/lookPresets';
 import { cn } from './cn';
 
 /**
  * Reference stills in `public/look-previews/looks/<genre>/<look>.jpg`: the same scene for each genre rendered in each
  * visual look, so cards compare looks rather than subjects. `default` is used when no genre matches.
  */
-export const LOOK_SLUGS: Record<string, string> = {
-  'Naturalistic Daylight': 'naturalistic-daylight',
-  'Warm 35mm Film': 'warm-35mm-film',
-  'Gritty 16mm': 'gritty-16mm',
-  'Moody Chiaroscuro': 'moody-chiaroscuro',
-  'Atmospheric Neon & Haze': 'atmospheric-neon-haze',
-  'Crisp Studio Digital': 'crisp-studio-digital',
-  'Graphic / Illustrated': 'graphic-illustrated',
-  'Stylised 3D Animation': 'stylised-3d-animation',
-  '2D Illustrated': '2d-illustrated',
-  'Stop-Motion': 'stop-motion',
-  'Monochrome Silver': 'monochrome-silver',
-};
+export const LOOK_SLUGS: Record<string, string> = Object.fromEntries(LOOK_PRESETS.map(({ name, id }) => [name, id]));
 
 // The first eight entries match the mood presets in order.
 export const moodVisuals = [

@@ -93,7 +93,7 @@ describe('Phase 5 entry points', () => {
       initGit: false,
       basePresetId: 'naturalist_doc',
       genesisConfig: {
-        grainIntensity: 12,
+        pacing: 'Measured',
         branches: [
           { id: 1, title: 'Clay', aesthetic: 'claymation at sunset' },
           { id: 2, title: 'Location', aesthetic: 'live action in hard shadow' },
@@ -122,7 +122,7 @@ describe('Phase 5 entry points', () => {
       type: 'treatment',
       parentId: null,
       ...getDefaultPortsForType('treatment'),
-      treatment: { look: 'live action in hard shadow' },
+      treatment: { lookWords: 'live action in hard shadow' },
       artifacts: {},
     };
     project.edges = {

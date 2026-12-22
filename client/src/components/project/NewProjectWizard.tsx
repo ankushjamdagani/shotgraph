@@ -1130,6 +1130,12 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
             revision: addToProject.revision,
             ideaPrompt: pitchText,
             ideaArtifacts: nextIdeaArtifacts,
+            targetDurationSec: selectedDuration,
+            projectIntent: {
+              mode: selectedMode,
+              ...(selectedGenre.trim() ? { genre: selectedGenre.trim() } : {}),
+              language: 'en',
+            },
             genesisConfig: nextGenesisConfig,
           }),
         });

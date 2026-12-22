@@ -1,3 +1,4 @@
+import { lookPreset } from '../domain/lookPresets.js';
 import { effectiveTreatment } from '../domain/treatment.js';
 import {
   conflictFingerprint,
@@ -23,7 +24,7 @@ export function styleConflictLookTexts(project: FilmProject, shotId: string): St
   const source: StyleConflictSource = { direction: 'shot', nodeId: shotId };
   const direction = target ? effectiveTreatment(project, target) : {};
   const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
-  const lookTexts = [direction.look, treatment].filter(
+  const lookTexts = [lookPreset(direction.lookPresetId)?.name, direction.lookWords, treatment].filter(
     (text): text is string => typeof text === 'string' && text.trim().length > 0,
   );
 

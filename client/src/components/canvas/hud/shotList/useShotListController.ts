@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { effectiveTreatment, describeTreatment, filmCameraApproach } from '../../../../../../server/src/domain/treatment';
+import { effectiveTreatment, filmCameraApproach } from '../../../../../../server/src/domain/treatment';
+import { describeTreatment } from '../../../../../../server/src/domain/treatmentPrompt';
 import { compileScriptAction, compileScriptDialogue, type ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';

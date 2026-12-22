@@ -46,7 +46,7 @@ import { ideaFieldsSchema } from './domain/idea.js';
 import { storyStructureSchema } from './domain/story.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
-import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
+import { SHOT_TYPES } from './domain/creativePlan.js';
 import { evaluateVideoDelivery } from './domain/timelineSummary.js';
 import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourceDuration } from './domain/videoSources.js';
 import { validateTimelineSource } from './services/renderedVideoSource.js';
@@ -118,7 +118,7 @@ import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMedia
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
-import { treatmentFieldsSchema } from './domain/treatment.js';
+import { HAZE_LEVELS, treatmentFieldsSchema } from './domain/treatment.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
 import { sceneSettingFacts } from './domain/sceneSetting.js';
@@ -388,6 +388,10 @@ server.post('/api/projects/open', async (req, reply) => {
 });
 
 const genesisConfigSchema = z.object({
+  lighting: z.string().max(500).optional(),
+  paletteAccent: z.string().optional(),
+  monochrome: z.boolean().optional(),
+  negativeGuards: z.array(z.string().max(300)).max(30).optional(),
   look: z.string().optional(),
   moodOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
   lookOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
@@ -3142,8 +3146,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     targetPlatform: z.enum(['midjourney', 'flux', 'kling', 'runway', 'luma', 'minimax', 'comfyui', 'elevenlabs', 'generic']).default('runway'),
     creativeSkills: z.array(z.string()).optional(),
     shotType: z.enum(SHOT_TYPES).optional(),
-    hazeAtmosphere: z.enum(HAZE_LEVELS).optional(),
-    monochrome: z.boolean().optional(),
+    haze: z.enum(HAZE_LEVELS).optional(),
     guardOverrides: z.object({
       allowStylizedAnimation: z.boolean().optional(),
       allowTextOverlays: z.boolean().optional(),
@@ -3214,8 +3217,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       cameraMovement: overrides.cameraMovement || 'slow_dolly_in',
       motionSpeed: overrides.motionSpeed || 'slow_cinematic',
       lightingStyle: overrides.lightingStyle,
-      hazeAtmosphere: body.hazeAtmosphere ?? overrides.hazeAtmosphere,
-      monochrome: body.monochrome,
+      haze: body.haze ?? overrides.haze,
       direction,
       continuityContext: overrides.continuityNotes || continuityContext,
       spokenVoiceover: node.stage === 'script' ? (compileScriptDialogue(node.artifacts?.scenes) || node.prompt) : node.artifacts?.textContent,
@@ -3225,7 +3227,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     },
     {
       projectRoot,
-      styleGuideMd: [project.styleMarkdown, ...Object.entries(direction).map(([field, value]) => `${field}: ${value}`)].join('\n'),
+      styleGuideMd: project.styleMarkdown,
       styleTokensJson: project.styleTokens,
     }
   );
