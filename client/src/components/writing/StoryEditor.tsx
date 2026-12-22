@@ -188,7 +188,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               />
             </div>
           </div>
-          <WritingChoices
+          {/* An ending needs a story to end. */}
+          {draft.synopsis.trim() && <WritingChoices
             project={project}
             field="payoff"
             label="Suggest endings"
@@ -205,7 +206,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               payoff: draft.payoff.slice(0, 1000),
             })}
             onChoose={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
-          />
+          />}
         </div>
       </div>
     </div>

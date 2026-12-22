@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BRIEF_LABELS, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { apiJson } from '../../services/api';
@@ -157,7 +157,7 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
     const name = BRIEF_LABELS[key];
     if (field === key && key !== 'mode') {
       const Input = key === 'rules' ? 'textarea' : 'input';
-      return <Input aria-label={name} aria-invalid={!!error} value={text}
+      return <Input key={key} aria-label={name} aria-invalid={!!error} value={text}
         className="max-w-full rounded border border-subtle bg-card px-1 align-middle text-text-primary [field-sizing:content] min-w-24"
         onChange={event => { setDraft({ ...draft, text: event.target.value, error: '' }); }}
         onKeyDown={event => {
@@ -167,12 +167,16 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
         }} />;
     }
     const word = words(key);
-    return <button type="button" data-field={key} aria-label={name + ': ' + (word || 'not set')}
+    return <button key={key} type="button" data-field={key} aria-label={name + ': ' + (word || 'not set')}
       className={`max-w-full whitespace-pre-wrap text-left [overflow-wrap:anywhere] hover:underline ${word ? 'text-text-primary' : 'border-b border-dashed border-subtle text-text-muted'}`}
       onClick={() => { if (field !== key && commit()) open(key); }}>
       {word || empty[key]}
     </button>;
   }
+
+  const lead = ['durationSec', 'genre'] as const;
+  const set = lead.filter(key => words(key));
+  const unset = lead.filter(key => !words(key));
 
   return (
     <div ref={group} role="group" aria-label={label} data-no-selection-toolbar="true"
@@ -188,7 +192,12 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
           close(true);
         }
       }}>
-      {articleFor(words('durationSec') || empty.durationSec)} {part('durationSec')} {part('genre')} {part('mode')} in {part('language')}. {part('rules')}
+      {/* What is set describes the film; what is not follows it: "A mystery film of any length, in any language." */}
+      {articleFor(words('durationSec') || words('genre') || words('mode') || empty.mode)}{' '}
+      {set.map(key => <Fragment key={key}>{part(key)} </Fragment>)}
+      {part('mode')}
+      {unset.map((key, i) => <Fragment key={key}>{i ? ' and ' : ' of '}{part(key)}</Fragment>)}
+      {unset.length ? ', in ' : ' in '}{part('language')}. {part('rules')}
       {field && <div role="group" aria-label={BRIEF_LABELS[field]} className="mt-2 flex flex-wrap gap-3 text-base">
         {BRIEF_CHOICES[field].map(choice => (
           <button type="button" key={choice} data-choice aria-pressed={parseBriefField(field, choice).value === shown(field)}

@@ -79,6 +79,18 @@ One function turns a treatment into prompt text. Images, keyframes, previs and v
 
 **Scene look changes** are edited in the scene strip.
 
+## Steps open in order
+
+Every step is listed from the start. A closed one says what it waits for, and asking for it goes to the first thing missing.
+
+- **Story:** a premise of 8 words. **Treatment and Script:** a synopsis of 25 words.
+- **Scenes:** one scene with a real location and a written line. **Previs:** one shot with its action described.
+- **Takes:** one approved camera. **Edit:** one planned shot.
+
+The rules live in `stepChecks.ts`. They check length, not quality, and AI drafting follows them too. A step that already holds
+work stays open, so shortening a premise never hides a story. Opening or scrolling to a step saves nothing: the edit timeline is
+mounted only once Edit is open, because mounting it creates a cut. A new scene's gaps are pointed out once its fields are left.
+
 ## Shot room
 
 A fixed layout. Switching steps changes only the tools; the picture does not move.

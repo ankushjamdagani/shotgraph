@@ -185,6 +185,7 @@ export function RoomPlan({
           <label className="block">
             What we see
             <textarea
+              id="room-plan-action"
               rows={3}
               maxLength={2000}
               className={

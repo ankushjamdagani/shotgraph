@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from './fixtures';
 
+/** Long enough to open Script. */
+const SYNOPSIS =
+  'Arthur waits at the station with a stolen letter. The last train arrives empty. He boards, finds his younger self inside, and hands the letter back before dawn.';
+
 test('quick create opens Write, autosaves Idea/Story/Script, and persists across Canvas round-trip', async ({
   page,
   request,
@@ -179,21 +183,22 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('01-idea');
 
   // 3. Switch to Story, write a synopsis, and autosave
-  await page.getByRole('button', { name: 'Start story', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Suggest endings' })).toHaveCount(0);
+  await page.getByLabel('Synopsis', { exact: true }).first().fill(SYNOPSIS);
   await page.getByRole('button', { name: 'Suggest endings' }).click();
   await page
     .getByRole('group', { name: 'Suggest endings' })
     .getByRole('button', { name: choices[2] })
     .click();
   await expect(page.getByLabel('Ending payoff')).toHaveValue(choices[2]);
-  await page.getByLabel('Synopsis', { exact: true }).first().fill('Midnight strikes twice in reverse.');
 
   await page.waitForTimeout(1200);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await captureStage('02-story');
 
   // 4. Switch to Script, add first scene, edit slugline & action, and autosave
-  await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to script', exact: true }).click();
   await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
   await page.getByLabel('Scene heading', { exact: true }).fill('INT. WATCH WORKSHOP - NIGHT');
   await page
@@ -243,7 +248,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');
   expect(storyNode?.artifacts?.payoff).toBe(choices[2]);
-  expect(storyNode?.artifacts?.synopsis).toBe('Midnight strikes twice in reverse.');
+  expect(storyNode?.artifacts?.synopsis).toBe(SYNOPSIS);
   expect(scriptNode?.artifacts?.scenes?.[0]?.slugline).toContain('WATCH WORKSHOP');
   expect(scriptNode?.artifacts?.scenes?.[0]?.elements?.[0]?.description).toContain('Brass gears');
 });
@@ -364,12 +369,13 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(page.locator('#write-idea-format-notes')).toHaveCount(0);
 
   // Drafting the screenplay requires a synopsis
-  await page.getByRole('button', { name: 'Start story', exact: true }).click();
+  await premise.fill('A cartographer maps an island that vanishes every night.');
+  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
   const sections = page.getByRole('complementary', { name: 'Writing sections' });
   const draftScript = sections.getByRole('button', { name: 'Draft screenplay', exact: true });
   await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
   await expect(draftScript).toHaveCount(0);
-  await page.getByLabel('Synopsis', { exact: true }).fill('A train arrives, then disappears.');
+  await page.getByLabel('Synopsis', { exact: true }).fill(SYNOPSIS);
   await expect(draftScript).toBeEnabled();
 
   const story = page.locator('[data-writing-editor="story"]');
@@ -387,10 +393,10 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(ideaBrief).toContainText('adventure');
   await expect(story.getByRole('button', { name: 'Reset to adventure', exact: true })).toBeVisible();
   await expect(structure).toHaveValue('slow_burn');
-  await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue('A train arrives, then disappears.');
+  await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue(SYNOPSIS);
 
-  // Start screenplay and add first scene
-  await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
+  // Continue to script and add first scene
+  await page.getByRole('button', { name: 'Continue to script', exact: true }).click();
   await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
   await expect(page.getByLabel('Scene heading', { exact: true })).toBeVisible();
 });
@@ -424,18 +430,18 @@ test('one document branches a passage, compares, previews and activates without 
     r.fulfill({ json: { alternatives: ['At midnight', 'Before sunrise', 'After dark'] } }),
   );
   await page.goto('/projects/new');
-  await page.getByLabel('Idea', { exact: true }).fill('Arthur boards.');
+  await page.getByLabel('Idea', { exact: true }).fill('Arthur boards the last train home with a stolen letter.');
   await page.getByLabel('Project name', { exact: true }).fill('Writing branches ' + Date.now());
   const created = page.waitForResponse((r) => r.url().endsWith('/api/projects/create'));
   await click('Start Writing');
   const { project } = await (await created).json();
   const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
   const premise = page.getByLabel('Premise', { exact: true });
-  await expect(premise).toHaveValue('Arthur boards.');
-  await click('Start story');
-  await page.getByLabel('Synopsis').first().fill('At the station');
+  await expect(premise).toHaveValue('Arthur boards the last train home with a stolen letter.');
+  await click('Continue to story');
+  await page.getByLabel('Synopsis').first().fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
-  await click('Start screenplay');
+  await click('Continue to script');
   await click('Add first scene');
   await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
   await page.getByLabel('Action line 1').fill('He waits.');
@@ -488,7 +494,7 @@ test('one document branches a passage, compares, previews and activates without 
   await page.getByLabel('Action line 1').fill('He runs.');
   await click('Open story Story 1');
   await expect(page.getByText(branchQuestion)).toHaveCount(0);
-  await expect(premise).toHaveValue('Arthur boards.');
+  await expect(premise).toHaveValue('Arthur boards the last train home with a stolen letter.');
   await expect(page.getByLabel('Action line 1')).toHaveValue('He waits.');
   await click('Open story Dawn');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
@@ -501,7 +507,7 @@ test('one document branches a passage, compares, previews and activates without 
   await expect.poll(async () => (await snapshot()).activeScriptId).not.toBe(before.activeScriptId);
   const active = await snapshot();
   expect(active.nodes[before.activeScriptId].artifacts.scenes[0].elements[0].description).toBe('He waits.');
-  expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards.');
+  expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards the last train home with a stolen letter.');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(premise).toHaveValue('Before sunrise');
@@ -537,7 +543,7 @@ test('one document branches a passage, compares, previews and activates without 
   await page.getByLabel('Story name').fill('The warning');
   await click('Create story');
   await expect(scripts).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Start screenplay', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to script', exact: true })).toBeVisible();
   if (process.env.WRITE_CAPTURE) {
     await page.setViewportSize({ width: 1053, height: 768 });
     await stories.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -629,16 +635,16 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
     r.fulfill({ json: { edits: [{ index: 0, text: 'A train whistles.' }] } }),
   );
   await page.goto('/projects/new');
-  await page.getByLabel('Idea', { exact: true }).fill('Return home.');
+  await page.getByLabel('Idea', { exact: true }).fill('A soldier returns home and finds nobody remembers her name.');
   await page.getByLabel('Project name', { exact: true }).fill('Scene test ' + Date.now());
   const created = page.waitForResponse((r) => r.url().endsWith('/api/projects/create'));
   await click('Start Writing');
   const { project } = await (await created).json();
   const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
-  await click('Start story');
-  await page.getByLabel('Synopsis').first().fill('At the station');
+  await click('Continue to story');
+  await page.getByLabel('Synopsis').first().fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
-  await click('Start screenplay');
+  await click('Continue to script');
   await click('Add first scene');
   await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
   const first = page.getByLabel('Action line 1').first();
@@ -658,6 +664,9 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
     .toBe('A train whistles.');
   await page.getByRole('button', { name: 'Insert dialogue at position 2' }).click({ force: true });
   await page.getByLabel('Character name 2').fill('MAYA');
+  // The gap in a new line is pointed out once the line is left.
+  await expect(page.locator('[data-script-draft-status]')).toHaveCount(0);
+  await page.getByLabel('Action line 1', { exact: true }).click();
   await expect(page.locator('[data-script-draft-status]')).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');

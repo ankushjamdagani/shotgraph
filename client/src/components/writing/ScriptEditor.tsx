@@ -42,6 +42,7 @@ import {
   reconcileConcurrentDraft,
   restoreRemovedScenes,
   validateScriptDraft,
+  type ScriptValidationIssue,
   type ScriptValidationResult,
 } from './scriptDraftValidation';
 import {
@@ -72,6 +73,11 @@ const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
   { value: 'silence', label: 'Silence' },
   { value: 'cue', label: 'Cue' },
 ];
+
+/** The field an issue is about, as `fresh` names it. */
+function issueKey(issue: ScriptValidationIssue, scenes: ScreenplayScene[]): string {
+  return issue.elementId ?? `slugline-${scenes[issue.sceneIndex ?? 0]?.id}`;
+}
 
 export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   project,
@@ -146,11 +152,32 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const storageId = scriptNode?.id ?? initialKey;
   const [storageFailed, setStorageFailed] = useState(false);
   const [loadedId, setLoadedId] = useState('');
-  const validationIssues = useMemo(() => collectScriptDraftIssues(scenes), [scenes]);
+  const allIssues = useMemo(() => collectScriptDraftIssues(scenes), [scenes]);
   const validation: ScriptValidationResult = useMemo(
-    () => (validationIssues[0] ? { valid: false, ...validationIssues[0] } : { valid: true }),
-    [validationIssues],
+    () => (allIssues[0] ? { valid: false, ...allIssues[0] } : { valid: true }),
+    [allIssues],
   );
+  // Fields added a moment ago are still being filled in, so their gaps are not pointed out until they are left.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const validationIssues = useMemo(
+    () => allIssues.filter((issue) => !fresh.has(issueKey(issue, scenes))),
+    [allIssues, fresh, scenes],
+  );
+  const shownIssue = validationIssues[0];
+  const stillWriting = allIssues.length > 0 && validationIssues.length === 0;
+  const markFresh = (...keys: string[]) => setFresh((prev) => new Set([...prev, ...keys]));
+  const leaveField = (event: React.FocusEvent) => {
+    // Switching windows is not leaving the field.
+    if (!document.hasFocus() || !(event.target instanceof HTMLElement)) return;
+    const key = event.target.id.startsWith('slugline-')
+      ? event.target.id
+      : event.target.closest<HTMLElement>('[data-script-element-id]')?.dataset.scriptElementId;
+    if (!key || !fresh.has(key)) return;
+    // Moving between the parts of one line, such as a name and its dialogue, stays in it.
+    const next = event.relatedTarget instanceof Element ? event.relatedTarget.closest<HTMLElement>('[data-script-element-id]') : null;
+    if (next?.dataset.scriptElementId === key) return;
+    setFresh((prev) => new Set([...prev].filter((item) => item !== key)));
+  };
   const unresolvedAssets = useMemo(
     () => collectUnresolvedAssets(scenes, project.assets),
     [scenes, project.assets],
@@ -516,6 +543,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   const insertSceneAt = (insertIdx: number) => {
     const newScene = createEmptyScreenplayScene(insertIdx);
+    markFresh(`slugline-${newScene.id}`, ...newScene.elements.map((el) => el.id));
     setScenes((prev) => {
       const next = [...prev];
       next.splice(insertIdx, 0, newScene);
@@ -652,6 +680,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     const targetScene = scenes[sceneIdx];
     if (!targetScene) return;
     const nextEl = createScreenplayElement(kind);
+    markFresh(nextEl.id);
     updateScene(sceneIdx, (sc) => {
       const next = [...sc.elements];
       next.splice(atIndex, 0, nextEl);
@@ -732,20 +761,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     ]),
   );
   const jumpToValidationIssue = () => {
-    if (validation.valid || validation.sceneIndex === undefined) return;
-    const targetScene = scenes[validation.sceneIndex];
+    const issue = validationIssues[0] ?? allIssues[0];
+    if (issue?.sceneIndex === undefined) return;
+    const targetScene = scenes[issue.sceneIndex];
     if (!targetScene) return;
-    goToScene(validation.sceneIndex);
+    goToScene(issue.sceneIndex);
     requestAnimationFrame(() => {
-      if (validation.field === 'slugline' || !validation.elementId) {
+      if (issue.field === 'slugline' || !issue.elementId) {
         sluglineRefs.current[targetScene.id]?.focus();
         return;
       }
-      if (validation.field === 'speaker') {
-        speakerRefs.current[validation.elementId]?.focus();
+      if (issue.field === 'speaker') {
+        speakerRefs.current[issue.elementId]?.focus();
         return;
       }
-      elementRefs.current[validation.elementId]?.focus();
+      elementRefs.current[issue.elementId]?.focus();
     });
   };
 
@@ -848,7 +878,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
               ],
             }
-          : recoveryState.status === 'recovered' || (isDirty && !canPersistToServer)
+          : recoveryState.status === 'recovered' || (isDirty && !canPersistToServer && !stillWriting)
             ? {
                 statusKey: recoveryState.status === 'recovered' ? 'local-recovery' : 'local-draft',
                 detail: needsAssetConfirmation
@@ -877,7 +907,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         ? { label: 'Sync conflict', tone: 'warning' as const }
         : recoveryState.status === 'recovered'
           ? { label: 'Local recovery', tone: 'warning' as const }
-          : !validation.valid && activeScene
+          : validationIssues.length > 0 && activeScene
             ? { label: 'Needs review', tone: 'warning' as const }
             : isDirty
               ? { label: 'Local draft', tone: 'muted' as const }
@@ -899,7 +929,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   useEffect(() => {
     if (!onDraftNoticeChange) return;
     onDraftNoticeChange(
-      inlineDraftBadge.tone === 'ok'
+      inlineDraftBadge.tone === 'ok' || (stillWriting && !needsAssetConfirmation && recoveryState.status !== 'recovered')
         ? null
         : {
             label: inlineDraftBadge.label,
@@ -912,7 +942,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
     return () => onDraftNoticeChange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inlineDraftBadge.label, inlineDraftBadge.tone, alertCount, alertStatusKey, alertDetail, alertActionsCount, onDraftNoticeChange]);
+  }, [inlineDraftBadge.label, inlineDraftBadge.tone, stillWriting, alertCount, alertStatusKey, alertDetail, alertActionsCount, onDraftNoticeChange]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
@@ -921,6 +951,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         <div className="relative w-full">
           <div
             data-writing-editor="script"
+            onBlurCapture={leaveField}
             className="group/doc relative w-full"
           >
           {rail &&
@@ -1046,18 +1077,17 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       </div>
                     </div>
                   )}
-                  {rail && sluglineIssue && validation.sceneIndex !== sceneIndex && (
+                  {rail && sluglineIssue && shownIssue?.sceneIndex !== sceneIndex && (
                     <div className="mt-2">{sluglineProblem(sluglineIssue.reason)}</div>
                   )}
                   {!needsAssetConfirmation &&
-                      !validation.valid &&
-                      validation.sceneIndex === sceneIndex &&
+                      shownIssue?.sceneIndex === sceneIndex &&
                       recoveryState.status !== 'recovered' && (
                         <div
                           data-script-draft-status="local-draft"
                           className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-xs text-amber-100"
                         >
-                          <span>{validation.reason}</span>
+                          <span>{shownIssue.reason}</span>
                           <button
                             type="button"
                             onClick={jumpToValidationIssue}
@@ -1114,7 +1144,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               value={el.description}
                               aria-label={`Action line ${idx + 1}`}
                               aria-invalid={
-                                (isInvalidEl && validation.field === 'description') || undefined
+                                (elIssue?.field === 'description') || undefined
                               }
                               data-script-element-id={el.id}
                               data-script-element-kind={el.kind}
@@ -1132,7 +1162,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               }
                               placeholder="Action description…"
                               className={`w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
-                                isInvalidEl && validation.field === 'description'
+                                elIssue?.field === 'description'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
@@ -1165,7 +1195,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               value={el.speaker}
                               aria-label={`Character name ${idx + 1}`}
                               aria-invalid={
-                                (isInvalidEl && validation.field === 'speaker') || undefined
+                                (elIssue?.field === 'speaker') || undefined
                               }
                               data-script-element-id={el.id}
                               data-script-element-kind={el.kind}
@@ -1186,7 +1216,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               }
                               placeholder="CHARACTER"
                               className={`ml-[22%] w-[70%] rounded bg-transparent px-1 text-[17px] font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[37%] sm:w-[45%] ${
-                                isInvalidEl && validation.field === 'speaker'
+                                elIssue?.field === 'speaker'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
@@ -1205,7 +1235,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 value={el.delivery ?? ''}
                                 aria-label={`Parenthetical ${idx + 1}`}
                                 aria-invalid={
-                                  (isInvalidEl && validation.field === 'delivery') || undefined
+                                  (elIssue?.field === 'delivery') || undefined
                                 }
                                 data-script-element-id={el.id}
                                 data-script-element-kind={el.kind}
@@ -1235,7 +1265,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               value={el.line}
                               aria-label={`Dialogue line ${idx + 1}`}
                               aria-invalid={
-                                (isInvalidEl && validation.field === 'line') || undefined
+                                (elIssue?.field === 'line') || undefined
                               }
                               data-script-element-id={el.id}
                               data-script-element-kind={el.kind}
@@ -1251,7 +1281,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               }
                               placeholder="Dialogue…"
                               className={`ml-[10%] w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[17%] sm:w-[58%] ${
-                                isInvalidEl && validation.field === 'line'
+                                elIssue?.field === 'line'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
@@ -1271,7 +1301,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               value={el.beatNote}
                               aria-label={`Silence beat ${idx + 1}`}
                               aria-invalid={
-                                (isInvalidEl && validation.field === 'beatNote') || undefined
+                                (elIssue?.field === 'beatNote') || undefined
                               }
                               data-script-element-id={el.id}
                               data-script-element-kind={el.kind}
@@ -1305,7 +1335,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               value={el.description}
                               aria-label={`Cue ${idx + 1}`}
                               aria-invalid={
-                                (isInvalidEl && validation.field === 'description') || undefined
+                                (elIssue?.field === 'description') || undefined
                               }
                               data-script-element-id={el.id}
                               data-script-element-kind={el.kind}

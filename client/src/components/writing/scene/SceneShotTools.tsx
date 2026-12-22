@@ -1,3 +1,5 @@
+import { toast } from '../../../services/toastService';
+import { STEP_NEEDS } from '../stepChecks';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { ASPECT_RATIOS } from '../../../../../server/src/domain/aspectRatio';
@@ -140,7 +142,13 @@ function BoundSceneShotTools({
                 size="sm"
                 variant="secondary"
                 disabled={shotList.draft.isSaving || shotList.draft.isDirty || previsRunning}
-                onClick={() => void shotList.handlePrevisAll()}
+                onClick={() => {
+                  if (!scene.shots.some((shot) => shot.dots.previs) && !shotList.draft.plans.some((plan) => plan.action.trim())) {
+                    toast.info(STEP_NEEDS.previs.todo);
+                    return;
+                  }
+                  void shotList.handlePrevisAll();
+                }}
               >
                 {previsRunning
                   ? `Setting up cameras (${previsDoneCount}/${previsBatchValues.length})…`

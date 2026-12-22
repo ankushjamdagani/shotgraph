@@ -30,6 +30,9 @@ import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
 
 interface ShotRoomProps {
+  /** Whether the Previs and Takes steps are open yet. */
+  canSetCameras: boolean;
+  canShoot: boolean;
   sceneStrip?: React.ReactNode;
   onPlanScene?: (sceneIndex: number) => void;
   project: FilmProject;
@@ -57,6 +60,8 @@ const quietButton =
   "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-text-muted transition-colors duration-fast hover:bg-white/[0.06] hover:text-text-primary disabled:pointer-events-none disabled:opacity-35 focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus";
 const primaryButton =
   "inline-flex h-8 items-center gap-1.5 rounded-md bg-text-primary px-3 text-xs font-medium text-app transition-opacity duration-fast hover:opacity-90 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus";
+
+const NEEDS_ACTION = "Describe what this shot shows first.";
 
 /** One shot at full size: its plan, its camera, its takes. A shot's frame on the board grows into this. */
 export function ShotRoom(props: ShotRoomProps) {
@@ -111,6 +116,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onUpdateProject,
   onFlushSave,
   onMediaDrop,
+  canSetCameras,
+  canShoot,
 }) => {
   const { sceneIndex, step } = target;
   const activeScene = flowModel.scenes[sceneIndex];
@@ -147,8 +154,12 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const planId = scenePlans.some((plan) => plan.id === target.planId)
     ? target.planId
     : ((scenePlans.find(inCut) ?? scenePlans[0])?.id ?? null);
-  const buildError = failure?.id === planId ? failure.error : undefined;
   const selectedPlan = scenePlans.find((plan) => plan.id === planId);
+  const buildError =
+    failure?.id === planId &&
+    !(failure.error === NEEDS_ACTION && selectedPlan?.action.trim())
+      ? failure.error
+      : undefined;
   const selectedShot = activeScene?.shots.find(
     (shot) => shot.plan?.id === planId,
   );
@@ -296,6 +307,14 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
 
   const handleInitializePrevis = async () => {
     if (!selectedPlan) return;
+    if (!canSetCameras && !scenePlans.some((plan) => plan.action.trim())) {
+      if (step !== "plan") await go({ step: "plan" });
+      setFailure({ id: selectedPlan.id, error: NEEDS_ACTION });
+      requestAnimationFrame(() =>
+        document.getElementById("room-plan-action")?.focus(),
+      );
+      return;
+    }
     if (previsNode) return go({ step: "previs" });
     if (!(await onFlushSave())) return;
     setFailure(undefined);
@@ -458,7 +477,11 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                   }
                   disabled={changing}
                   aria-selected={step === item.id}
-                  onClick={() => void go({ step: item.id })}
+                  onClick={() =>
+                    void (item.id === "previs" && previsNode && selectedPlan
+                      ? handleInitializePrevis()
+                      : go({ step: item.id }))
+                  }
                   className={cn(
                     "inline-flex items-center gap-1.5 h-7 rounded-md px-2 text-xs font-medium transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
                     step === item.id
@@ -617,19 +640,20 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             ) : (
               <>
                 <p className="max-w-md text-sm leading-relaxed text-text-secondary">
-                  Approve this shot’s camera in Previs to lock its framing, or
-                  shoot it straight from the plan.
+                  {canShoot
+                    ? "Approve this shot’s camera in Previs to lock its framing, or shoot it straight from the plan."
+                    : "Approve this shot’s camera in Previs first. That locks its framing for the takes."}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void go({ step: "previs" })}
+                    onClick={() => void handleInitializePrevis()}
                     className={primaryButton}
                   >
                     <Box className="size-3.5" aria-hidden="true" />
                     Set up the camera
                   </button>
-                  <button
+                  {canShoot && <button
                     type="button"
                     disabled={busy}
                     onClick={() =>
@@ -643,7 +667,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                       <Camera className="size-3.5" />
                     )}
                     {busy ? "Creating the shot…" : "Shoot without previs"}
-                  </button>
+                  </button>}
                 </div>
               </>
             )}

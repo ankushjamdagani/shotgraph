@@ -419,7 +419,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               })}
               onChange={(pitch, ideaTurns) => setDraft((prev) => ({ ...prev, pitch, ideaTurns }))}
             />
-            <div className="space-y-4 border-t border-subtle pt-4">
+            <div className={draft.pitch.trim() || draft.ideaTurns?.length ? 'space-y-4 border-t border-subtle pt-4' : 'space-y-4'}>
               {showContext || draft.notes || draft.formatNotes ? (
                 <div className="relative">
                   <label

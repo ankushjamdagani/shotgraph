@@ -149,8 +149,12 @@ export function createEmptyScreenplayScene(
   };
 }
 
+export function storySynopsis(node?: VersionNode): string {
+  return node?.artifacts?.synopsis ?? node?.artifacts?.textContent ?? '';
+}
+
 export function hasStoryContent(node?: VersionNode): boolean {
-  return Boolean((node?.artifacts?.synopsis ?? node?.artifacts?.textContent)?.trim());
+  return Boolean(storySynopsis(node).trim());
 }
 
 export function hasScriptContent(node?: VersionNode): boolean {

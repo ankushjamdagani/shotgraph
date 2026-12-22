@@ -15,8 +15,11 @@ async function startFilm(page: Page, name: string): Promise<string> {
   const created = page.waitForResponse((res) => res.url().endsWith('/api/projects/create') && res.ok());
   await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   const { project } = await (await created).json();
-  await page.getByRole('button', { name: 'Start story', exact: true }).click();
-  await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await page.getByLabel('Synopsis', { exact: true }).fill(
+    'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.',
+  );
+  await expect(page.getByRole('button', { name: 'Start treatment', exact: true })).toBeVisible();
   return project.id;
 }
 

@@ -52,6 +52,8 @@ export interface FilmStageHandle {
 interface FilmStageProps {
   project: FilmProject;
   flowModel: PipelineFlowModel;
+  /** Nothing is planned yet, so the scroll ends at the scenes. */
+  shotsOnly?: boolean;
   scrollRef: React.RefObject<HTMLElement | null>;
   /** Zero-height element at the top of the script. The script puts its scene cards there; the stage places them. */
   railHost: HTMLElement | null;
@@ -289,6 +291,7 @@ interface FrameParts {
 export function FilmStage({
   project,
   flowModel,
+  shotsOnly = false,
   scrollRef,
   railHost,
   ref,
@@ -348,8 +351,11 @@ export function FilmStage({
   const overlap = beside ? height : 0;
   const lead = beside ? height : Math.round(height * 0.5);
   const plan = useMemo(
-    () => planStage(scenes.length, { previs: madePrevis, takes: madeTakes }, lead),
-    [scenes.length, lead, madePrevis, madeTakes],
+    () => {
+      const full = planStage(scenes.length, { previs: madePrevis, takes: madeTakes }, lead);
+      return shotsOnly ? { ...full, length: full.spans.shots.to + STAGE.hold } : full;
+    },
+    [scenes.length, lead, madePrevis, madeTakes, shotsOnly],
   );
   const lanes = (['dialogue', 'cue'] as const).filter((kind) =>
     clips.some((clip) => clip.shot?.beats.some((beat) => beat.kind === kind)),
@@ -772,7 +778,7 @@ export function FilmStage({
       style={{ height: height + plan.length, marginTop: -overlap }}
     >
       {/* Where each step has fully arrived, for the left navigation to follow. */}
-      {([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => (
+      {!shotsOnly && ([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => (
         <div
           key={id}
           data-step-anchor={section}
