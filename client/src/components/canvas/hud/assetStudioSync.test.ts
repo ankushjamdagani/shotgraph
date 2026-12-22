@@ -15,7 +15,6 @@ describe('Project Asset Library & DAG separation', () => {
       id: 'proj_test',
       name: 'Test Project',
       projectRoot: '/tmp/test',
-      targetDurationSec: 30,
       aspectRatio: '16:9',
       fps: 24,
       scenes: [],

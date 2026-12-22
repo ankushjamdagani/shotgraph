@@ -16,6 +16,7 @@ import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
+import { effectiveBrief } from '../domain/creativeBrief.js';
 import { effectiveTreatment } from './directorSequence.js';
 import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadiness.js';
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
@@ -196,7 +197,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     direction,
     styleTokens: project.styleTokens,
     styleGuideMd: project.styleMarkdown,
-    projectIntent: project.projectIntent,
+    brief: effectiveBrief(project, target),
   });
 }
 

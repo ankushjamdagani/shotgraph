@@ -323,10 +323,8 @@ export interface FilmProject {
   id: string;
   name: string;
   projectRoot: string;
-  targetDurationSec: number;
   aspectRatio: AspectRatio;
   fps: number;
-  projectIntent?: ProjectIntent;
   continuityLedger?: ContinuityLedger;
   scenes: ProductionScene[];
   activeStoryId?: string;

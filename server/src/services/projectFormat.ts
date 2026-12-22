@@ -1,7 +1,7 @@
 import type { FilmProject } from './projectService.js';
 import { validateProject } from './projectValidation.js';
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 10 as const;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 11 as const;
 
 /** Pre-release: only the current schema opens. Older projects are not migrated. */
 export function readProjectFormat(raw: unknown): FilmProject {

@@ -24,7 +24,6 @@ function makeProject(nodes: Record<string, VersionNode>): FilmProject {
     id: 'proj_1',
     name: 'Test Project',
     projectRoot: '/tmp/test',
-    targetDurationSec: 30,
     aspectRatio: '16:9',
     fps: 24,
     scenes: [{ id: 'scene_1', name: 'Scene 1', order: 0, targetDurationSec: 5 }],

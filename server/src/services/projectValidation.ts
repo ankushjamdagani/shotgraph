@@ -3,7 +3,8 @@ import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from '../domain/continuity.js';
-import { projectIntentSchema, screenplayScenesSchema } from '../domain/screenplay.js';
+import { screenplayScenesSchema } from '../domain/screenplay.js';
+import { creativeBriefSchema } from '../domain/creativeBrief.js';
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
 import { projectAssetSchema } from '../domain/assets.js';
@@ -33,16 +34,15 @@ export const projectSchema = z.object({
     fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), {
         message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}`,
     }),
-    targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']),
+    aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
     aiActionModels: aiActionModelsSchema.optional(),
-    projectIntent: projectIntentSchema.optional(),
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(CURRENT_PROJECT_SCHEMA_VERSION), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
     exportHistory: z.array(exportRecordSchema).optional(),
-    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly']), parentId: z.string().nullable().optional(), creativeBrief: creativeBriefSchema.optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);

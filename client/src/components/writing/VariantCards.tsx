@@ -1,7 +1,8 @@
 import { StoryDirections, type StoryDirectionsProps } from './StoryDirections';
 import { BriefFields } from './CreativeBriefEditor';
-import { readBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
-import { resolveWritingChain } from './writingUtils';
+import { effectiveBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import { briefChanges } from './briefChanges';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Compass, Copy, FilePenLine, Plus, X } from 'lucide-react';
 import type { FilmProject } from '../../types';
@@ -80,8 +81,7 @@ export function VariantCards({
     if (!dialog.current?.open && !(await onFlush())) return;
     if (next === 'branch' && current) {
       const source = project.nodes[current.id];
-      const { treatment } = resolveWritingChain(project, undefined, current.id);
-      setBrief(readBrief(project, source, treatment?.treatment));
+      setBrief(effectiveBrief(project, source));
     }
     setMode(next);
     setName('');
@@ -363,10 +363,13 @@ export function VariantCards({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (name.trim() && !duplicate)
+                if (name.trim() && !duplicate) {
+                  const idea = resolveAncestorIdea(project, current ? project.nodes[current.id] : undefined);
+                  const changes = briefChanges(effectiveBrief(project, idea), brief);
                   void run(() =>
-                    mode === 'branch' && onBranch ? onBranch(name.trim(), brief) : onCreate(name.trim()),
+                    mode === 'branch' && onBranch ? onBranch(name.trim(), changes) : onCreate(name.trim()),
                   );
+                }
               }}
             >
               <p className="mb-4 leading-6 text-text-muted">

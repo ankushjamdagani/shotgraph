@@ -1,3 +1,4 @@
+import { effectiveBrief } from '../domain/creativeBrief.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { effectiveTreatment } from '../domain/treatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -6,7 +7,7 @@ import type { FilmProject, VersionNode } from './projectService.js';
 export function resolveStoryStyle(project: FilmProject, target: VersionNode) {
   const resolvedTreatment = effectiveTreatment(project, target);
   const text = treatmentText(resolvedTreatment.look || '', resolvedTreatment.mood);
-  const derived = deriveTreatment(text, project.projectIntent);
+  const derived = deriveTreatment(text, effectiveBrief(project, target));
   return {
     renderStyle: derived.renderStyle,
     lightingMood: resolvedTreatment.lighting || derived.lightingMood,

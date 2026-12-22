@@ -29,7 +29,6 @@ function makeProject(nodes: VersionNode[], extras: Partial<FilmProject> = {}): F
     id: 'proj_test',
     name: 'Test Film',
     projectRoot: '/tmp/test-film',
-    targetDurationSec: 60,
     aspectRatio: '16:9',
     fps: 24,
     scenes: [],

@@ -2,7 +2,7 @@ import { CreativeBriefEditor } from './CreativeBriefEditor';
 import { AutoGrowTextarea } from './IdeaEditor';
 import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
 import { TreatmentBar } from './TreatmentBar';
-import { readBrief } from '../../../../server/src/domain/creativeBrief';
+import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useRef } from 'react';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson } from '../../services/api';
@@ -57,7 +57,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const projectRef = useRef(project);
   projectRef.current = project;
   const structure = storyNode?.artifacts?.structure ?? 'three_act';
-  const brief = readBrief(project, storyNode ?? ideaNode, treatmentNode?.treatment);
+  const brief = effectiveBrief(project, storyNode ?? ideaNode);
   const storyNodeRef = useRef(storyNode);
   storyNodeRef.current = storyNode;
 

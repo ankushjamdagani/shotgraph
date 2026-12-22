@@ -48,7 +48,6 @@ export const PromptSynthesizerInputSchema = z.object({
     .object({
       mode: z.string().optional(),
       genre: z.string().optional(),
-      realismLevel: z.enum(['documentary', 'naturalistic', 'heightened', 'stylized', 'abstract']).optional(),
       language: z.string().optional(),
     })
     .optional(),
@@ -147,7 +146,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       },
       styleTokens: tokens,
       styleGuideMd: context.styleGuideMd,
-      projectIntent: input.projectIntent as any,
+      brief: input.projectIntent as any,
       guardOverrides: input.guardOverrides,
     });
 

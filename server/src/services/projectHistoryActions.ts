@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { ProjectService, type FilmProject } from './projectService.js';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import { readProjectFormat } from './projectFormat.js';
 import { validateProject } from './projectValidation.js';
 import { containedPath } from './fileSafety.js';
@@ -32,7 +33,7 @@ export async function previewProjectHistory(root: string, historyId: string) {
   if (snapshot.name !== current.name) changes.push(`Project name: ${current.name} → ${snapshot.name}`);
   if (snapshot.fps !== current.fps) changes.push(`Frame rate: ${current.fps} → ${snapshot.fps} fps`);
   if (snapshot.aspectRatio !== current.aspectRatio) changes.push(`Format: ${current.aspectRatio} → ${snapshot.aspectRatio}`);
-  if (snapshot.targetDurationSec !== current.targetDurationSec) changes.push(`Target duration: ${current.targetDurationSec} → ${snapshot.targetDurationSec} seconds`);
+  if (targetRuntimeSec(snapshot) !== targetRuntimeSec(current)) changes.push(`Target duration: ${targetRuntimeSec(current)} → ${targetRuntimeSec(snapshot)} seconds`);
   const nodes = changedEntities(current.nodes, snapshot.nodes);
   if (nodes) changes.push(`${nodes} node${nodes === 1 ? '' : 's'} added, removed, or changed`);
   if (JSON.stringify(current.scenes) !== JSON.stringify(snapshot.scenes)
@@ -61,7 +62,7 @@ export async function previewProjectHistory(root: string, historyId: string) {
     entry,
     currentRevision: current.revision ?? 0,
     summary: { name: snapshot.name, fps: snapshot.fps, aspectRatio: snapshot.aspectRatio,
-      targetDurationSec: snapshot.targetDurationSec, nodeCount: Object.keys(snapshot.nodes).length,
+      targetDurationSec: targetRuntimeSec(snapshot), nodeCount: Object.keys(snapshot.nodes).length,
       sceneNames: snapshot.scenes.map(scene => scene.name),
       texts: Object.values(snapshot.nodes).filter(node => ['ideation', 'story', 'script'].includes(node.stage))
         .map(node => ({

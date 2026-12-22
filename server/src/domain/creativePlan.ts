@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ASPECT_RATIOS, type AspectRatio } from './aspectRatio.js';
 import { rationalFrameRate } from './timebase.js';
 import { summarizeContinuityForPrompt, type ShotContinuitySnapshot } from './continuity.js';
-import type { ProjectIntent } from './screenplay.js';
+import type { CreativeBrief } from './creativeBrief.js';
 import type { PromptSection, PromptSource } from './promptProvenance.js';
 import { asksFor, mentionInProse } from './proseIntent.js';
 import { styleAllows } from './styleTreatment.js';
@@ -90,7 +90,7 @@ export interface CreativePlanInput {
   direction?: import('./treatment.js').TreatmentFields;
   styleTokens?: Record<string, any>;
   styleGuideMd?: string;
-  projectIntent?: Partial<ProjectIntent>;
+  brief?: CreativeBrief;
   guardOverrides?: {
     allowStylizedAnimation?: boolean;
     allowTextOverlays?: boolean;
@@ -140,7 +140,6 @@ export interface ResolvedCreativePlan {
   projectIntent: {
     mode: string;
     genre?: string;
-    realismLevel?: string;
     language: string;
   };
   creativeSkills: string[] | undefined;
@@ -426,7 +425,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   ];
 
   const disabled = new Set((input.guardOverrides?.disabledExclusions ?? []).map((s) => s.toLowerCase()));
-  const mode = input.projectIntent?.mode ?? 'narrative_film';
+  const mode = input.brief?.mode ?? 'narrative_film';
   const allowed = styleAllows(tokens, {
     mode,
     styleText,
@@ -529,9 +528,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
     },
     projectIntent: {
       mode,
-      genre: input.projectIntent?.genre,
-      realismLevel: input.projectIntent?.realismLevel,
-      language: input.projectIntent?.language ?? 'en',
+      genre: input.brief?.genre,
+      language: input.brief?.language ?? 'en',
     },
     creativeSkills: input.creativeSkills,
     appliedSkillNotes: [],

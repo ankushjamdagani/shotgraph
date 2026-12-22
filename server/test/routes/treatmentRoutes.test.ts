@@ -34,7 +34,6 @@ function makeProject(id = 'proj_1', revision = 1): FilmProject {
     name: `Project ${id}`,
     projectRoot: `/tmp/${id}`,
     revision,
-    targetDurationSec: 20,
     aspectRatio: '16:9',
     fps: 24,
     styleMarkdown: '',

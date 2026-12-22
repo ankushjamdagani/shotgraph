@@ -14,7 +14,6 @@ function makeProject(nodes: Record<string, VersionNode>): FilmProject {
     name: 'Phase 4a Project',
     projectRoot: '/tmp/proj_4a',
     revision: 1,
-    targetDurationSec: 30,
     aspectRatio: '16:9',
     fps: 24,
     styleMarkdown: '',

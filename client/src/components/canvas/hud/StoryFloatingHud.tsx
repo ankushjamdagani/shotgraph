@@ -1,3 +1,4 @@
+import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 import { GenerationFeedback } from '../../ui/generation-feedback';
@@ -241,7 +242,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       payoff && `ENDING PAYOFF: ${payoff}`,
       normalizedChars.length > 0 &&
         `CHARACTERS:\n${normalizedChars.map((c) => `- ${c.name}${c.role ? `: ${c.role}` : ''}`).join('\n')}`,
-      `STRUCTURE: ${structure} · DURATION: ${project.targetDurationSec}s`,
+      `STRUCTURE: ${structure} · DURATION: ${targetRuntimeSec(project, node)}s`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n\n'));
     setCopied(true);
@@ -284,7 +285,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       input: {
         synopsis: synopsisText,
         structure,
-        durationSec: project.targetDurationSec,
+        durationSec: targetRuntimeSec(project, node),
         targetField,
         ...(trimmedDirection ? { direction: trimmedDirection } : {}),
         ...(payoff.trim() ? { payoff: payoff.trim() } : {}),
@@ -296,7 +297,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       contextSources: {
         synopsis: { stage: 'story', nodeId: node.id, path: 'draft.synopsis' },
         structure: { stage: 'story', nodeId: node.id, path: 'draft.structure' },
-        durationSec: { stage: 'project', path: 'project.targetDurationSec' },
+        durationSec: { stage: 'story', nodeId: node.id, path: 'effectiveBrief(node).durationSec' },
         payoff: { stage: 'story', nodeId: node.id, path: 'draft.payoff' },
         angle: { stage: 'story', nodeId: node.id, path: 'draft.angle' },
         characters: { stage: 'story', nodeId: node.id, path: 'draft.characters' },

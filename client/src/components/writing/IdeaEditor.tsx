@@ -1,6 +1,6 @@
 import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
 import { CreativeBriefEditor } from './CreativeBriefEditor';
-import { readBrief } from '../../../../server/src/domain/creativeBrief';
+import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
@@ -93,7 +93,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   project,
   ideaNode,
   privateStoryId,
-  treatmentNode,
   onUpdateProject,
   onEnsureIdeaNode,
   onFlushSave,
@@ -111,7 +110,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const ideaNodeRef = useRef(ideaNode);
   ideaNodeRef.current = ideaNode;
 
-  const brief = readBrief(project, ideaNode, treatmentNode?.treatment);
+  const brief = effectiveBrief(project, ideaNode);
   const [showContext, setShowContext] = useState(false);
 
   useEffect(() => {

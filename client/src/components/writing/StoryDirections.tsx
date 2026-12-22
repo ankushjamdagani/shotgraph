@@ -98,8 +98,8 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
       'A cinematic film concept';
 
     const treatmentFields = treatment?.treatment;
-    const mood = brief.mood?.trim() || undefined;
-    const tone = brief.tone?.trim() || undefined;
+    const mood = treatmentFields?.mood?.trim() || undefined;
+    const tone = treatmentFields?.tone?.trim() || undefined;
     const pacing = treatmentFields?.cutRhythm?.trim() || undefined;
 
     setIsGenerating(true);

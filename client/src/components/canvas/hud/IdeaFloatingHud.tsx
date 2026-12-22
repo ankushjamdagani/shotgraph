@@ -1,3 +1,4 @@
+import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
@@ -159,8 +160,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             mode: 'next_question',
             rawIdea: ideaFields.pitch.trim(),
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
+            genre: effectiveBrief(project, node).genre,
+            targetDurationSec: targetRuntimeSec(project, node),
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
             answers: [],
           },
@@ -212,8 +213,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             mode: 'next_question',
             rawIdea: ideaFields.pitch.trim(),
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
+            genre: effectiveBrief(project, node).genre,
+            targetDurationSec: targetRuntimeSec(project, node),
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
             answers: answersSoFar,
           },
@@ -261,8 +262,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             mode: 'synthesize',
             rawIdea: ideaFields.pitch.trim(),
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
+            genre: effectiveBrief(project, node).genre,
+            targetDurationSec: targetRuntimeSec(project, node),
             answers,
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
           },
@@ -352,8 +353,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             mode: 'refine',
             rawIdea: rawPitch,
-            genre: project.projectIntent?.genre,
-            targetDurationSec: project.targetDurationSec,
+            genre: effectiveBrief(project, node).genre,
+            targetDurationSec: targetRuntimeSec(project, node),
             existingIdea: ideaFields,
             targetField,
             ...(trimmedDirection ? { direction: trimmedDirection } : {}),

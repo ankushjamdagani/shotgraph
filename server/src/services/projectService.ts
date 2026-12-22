@@ -3,6 +3,7 @@ import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
+import { BRIEF_FIELDS, BRIEF_LABELS, creativeBriefSchema, type CreativeBrief } from '../domain/creativeBrief.js';
 import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
 import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
 import { deriveAssetReferenceText } from '../domain/assetReferences.js';
@@ -256,11 +257,9 @@ export interface FilmProject {
   id: string;
   name: string;
   projectRoot: string;
-  targetDurationSec: number;
   aspectRatio: AspectRatio;
   fps: number;
   handles?: ProjectHandles;
-  projectIntent?: ProjectIntent;
   continuityLedger?: ContinuityLedger;
   scenes: ProductionScene[];
   activeStoryId?: string;
@@ -363,6 +362,33 @@ export function mergeIdeaArtifacts<T extends Record<string, any>>(
   return merged as T;
 }
 
+function flagStoriesOfIdea(project: FilmProject, ideaNodeId: string, labelsFor: (story: VersionNode) => string[]) {
+  const linked = new Set(Object.values(project.edges ?? {})
+    .filter((edge) => edge.sourceNodeId === ideaNodeId).map((edge) => edge.targetNodeId));
+  const prefix = 'Idea changed: ';
+  for (const story of Object.values(project.nodes)) {
+    if (story.stage !== 'story' || (story.parentId !== ideaNodeId && !linked.has(story.id))) continue;
+    const labels = labelsFor(story);
+    if (!labels.length) continue;
+    const existing = story.isStale && story.staleReason?.startsWith(prefix)
+      ? story.staleReason.slice(prefix.length).split(',').map((label) => label.trim()).filter(Boolean) : [];
+    story.isStale = true;
+    story.staleReason = prefix + [...new Set([...existing, ...labels])].join(', ');
+  }
+}
+
+/** Stories follow the Idea's brief live, so written ones that use a changed field need another look. */
+export function propagateBriefChange(
+  project: FilmProject, ideaNodeId: string, before: CreativeBrief | undefined, after: CreativeBrief | undefined,
+): void {
+  const changed = BRIEF_FIELDS.filter((field) => (before?.[field] ?? '') !== (after?.[field] ?? ''));
+  flagStoriesOfIdea(project, ideaNodeId, (story) => {
+    const written = story.artifacts.synopsis?.trim()
+      || Object.values(project.nodes).some((node) => node.stage === 'script' && node.parentId === story.id && node.artifacts.scenes?.length);
+    return written ? changed.filter((field) => story.creativeBrief?.[field] === undefined).map((field) => BRIEF_LABELS[field]) : [];
+  });
+}
+
 export function propagateIdeaStaleness(
   project: FilmProject,
   ideaNodeId: string,
@@ -394,30 +420,7 @@ export function propagateIdeaStaleness(
   }
   if (changedLabels.length === 0) return;
 
-  const storyIdsFromEdges = new Set(
-    Object.values(project.edges ?? {})
-      .filter((edge) => edge.sourceNodeId === ideaNodeId)
-      .map((edge) => edge.targetNodeId),
-  );
-  const prefix = 'Idea changed: ';
-  for (const candidate of Object.values(project.nodes)) {
-    if (candidate.stage !== 'story' || candidate.artifacts.writingIdea) continue;
-    if (candidate.parentId !== ideaNodeId && !storyIdsFromEdges.has(candidate.id)) continue;
-    const existingLabels =
-      candidate.isStale && candidate.staleReason?.startsWith(prefix)
-        ? candidate.staleReason
-            .slice(prefix.length)
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [];
-    const mergedLabels = [
-      ...existingLabels,
-      ...changedLabels.filter((label) => !existingLabels.includes(label)),
-    ];
-    candidate.isStale = true;
-    candidate.staleReason = `${prefix}${mergedLabels.join(', ')}`;
-  }
+  flagStoriesOfIdea(project, ideaNodeId, (story) => (story.artifacts.writingIdea ? [] : changedLabels));
 }
 
 export class ProjectService {
@@ -717,17 +720,24 @@ export class ProjectService {
     };
     const resolvedStyle = ProjectRegistry.resolveCompositeStyle(basePreset, styleOverrides, []);
 
+    if (initialNodes.node_idea_01) {
+      initialNodes.node_idea_01.creativeBrief = creativeBriefSchema.parse({
+        ...(options?.projectIntent?.mode ? { mode: options.projectIntent.mode } : {}),
+        durationSec: targetDurationSec,
+        ...(options?.projectIntent?.genre ? { genre: options.projectIntent.genre } : {}),
+        ...(options?.projectIntent?.language ? { language: options.projectIntent.language } : {}),
+      });
+    }
+
     const initialProject: FilmProject = {
       id: nanoid(8),
       ...(options?.draftId ? { draftId: options.draftId } : {}),
       name,
       projectRoot,
-      targetDurationSec,
       aspectRatio,
       camera: { ...CAMERA_PRESETS.super35 },
       fps,
       handles: { ...DEFAULT_PROJECT_HANDLES },
-      ...(options?.projectIntent ? { projectIntent: options.projectIntent } : {}),
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
       schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION, edges: {}, timelines: {},
@@ -1283,6 +1293,9 @@ export class ProjectService {
       }
     }
 
+    if (current.stage === 'ideation' && patch.creativeBrief !== undefined) {
+      propagateBriefChange(project, nodeId, current.creativeBrief, updatedNode.creativeBrief);
+    }
     if (current.stage === 'ideation' && (mergedPatch.artifacts !== undefined || mergedPatch.prompt !== undefined)) {
       propagateIdeaStaleness(project, nodeId, current.artifacts, current.prompt, updatedNode);
     }
@@ -1337,6 +1350,7 @@ export class ProjectService {
       revision: number;
       ideaPrompt?: string;
       ideaArtifacts?: IdeaFields;
+      creativeBrief?: CreativeBrief;
       genesisConfig: GenesisProjectConfig;
     },
   ): Promise<{ project: FilmProject; ideaNodeId: string; storyNodeId: string; treatmentNodeId: string }> {
@@ -1409,6 +1423,7 @@ export class ProjectService {
             pitch: options.ideaArtifacts?.pitch ?? brief,
             logLine: options.ideaArtifacts?.logLine || brief,
           },
+          ...(options.creativeBrief ? { creativeBrief: options.creativeBrief } : {}),
           metadata,
           ...getDefaultPortsForType('ideation'),
         };

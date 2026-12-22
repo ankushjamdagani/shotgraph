@@ -19,7 +19,7 @@ describe('previsAllPanels', () => {
     const board = { id: 'board' } as VersionNode;
     const initial: FilmProject = {
       id: 'project', name: 'Film', projectRoot: '/test/film', revision: 1,
-      aspectRatio: '16:9', fps: 24, targetDurationSec: 4,
+      aspectRatio: '16:9', fps: 24,
       nodes: { board }, scenes: [], timelines: {}, styleTokens: {}, styleMarkdown: '',
     };
     const updated = { ...initial, revision: 8 };

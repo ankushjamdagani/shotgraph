@@ -28,7 +28,6 @@ function makeProject(node: VersionNode): FilmProject {
     name: 'Test Project',
     projectRoot: '/tmp/proj_test',
     revision: 1,
-    targetDurationSec: 20,
     aspectRatio: '16:9',
     fps: 24,
     styleMarkdown: '',

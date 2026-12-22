@@ -1,6 +1,8 @@
 import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
 import { DraftReminder } from './DraftReminder';
-import { readBrief, briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import { briefChanges } from './briefChanges';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VariantCards } from './VariantCards';
 import { draftSections, writingHierarchy, type WritingDraft } from './writingBranches';
@@ -331,7 +333,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       brief?: CreativeBrief,
     ): Promise<VersionNode | undefined> => {
       const latest = projectRef.current;
-      const legacyTreatment = legacyIdeaTreatment(latest);
+      const changes = stage === 'story' && brief
+        ? briefChanges(effectiveBrief(latest, resolveAncestorIdea(latest, latest.nodes[parentId ?? ''])), brief)
+        : undefined;
       const res = await apiJson<{ success: boolean; node: VersionNode; project: FilmProject }>(
         `/api/projects/${latest.id}/nodes`,
         {
@@ -340,7 +344,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           body: JSON.stringify({
             stage,
             previewDraft: true,
-            ...(stage === 'story' ? { creativeBrief: brief ?? readBrief(latest, latest.nodes[parentId ?? ''], legacyTreatment?.treatment) } : {}),
+            ...(changes && Object.keys(changes).length ? { creativeBrief: changes } : {}),
             ...(stage === 'story' && chain.activeStory?.artifacts.writingIdea && chain.activeIdea
               ? { artifacts: { writingIdea: writingIdea(chain.activeIdea) } }
               : {}),
@@ -490,7 +494,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       throw new Error('Could not save current edits before creating a story variant.');
     }
     const parentIdea = await ensureIdeaNode();
-    const created = await createNodeForStage('story', parentIdea?.id, direction.title, readBrief(projectRef.current, chain.activeStory ?? parentIdea, chain.treatment?.treatment));
+    const created = await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
     if (!created) {
       throw new Error('Could not create story variant.');
     }
@@ -540,10 +544,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const pitch = (a.pitch ?? latestIdea.prompt ?? '').trim();
       const dramaticQuestion = typeof a.dramaticQuestion === 'string' ? a.dramaticQuestion.trim() : '';
       const payoff = typeof a.payoff === 'string' ? a.payoff.trim() : '';
-      const brief = readBrief(latestProject, storyNode);
+      const brief = effectiveBrief(latestProject, storyNode);
       const formatNotes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
       const tags = Array.isArray(a.tags) ? a.tags : [];
-      const hasIdeaInput = Boolean(pitch || brief.genre || brief.mood || brief.tone || brief.constraints || brief.audience);
+      const hasIdeaInput = Boolean(pitch || brief.genre || brief.rules);
 
       const engine = textModelEngine(storyAction.model?.id);
       if (!storyAction.ready || !engine) {
@@ -649,7 +653,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         );
 
         try {
-          const brief = readBrief(latestProject, latestStory, latestChain.treatment?.treatment);
+          const brief = effectiveBrief(latestProject, latestStory);
           const gen = await apiJson<{
             success: boolean;
             result?: { scenes?: ScreenplayScene[] };
@@ -667,11 +671,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               modelName: scriptAction.model?.modelName,
               input: {
                 creativeBrief: brief,
-                direction: describeTreatment({
-                  ...effectiveTreatment(latestProject, latestStory),
-                  mood: brief.mood,
-                  tone: brief.tone,
-                }),
+                direction: describeTreatment(effectiveTreatment(latestProject, latestStory)),
                 premise: (premise || synopsis).slice(0, 4000),
                 synopsis,
                 storyContext,
@@ -964,7 +964,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, [activeScriptScene]);
 
   const contextSummary = useMemo(() => {
-    const direction = briefContext(readBrief(project, activeSection === 'idea' ? chain.activeIdea : chain.activeStory, activeSection === 'idea' ? legacyIdeaTreatment(project)?.treatment : chain.treatment?.treatment));
+    const direction = briefContext(effectiveBrief(project, activeSection === 'idea' ? chain.activeIdea : chain.activeStory));
     const MAX_CONTEXT_SUMMARY = 12000;
     if (activeSection === 'idea') {
       const a = chain.activeIdea?.artifacts ?? {};
@@ -994,7 +994,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (activeSection === 'edit') {
       return [
         direction,
-        `Combined Cut: ${flowModel.scenes.length} scenes, ${flowModel.totalShots} shots, ${flowModel.totalCutDurationSec.toFixed(1)}s total (target ${project.targetDurationSec}s).`,
+        `Combined Cut: ${flowModel.scenes.length} scenes, ${flowModel.totalShots} shots, ${flowModel.totalCutDurationSec.toFixed(1)}s total (target ${targetRuntimeSec(project)}s).`,
         `Ready takes: ${flowModel.readyShots}/${flowModel.totalShots}`,
       ]
         .filter(Boolean)
@@ -1147,7 +1147,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     directions={{
                       ideaId: chain.activeIdea?.id,
                       storyId: chain.activeStory?.id,
-                      brief: readBrief(project, chain.activeStory ?? chain.activeIdea, chain.treatment?.treatment),
+                      brief: effectiveBrief(project, chain.activeStory ?? chain.activeIdea),
                       onChoose: handleCreateStoryFromDirection,
                     }}
                     onPick={(d) => void pickDraft(d, 'story')}

@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 const execAsync = promisify(exec);
 
 import type { AspectRatio } from '../domain/aspectRatio.js';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
+import type { FilmProject } from './projectService.js';
 import type { ShowTransform } from '../domain/lightingRig.js';
 import type { RenderStyle } from '../domain/styleTreatment.js';
 
@@ -578,7 +580,7 @@ export class ProjectRegistry {
    */
   static async registerProject(
     projectRoot: string,
-    project: ProjectRegistryInput,
+    project: ProjectRegistryInput | FilmProject,
     overrides?: {
       basePresetId?: string;
       styleOverrides?: Record<string, any>;
@@ -605,7 +607,7 @@ export class ProjectRegistry {
       path: resolvedPath,
       aspectRatio: project.aspectRatio || '9:16',
       fps: project.fps || 30,
-      targetDurationSec: project.targetDurationSec || 30,
+      targetDurationSec: 'nodes' in project ? targetRuntimeSec(project) : (project.targetDurationSec || 30),
       lastOpenedAt: now,
       createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : now,
       basePresetId,

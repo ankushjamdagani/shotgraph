@@ -68,7 +68,7 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
 
     const stylizedPlan = resolveCreativePlan({
       shotConcept: 'Courier runs across rooftops',
-      projectIntent: { mode: 'narrative_film' },
+      brief: { mode: 'narrative_film' },
       styleTokens: {
         archetype: 'hyper_clean',
         imageTreatment: { renderStyle: 'stylized_3d', grainIntensity: 0 },

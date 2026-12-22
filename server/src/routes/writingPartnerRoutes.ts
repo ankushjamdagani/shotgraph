@@ -1,5 +1,4 @@
-import { creativeBriefSchema, readBrief } from '../domain/creativeBrief.js';
-import { effectiveTreatment } from '../domain/treatment.js';
+import { creativeBriefSchema } from '../domain/creativeBrief.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { defaultLanguageEngine, runModelJson } from '../runners/modelRunner.js';
@@ -179,7 +178,7 @@ export function registerWritingPartnerRoutes(
       return reply.code(400).send({ error: 'Choose a story and its screenplay.' });
     }
     const story = await ProjectService.buildVariant(project, original.id, original.prompt);
-    story.creativeBrief = body.creativeBrief ?? readBrief(project, original, effectiveTreatment(project, original));
+    story.creativeBrief = body.creativeBrief ?? original.creativeBrief ?? {};
     story.title = original.title;
     story.versionLabel = body.name;
     story.artifacts.writingIdea = structuredClone(original.artifacts.writingIdea ?? writingIdea(idea));

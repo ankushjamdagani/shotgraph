@@ -3,6 +3,7 @@ import { currentTraceId } from '../observability/trace.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FilmProject } from './projectService.js';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import { atomicWrite } from './fileSafety.js';
 export interface ProjectHistoryEntry {
   id: string;
@@ -42,7 +43,7 @@ export function describeProjectChangeDetail(before: FilmProject, after: FilmProj
   const fields: string[] = [];
   if (before.fps !== after.fps) fields.push(`Frame rate: ${before.fps} → ${after.fps} fps`);
   if (before.aspectRatio !== after.aspectRatio) fields.push(`Format: ${before.aspectRatio} → ${after.aspectRatio}`);
-  if (before.targetDurationSec !== after.targetDurationSec) fields.push(`Duration: ${before.targetDurationSec} → ${after.targetDurationSec} seconds`);
+  if (targetRuntimeSec(before) !== targetRuntimeSec(after)) fields.push(`Duration: ${targetRuntimeSec(before)} → ${targetRuntimeSec(after)} seconds`);
   if (fields.length) return fields.join(' · ');
   const ids = [...new Set([...Object.keys(before.nodes), ...Object.keys(after.nodes)])]
     .filter(id => JSON.stringify(before.nodes[id]) !== JSON.stringify(after.nodes[id]));

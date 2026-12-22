@@ -17,7 +17,7 @@ function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
     id,
     name: 'Phase 8 Test',
     projectRoot,
-    schemaVersion: 10,
+    schemaVersion: 11,
     styleMarkdown: '',
     styleTokens: {},
     revision: 1,

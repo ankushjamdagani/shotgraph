@@ -7,6 +7,7 @@ import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { preferredDialogueTake } from '../domain/voiceContracts.js';
 import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
 import { classifyTimelineSource, isTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { getDefaultPortsForType } from './graphEngine.js';
 import { alignedSourceStart } from '../domain/generationTiming.js';
@@ -271,7 +272,7 @@ export function populateFilmTimeline(project: FilmProject) {
   const edited = new Set(doc.filmEdited);
   const alternatives: Record<string, string> = {};
   const frameLength = (seconds: number) => Math.max(1, secondsToFrames(seconds, doc.fps));
-  const defaultDuration = Math.max(1, project.targetDurationSec / Math.max(1, scenes.length));
+  const defaultDuration = Math.max(1, targetRuntimeSec(project) / Math.max(1, scenes.length));
   doc.filmScriptId = script.id;
   // The film plays the active Script's scenes only: clips of another Script's scenes, or of orphaned
   // (deleted) scenes, leave the timeline with the layers attached to them, edited or not.

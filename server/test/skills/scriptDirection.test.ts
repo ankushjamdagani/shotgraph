@@ -34,11 +34,12 @@ describe('script direction input', () => {
 
   it('keeps the complete story brief separate from visual direction', async () => {
     vi.mocked(runModelJson).mockResolvedValue({ scenes: [] });
-    const creativeBrief = { mood: 'Tense', constraints: 'x'.repeat(2000) };
+    const rules = 'x'.repeat(2000);
+    const creativeBrief = { genre: 'Thriller', rules };
     const input = ScreenplayWriterInputSchema.parse({ premise: 'A heist', direction, creativeBrief });
     await skillScreenplayWriter.execute(input, context);
     const [prompt] = vi.mocked(runModelJson).mock.calls[0];
-    expect(prompt).toContain(JSON.stringify(creativeBrief));
+    expect(prompt).toContain('Creative brief: Genre: Thriller · Rules: ' + rules);
     expect(prompt).toContain(direction);
   });
 

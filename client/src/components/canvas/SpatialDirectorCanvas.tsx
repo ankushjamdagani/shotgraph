@@ -1,3 +1,4 @@
+import { targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
@@ -2462,7 +2463,7 @@ function SpatialDirectorCanvasInner({
                         errorToast: false,
                         body: JSON.stringify({
                           prompt,
-                          duration: project.targetDurationSec,
+                          duration: targetRuntimeSec(project),
                           modelEngine: textModelEngine(storyDirectionsAction.model?.id),
                           modelName: storyDirectionsAction.model?.modelName,
                           draftId: storyDraft.current,

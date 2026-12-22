@@ -27,7 +27,7 @@ function cutFixture() {
   cut.sequence.push({ id: 'clip', shotId: shot.id, sourceId: still.id, frames: 8, sourceStartSec: 0, volume: 1 });
   const project: FilmProject = {
     id: 'project', name: 'Readiness fixture', projectRoot: '/tmp/readiness-fixture',
-    targetDurationSec: 2, styleMarkdown: '', styleTokens: {},
+    styleMarkdown: '', styleTokens: {},
     fps: cut.fps, aspectRatio: '16:9', scenes: [], activeWorkingCutId: 'cut', timelines: { cut },
     nodes: { picture: still, shot } as Record<string, VersionNode>,
   };

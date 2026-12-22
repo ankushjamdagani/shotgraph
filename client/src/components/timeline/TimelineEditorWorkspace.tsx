@@ -1,3 +1,4 @@
+import { targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import { angleOptions } from '../../../../server/src/domain/storyboard';
 import { panelPreview, timingPlan } from '../../../../server/src/domain/panelTiming';
 import { preferredDialogueTake } from '../../../../server/src/domain/voiceContracts';
@@ -428,7 +429,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
           </SelectContent>
         </Select>}
         {node && <span className="text-xs tabular-nums text-text-muted">
-          Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
+          Target {targetRuntimeSec(project)}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}
         {node && timing.changed.length > 0 &&
           <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to shot list ({timing.changed.length})</Button>}

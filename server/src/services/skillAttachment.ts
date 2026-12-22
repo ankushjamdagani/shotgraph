@@ -4,6 +4,7 @@ import type { LineageRef } from '../observability/lineageSnapshot.js';
 import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import { ProjectService, propagateIdeaStaleness, type FilmProject } from './projectService.js';
 import { syncScriptScenes } from './scriptSceneSync.js';
 
@@ -25,7 +26,7 @@ function attachmentBasis(project: FilmProject, targetId: string) {
   };
   visit(targetId);
   return { inputs, styleMarkdown: project.styleMarkdown, styleTokens: project.styleTokens,
-    name: project.name, aspectRatio: project.aspectRatio, fps: project.fps, targetDurationSec: project.targetDurationSec };
+    name: project.name, aspectRatio: project.aspectRatio, fps: project.fps, targetDurationSec: targetRuntimeSec(project, target) };
 }
 
 /** Re-read after generation; every retry still uses the normal revision guard. */

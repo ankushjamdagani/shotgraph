@@ -3,10 +3,11 @@ import { STORY_STRUCTURE_LABELS, storyStructureSchema, type StoryStructure } fro
 import { useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { PROJECT_MODES } from '../../../../server/src/domain/screenplay';
-import { creativeBriefSchema, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { creativeBriefSchema, effectiveBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { apiJson } from '../../services/api';
 import type { FilmProject, VersionNode } from '../../types';
-import { MoodPicker } from '../ui/mood-picker';
+import { briefChanges } from './briefChanges';
 
 const field =
   'mt-1.5 block w-full rounded-lg border border-control bg-card px-3 py-2 text-sm text-text-primary focus-visible:outline-accent-primary';
@@ -18,7 +19,7 @@ export function BriefFields({
   change: (next: CreativeBrief) => void;
 }) {
   const text = (
-    key: 'genre' | 'tone' | 'language' | 'audience' | 'mood',
+    key: 'genre' | 'language',
     label: string,
     placeholder: string,
     max: number,
@@ -38,7 +39,7 @@ export function BriefFields({
   return (
     <div className="mt-5 grid gap-4 text-sm text-text-muted sm:grid-cols-2">
       <label>
-        Content type
+        Format
         <select
           className={field}
           value={value.mode ?? ''}
@@ -53,7 +54,7 @@ export function BriefFields({
         </select>
       </label>
       <label>
-        Target duration (seconds)
+        Runtime (seconds)
         <input
           className={field}
           type="number"
@@ -69,30 +70,14 @@ export function BriefFields({
       </label>
       {text('genre', 'Genre', 'Psychological mystery', 100)}
       {text('language', 'Language', 'English', 32)}
-      {text('mood', 'Mood', 'What should the audience feel?', 500)}
-      {text('tone', 'Tone', 'How should the story be told?', 500)}
-      <details className="sm:col-span-2">
-        <summary className="cursor-pointer text-text-primary">Explore moods</summary>
-        <MoodPicker
-          variant="Cover flow"
-          genre={value.genre}
-          value={value.mood ?? ''}
-          customMood={value.mood ?? ''}
-          onChange={(mood) => {
-            if (mood !== 'Custom prompt') change({ ...value, mood });
-          }}
-          onCustomMoodChange={(mood) => change({ ...value, mood })}
-        />
-      </details>
-      <div className="sm:col-span-2">{text('audience', 'Audience', 'Who is this for?', 200)}</div>
       <label className="sm:col-span-2">
-        Creative constraints
+        Rules
         <textarea
           className={field}
           maxLength={2000}
-          placeholder="One location, no dialogue"
-          value={value.constraints ?? ''}
-          onChange={(e) => change({ ...value, constraints: e.target.value || undefined })}
+          placeholder="Optional. One location, no dialogue, suitable for children"
+          value={value.rules ?? ''}
+          onChange={(e) => change({ ...value, rules: e.target.value || undefined })}
         />
       </label>
     </div>
@@ -125,12 +110,9 @@ export function CreativeBriefEditor({
     brief.mode?.replaceAll('_', ' '),
     structure && STORY_STRUCTURE_LABELS[structure],
     brief.genre,
-    brief.mood,
-    brief.tone,
     brief.durationSec && brief.durationSec + 's',
     brief.language,
-    brief.audience,
-    brief.constraints,
+    brief.rules,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -148,7 +130,9 @@ export function CreativeBriefEditor({
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            creativeBrief: parsed.data,
+            creativeBrief: story
+              ? briefChanges(effectiveBrief(project, resolveAncestorIdea(project, target)), parsed.data)
+              : parsed.data,
             ...(story && { artifacts: { ...target.artifacts, structure: draftStructure } }),
           }),
         },
@@ -197,8 +181,8 @@ export function CreativeBriefEditor({
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="mt-1 text-sm text-text-muted">
             {story
-              ? 'Changes guide future writing for this story only. Existing text stays as written.'
-              : 'New stories start with this brief. Existing stories keep their own direction.'}
+              ? 'Only the fields you change here differ from the idea.'
+              : 'Stories follow this brief until they change a field.'}
           </p>
           {story && (
             <label className="mt-5 block text-sm text-text-muted">

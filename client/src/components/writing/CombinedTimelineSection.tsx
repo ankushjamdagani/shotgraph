@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Film, Play } from 'lucide-react';
+import { targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import type { FilmProject } from '../../types';
 import { TimelineEditorWorkspace } from '../timeline/TimelineEditorWorkspace';
 import { cn } from '../ui/cn';
@@ -63,7 +64,7 @@ export const CombinedTimelineSection: React.FC<CombinedTimelineSectionProps> = (
         <h2 className="text-[15px] font-semibold text-text-primary">
           The cut
           <span className="ml-3 text-[13px] font-normal tabular-nums text-text-muted">
-            {flowModel.totalCutDurationSec.toFixed(1)}s of {project.targetDurationSec}s, {flowModel.readyShots} of{' '}
+            {flowModel.totalCutDurationSec.toFixed(1)}s of {targetRuntimeSec(project)}s, {flowModel.readyShots} of{' '}
             {flowModel.totalShots} takes ready
           </span>
         </h2>

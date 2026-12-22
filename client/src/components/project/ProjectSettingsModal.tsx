@@ -2,7 +2,6 @@ import { Button } from '../ui/button';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
-import { buildProjectIntent } from './projectIntentForm';
 import { ProjectStyleEditor } from './ProjectStyleEditor';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
@@ -36,17 +35,15 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   const [name, setName] = useState(project.name);
   const [aspectRatio, setAspectRatio] = useState(project.aspectRatio || '9:16');
   const [fps, setFps] = useState(project.fps || 30);
-  const [language, setLanguage] = useState(project.projectIntent?.language || 'en');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const dialogRef = useDialog(isOpen, onClose);
 
-  const projectIntent = buildProjectIntent(project.projectIntent, { mode: project.projectIntent?.mode ?? 'narrative_film', genre: project.projectIntent?.genre ?? '', language });
-  const values = { name, aspectRatio, fps: Number(fps), projectIntent };
+  const values = { name, aspectRatio, fps: Number(fps) };
   const signature = JSON.stringify(values);
   const [savedSignature, setSavedSignature] = useState(signature);
-  const valid = Boolean(name.trim()) && language.trim().length >= 2 && language.trim().length <= 32
+  const valid = Boolean(name.trim())
     && (SUPPORTED_PROJECT_FPS as readonly number[]).includes(Number(fps));
   const handleSaveGeneral = async () => {
     setIsSaving(true);
@@ -60,7 +57,6 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
           name,
           aspectRatio,
           fps: Number(fps),
-          projectIntent,
         }),
       });
 
@@ -216,24 +212,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                     <option value={60}>60 FPS (High Frame Rate)</option>
                   </select>
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="project-settings-language" className="text-xs font-bold text-text-muted uppercase font-mono">
-                    Default language
-                  </label>
-                  <input
-                    id="project-settings-language"
-                    type="text"
-                    minLength={2}
-                    maxLength={32}
-                    aria-invalid={language.trim().length < 2}
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    placeholder="en, hi, ja..."
-                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
-                  />
-                </div>
               </div>
-              {language.trim().length < 2 && <p role="alert" className="text-sm text-text-muted">Enter a language or a two-letter code.</p>}
               {saveError && (
                 <div role="alert" className="text-xs text-red-400 bg-red-950/30 border border-red-500/40 rounded px-3 py-2 font-mono">
                   {saveError}

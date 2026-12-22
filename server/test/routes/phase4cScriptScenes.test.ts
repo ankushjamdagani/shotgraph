@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ScreenplayScene } from '../../src/domain/screenplay.js';
+import { targetRuntimeSec } from '../../src/domain/creativeBrief.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
 import { syncScriptScenes } from '../../src/services/scriptSceneSync.js';
@@ -96,7 +97,7 @@ describe('Phase 4c: Script scenes own Scene nodes 1:1', () => {
 
     const created = nodeFor(project, 'sc_new');
     expect(created.title).toBe('INT. STUDIO SET - NIGHT');
-    expect(created.plannedDurationSec).toBeCloseTo(project.targetDurationSec / scenes.length);
+    expect(created.plannedDurationSec).toBeCloseTo(targetRuntimeSec(project) / scenes.length);
     const production = project.scenes.find((s) => s.id === created.sceneId);
     expect(production).toMatchObject({ scriptId: SCRIPT_ID, order: scenes.length - 1, name: 'INT. STUDIO SET - NIGHT' });
     const script = project.nodes[SCRIPT_ID];

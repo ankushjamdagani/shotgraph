@@ -117,7 +117,7 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
-import { creativeBriefSchema, readBrief } from './domain/creativeBrief.js';
+import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { treatmentFieldsSchema } from './domain/treatment.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
@@ -504,6 +504,12 @@ server.post('/api/projects/:id/ideas', async (req, reply) => {
       revision: body.revision,
       ideaPrompt: body.ideaPrompt,
       ideaArtifacts: body.ideaArtifacts,
+      creativeBrief: creativeBriefSchema.parse({
+        ...(body.projectIntent?.mode ? { mode: body.projectIntent.mode } : {}),
+        ...(body.targetDurationSec ? { durationSec: body.targetDurationSec } : {}),
+        ...(body.projectIntent?.genre ? { genre: body.projectIntent.genre } : {}),
+        ...(body.projectIntent?.language ? { language: body.projectIntent.language } : {}),
+      }),
       genesisConfig: body.genesisConfig,
     });
     return { success: true, ...result };
@@ -1144,7 +1150,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     shotId: stage === 'treatment' ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
     ...(stage === 'story' ? {
-      creativeBrief: creativeBriefSchema.parse(nodeData.creativeBrief ?? readBrief(project, owner)),
+      creativeBrief: creativeBriefSchema.parse(nodeData.creativeBrief ?? {}),
     } : {}),
     ...(stage === 'treatment' ? { treatment: nodeData.treatment && typeof nodeData.treatment === 'object' ? treatmentFieldsSchema.parse(nodeData.treatment) : {} } : {}),
     plannedDurationSec: typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
@@ -3010,7 +3016,7 @@ server.post('/api/export/blender', async (req, reply) => {
   }
 
   const shotNode = shotId ? project.nodes[shotId] : undefined;
-  const resolvedDuration = durationSec ?? shotNode?.plannedDurationSec ?? project.targetDurationSec ?? 3.0;
+  const resolvedDuration = durationSec ?? shotNode?.plannedDurationSec ?? targetRuntimeSec(project, shotNode);
   const exportResult = await BlenderBridge.exportBlenderBundle(projectRoot, {
     fps: project.fps || 30,
     durationSec: resolvedDuration,
@@ -3213,7 +3219,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       direction,
       continuityContext: overrides.continuityNotes || continuityContext,
       spokenVoiceover: node.stage === 'script' ? (compileScriptDialogue(node.artifacts?.scenes) || node.prompt) : node.artifacts?.textContent,
-      projectIntent: project.projectIntent,
+      projectIntent: effectiveBrief(project, node),
       guardOverrides: body.guardOverrides,
       assets: boundAssets,
     },

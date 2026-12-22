@@ -1,3 +1,4 @@
+import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { STORY_STRUCTURE_LABELS } from '../../../../../server/src/domain/story';
 import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
@@ -383,7 +384,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       .filter(Boolean)
       .join('\n\n');
 
-    const targetSec = project.targetDurationSec || 45;
+    const brief = effectiveBrief(project, node);
+    const targetSec = targetRuntimeSec(project, node);
     const result = await generation.run<{
       result: { scenes: ScreenplayScene[] };
       project?: FilmProject;
@@ -405,9 +407,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         storyContext,
         ...(storyCharacters.length ? { characters: storyCharacters } : {}),
         title: project.name,
-        mode: project.projectIntent?.mode ?? 'narrative_film',
-        genre: project.projectIntent?.genre || '',
-        language: project.projectIntent?.language || 'en',
+        mode: brief.mode ?? 'narrative_film',
+        genre: brief.genre || '',
+        language: brief.language || 'en',
         targetDurationSec: targetSec,
       },
       // Trace-only: which node/field each input came from.
@@ -417,10 +419,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
         characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },
         title: { stage: 'project', path: 'project.name' },
-        mode: { stage: 'project', path: 'project.projectIntent.mode' },
-        genre: { stage: 'project', path: 'project.projectIntent.genre' },
-        language: { stage: 'project', path: 'project.projectIntent.language' },
-        targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
+        mode: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).mode' },
+        genre: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).genre' },
+        language: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).language' },
+        targetDurationSec: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).durationSec' },
       },
     });
     if (result?.result?.scenes) {
@@ -610,7 +612,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     const parentNode = resolveStoryParent();
     const storyContext = [
       'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],parentNode?.prompt, parentNode?.artifacts?.synopsis || parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
-    const targetSec = project.targetDurationSec;
+    const brief = effectiveBrief(project, node);
+    const targetSec = targetRuntimeSec(project, node);
 
     const result = await generation.run<{
       result: { scenes: ScreenplayScene[] };
@@ -629,15 +632,15 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         scenes,
         ...(targetSec ? { targetDurationSec: targetSec } : {}),
         ...(storyContext ? { storyContext: storyContext.slice(0, 4000) } : {}),
-        language: project.projectIntent?.language || 'en',
+        language: brief.language || 'en',
       },
       contextSources: {
         direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(script)' },
         instruction: { stage: 'user', path: 'refine instruction' },
         scenes: { stage: 'script', nodeId: node.id, path: 'draft.scenes' },
-        targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
+        targetDurationSec: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).durationSec' },
         storyContext: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
-        language: { stage: 'project', path: 'project.projectIntent.language' },
+        language: { stage: 'story', nodeId: parentNode?.id, path: 'effectiveBrief(node).language' },
       },
     });
     if (result?.result?.scenes) {

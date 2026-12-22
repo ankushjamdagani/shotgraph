@@ -1,7 +1,6 @@
 import { cameraPackageSchema } from '../domain/cameraPackage.js';
 import { z } from 'zod';
 import { continuityLedgerSchema } from '../domain/continuity.js';
-import { projectIntentSchema } from '../domain/screenplay.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
 import type { FilmProject } from './projectService.js';
 
@@ -15,11 +14,9 @@ export const projectPatchBodySchema = z.object({
   revision: z.number().int().nonnegative().optional(),
   name: z.string().trim().min(1).max(200).optional(),
   aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']).optional(),
-  targetDurationSec: z.number().positive().max(86400).optional(),
   fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), {
     message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}`,
   }).optional(),
-  projectIntent: projectIntentSchema.optional(),
   continuityLedger: continuityLedgerSchema.optional(),
   activeScriptId: z.string().optional(),
   activeStoryId: z.string().optional(),

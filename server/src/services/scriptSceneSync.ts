@@ -3,6 +3,7 @@ import type { ScreenplayScene } from '../domain/screenplay.js';
 import { linkMatchingSceneAssets } from '../domain/assets.js';
 import { formatSlugline } from '../domain/assetReferences.js';
 import { boundSceneTitle } from '../domain/scene.js';
+import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { getDefaultPortsForType } from './graphEngine.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
@@ -221,7 +222,7 @@ export function syncScriptScenes(
   }
 
   // Canonical estimate shared with scene creation: the project runtime split evenly across script scenes.
-  const defaultDurationSec = project.targetDurationSec / Math.max(1, nextScenes.length);
+  const defaultDurationSec = targetRuntimeSec(project, project.nodes[scriptId]) / Math.max(1, nextScenes.length);
 
   for (let index = 0; index < nextScenes.length; index++) {
     const scriptScene = nextScenes[index];

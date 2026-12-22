@@ -19,15 +19,7 @@ export const projectIntentSchema = z
   .object({
     mode: projectModeSchema.default('narrative_film'),
     genre: z.string().trim().max(100).optional(),
-    subgenre: z.string().trim().max(100).optional(),
-    tone: z.string().trim().max(200).optional(),
-    pov: z.string().trim().max(120).optional(),
-    realismLevel: z
-      .enum(['documentary', 'naturalistic', 'heightened', 'stylized', 'abstract'])
-      .optional(),
-    audienceRating: z.string().trim().max(64).optional(),
     language: z.string().trim().min(2).max(32).default('en'),
-    constraints: z.array(z.string().trim().min(1).max(300)).default([]),
   })
   .strict();
 export type ProjectIntent = z.infer<typeof projectIntentSchema>;
