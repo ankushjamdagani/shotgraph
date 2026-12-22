@@ -1070,7 +1070,9 @@ function SpatialDirectorCanvasInner({
     const selected = options?.allNodes
       ? []
       : graphNodes.filter((node) => node.selected);
-    const moving = selected.length ? selected : graphNodes;
+    // One node alone has nothing to line up with, and clicking a clip selects its node.
+    const partial = selected.length > 1;
+    const moving = partial ? selected : graphNodes;
     if (!moving.length) return;
     const size = (node: Node) => ({
       width: node.measured?.width ?? project.nodes[node.id]?.width ?? 280,
@@ -1129,7 +1131,7 @@ function SpatialDirectorCanvasInner({
     const fixed = nodes
       .filter((node) => !movingIds.has(node.id))
       .map((node) => ({ ...node.position, ...size(node) }));
-    const origin = selected.length
+    const origin = partial
       ? {
           x: Math.min(...selected.map((node) => node.position.x)),
           y: Math.min(...selected.map((node) => node.position.y)),

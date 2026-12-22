@@ -62,6 +62,15 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   const [isSubmenuOpen, setIsSubmenuOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  /** The menu item is gone by the time a dialog closes, so focus waits on the menu's button instead. */
+  const leaveMenu = (action: () => void) => {
+    setIsOpen(false);
+    setIsSubmenuOpen(false);
+    triggerRef.current?.focus();
+    action();
+  };
 
   // Load recent projects when dropdown opens
   useEffect(() => {
@@ -123,8 +132,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           handleDuplicate();
         } else if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace') {
           e.preventDefault();
-          setIsOpen(false);
-          onDeleteProject();
+          leaveMenu(onDeleteProject);
         }
       }
     };
@@ -229,6 +237,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
         </div>
       ) : (
         <button
+          ref={triggerRef}
           onClick={() => setIsOpen(!isOpen)}
           className="flex w-48 max-w-[32vw] items-center gap-2 px-2.5 h-7 rounded bg-card hover:bg-subtle/70 border border-subtle text-text-primary transition group shadow-xs active:scale-[0.98]"
           title={`${saveView.label} · Project options`}
@@ -275,7 +284,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               {saveAction && (
                 <button
                   type="button"
-                  onClick={() => { setIsOpen(false); saveAction.run(); }}
+                  onClick={() => leaveMenu(saveAction.run)}
                   className="mt-1 text-[11px] font-medium text-text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   {saveAction.label}
@@ -302,10 +311,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           {/* Action: New Project (Genesis) */}
           {onOpenNewProject && (
             <button
-              onClick={() => {
-                setIsOpen(false);
-                onOpenNewProject();
-              }}
+              onClick={() => leaveMenu(onOpenNewProject)}
               className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
             >
               <div className="flex items-center gap-2">
@@ -328,17 +334,14 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
             <span className="text-[10px] font-mono text-text-muted">⌘D</span>
           </button>
 
-          <button type="button" onClick={() => { setIsOpen(false); onSaveAs(); }}
+          <button type="button" onClick={() => leaveMenu(onSaveAs)}
             className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-text-primary hover:bg-subtle">
             <Save aria-hidden="true" className="size-3.5 text-text-muted" /><span>Save as…</span>
           </button>
 
           {/* Action 3: Export */}
           <button
-            onClick={() => {
-              setIsOpen(false);
-              onOpenExport();
-            }}
+            onClick={() => leaveMenu(onOpenExport)}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
@@ -350,10 +353,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
           {/* Action 4: Project Settings */}
           <button
-            onClick={() => {
-              setIsOpen(false);
-              onOpenProjectSettings();
-            }}
+            onClick={() => leaveMenu(onOpenProjectSettings)}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
@@ -410,11 +410,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
                 <div className="w-full h-[1px] bg-subtle my-1" />
 
                 <button
-                  onClick={() => {
-                    setIsOpen(false);
-                    setIsSubmenuOpen(false);
-                    onOpenProjectsHub();
-                  }}
+                  onClick={() => leaveMenu(onOpenProjectsHub)}
                   className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-semibold text-text-primary hover:bg-subtle transition-colors text-left group"
                 >
                   <div className="flex items-center gap-2">
@@ -431,10 +427,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
           {/* Action 6: Delete Project */}
           <button
-            onClick={() => {
-              setIsOpen(false);
-              onDeleteProject();
-            }}
+            onClick={() => leaveMenu(onDeleteProject)}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors group text-left"
           >
             <div className="flex items-center gap-2">

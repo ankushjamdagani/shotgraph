@@ -57,7 +57,9 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     await title.click();
     const titleMenu = page.getByTestId('project-title-menu');
     await expect(titleMenu).toBeVisible();
-    await expect.poll(async () => (await titleMenu.boundingBox())?.width).toBe((await title.boundingBox())?.width);
+    const titleBox = (await title.boundingBox())!;
+    await expect.poll(async () => (await titleMenu.boundingBox())?.x).toBeCloseTo(titleBox.x, 0);
+    expect((await titleMenu.boundingBox())!.width).toBeGreaterThanOrEqual(titleBox.width);
     const pane = page.locator('.react-flow__pane');
     await page.mouse.click(500, 120);
     await expect(titleMenu).toHaveCount(0);

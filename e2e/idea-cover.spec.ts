@@ -8,6 +8,8 @@ test('the cover takes a colour or an image and can be removed', async ({ page, p
     const saved = await (await request.get('/api/projects/' + project.id)).json();
     return (Object.values(saved.nodes) as any[]).find((node) => node.stage === 'ideation')?.artifacts ?? {};
   };
+  // The animated background makes every action take seconds in software rendering.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   const cover = page.getByTestId('idea-cover');
   const premise = page.getByLabel('Premise', { exact: true });

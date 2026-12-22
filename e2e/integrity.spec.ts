@@ -1,5 +1,5 @@
 import {replaceTimelineScenes} from '../server/src/domain/timeline';
-import { test, expect } from './fixtures';
+import { test, expect, openProjectSettings } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -32,8 +32,7 @@ test('export failure stays an error and sends the visible project', async ({ pag
 });
 test('settings trap focus, close with Escape, and persist model commands', async ({ page, project, request }) => {
     await page.goto(`/?projectId=${project.id}`);
-    const settings = page.getByRole('button', { name: /Settings/i }).first();
-    await settings.click();
+    await openProjectSettings(page);
     const dialog = page.getByRole('dialog', { name: 'Project Settings' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
@@ -41,7 +40,7 @@ test('settings trap focus, close with Escape, and persist model commands', async
     expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(settings).toBeFocused();
+    await expect(page.getByTitle(/Project options$/)).toBeFocused();
     await page.locator(`.react-flow__node[data-id="${Object.keys(project.nodes)[0]}"]`).click();
     await page.keyboard.press('Control+k');
     await expect(page.getByPlaceholder(/Type a command/)).toBeVisible();

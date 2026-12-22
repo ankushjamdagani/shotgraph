@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openProjectSettings } from './fixtures';
 
 test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
   test('Projects hub has icon-toggle and toggles between film lab mono and paper light', async ({ page, project }) => {
@@ -49,14 +49,12 @@ test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
     await page.goto('/');
 
     await page.goto(`/?projectId=${project.id}`);
-    const settingsBtn = page.getByRole('button', {name:/Settings/i}).first();
       // In studio navbar, verify theme toggle is present
       const studioToggle = page.getByTestId('theme-toggle').first();
       await expect(studioToggle).toBeVisible();
 
       // Open Settings
-      await settingsBtn.click();
-      await page.waitForTimeout(300);
+      await openProjectSettings(page);
 
       // Verify "Visual Theme" tab switcher is gone
       const visualThemeTab = page.locator('button:has-text("Visual Theme")');
