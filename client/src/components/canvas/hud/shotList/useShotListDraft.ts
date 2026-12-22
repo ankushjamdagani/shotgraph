@@ -43,13 +43,11 @@ export function useShotListDraft({
   project,
   scene,
   onUpdateProject,
-  singleJobsRunning,
   onSelectPlan,
 }: {
   project: FilmProject;
   scene: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
-  singleJobsRunning: boolean;
   onSelectPlan?: (planId: string) => void;
 }) {
   const initialPlans = useMemo(() => scene.shotList ?? [], [scene.shotList]);
@@ -102,10 +100,6 @@ export function useShotListDraft({
   }, [savedPlansKey]);
 
   const saveShotList = async (override?: { shotList?: ShotPlan[]; appliedDrafts?: string[] }): Promise<boolean> => {
-    if (singleJobsRunning) {
-      setSaveIssue({ message: 'Wait for frame generation to finish, then try Apply again.' });
-      return false;
-    }
     setSaveIssue(undefined);
     setIsSaving(true);
     try {
@@ -139,8 +133,11 @@ export function useShotListDraft({
         return false;
       }
       drafts.clear();
+      if (override?.shotList) setPlans(result.project.nodes[scene.id].shotList);
       onUpdateProject(result.project);
-      setSketchSelections({});
+      setSketchSelections(current => Object.fromEntries(
+        Object.entries(current).filter(([id, take]) => sketchSelections[id] !== take),
+      ));
       setJustApplied(true);
       setTimeout(() => setJustApplied(false), 2000);
       return true;

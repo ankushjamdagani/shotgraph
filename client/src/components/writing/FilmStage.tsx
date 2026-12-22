@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, Plus, Volume2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, Plus, Volume2, X } from 'lucide-react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
@@ -45,6 +45,7 @@ export interface RoomTarget {
 export interface FilmStageHandle {
   /** Brings one scene into focus, on the step already showing when the stage is on screen. */
   showScene: (index: number, behavior?: ScrollBehavior) => void;
+  openScene: (index: number, options?: { focusDirection?: boolean }) => void;
   goTo: (step: StageStep, behavior?: ScrollBehavior) => void;
 }
 
@@ -59,6 +60,11 @@ interface FilmStageProps {
   onOpenScript: (index: number) => void;
   onStep: (step: StageStep) => void;
   onChoosePrevis: (nodeId: string) => void;
+  onFlushScene?: () => Promise<boolean>;
+  renderScene?: (
+    scene: SceneFlowEntry,
+    options: { focusDirection: boolean; onClose: () => void },
+  ) => React.ReactNode;
 }
 
 /** Height of the film strip along the bottom edge, which the stage stays clear of. */
@@ -123,16 +129,20 @@ function show(el: HTMLElement | null | undefined, opacity: number) {
 function SceneCard({
   scene,
   expanded,
+  settingsOpen,
   previs,
   onToggle,
+  onToggleSettings,
   onOpenScript,
 }: {
   scene: SceneFlowEntry;
   expanded: boolean;
+  settingsOpen: boolean;
   /** Which of the scene's previs versions is showing, while there is a choice. */
   previs?: { shown: number; of: number; onNext: () => void };
   /** Absent where a card is too narrow to read in; it then leads to the script. */
   onToggle?: () => void;
+  onToggleSettings?: () => void;
   onOpenScript: () => void;
 }) {
   const { slugline, objective, elements } = scene.scriptScene;
@@ -198,6 +208,16 @@ function SceneCard({
           >
             Edit script
             <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-scene-settings-trigger
+            aria-label={`Scene settings for scene ${number}`}
+            aria-expanded={settingsOpen}
+            onClick={onToggleSettings}
+            className={CARD_ACTION}
+          >
+            Scene settings
           </button>
           {previs && (
             <button
@@ -276,6 +296,8 @@ export function FilmStage({
   onOpenScript,
   onStep,
   onChoosePrevis,
+  onFlushScene,
+  renderScene,
 }: FilmStageProps) {
   const { scenes, combinedCut } = flowModel;
   const outerRef = useRef<HTMLDivElement>(null);
@@ -295,6 +317,9 @@ export function FilmStage({
   const [step, setStep] = useState<StageStep>('shots');
   // The one scene whose card is open on its script, and how far each card has opened.
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [openSceneState, setOpenSceneState] = useState<{ index: number; focusDirection: boolean } | null>(null);
+  const suppressCutCloseRef = useRef(false);
+  const openingRef = useRef(0);
   const expandedRef = useRef(expanded);
   const opened = useRef<number[]>([]);
   const drawnAt = useRef(0);
@@ -612,29 +637,88 @@ export function FilmStage({
     [plan, scrollToStage, stripTop],
   );
 
+  const showScene = useCallback(
+    (index: number, behavior?: ScrollBehavior) => {
+      const scroller = scrollRef.current;
+      const outer = outerRef.current;
+      if (!scroller || !outer) return;
+      const now = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
+      const { shots, cut } = plan.spans;
+      const at = now >= shots.to && now <= cut.from ? now : shots.to + STAGE.hold / 2;
+      magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
+      drawRef.current();
+    },
+    [plan, scrollRef, scrollToStage],
+  );
+
+  const closeScene = useCallback(
+    async (returnFocus = false) => {
+      if (openSceneState === null) return;
+      if (onFlushScene && !(await onFlushScene())) return;
+      const closedIndex = openSceneState.index;
+      setOpenSceneState(null);
+      if (returnFocus) {
+        requestAnimationFrame(() => {
+          boxes.current[closedIndex]
+            ?.querySelector<HTMLElement>('[data-scene-settings-trigger]')
+            ?.focus({ preventScroll: true });
+        });
+      }
+    },
+    [openSceneState, onFlushScene],
+  );
+
+  const openScene = useCallback(
+    async (index: number, options?: { focusDirection?: boolean }) => {
+      const token = ++openingRef.current;
+      if (openSceneState !== null && openSceneState.index !== index) {
+        if (onFlushScene && !(await onFlushScene())) return;
+        if (token !== openingRef.current) return;
+      }
+      if (step === 'cut') {
+        suppressCutCloseRef.current = true;
+      }
+      showScene(index);
+      setOpenSceneState({
+        index,
+        focusDirection: Boolean(options?.focusDirection),
+      });
+    },
+    [openSceneState, onFlushScene, step, showScene],
+  );
+
+  useEffect(() => {
+    if (step !== 'cut') {
+      suppressCutCloseRef.current = false;
+      return;
+    }
+    if (!suppressCutCloseRef.current && openSceneState !== null) {
+      void closeScene();
+    }
+  }, [step, openSceneState, closeScene]);
+
   useImperativeHandle(
     ref,
     () => ({
-      showScene: (index, behavior) => {
-        const scroller = scrollRef.current;
-        const outer = outerRef.current;
-        if (!scroller || !outer) return;
-        const now = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
-        const { shots, cut } = plan.spans;
-        const at = now >= shots.to && now <= cut.from ? now : shots.to + STAGE.hold / 2;
-        magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
-        drawRef.current();
+      showScene,
+      openScene: (index, options) => {
+        void openScene(index, options);
       },
       goTo,
     }),
-    [plan, scrollRef, scrollToStage, goTo],
+    [showScene, openScene, goTo],
   );
 
-  const open = (clip: Clip, from: HTMLElement | null) =>
+  const open = (clip: Clip, from: HTMLElement | null) => {
+    if (!clip.shot) {
+      void openScene(clip.scene.index, { focusDirection: true });
+      return;
+    }
     onOpenRoom(
-      { sceneIndex: clip.scene.index, planId: clip.shot?.plan?.id ?? null, step: clip.shot ? ROOM_STEP[step] : 'plan' },
+      { sceneIndex: clip.scene.index, planId: clip.shot.plan?.id ?? null, step: ROOM_STEP[step] },
       from,
     );
+  };
 
   const card = (i: number) => {
     const versions = scenes[i].previsVersions;
@@ -656,6 +740,7 @@ export function FilmStage({
         <SceneCard
           scene={scenes[i]}
           expanded={expanded === i && readable}
+          settingsOpen={openSceneState?.index === i}
           previs={
             step === 'previs' && versions.length > 1
               ? {
@@ -666,6 +751,13 @@ export function FilmStage({
               : undefined
           }
           onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}
+          onToggleSettings={() => {
+            if (openSceneState?.index === i) {
+              void closeScene();
+            } else {
+              void openScene(i);
+            }
+          }}
           onOpenScript={() => onOpenScript(i)}
         />
       </div>
@@ -805,6 +897,50 @@ export function FilmStage({
             </div>
           ))}
         </div>
+
+        {openSceneState !== null && renderScene && scenes[openSceneState.index] && (() => {
+          const activeScene = scenes[openSceneState.index];
+          const readableCards = boxWidth >= 190 && step !== 'cut';
+          const content = renderScene(activeScene, {
+            focusDirection: openSceneState.focusDirection,
+            onClose: () => void closeScene(true),
+          });
+          if (!content) return null;
+          return (
+            <div
+              role="group"
+              aria-label={`Scene ${activeScene.index + 1} settings`}
+              onKeyDown={(e) => {
+                // A menu inside the panel closes on its own Escape.
+                if (e.key === 'Escape' && !e.defaultPrevented) {
+                  e.stopPropagation();
+                  void closeScene(true);
+                }
+              }}
+              style={{
+                left: readableCards ? boxWidth + GUTTER : 0,
+                right: 0,
+                maxHeight: height,
+              }}
+              className="pointer-events-auto absolute top-0 z-30 overflow-y-auto rounded-xl border border-subtle bg-surface p-5 shadow-2xl"
+            >
+              <div className="mb-4 flex items-center justify-between gap-3 border-b border-subtle pb-3">
+                <h3 className="min-w-0 truncate text-[16px] font-semibold text-text-primary">
+                  Scene {activeScene.index + 1}: {activeScene.scriptScene.slugline || 'Untitled'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => void closeScene(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle px-2.5 py-1 text-[13px] font-medium text-text-secondary transition hover:bg-hover hover:text-text-primary"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                  <span>Close</span>
+                </button>
+              </div>
+              {content}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

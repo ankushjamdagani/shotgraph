@@ -297,16 +297,14 @@ export function LookShiftSection({
   };
 
   return (
-    <div className="space-y-2.5 border-t border-subtle pt-3">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="block text-[10px] font-mono uppercase tracking-wider text-text-muted">
-          Look shift
-        </span>
+        <span className="block text-[13px] font-medium text-text-muted">Look changes</span>
         {linkedTreatment && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="sm" variant="secondary">
-                Shift look
+                Change the look
                 <ChevronDown className="size-3" />
               </Button>
             </DropdownMenuTrigger>

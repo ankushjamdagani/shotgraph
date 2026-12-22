@@ -108,10 +108,11 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   const room = page.getByRole('region', { name: 'Shot room' });
   const step = (name: string) => room.getByRole('tab', { name, exact: true });
   await expect(step('Plan')).toHaveAttribute('aria-selected', 'true');
-  await expect(room.getByRole('tab', { name: /Alley entrance/ })).toBeVisible();
+  await expect(room.getByRole('button', { name: /Alley entrance/ })).toBeVisible();
   await capture('02-room-plan');
-  await room.getByRole('button', { name: 'Setting', exact: true }).click();
+  await room.getByRole('button', { name: /^Scene \d/ }).click();
   await expect(room.getByRole('textbox', { name: 'Weather' })).toBeVisible();
+  await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
   await step('Previs').click();
@@ -130,10 +131,10 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await room.getByRole('button', { name: /Open Previs/i }).click();
   await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
 
-  // 4. Next runs through the film, across the scene end; the strip follows and also switches shots.
-  await room.getByRole('button', { name: 'Next shot' }).click();
+  // 4. The arrow keys run through the film, across the scene end; the strip follows and also switches shots.
+  await page.keyboard.press('ArrowRight');
   await expect(room.getByText('Lantern close-up').first()).toBeVisible();
-  await room.getByRole('button', { name: 'Next shot' }).click();
+  await page.keyboard.press('ArrowRight');
   await expect(strip.getByRole('button', { name: /Scene 6, shot 1/ })).toHaveAttribute('aria-current', 'true');
   await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
   await expect(strip.getByRole('button', { name: /Scene 5, shot 1/ })).toHaveAttribute('aria-current', 'true');

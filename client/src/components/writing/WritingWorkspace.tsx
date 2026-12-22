@@ -44,6 +44,8 @@ import { PAGE_COLUMN, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
 import { FilmStrip } from './FilmStrip';
+import { SceneShotTools } from './scene/SceneShotTools';
+import { SceneStrip } from './scene/SceneStrip';
 import { morphRoom } from './roomMorph';
 import type { ProjectJob } from '../activity/projectJobs';
 import { CombinedTimelineSection } from './CombinedTimelineSection';
@@ -220,6 +222,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const jumpToScript = (index: number) => {
     setScriptSceneIdx(index);
     void jump('script', `[data-scene-index="${index}"]`);
+  };
+  const planScene = (index: number) => {
+    setScriptSceneIdx(index);
+    void jump('scene', () => stage.current?.openScene(index, { focusDirection: true }));
   };
   const jumpToSection = (id: PanelSectionId) => {
     // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its strip lands.
@@ -1642,6 +1648,29 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onOpenScript={jumpToScript}
                   onStep={setStageStep}
                   onChoosePrevis={(id) => void choosePrevis(id)}
+                  onFlushScene={flushBeforeSwitch}
+                  renderScene={(scene, { focusDirection }) =>
+                    room ? null : (
+                      <div key={scene.sceneNode?.id ?? scene.scriptScene.id} className="space-y-6">
+                        <SceneShotTools
+                          project={project}
+                          scriptNode={chain.activeScript}
+                          scene={scene}
+                          autoFocusDirection={focusDirection}
+                          onUpdateProject={commitProjectUpdate}
+                        />
+                        <SceneStrip
+                          project={project}
+                          scriptNode={chain.activeScript}
+                          scriptScenes={activeScriptScenes}
+                          scene={scene}
+                          onUpdateProject={commitProjectUpdate}
+                          onEditInScript={jumpToScript}
+                          onOpenAsset={openAssetPanel}
+                        />
+                      </div>
+                    )
+                  }
                 />
               </div>
             </section>
@@ -1737,9 +1766,21 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
-          onOpenAsset={openAssetPanel}
-          onJumpToScriptScene={jumpToScript}
           onMediaDrop={onMediaDrop}
+          onPlanScene={planScene}
+          sceneStrip={
+            flowModel.scenes[room.sceneIndex] && (
+              <SceneStrip
+                project={project}
+                scriptNode={chain.activeScript}
+                scriptScenes={activeScriptScenes}
+                scene={flowModel.scenes[room.sceneIndex]}
+                onUpdateProject={commitProjectUpdate}
+                onEditInScript={jumpToScript}
+                onOpenAsset={openAssetPanel}
+              />
+            )
+          }
         />
       )}
       {showStrip && (
@@ -1750,6 +1791,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           planId={room?.planId ?? null}
           hidden={stripHidden}
           onOpenRoom={(target, from) => void openRoom(target, from)}
+          onPlanScene={planScene}
           onSelectScene={jumpToScene}
         />
       )}

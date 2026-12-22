@@ -1,6 +1,6 @@
 # Linear: brief, treatment and shot room
 
-Status: **approved** 2026-12-22. Slices 1 and 2 are built; slices 3 to 6 are not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md` and `2026-12-22-writing-brief-story-treatment.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-22. Slices 1 to 3 are built; slices 4 to 6 are not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md` and `2026-12-22-shot-room-plan-scene-strip.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
@@ -133,7 +133,7 @@ One editor, opened from the scene's name on the film page or in the shot room. I
 
 - Place and time (from the script, with "Edit in script"), Weather and lamps, Starts with, Ends with, Sound, Look changes, Target length, Notes.
 - Weather and lamps is one row over two stored values, because each lamp is also a light in the Previs rig.
-- It states how many approved shots a change will flag.
+- It states how many approved shots a change will flag. Only weather, lamps, and how the scene starts or ends are part of an approval, so only those do.
 
 ## States and failures
 

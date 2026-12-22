@@ -14,8 +14,9 @@ export const FilmStrip: React.FC<{
   planId: string | null;
   hidden: boolean;
   onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
+  onPlanScene?: (index: number) => void;
   onSelectScene: (index: number) => void;
-}> = ({ project, flowModel, sceneIndex, planId, hidden, onOpenRoom, onSelectScene }) => {
+}> = ({ project, flowModel, sceneIndex, planId, hidden, onOpenRoom, onPlanScene, onSelectScene }) => {
   const trackRef = useRef<HTMLDivElement>(null);
 
   // Keep the current scene in view inside the strip without moving the page.
@@ -68,7 +69,13 @@ export const FilmStrip: React.FC<{
                   <button
                     type="button"
                     aria-label={`Plan shots for scene ${scene.index + 1}`}
-                    onClick={(e) => onOpenRoom({ sceneIndex: scene.index, planId: null, step: 'plan' }, e.currentTarget)}
+                    onClick={(e) => {
+                      if (onPlanScene) {
+                        onPlanScene(scene.index);
+                      } else {
+                        onOpenRoom({ sceneIndex: scene.index, planId: null, step: 'plan' }, e.currentTarget);
+                      }
+                    }}
                     className="min-w-14 flex-1 rounded border border-dashed border-control hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
                   />
                 )}

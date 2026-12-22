@@ -105,7 +105,6 @@ export function useShotListController({
     project,
     scene,
     onUpdateProject,
-    singleJobsRunning,
     onSelectPlan: selectPlan,
   });
 
@@ -298,7 +297,7 @@ export function useShotListController({
     }
   };
 
-  const handleImportFrame = async (plan: ShotPlan, file: File) => {
+  const handleImportFrame = async (plan: ShotPlan, file: File, onImported?: () => void) => {
     if (!scene.shotList?.some((saved) => saved.id === plan.id)) {
       showPanelIssue(plan.id, 'Apply this plan before importing a frame.');
       return;
@@ -329,6 +328,7 @@ export function useShotListController({
         return;
       }
       if (data.project) onUpdateProject(data.project);
+      onImported?.();
       setPanelJobs((previous) => {
         const next = { ...previous };
         delete next[plan.id];
@@ -339,18 +339,19 @@ export function useShotListController({
     }
   };
 
-  const handleCreatePrevis = async (plan: ShotPlan) => {
+  const handleCreatePrevis = async (plan: ShotPlan, onError?: (message: string) => void) => {
+    const report = onError ?? ((message: string) => showPanelIssue(plan.id, message));
     const existing = previsFor(plan);
     if (existing) {
       onFocusNode?.(existing.id, undefined, plan.id);
       return;
     }
     if (draft.isDirty || !scene.shotList?.some((saved) => saved.id === plan.id)) {
-      showPanelIssue(plan.id, 'Apply shot list changes before creating Previs.');
+      report('Apply shot list changes before creating Previs.');
       return;
     }
     setSpawningPlanId(plan.id);
-    setPanelJobs((previous) => {
+    if (!onError) setPanelJobs((previous) => {
       const next = { ...previous };
       if (next[plan.id]?.status === 'failed') delete next[plan.id];
       return next;
@@ -358,9 +359,9 @@ export function useShotListController({
     try {
       const result = await createPanelPrevis(project, scene, plan, undefined, draft.aspectRatio);
       if (result.project) onUpdateProject(result.project);
-      onFocusNode?.(result.node.id, undefined, plan.id);
+      if (aliveRef.current) onFocusNode?.(result.node.id, undefined, plan.id);
     } catch (err) {
-      showPanelIssue(plan.id, err instanceof Error ? err.message : 'Could not create Previs for this plan.');
+      report(err instanceof Error ? err.message : 'Could not create Previs for this plan.');
     } finally {
       setSpawningPlanId(null);
     }

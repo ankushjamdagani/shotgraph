@@ -435,8 +435,11 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
   const textStyle = `font-family="ui-monospace, Menlo, monospace" font-size="13" fill="${INK}"`;
   const baseline = fy + frameH + 22;
   parts.push(`<text data-role="shot-size" x="${fx}" y="${baseline}" ${textStyle}>${escapeXml(label)}</text>`);
-  parts.push(`<text data-role="move-label" x="${n(fx + frameW / 2)}" y="${baseline}" text-anchor="middle" ${textStyle}>${escapeXml(spec.movement.replace(/_/g, ' '))}${spec.transition ? ` → ${escapeXml(spec.transition.replace(/_/g, ' '))}` : ''}</text>`);
-  parts.push(`<text data-role="duration" x="${fx + frameW}" y="${baseline}" text-anchor="end" ${textStyle}>${spec.durationSec ? `${n(spec.durationSec)}s` : '—'}</text>`);
+  // A portrait frame has no room for three captions on one line.
+  const portrait = frameW < 480;
+  const move = portrait ? `x="${fx}" y="${baseline + 18}"` : `x="${n(fx + frameW / 2)}" y="${baseline}" text-anchor="middle"`;
+  parts.push(`<text data-role="move-label" ${move} ${textStyle}>${escapeXml(spec.movement.replace(/_/g, ' '))}${spec.transition ? ` → ${escapeXml(spec.transition.replace(/_/g, ' '))}` : ''}</text>`);
+  parts.push(`<text data-role="duration" x="${fx + frameW}" y="${portrait ? baseline + 18 : baseline}" text-anchor="end" ${textStyle}>${spec.durationSec ? `${n(spec.durationSec)}s` : '—'}</text>`);
   if (names.length) {
     parts.push(`<text data-role="subject-names" x="${fx + 8}" y="${fy + 20}" ${textStyle} fill-opacity="0.8">${escapeXml(names.join(' · '))}</text>`);
   }
