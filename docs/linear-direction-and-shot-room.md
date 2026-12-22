@@ -1,6 +1,6 @@
 # Linear: brief, treatment and shot room
 
-Status: **approved** 2026-12-22. Slices 1 to 5 are built; slice 6 is not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md`, `2026-12-22-shot-room-plan-scene-strip.md` and `2026-12-22-shoot-and-previs.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-22. All six slices are built. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md`, `2026-12-22-shot-room-plan-scene-strip.md`, `2026-12-22-shoot-and-previs.md` and `2026-12-22-where.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
@@ -159,7 +159,7 @@ Each slice removes what it replaces, works on its own and is verified before the
 | 3 ✅ | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
 | 4 ✅ | Shoot | Parts of `ShotFloatingHud.tsx` |
 | 5 ✅ | Previs tabs, reach by item, per-shot differences | `PrevisFloatingHud.tsx`, previs domain and routes |
-| 6 | Where, with a set and rig per place | Shot plan schema, previs domain, Plan and film strip |
+| 6 ✅ | Where, with a set and rig per place | Shot plan schema, previs domain, Plan and film strip |
 
 ## Testing
 

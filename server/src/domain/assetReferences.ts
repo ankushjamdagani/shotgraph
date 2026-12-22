@@ -21,7 +21,8 @@ export interface AssetReferenceUse {
   nodeId: string;
   sceneId: string;
   beatId?: string;
-  kind: 'speaker' | 'location';
+  planId?: string;
+  kind: 'speaker' | 'location' | 'shot';
 }
 
 export interface AmbiguousAssetReference {
@@ -329,6 +330,9 @@ export function assetReferenceUses(
 ): AssetReferenceUse[] {
   const uses: AssetReferenceUse[] = [];
   for (const node of Object.values(project.nodes)) {
+    for (const plan of node.shotList ?? []) {
+      if (plan.locationId === assetId) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'shot' });
+    }
     if (node.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) continue;
     for (const scene of node.artifacts.scenes as ScreenplayScene[]) {
       if (scene.locationId === assetId) {

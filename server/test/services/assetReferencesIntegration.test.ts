@@ -96,7 +96,7 @@ describe('asset references persistence, validation, and delete guard', () => {
     expect(blocked.statusCode).toBe(409);
     expect(blocked.json()).toMatchObject({
       success: false,
-      error: 'Used by 1 script lines/scenes. Reassign them first.',
+      error: 'Used by 1 script lines, scenes or shots. Reassign them first.',
       uses: [{ nodeId: script.id, sceneId: 'sc_1', beatId: 'b_1', kind: 'speaker' }],
     });
 

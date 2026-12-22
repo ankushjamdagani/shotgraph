@@ -135,6 +135,7 @@ function normalizePanels(
       referenceAssetId: existing?.referenceAssetId,
       referenceVariantId: existing?.referenceVariantId,
       subjectAssetIds: existing?.subjectAssetIds,
+      locationId: existing?.locationId,
       frame: existing?.frame,
       frameTakes: existing?.frameTakes,
       frameError: existing?.frameError,

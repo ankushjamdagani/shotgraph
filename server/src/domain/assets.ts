@@ -279,6 +279,27 @@ export function setAssetDefaultVariant(
   return true;
 }
 
+/** The scene's Script location, which its Shots inherit unless they happen somewhere else. */
+export function sceneLocationId(project: AssetProjectLike, scene: AssetNodeLike | undefined): string | undefined {
+  return scene && findScriptSceneForSceneNode(project, scene)?.locationId;
+}
+
+/** Assets for a shot at another place: that place's Asset stands in for the scene's own location. */
+export function assetsAtPlace(
+  project: AssetProjectLike, viaNodeId: string, entries: ResolvedAssetEntry[], locationId: string | undefined,
+): ResolvedAssetEntry[] {
+  const place = locationId ? project.assets?.[locationId] : undefined;
+  if (!place) return entries;
+  const node = project.nodes[viaNodeId];
+  const own = sceneLocationId(project, node?.stage === 'scene' ? node : node && findOwnershipAncestor(project, node, 'scene'));
+  const entry: ResolvedAssetEntry = entries.find(item => item.asset.id === place.id)
+    ?? { asset: place, variant: resolveAssetVariant(place), source: 'inherited', viaNodeId };
+  const rest = entries.filter(item => item.asset.id !== place.id);
+  return rest.some(item => item.asset.id === own)
+    ? rest.map(item => item.asset.id === own ? entry : item)
+    : [...rest, entry];
+}
+
 function directBindingsForNode(project: AssetProjectLike, node: AssetNodeLike): AssetBinding[] {
   const bindings: AssetBinding[] = [];
   const seen = new Set<string>();
@@ -317,7 +338,8 @@ function findOwnershipAncestor(
  * - script: parent Story bindings + Script direct bindings.
  * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Previs).
  * - previs: inherited scene assets plus local bindings and exclusions.
- * - shot: inherits the production chain through Previs, plus direct bindings and exclusions.
+ * - shot: inherits the production chain through Previs, plus direct bindings and exclusions. At another place, that
+ *   place's asset replaces the scene's location.
  * - footage (AI, imported or code takes): inherits the source Shot plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
@@ -346,7 +368,11 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
         ?? Object.values(project.nodes).find(entry => entry.stage === 'scene' && !!node.sceneId && entry.sceneId === node.sceneId)
       : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot');
     if (inheritedFrom) {
-      const inherited = resolveNodeAssets(project, inheritedFrom.id);
+      const scene = node.stage === 'shot'
+        ? findOwnershipAncestor(project, node, 'scene') ?? (inheritedFrom.stage === 'scene' ? inheritedFrom : undefined)
+        : undefined;
+      const place = scene?.shotList?.find(plan => plan.linkedShotId === node.id)?.locationId;
+      const inherited = assetsAtPlace(project, scene?.id ?? inheritedFrom.id, resolveNodeAssets(project, inheritedFrom.id), place);
       const excluded = new Set(node.excludedAssetIds ?? []);
       const resolved = new Map<string, ResolvedAssetEntry>();
       for (const entry of inherited) {

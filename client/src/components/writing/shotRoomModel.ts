@@ -1,5 +1,5 @@
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
+import { coverageStacks, inCut, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { SceneFlowEntry, SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 
 export type StepDot = 'empty' | 'done' | 'review';
@@ -74,4 +74,19 @@ export function coveredLines(
         ? { id: beat.id, speaker: beat.speaker, text: beat.line }
         : { id: beat.id, text: beat.kind === 'silence' ? beat.beatNote : beat.description },
     );
+}
+
+/** The one other place where more than half of a scene's shots happen, and how a split would reorder the film. */
+export function mostlyElsewhere(plans: ShotPlan[]) {
+  const cut = plans.filter(inCut);
+  const counts = new Map<string, number>();
+  for (const { locationId } of cut) if (locationId) counts.set(locationId, (counts.get(locationId) ?? 0) + 1);
+  const [locationId, count] = [...counts].find(([, value]) => value * 2 > cut.length) ?? [];
+  if (!locationId || !count) return;
+  const there = cut.map((plan) => plan.locationId === locationId);
+  const position: 'before' | 'after' = there[0] ? 'before' : 'after';
+  // Shots already side by side at the start or the end of the scene stay in order.
+  const together = there.lastIndexOf(true) - there.indexOf(true) + 1 === count;
+  const kept = together && (there[0] || there[there.length - 1]);
+  return { locationId, count, total: cut.length, reorders: kept ? undefined : position };
 }

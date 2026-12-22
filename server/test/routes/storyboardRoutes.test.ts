@@ -403,7 +403,7 @@ describe('storyboard frame routes', () => {
     const start = await app.inject({
       method: 'POST',
       url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
-      payload: { providerId: 'fake', planSnapshot: { action: 'Unsaved beat from the editor' } },
+      payload: { providerId: 'fake', planSnapshot: { action: 'Unsaved beat from the editor', shotType: 'ECU', locationId: null } },
     });
     expect(start.statusCode, start.body).toBe(202);
     expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');

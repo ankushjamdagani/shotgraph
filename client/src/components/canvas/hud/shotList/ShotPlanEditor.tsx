@@ -33,6 +33,7 @@ import {
   type ShotType,
 } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
+import { WhereField } from '../../../writing/room/WhereField';
 import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
 import { schematicUrl } from '../../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
@@ -823,6 +824,10 @@ export function ShotPlanEditor({
                         placeholder="Sketch path or https://…"
                         className="flex-1 min-w-0 h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none truncate"
                       />
+                    </div>
+
+                    <div className="pt-2 text-xs">
+                      <WhereField project={project} scene={scene} plan={plan} plans={plans} onPatchPlan={onPatchPlan} />
                     </div>
 
                     {castAssets.length > 0 && (

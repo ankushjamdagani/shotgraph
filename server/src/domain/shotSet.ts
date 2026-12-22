@@ -6,6 +6,7 @@ import {
   type PrevisObject,
 } from '../services/previsLayout.js';
 import { samplePrevisObject } from './previs/motion.js';
+import type { LightRig } from './scene.js';
 import { inCut, type ShotPlan } from './storyboard.js';
 
 type OtherKeys = Exclude<
@@ -137,14 +138,47 @@ export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}):
   return resolveLookAt(layout);
 }
 
-type Source = { previsBlocking?: PrevisLayout; previsShots?: Record<string, { changes?: ShotSetChanges }> };
+/** The set and light of one place in a scene's Previs. */
+export interface PrevisPlace {
+  previsBlocking?: PrevisLayout;
+  lightRig?: LightRig;
+}
+type Places = PrevisPlace & { places?: Record<string, PrevisPlace> };
+
+/**
+ * The Previs as seen from one place: its set and light rig stand where the scene's own do. A place nobody has set
+ * up yet starts with the scene's people and none of its set pieces.
+ */
+export function previsAt<T extends Places>(previs: T, locationId: string | undefined): T {
+  if (!locationId) return previs;
+  const place = previs.places?.[locationId];
+  const people = previs.previsBlocking?.objects.filter(isPerformer) ?? [];
+  return {
+    ...previs,
+    previsBlocking: place?.previsBlocking ?? (people.length ? applyChanges({ objects: people }) : undefined),
+    lightRig: place?.lightRig,
+  };
+}
+
+/** The Previs with one place's set or light rig replaced. Without `locationId` that is the scene's own place. */
+export function withPlace<T extends Places>(previs: T, locationId: string | undefined, patch: PrevisPlace): T {
+  if (!locationId) return { ...previs, ...patch };
+  return {
+    ...previs,
+    places: { ...previs.places, [locationId]: { ...previs.places?.[locationId], ...patch } },
+  };
+}
+
+type Source = Places & { previsShots?: Record<string, { changes?: ShotSetChanges }> };
+/** What a shot starts from: its place's set, with people where the previous shot at that place left them. */
 export function inheritedLayout(previs: Source, plans: ShotPlan[] = [], planId: string) {
-  if (!previs.previsBlocking) return;
-  const base = withItemIds(previs.previsBlocking);
   const target = plans.find((p) => p.id === planId);
+  const stage = previsAt(previs, target?.locationId).previsBlocking;
+  if (!stage) return;
+  const base = withItemIds(stage);
   for (const plan of plans) {
     if (plan.id === planId) break;
-    if (!inCut(plan) || (target?.coverageGroupId && plan.coverageGroupId === target.coverageGroupId)) continue;
+    if (plan.locationId !== target?.locationId || !inCut(plan) || (target?.coverageGroupId && plan.coverageGroupId === target.coverageGroupId)) continue;
     const previous = applyChanges(base, previs.previsShots?.[plan.id]?.changes)!;
     for (const o of previous.objects.filter(isPerformer)) {
       const index = base.objects.findIndex((p) => p.id === o.id);

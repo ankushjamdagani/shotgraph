@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { dialogueFit } from "../../../../../server/src/domain/dialogueFit";
+import { sceneLocationId } from "../../../../../server/src/domain/assets";
 import type { ScriptBeat } from "../../../../../server/src/domain/screenplay";
 import {
   SHOT_TYPES,
@@ -24,9 +25,11 @@ import {
   SelectValue,
 } from "../../ui/select";
 import { coveredLines } from "../shotRoomModel";
+import { OwnSceneOffer } from "./OwnSceneOffer";
 import { RoomLayout } from "./RoomLayout";
 import { SketchPad } from "./SketchPad";
 import { SketchTray } from "./SketchTray";
+import { WhereField } from "./WhereField";
 
 const field =
   "mt-1 block w-full rounded-md border border-control bg-surface p-2";
@@ -40,6 +43,7 @@ export function RoomPlan({
   camera,
   flush,
   buildError,
+  onOwnScene,
 }: {
   project: FilmProject;
   scene: VersionNode;
@@ -49,6 +53,7 @@ export function RoomPlan({
   buildError?: string;
   camera: () => void;
   flush: () => Promise<boolean>;
+  onOwnScene: (project: FilmProject, sceneNodeId: string) => void;
 }) {
   const [drawing, setDrawing] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -101,9 +106,11 @@ export function RoomPlan({
     setFile(image);
     void importSketch(image, () => setFile(undefined));
   };
-  const assets = resolveClientNodeAssets(project, scene.id).active.map(
-    ({ asset }) => asset,
-  );
+  // Elsewhere, the scene's own location is not something the shot can show.
+  const sceneLocation = plan.locationId && sceneLocationId(project, scene);
+  const assets = resolveClientNodeAssets(project, scene.id)
+    .active.map(({ asset }) => asset)
+    .filter((asset) => asset.id !== sceneLocation);
   const subjects = plan.subjectAssetIds ?? [];
   const timing = dialogueFit(project, scene.id, draft.plans).find(
     (issue) => issue.planId === plan.id,
@@ -239,6 +246,21 @@ export function RoomPlan({
             issue={timing}
             fps={project.fps}
             onFit={(duration) => patch({ duration })}
+          />
+          <WhereField
+            project={project}
+            scene={scene}
+            plan={plan}
+            plans={draft.plans}
+            onPatchPlan={draft.patchPlan}
+          />
+          <OwnSceneOffer
+            project={project}
+            scene={scene}
+            plan={plan}
+            plans={draft.plans}
+            flush={flush}
+            onSplit={onOwnScene}
           />
           <fieldset className="space-y-2">
             <legend>In this shot</legend>

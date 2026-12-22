@@ -90,6 +90,8 @@ export interface RehearsalFrames {
 /** One shot's camera and rehearsal inside a Scene's Previs, keyed by shot plan id. */
 export interface PrevisShot {
   changes?: import('../domain/shotSet.js').ShotSetChanges;
+  /** Set edits put aside when the shot moved to another place, by the place they belong to ('' is the scene's). */
+  elsewhere?: Record<string, import('../domain/shotSet.js').ShotSetChanges>;
   /** Camera move, lens, offsets and other rehearsal camera settings. */
   camera?: VersionNode['shotContextOverrides'];
   plannedDurationSec?: number;
@@ -120,9 +122,13 @@ export interface VersionNode {
   previsShots?: Record<string, PrevisShot>;
   /** Previs: the scene's light rig. */
   lightRig?: import('../domain/scene.js').LightRig;
+  /** Previs only: the set and light of each other place its shots use, by environment Asset. */
+  places?: Record<string, import('../domain/shotSet.js').PrevisPlace>;
   keyframes?: import('../domain/storyboard.js').ShotKeyframes;
   generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
   keptAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
+  /** Take: its shot has since moved to another place. */
+  movedPlace?: boolean;
   extraDirection?: string;
   sourceRehearsal?: RehearsalSnapshot;
   actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
@@ -1098,6 +1104,7 @@ export class ProjectService {
       newNode.prompt = parent.prompt;
       newNode.previsBlocking = structuredClone(parent.previsBlocking);
       newNode.lightRig = structuredClone(parent.lightRig);
+      if (parent.places) newNode.places = structuredClone(parent.places);
       newNode.previsShots = Object.fromEntries(Object.entries(parent.previsShots ?? {})
         .map(([planId, { approvedRehearsal: _approved, ...shot }]) => [planId, structuredClone(shot)]));
     }
@@ -1127,6 +1134,7 @@ export class ProjectService {
       const { node: previs } = ensureScenePrevis(project, newNode, { modelEngine: source?.modelEngine ?? newNode.modelEngine, modelName: source?.modelName });
       if (source?.previsBlocking) previs.previsBlocking = structuredClone(source.previsBlocking);
       if (source?.lightRig) previs.lightRig = structuredClone(source.lightRig);
+      if (source?.places) previs.places = structuredClone(source.places);
     }
     if(project.timelines[parentNodeId])project.timelines[newNodeId]=structuredClone(project.timelines[parentNodeId]);
     // A version alternative inherits the parent's upstream dependencies, not a cyclic peer link.

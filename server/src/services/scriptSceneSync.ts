@@ -92,7 +92,7 @@ function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
   // The Scene's Previs exists from the start; it counts once something is set, lit or rehearsed in it.
   const previsNodes = allNodes.filter(
     (n) => n.stage === 'previs' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)) &&
-      (hasAuthoredValue(n.previsBlocking) || hasAuthoredValue(n.previsShots) || hasAuthoredValue(n.lightRig)),
+      (hasAuthoredValue(n.previsBlocking) || hasAuthoredValue(n.previsShots) || hasAuthoredValue(n.lightRig) || hasAuthoredValue(n.places)),
   );
   const shotNodes = allNodes.filter(
     (n) => n.stage === 'shot' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)),

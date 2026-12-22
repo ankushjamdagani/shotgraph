@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { MapPin } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from './pipelineFlowModel';
@@ -81,14 +82,15 @@ export const FilmStrip: React.FC<{
                 )}
                 {scene.shots.map((shot, i) => {
                   const id = shot.plan?.id ?? null;
+                  const place = project.assets?.[shot.plan?.locationId ?? '']?.name;
                   const current = here && planId !== null && id === planId;
                   return (
                     <button
                       key={shot.id}
                       type="button"
-                      aria-label={`Scene ${scene.index + 1}, shot ${i + 1}, ${shot.label}`}
+                      aria-label={`Scene ${scene.index + 1}, shot ${i + 1}, ${shot.label}${place ? `, at ${place}` : ''}`}
                       aria-current={current ? 'true' : undefined}
-                      title={`${shot.label} · ${shot.durationSec.toFixed(1)}s · ${shotProgress(shot).label}`}
+                      title={`${shot.label}${place ? ` · At ${place}` : ''} · ${shot.durationSec.toFixed(1)}s · ${shotProgress(shot).label}`}
                       onClick={(e) =>
                         onOpenRoom({ sceneIndex: scene.index, planId: id, step: shotProgress(shot).step }, e.currentTarget)
                       }
@@ -103,6 +105,11 @@ export const FilmStrip: React.FC<{
                         shot={shot}
                         className={cn('size-full object-cover', current ? 'opacity-100' : 'opacity-80')}
                       />
+                      {place && (
+                        <span className="absolute left-0.5 top-0.5 rounded-sm bg-black/70 p-0.5 text-white">
+                          <MapPin className="size-3" aria-hidden="true" />
+                        </span>
+                      )}
                       <ShotTicks dots={shot.dots} className="absolute inset-x-1 bottom-1" />
                     </button>
                   );

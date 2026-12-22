@@ -375,7 +375,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     if (uses.length > 0) {
       return reply.code(409).send({
         success: false,
-        error: `Used by ${uses.length} script lines/scenes. Reassign them first.`,
+        error: `Used by ${uses.length} script lines, scenes or shots. Reassign them first.`,
         uses,
       });
     }
@@ -387,6 +387,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       if (node.assetBindings?.length) {
         node.assetBindings = node.assetBindings.filter((b) => b.assetId !== assetId);
       }
+      if (node.places) delete node.places[assetId];
       if (node.excludedAssetIds?.length) {
         node.excludedAssetIds = node.excludedAssetIds.filter((aid) => aid !== assetId);
       }

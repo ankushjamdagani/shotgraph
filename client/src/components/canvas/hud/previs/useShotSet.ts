@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { inheritedLayout, shotLayout, withItemIds } from '../../../../../../server/src/domain/shotSet';
+import { inheritedLayout, previsAt, shotLayout, withItemIds, withPlace } from '../../../../../../server/src/domain/shotSet';
 import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehearsal';
 import { stableStringify } from '../../../../../../server/src/domain/shotBundle';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
@@ -30,9 +30,12 @@ export function useShotSet(
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const attribution = useAppliedDrafts();
+  // A set edit belongs to the shot's place: the scene's own, or the one chosen in Where.
+  const locationId = plans.find((plan) => plan.id === planId)?.locationId;
+  const saved = useMemo(() => previsAt(node, locationId).previsBlocking, [node, locationId]);
   const effective = useMemo(() => shotLayout(node, plans, planId), [node, plans, planId]);
   const changes = node.previsShots?.[planId]?.changes;
-  const preview = useMemo(() => (draft?.set ? { ...node, previsBlocking: draft.layout } : node), [node, draft]);
+  const preview = useMemo(() => (draft?.set ? withPlace(node, locationId, { previsBlocking: draft.layout }) : node), [node, draft, locationId]);
   const layout = useMemo(
     () => (draft?.set ? shotLayout(preview, plans, planId) : (draft?.layout ?? effective)),
     [preview, draft, plans, planId, effective],
@@ -47,7 +50,7 @@ export function useShotSet(
     attribution.clear();
   };
   const start = (next: PrevisLayout, set: boolean, suggestion = false) => {
-    const base = (set ? node.previsBlocking : effective) ?? null;
+    const base = (set ? saved : effective) ?? null;
     const value = withItemIds(next, base ?? undefined);
     if (!suggestion && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
     setError('');
@@ -72,6 +75,7 @@ export function useShotSet(
           revision: draft.revision,
           base: draft.base,
           planId: draft.set ? undefined : planId,
+          locationId: draft.set ? locationId : undefined,
           appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
         }),
       });
@@ -113,10 +117,11 @@ export function useShotSet(
     }
     if (!set) return start(next, false);
     // Apply just the edited piece to the static set. Never copy the other performers' resolved poses.
-    let stage = withItemIds(preview.previsBlocking ?? { objects: [] });
+    const stageNow = previsAt(preview, locationId).previsBlocking;
+    let stage = withItemIds(stageNow ?? { objects: [] });
     if (added) {
       // Undo also restores references that removal had to clear.
-      const prior = node.previsBlocking;
+      const prior = saved;
       if (draft?.set && prior?.objects.some((o) => o.id === added.id)) return discard();
       stage.objects.push(added);
     } else if (old) {
@@ -126,7 +131,7 @@ export function useShotSet(
       if (!replacement || replacement.name !== old.name) stage = renameSubject(stage, i, replacement?.name);
       if (replacement) stage.objects[i] = replacement;
     } else stage.axis = next.axis;
-    start(updateGaze(preview.previsBlocking, stage), true);
+    start(updateGaze(stageNow, stage), true);
   };
   const reset = (o: PrevisObject) => {
     setLocal(local.filter((id) => id !== o.id));

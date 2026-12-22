@@ -1,3 +1,4 @@
+import { previsAt } from './shotSet.js';
 import { inCut } from './storyboard.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
 import { previsSubjectKey } from '../services/previsLayout.js';
@@ -93,7 +94,8 @@ export function cutIssues(facts: ScreenFacts[], panels: ShotPlan[]): CutIssue[] 
         entry.fromPlanId === a.planId && entry.factsFingerprint === factsFingerprint);
       issues.push({ kind, message, fromPlanId: a.planId, toPlanId: b.planId, factsFingerprint, approved });
     };
-    if (a.source === 'rehearsal' && b.source === 'rehearsal' && a.axis && b.axis &&
+    // The 180° line belongs to one place's set.
+    if (panels[i - 1]?.locationId === panels[i]?.locationId && a.source === 'rehearsal' && b.source === 'rehearsal' && a.axis && b.axis &&
         a.axis.a === b.axis.a && a.axis.b === b.axis.b && a.axis.side !== b.axis.side) {
       add('axis', `the camera crosses the line between ${a.axis.a} and ${a.axis.b}.`);
     }
@@ -125,7 +127,7 @@ export function boardCuts(project: FilmProject, board: VersionNode, plan = rehea
     const beat = ` ${previsSubjectKey(panel.action)} `;
     const named = selected ? [] : cast.filter(asset => beat.includes(` ${previsSubjectKey(asset.name)} `));
     const name = selected ? project.assets?.[selected]?.name : named.length === 1 ? named[0].name : undefined;
-    return { ...screenFactsForPanel(panel, rehearsal, name, plan, previs?.previsBlocking), frames: rehearsal?.frames };
+    return { ...screenFactsForPanel(panel, rehearsal, name, plan, previs && previsAt(previs, panel.locationId).previsBlocking), frames: rehearsal?.frames };
   });
   return panels.slice(1).map((panel, i) => {
     const facts = [endpoints[i].outgoing, endpoints[i + 1].incoming];

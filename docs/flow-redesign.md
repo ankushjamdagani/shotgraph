@@ -102,6 +102,7 @@ Removed from the row: lens, movement (go to Previs), aspect ratio (project setti
 | Set and people | Set pieces belong to every shot; people belong to one shot and start where the shot before left them. A shot stores only what it changes. |
 | Light | The rig (key source, temperature, hardness, ratio, sun azimuth and elevation, practicals), auto-seeded from Treatment lighting style, Scene time of day and practicals |
 
+- **One set and one light rig per place.** The scene's own place keeps them on the Previs; a shot moved elsewhere with Where uses `places[locationId]`, shared by every shot there (`previsAt` in `shotSet.ts`).
 - **The physical camera and the lighting rig exist only here.** If a camera move changes the framing, the shot list's shot type label updates. It's one value, not a copy.
 - **Approval is per shot:** it locks camera and timing and captures the rehearsal clip and start/end frames.
 - Set or light changes mark only the approved shots they affect. Those keep their old capture until approved again, or until **Keep camera** accepts it.

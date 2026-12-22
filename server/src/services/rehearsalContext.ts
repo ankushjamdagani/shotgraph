@@ -1,6 +1,7 @@
 import { pathFrames } from '../domain/previs/camera.js';
 export { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
-import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
+import { previsAt } from '../domain/shotSet.js';
+import { assetsAtPlace, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
@@ -32,27 +33,30 @@ export function resolveGenerationAssets(project: FilmProject, node: VersionNode)
 
 export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode) {
   const camera = previs?.previsShots?.[panel.id]?.camera;
-  const sceneContext = resolveStoryboardContext(project, board);
+  const sceneContext = resolveStoryboardContext(project, board, panel.locationId);
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
-  const entries = previs ? resolveNodeAssets(project, previs.id) : sceneContext.assets;
-  const selected = resolveStoryboardSubjectAssets(entries, panel.subjectAssetIds);
+  const entries = previs
+    ? assetsAtPlace(project, previs.id, resolveNodeAssets(project, previs.id), panel.locationId)
+    : sceneContext.assets;
+  const selected = resolveStoryboardSubjectAssets(entries, panel.subjectAssetIds, panel.locationId);
   const subjects = new Map(selected.map(entry => [entry.asset.id, entry]));
   for (const entry of entries) {
     if (entry.viaNodeId === previs?.id) subjects.set(entry.asset.id, entry);
   }
+  const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
   return {
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, panel.lens?.trim() || camera?.lensFocalLength),
     panel: rehearsalPanelIntent(panel, aspectRatio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),
     scene: {
-      title: screenplay?.slugline ?? scene?.title,
+      title: project.assets?.[panel.locationId ?? '']?.name ?? screenplay?.slugline ?? scene?.title,
       objective: screenplay?.objective,
       // This Previs's own light (a Previs variant may relight the scene).
       environment: previs
-        ? (({ lightRig: _sceneRig, ...rest }) => ({ ...rest, ...(previs.lightRig ? { lightRig: previs.lightRig } : {}) }))(sceneContext.environment ?? {})
+        ? (({ lightRig: _sceneRig, ...rest }) => ({ ...rest, ...(lightRig ? { lightRig } : {}) }))(sceneContext.environment ?? {})
         : sceneContext.environment,
       continuity: sceneContext.continuity,
     },

@@ -1,6 +1,6 @@
 import type { FilmProject, VersionNode } from './projectService.js';
 import { effectiveTreatment } from '../domain/treatment.js';
-import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
+import { assetsAtPlace, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import { storyboardAspectRatio } from '../domain/aspectRatio.js';
 import { sceneSettingFacts, timeAndWeatherText } from '../domain/sceneSetting.js';
 
@@ -45,10 +45,12 @@ export function resolveStoryboardSceneNode(
 export function resolveStoryboardContext(
   project: FilmProject,
   node: VersionNode,
+  /** The place of the shot being described, when it is not the scene's own. */
+  locationId?: string,
 ): StoryboardSceneContext {
   const sceneNode = resolveStoryboardSceneNode(project, node);
   const artifacts = (sceneNode?.artifacts ?? {}) as Record<string, unknown>;
-  const facts = sceneNode ? sceneSettingFacts(project, sceneNode.id) : undefined;
+  const facts = sceneNode ? sceneSettingFacts(project, sceneNode.id, locationId) : undefined;
   const environment: StoryboardSceneEnvironment | undefined = facts && {
     location: facts.location,
     timeAndWeather: timeAndWeatherText(facts),
@@ -64,7 +66,7 @@ export function resolveStoryboardContext(
     ...(environment ? { environment } : {}),
     ...(continuity ? { continuity } : {}),
     direction: effectiveTreatment(project, node),
-    assets: resolveNodeAssets(project, node.id),
+    assets: assetsAtPlace(project, node.id, resolveNodeAssets(project, node.id), locationId),
     aspectRatio: requestedRatio,
   };
 }
@@ -73,8 +75,10 @@ export function resolveStoryboardContext(
 export function resolveStoryboardSubjectAssets(
   assets: ResolvedAssetEntry[],
   subjectAssetIds?: string[],
+  /** Another place's Asset stays in, whoever the shot is narrowed to. */
+  locationId?: string,
 ): ResolvedAssetEntry[] {
   if (!subjectAssetIds || subjectAssetIds.length === 0) return assets;
-  const wanted = new Set(subjectAssetIds);
+  const wanted = new Set([...subjectAssetIds, locationId]);
   return assets.filter((entry) => wanted.has(entry.asset.id));
 }

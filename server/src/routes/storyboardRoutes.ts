@@ -6,6 +6,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
   inCut,
+  SHOT_TYPES,
   STORYBOARD_FRAME_STYLES,
   type ShotPlan,
 } from '../domain/storyboard.js';
@@ -35,9 +36,8 @@ const planSnapshotSchema = z
   .object({
     label: z.string().trim().max(160).nullish(),
     action: z.string().max(2000).optional(),
-    viewpoint: z.enum(['standard', 'pov', 'ots']).nullish(),
-    viewpointSubject: z.string().trim().max(160).nullish(),
-    shotSize: z.string().trim().max(40).nullish(),
+    shotType: z.enum(SHOT_TYPES).nullish(),
+    locationId: z.string().trim().max(120).nullish(),
     lens: z.string().trim().max(60).nullish(),
     movement: z.string().trim().max(80).nullish(),
     lookTarget: z.string().trim().max(160).nullish(),
@@ -584,8 +584,8 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
       const node = requireNode(project, nodeId);
       const panel = requirePanel(node, planId);
-      const context = resolveStoryboardContext(project, node);
-      const subjects = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds)
+      const context = resolveStoryboardContext(project, node, panel.locationId);
+      const subjects = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds, panel.locationId)
         .slice(0, 4)
         .map(entry => ({ name: entry.asset.name, kind: entry.asset.category === 'character' ? 'actor' : 'prop' }));
       const svg = renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);

@@ -1,4 +1,4 @@
-import { applyChanges, inheritedLayout, isPerformer, shotChanges, shotLayout, withItemIds } from '../domain/shotSet.js';
+import { applyChanges, inheritedLayout, isPerformer, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
 import { planById, scenePrevis } from '../domain/shotPlan.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
@@ -7,7 +7,7 @@ import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { resolveNodeAssets } from '../domain/assets.js';
+import { assetsAtPlace, resolveNodeAssets } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
@@ -94,6 +94,8 @@ export function applyPrevisBlocking(
   options: {
     blocking: PrevisLayout;
     planId?: string;
+    /** The place whose set this is, when not the scene's own. */
+    locationId?: string;
     appliedDrafts?: ResolvedDraftAttribution[];
     requestTraceId?: string;
   },
@@ -103,7 +105,7 @@ export function applyPrevisBlocking(
   const shot = options.planId ? node.previsShots?.[options.planId] : undefined;
   if (options.planId && !shot) throw Object.assign(new Error('This shot is not in the Previs.'), { statusCode: 404 });
   const plans = project.nodes[node.parentId ?? '']?.shotList;
-  const stored = options.planId ? shotLayout(node, plans, options.planId) : node.previsBlocking;
+  const stored = options.planId ? shotLayout(node, plans, options.planId) : previsAt(node, options.locationId).previsBlocking;
   const changesContent = !isDeepStrictEqual(stored, options.blocking);
   if (shot && options.planId) {
     const inherited = inheritedLayout(node, plans, options.planId);
@@ -125,7 +127,7 @@ export function applyPrevisBlocking(
         ...(hidden.length ? { hidden } : {}),
       };
     } else shot.changes = shotChanges(inherited, options.blocking);
-  } else node.previsBlocking = withItemIds(options.blocking, node.previsBlocking);
+  } else Object.assign(node, withPlace(node, options.locationId, { previsBlocking: withItemIds(options.blocking, stored) }));
   applyNodeSaveAttribution(node, {
     appliedDrafts: options.appliedDrafts,
     changesContent,
@@ -184,6 +186,8 @@ export async function generatePrevisLayout(options: {
   nodeId: string;
   /** The shot to block. Without it the layout is the Previs set (static stand-ins and marks). */
   planId?: string;
+  /** The place to set up, when not the scene's own. */
+  locationId?: string;
   detailLevel?: PrevisDetailLevel;
   generationCache: GenerationCache;
 }): Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }> {
@@ -197,15 +201,18 @@ export async function generatePrevisLayout(options: {
     if (!engine.success) throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
     const model = engine.data === 'ollama' ? await resolveOllamaModel(previsNode.modelName) : previsNode.modelName;
     const script = project.nodes[node.parentId ?? '']?.artifacts.scenes?.find(scene => scene.id === node.artifacts.scriptSceneId);
+    const place = project.assets?.[options.locationId ?? '']?.name;
+    const here = (node.shotList ?? []).filter(plan => inCut(plan) && plan.locationId === options.locationId);
     const prompt = [
       'Plan a shared scene stage. Return JSON only, {objects, axis?:{a,b}}. No camera, endPosition, motion or path.',
       'Use up to 40 objects with unique name, optional subjectId, kind (actor, vehicle, bird, prop, wall, door, table, chair, building, road, bridge or barrier), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,length] in metres, Y up.',
       'Give movers marks [{label,position}] starting with their entry. Set lookAt to another exact name for gaze. Set axis a and b to the two principal names at least 0.5 m apart on XZ when applicable.',
       JSON.stringify({
         scope: 'scene', title: node.title, staging: node.prompt, text: node.artifacts.textContent,
-        setting: sceneSettingFacts(project, node.id), continuity: node.artifacts.continuity,
+        ...(place ? { place: `Build only ${place}. Other shots of this scene happen elsewhere.`, shotsHere: here.map(plan => plan.action) } : {}),
+        setting: sceneSettingFacts(project, node.id, options.locationId), continuity: node.artifacts.continuity,
         script, cast: project.nodes[project.activeStoryId ?? '']?.artifacts.characters,
-        assets: resolveNodeAssets(project, node.id).map(({ asset, variant }) => ({
+        assets: assetsAtPlace(project, node.id, resolveNodeAssets(project, node.id), options.locationId).map(({ asset, variant }) => ({
           name: asset.name, description: asset.coreDescription, variant: variant.promptDelta,
         })),
       }),
@@ -254,10 +261,10 @@ export async function generatePrevisLayout(options: {
     previsNode,
   );
   const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
-  const sceneLayout = previsNode.previsBlocking;
+  const sceneLayout = previsAt(previsNode, panel.locationId).previsBlocking;
   const panels = board.shotList ?? [];
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
-    .filter(item => inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
+    .filter(item => item.locationId === panel.locationId && inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
   const previous = previsContinuityObjects(earlier.map(item => {
     return shotLayout(previsNode, panels, item.id);
   }));
@@ -538,6 +545,7 @@ function previsPanelBasis(
       referenceAssetId: panel.referenceAssetId,
       referenceVariantId: panel.referenceVariantId,
       subjectAssetIds: panel.subjectAssetIds,
+      locationId: panel.locationId,
     },
     ...effectiveOptics(project.camera, shot?.camera?.cameraBody,
       rehearsalPanelAspectRatio(panel, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),

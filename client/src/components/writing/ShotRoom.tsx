@@ -346,6 +346,18 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     }
   };
 
+  /** The shots moved to a scene of their own: follow this one there. */
+  const handleOwnScene = (updated: FilmProject, sceneNodeId: string) => {
+    const scenes: ScreenplayScene[] =
+      updated.nodes[scriptNode?.id ?? ""]?.artifacts?.scenes ?? [];
+    const index = scenes.findIndex(
+      (item) =>
+        item.id === updated.nodes[sceneNodeId]?.artifacts?.scriptSceneId,
+    );
+    onUpdateProject(updated);
+    if (index >= 0) onTargetChange({ sceneIndex: index, step, planId });
+  };
+
   const handlePlaceTake = async (take: VersionNode) => {
     if (!(await onFlushSave())) return;
     try {
@@ -530,6 +542,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             camera={handleInitializePrevis}
             flush={onFlushSave}
             buildError={buildError}
+            onOwnScene={handleOwnScene}
           />
         ) : step === "previs" && previsNode && planId ? (
           <RoomPrevis

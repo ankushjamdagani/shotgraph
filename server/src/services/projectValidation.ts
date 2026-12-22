@@ -57,6 +57,11 @@ export function validateProject(project: FilmProject) {
                 ids.add(item.id);
             }
         }
+        for (const plan of node.shotList ?? []) {
+            if (plan.locationId && project.assets?.[plan.locationId]?.category !== 'environment') {
+                throw Object.assign(new Error(`Shot "${plan.label || plan.id}" happens at a place that is not in this project.`), { statusCode: 400 });
+            }
+        }
         if (node.type === 'source.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); }
         if (node.stage === 'script') {
             if (node.artifacts?.audioUrl) {

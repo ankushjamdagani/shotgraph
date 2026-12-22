@@ -4,6 +4,7 @@ import type { LightRig } from '../../../../../server/src/domain/scene';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { sceneChangeReach } from '../../../../../server/src/domain/shotRehearsal';
+import { previsAt, withPlace } from '../../../../../server/src/domain/shotSet';
 import { useHudDraft } from '../graph/HudDraftContext';
 
 const DEFAULT_LIGHT_RIG: LightRig = {
@@ -27,17 +28,19 @@ const inputClass =
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * The Scene's light rig, saved on its Previs: one rig lights every shot of the scene. Practical lights are listed
+ * The light rig of one place, saved on the Scene's Previs: one rig lights every shot there. Practical lights are listed
  * in the Scene's Setting, not here.
  */
-export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDraft, shotCount }: {
+export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDraft, shotCount, place }: {
   sharedDraft?: [LightRig | null | undefined, (value: LightRig | null | undefined) => void];
   shotCount?: number;
+  /** Where these shots happen, when not at the scene's own place. */
+  place?: { id: string; name: string };
   project: FilmProject;
   previsNode: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
 }) {
-  const saved = previsNode.lightRig;
+  const saved = previsAt(previsNode, place?.id).lightRig;
   const local = useState<LightRig | undefined | null>(null);
   const [draft, setDraft] = sharedDraft ?? local;
   const [saving, setSaving] = useState(false);
@@ -47,7 +50,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
   const patchKey = (next: Partial<LightRig['key']>) => rig && setDraft({ ...rig, key: { ...rig.key, ...next } });
 
   const [error,setError] = useState('');
-  const reach = dirty ? sceneChangeReach(project,previsNode,{...previsNode,lightRig:rig}).length : 0;
+  const reach = dirty ? sceneChangeReach(project,previsNode,withPlace(previsNode,place?.id,{lightRig:rig})).length : 0;
   const save = async () => {
     setError('');
     setSaving(true);
@@ -55,7 +58,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${previsNode.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lightRig: rig ?? null }),
+        body: JSON.stringify({ lightRig: rig ?? null, locationId: place?.id }),
       });
       const result = await response.json();
       if (!response.ok || !result.project) throw new Error(result.error || 'Could not save the light rig.');
@@ -75,7 +78,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold">Light rig</h4>
-          <p className="text-[11px] text-text-muted">Scene lighting · {shotCount ?? 'All'} shots</p>
+          <p className="text-[11px] text-text-muted">{place ? `${place.name} lighting` : 'Scene lighting'} · {shotCount ?? 'All'} {shotCount === 1 ? 'shot' : 'shots'}{place && !shotCount ? ' there' : ''}</p>
         </div>
         {rig ? (
           <button type="button" onClick={() => setDraft(undefined)} className="text-[11px] text-text-muted hover:text-text-primary">

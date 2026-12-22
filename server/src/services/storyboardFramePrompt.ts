@@ -4,7 +4,7 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { scenePrevis } from '../domain/shotPlan.js';
 import { createHash } from 'node:crypto';
-import type { ResolvedAssetEntry } from '../domain/assets.js';
+import { sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
@@ -223,17 +223,21 @@ export function continuityReferenceFrames(
       (!scene || project.scenes.find((candidate) => candidate.id === board.sceneId)?.scriptId === scene.scriptId))
     .concat(node)
     .sort((left, right) => order(left) - order(right));
+  const place = (board: VersionNode, entry: ShotPlan) => entry.locationId ?? sceneLocationId(project, board);
   // Panel ids are only unique within a storyboard (every board has a pnl-1), so match on board and panel.
   const film = boards.flatMap(board => (board.shotList ?? []).map(entry => {
     const approved = approvedKeyframes(project.nodes[entry.linkedShotId ?? ''])?.start;
     const sketch = (entry.frame?.style ?? style) === style ? entry.frame : undefined;
-    return { board: board.id, id: entry.id, frame: approved ?? (keyframe ? undefined : sketch) };
+    return { board: board.id, id: entry.id, place: place(board, entry), frame: approved ?? (keyframe ? undefined : sketch) };
   }));
   const here = film.findIndex(entry => entry.board === node.id && entry.id === panel.id);
   const usable = (entry: (typeof film)[number]) => isLocalProjectPath(entry.frame?.mediaUrl);
   // Only earlier frames: the film is drawn in order, and a later frame changing must not affect this one.
   const before = here < 0 ? [] : film.slice(0, here);
-  const nearest = [...before].reverse().find(usable);
+  // A frame at the same place shows the right background; the nearest one elsewhere is the fallback.
+  const at = place(node, panel);
+  const recent = [...before].reverse().filter(usable);
+  const nearest = recent.find(entry => (entry.board === node.id || panel.locationId) && entry.place === at) ?? recent[0];
   const anchor = before.find(usable);
   return [...new Set([nearest?.frame?.mediaUrl, anchor?.frame?.mediaUrl].filter((url): url is string => Boolean(url)))];
 }
@@ -249,14 +253,14 @@ export function capReferenceImages(
 
 export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): StoryboardFramePrompt {
   const { project, node, panel, style } = input;
-  const context = resolveStoryboardContext(project, node);
+  const context = resolveStoryboardContext(project, node, panel.locationId);
   const requestedRatio = input.aspectRatio?.trim() || context.aspectRatio || DEFAULT_RATIO;
   const { renderAspectRatio, letterboxed } = pickProviderAspectRatio(
     requestedRatio,
     input.supportedAspectRatios,
   );
 
-  const subjectAssets = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds);
+  const subjectAssets = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds, panel.locationId);
   // Explicit casting narrows the conditioner set: do not fall back to the whole pool.
   const referencePool = panel.subjectAssetIds?.length ? subjectAssets : context.assets;
   // Without frames to look at, each panel invents its own faces, cars and rendering; earlier frames of this film
@@ -399,7 +403,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       key: 'light_rig',
       text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(project.nodes[panel.linkedShotId ?? '']?.sourceRehearsal) : undefined)}.` : '',
       // Light comes from the Previs rig and the Treatment only.
-      source: { stage: 'previs', nodeId: sceneId ? scenePrevis(project.nodes, sceneId)?.id : undefined, path: 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
+      source: { stage: 'previs', nodeId: sceneId ? scenePrevis(project.nodes, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
     },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },

@@ -14,6 +14,7 @@ import { StageMap } from './BlockingEditor';
 import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
+import { previsAt } from '../../../../../server/src/domain/shotSet';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
@@ -80,7 +81,6 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
   const [preview,setPreview] = useState(false);
   const [collapsed,setCollapsed] = useState(false);
   useEffect(()=>{if(props.layout==='panel') setPreview(false);},[props.layout]);
-  const sharedDraft = useState<VersionNode['lightRig'] | null>(null);
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab, tabRequestId]);
   const scene = project.nodes[node.parentId ?? ''];
   const plans = useMemo(() => scene?.shotList ?? [], [scene?.shotList]);
@@ -93,6 +93,13 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     if (focusPlanId && plansRef.current.some(plan => plan.id === focusPlanId)) setPlanId(focusPlanId);
   }, [focusPlanId]);
   const activePlanId = plans.some(plan => plan.id === planId) ? planId : firstPlan;
+  // An unsaved light belongs to the place it was set in, not to the shot opened next.
+  const locationId = plans.find(plan => plan.id === activePlanId)?.locationId;
+  const [light, setLight] = useState<{ locationId?: string; rig: VersionNode['lightRig'] } | null>(null);
+  const sharedDraft: [VersionNode['lightRig'] | null, (value: VersionNode['lightRig'] | null) => void] = [
+    light && light.locationId === locationId ? light.rig : null,
+    rig => setLight(rig === null ? null : { locationId, rig }),
+  ];
   // Where the next shot starts playing when the user jumps to it on the scene strip or plays through.
   const [entry, setEntry] = useState<{ sec: number; play: boolean }>({ sec: 0, play: false });
   const selectPlan = (id: string, next: { sec?: number; play?: boolean } = {}) => {
@@ -263,9 +270,14 @@ function PrevisShotWorkspace({
     defaultAperture,
   );
   const [lightDraft] = sharedDraft;
-  const lightPreview = JSON.stringify(lightDraft) === JSON.stringify(node.lightRig) ? null : lightDraft;
+  const { locationId } = panel;
+  const placeName = locationId && project.assets?.[locationId]?.name;
+  const place = locationId && placeName ? { id: locationId, name: placeName } : undefined;
+  const shotsHere = plans.filter(plan => plan.locationId === locationId).length;
+  const lit = useMemo(() => previsAt(node, locationId), [node, locationId]);
+  const lightPreview = JSON.stringify(lightDraft) === JSON.stringify(lit.lightRig) ? null : lightDraft;
   const renderConfig = useMemo(() => previsRenderConfigFor(project,
-    lightPreview === null ? node : { ...node, lightRig: lightPreview }), [project, node, lightPreview]);
+    lightPreview === null ? lit : { ...lit, lightRig: lightPreview }), [project, lit, lightPreview]);
   const [playing, setPlaying] = useState(entry.play);
   const stage = useShotSet(project,node,plans,planId,onUpdateProject);
   const {layout:stageLayout,effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;
@@ -451,7 +463,7 @@ function PrevisShotWorkspace({
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/${set ? 'set/suggest' : 'previs-layout'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(set ? {} : { detailLevel, planId }),
+        body: JSON.stringify(set ? { locationId } : { detailLevel, planId }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not suggest scene blocking.');
@@ -729,12 +741,13 @@ function PrevisShotWorkspace({
         {detailControls}
         {isCurrent && <button disabled={failed || locked || lightPreview!==null} onClick={()=>void approve()}>Recapture frames</button>}
         </details>}
+        {tab==='stage' && place && <p className="mb-3 text-xs text-text-secondary">At {place.name}. This set is shared by {shotsHere === 1 ? 'this shot only' : `${shotsHere} shots`}.</p>}
         {tab==='stage' && <SetAndPeople stage={stage} pending={pending} links={links} setHovered={setHovered}
           selected={selected} setActor={setActor} point={point} plannedDuration={plannedDuration}
-          changes={record.changes} count={plans.length} visibility={hideSet=>void post('set-visibility',{hideSet})}
+          changes={record.changes} count={shotsHere} visibility={hideSet=>void post('set-visibility',{hideSet})}
           isGeneratingLayout={isGeneratingLayout} suggest={handleGenerate3DLayout}/>}
         {tab === 'lighting' && (
-          <LightRigEditor key={node.id} sharedDraft={sharedDraft} shotCount={wide ? plans.length : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />
+          <LightRigEditor key={node.id + (locationId ?? '')} sharedDraft={sharedDraft} place={place} shotCount={wide ? shotsHere : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />
         )}
       </Tabs.Content>
 
@@ -829,7 +842,7 @@ function PrevisShotWorkspace({
   const picture = (
     <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
             {!clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
-              <span>{tab==='stage' ? 'Double-click to focus' : tab==='lighting'?'Scene lighting':'Shot camera'}</span>
+              <span>{tab==='stage' ? 'Double-click to focus' : tab==='lighting'? (place ? `${place.name} lighting` : 'Scene lighting') : 'Shot camera'}</span>
               <label>Names <select aria-label="Names" className="rounded bg-card px-1 py-0.5" value={names} onChange={e=>setNames(e.target.value as typeof names)}>
                 <option value="auto">Auto</option><option value="all">All</option><option value="hidden">Hidden</option>
               </select></label>

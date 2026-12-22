@@ -255,6 +255,7 @@ export function useShotListController({
       label: savedInput.label ?? null,
       action: savedInput.action,
       shotType: savedInput.shotType ?? null,
+      locationId: savedInput.locationId ?? null,
       lens: savedInput.lens ?? null,
       movement: savedInput.movement ?? null,
       travel: savedInput.travel ?? null,

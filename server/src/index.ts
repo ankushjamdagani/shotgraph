@@ -1,4 +1,6 @@
-import { shotLayout } from './domain/shotSet.js';
+import { previsAt, shotLayout, withPlace } from './domain/shotSet.js';
+import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
+import { splitIntoOwnScene } from './services/ownScene.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
 import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';
 import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './services/aiModelCatalog.js';
@@ -1407,6 +1409,11 @@ server.post('/api/projects/:id/nodes/:takeId/keep-video-take', async (req, reply
     return reply.code(409).send({ error: 'Approve a frame first.' });
   }
   take.keptAgainst = against;
+  if (take.movedPlace) {
+    delete take.movedPlace;
+    delete take.isStale;
+    delete take.staleReason;
+  }
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Kept video take' });
   return { project, node: take };
 });
@@ -1491,7 +1498,9 @@ server.post('/api/projects/:id/nodes/:previsId/set/suggest', async (req, reply) 
   const { project, projectRoot } = await resolveProjectRoot(id);
   if (project?.nodes[previsId]?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
   try {
-    return await generatePrevisLayout({ project, projectRoot, nodeId: previsId, generationCache });
+    const { locationId } = z.object({ locationId: z.string().min(1).optional() }).parse(req.body ?? {});
+    if (locationId && project.assets?.[locationId]?.category !== 'environment') return reply.code(400).send({ error: 'Choose a place in this project.' });
+    return await generatePrevisLayout({ project, projectRoot, nodeId: previsId, locationId, generationCache });
   } catch (error: any) {
     return reply.code(error?.statusCode || 502).send({ error: error?.message || 'Could not suggest a set.' });
   }
@@ -1557,6 +1566,8 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     blocking: previsLayoutSchema,
     /** A shot's own blocking; without it the edit is the Previs set. */
     planId: z.string().min(1).optional(),
+    /** The place whose set is edited, when not the scene's own. */
+    locationId: z.string().min(1).optional(),
     revision: z.number().int().nonnegative(),
     base: previsLayoutSchema.nullable().optional(),
     appliedDrafts: appliedDraftsSchema.optional(),
@@ -1566,7 +1577,8 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   const scene = project.nodes[node.parentId ?? ''];
   const plan = input.planId ? scene?.shotList?.find(entry => entry.id === input.planId) : undefined;
   if (input.planId && (!scene || !plan)) return reply.code(404).send({ error: 'Shot plan not found in this Previs.' });
-  const stored = plan ? shotLayout(node, scene.shotList, plan.id) : node.previsBlocking;
+  const stored = plan ? shotLayout(node, scene.shotList, plan.id) : previsAt(node, input.locationId).previsBlocking;
+  if (input.locationId && project.assets?.[input.locationId]?.category !== 'environment') return reply.code(400).send({ error: 'Choose a place in this project.' });
   const untouched = input.base !== undefined && stableStringify(stored ?? null) === stableStringify(input.base);
   if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
   if (!plan && !sceneStageSchema.safeParse(input.blocking).success) {
@@ -1580,6 +1592,7 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   applyPrevisBlocking(project, nodeId, {
     blocking: input.blocking,
     planId: plan?.id,
+    locationId: input.locationId,
     appliedDrafts: resolvedDrafts,
     requestTraceId: currentTraceId(),
   });
@@ -1690,6 +1703,17 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const shot = createShot(project, board, panel, { owner: node });
   await ProjectService.saveProject(project, undefined, { historyLabel: firstApproval ? 'Approved shot and created its Shot' : 'Approved shot' });
   return { success: true, project, warnings, shotId: shot.id };
+});
+
+// Shots that all happen at another place become a scene of their own, with their lines, cameras, set and takes.
+server.post('/api/projects/:id/nodes/:sceneId/own-scene', async (req, reply) => {
+  const { id, sceneId } = req.params as { id: string; sceneId: string };
+  const { locationId } = z.object({ locationId: z.string().min(1) }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project || project.nodes[sceneId]?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
+  const node = splitIntoOwnScene(project, sceneId, locationId);
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Made a place its own scene' });
+  return { success: true, project, sceneNodeId: node.id };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {
@@ -2621,14 +2645,14 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
-  const { appliedDrafts, removedScenes, staleReason: rawStaleReason, ...restPatch } = patch;
-  const nodePatch = {
+  const { appliedDrafts, removedScenes, staleReason: rawStaleReason, locationId, ...restPatch } = patch;
+  const nodePatch: typeof restPatch & Pick<import('./services/projectService.js').VersionNode, 'places'> = {
     ...restPatch,
     ...(rawStaleReason !== undefined ? { staleReason: rawStaleReason ?? undefined } : {}),
   };
@@ -2671,6 +2695,12 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   if (nodePatch.lightRig !== undefined && existing?.stage !== 'previs') {
     return reply.code(422).send({ error: 'The light rig belongs to the Previs.' });
   }
+  if (locationId) {
+    if (existing?.stage !== 'previs' || !('lightRig' in nodePatch)) return reply.code(422).send({ error: 'Only a light rig is saved by place.' });
+    if (project.assets?.[locationId]?.category !== 'environment') return reply.code(400).send({ error: 'Choose a place in this project.' });
+    nodePatch.places = withPlace(existing, locationId, { lightRig: nodePatch.lightRig }).places;
+    delete nodePatch.lightRig;
+  }
   if (nodePatch.actionAlignment !== undefined) {
     if (existing?.stage !== 'footage') {
       return reply.code(422).send({ error: 'Action alignment belongs to a video take.' });
@@ -2690,6 +2720,8 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     if (existing?.stage !== 'scene') return reply.code(400).send({ error: 'Only scenes own shot lists.' });
     const savedPanels = existing?.shotList ?? [];
     nodePatch.shotList = mergeAndNormalizePlans(savedPanels, nodePatch.shotList ?? savedPanels, { frameSelections: sketchSelections });
+    nodePatch.shotList = normalizeShotPlaces(project, existing, nodePatch.shotList);
+    moveShotPlaces(project, existing, nodePatch.shotList);
     nodePatch.sketchSelections = Object.fromEntries(nodePatch.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
     // A removed shot plan takes its Previs camera with it.
     const kept = new Set(nodePatch.shotList.map(plan => plan.id));

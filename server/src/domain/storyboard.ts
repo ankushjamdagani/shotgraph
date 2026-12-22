@@ -156,6 +156,8 @@ export const shotPlanSchema = z
     referenceVariantId: z.string().trim().max(120).optional(),
     /** Optional per-panel narrowing of the inherited asset pool. Empty = whole pool. */
     subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
+    /** Where the shot happens: an environment Asset. Unset means the scene's own place. */
+    locationId: z.string().trim().min(1).max(120).optional(),
     /** Current output frame. */
     frame: sketchSchema.optional(),
     frameTakes: z.array(sketchSchema).optional(),
@@ -180,7 +182,7 @@ export function addAngle(panels: ShotPlan[], source: ShotPlan, coverage: Coverag
   const coverageGroupId = source.coverageGroupId ?? source.id;
   const alternate: ShotPlan = {
     id, coverageGroupId, coverage, action: source.action, beatIds: source.beatIds,
-    duration: source.duration, aspectRatio: source.aspectRatio,
+    duration: source.duration, aspectRatio: source.aspectRatio, locationId: source.locationId,
     shotType: coverageShotTypes[coverage], notes: '', label: coverage.replace('_', ' '),
   };
   return panels.flatMap(panel => panel.id !== source.id ? [panel] : [
@@ -274,6 +276,7 @@ export function shotPlanSignature(
     | 'referenceAssetId'
     | 'referenceVariantId'
     | 'subjectAssetIds'
+    | 'locationId'
   >,
   options: ShotPlanSignatureOptions = {},
 ): string {
@@ -291,6 +294,7 @@ export function shotPlanSignature(
     referenceAssetId: panel.referenceAssetId ?? '',
     referenceVariantId: panel.referenceVariantId ?? '',
     subjectAssetIds: [...(panel.subjectAssetIds ?? [])].sort(),
+    locationId: panel.locationId,
     aspectRatio: options.aspectRatio?.trim() ?? '',
     style: options.style ?? '',
     styleHash: options.styleHash ?? '',
@@ -303,7 +307,7 @@ export function shotPlanSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds' | 'locationId'>,
   options: ShotPlanSignatureOptions = {},
 ): boolean {
   return isFrameStale(panel, panel.frame, options);

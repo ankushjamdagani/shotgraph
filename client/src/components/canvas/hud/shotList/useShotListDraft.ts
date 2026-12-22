@@ -25,6 +25,7 @@ export function normalizePlanPayload(plan: ShotPlan): ShotPlan {
   if (plan.transition?.trim()) next.transition = plan.transition.trim();
   if (plan.endFrame) next.endFrame = plan.endFrame;
   if (plan.beatIds) next.beatIds = plan.beatIds;
+  if (plan.locationId) next.locationId = plan.locationId;
   if (plan.continuityBreaks?.length) next.continuityBreaks = plan.continuityBreaks;
   if (plan.lookTarget?.trim()) next.lookTarget = plan.lookTarget.trim();
   if (plan.travel?.trim()) next.travel = plan.travel.trim();
