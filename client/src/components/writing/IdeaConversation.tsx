@@ -1,3 +1,4 @@
+import { MarkdownEditor } from '../ui/markdown-editor';
 import { reviseIdeaAnswer } from './reviseIdeaAnswer';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, PenLine } from 'lucide-react';
@@ -281,13 +282,13 @@ export function IdeaConversation({ project, onUpdateProject, premise, context, t
                   The original answer no longer matches a single paragraph. Check the premise before applying
                   this change.
                 </p>
-                <textarea
-                  aria-label="Review premise"
-                  data-no-selection-toolbar="true"
+                <MarkdownEditor
+                  id="review-premise"
+                  label="Review premise"
                   rows={6}
                   value={preview.pitch}
-                  onChange={(e) => setPreview({ ...preview, pitch: e.target.value })}
-                  className="w-full rounded-lg bg-card p-3"
+                  onChange={(pitch) => setPreview({ ...preview, pitch })}
+                  className="rounded-lg bg-card p-3"
                 />
                 {preview.version !== version && <p>The draft changed. Cancel and select the answer again.</p>}
                 <div className="flex justify-end gap-4">

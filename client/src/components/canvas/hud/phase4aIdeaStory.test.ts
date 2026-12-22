@@ -8,6 +8,13 @@ import { IdeaFloatingHud } from './IdeaFloatingHud';
 import { EMPTY_IDEA_FIELDS, IdeaFieldsEditor } from '../../idea/IdeaSharpenFlow';
 import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 
+// The prose editor only fills in a browser. Here a text box stands in, to show which value the panel gives it.
+vi.mock('../../ui/markdown-editor', () => ({
+  focusField: () => () => {},
+  MarkdownEditor: ({ label, value }: { label: string; value: string }) =>
+    createElement('textarea', { 'aria-label': label, defaultValue: value }),
+}));
+
 function makeProject(nodes: Record<string, VersionNode>): FilmProject {
   return {
     id: 'proj_4a',

@@ -12,6 +12,10 @@
     "build-storybook": "storybook build --disable-telemetry"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
+    "@lezer/markdown": "^1.8.3",
     "@sentry/react": "^11.24.0",
     "@xyflow/react": "^12.4.4",
     "class-variance-authority": "^0.7.1",

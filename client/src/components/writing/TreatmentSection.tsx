@@ -20,9 +20,7 @@ import { useTreatmentEditor } from '../treatment/useTreatmentEditor';
 import { cn } from '../ui/cn';
 import { lookImage } from '../ui/mood-visuals';
 import { AutoGrowTextarea } from './IdeaEditor';
-
-const TREATMENT_COLUMN =
-  'mx-auto w-full max-w-[940px] px-3 sm:px-6 [@container_(min-width:620px)]:mx-0';
+import { PAGE_FLUSH } from './pageGrid';
 
 const formatLevel = (value: string) => value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ');
 
@@ -143,7 +141,7 @@ export function TreatmentSection({
   };
 
   return (
-    <div className={`${TREATMENT_COLUMN} pt-5 pb-12`}>
+    <div className={`${PAGE_FLUSH} pt-5 pb-12`}>
       <div
         data-art-exclusion
         data-writing-editor="treatment"

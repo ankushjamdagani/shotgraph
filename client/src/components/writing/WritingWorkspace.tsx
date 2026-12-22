@@ -41,7 +41,7 @@ import { TreatmentSection } from './TreatmentSection';
 import { TreatmentVariants } from './TreatmentVariants';
 import { ScriptEditor } from './ScriptEditor';
 import { ShotRoom } from './ShotRoom';
-import { PAGE_COLUMN, PAGE_GRID } from './pageGrid';
+import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
 import { FilmStrip } from './FilmStrip';
@@ -186,8 +186,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [opened, setOpened] = useState({ story: false, script: false });
   /** The gate that was tried before its words were there. */
   const [gateError, setGateError] = useState<'story' | 'script' | null>(null);
-  /** The premise and synopsis as they are typed, for the word counts; saved text takes over when it lands. */
+  /** The premise and synopsis as they are typed, for the word counts. */
   const [typed, setTyped] = useState<{ premise?: string; synopsis?: string }>({});
+  const typedPremise = useCallback((premise: string) => setTyped((prev) => ({ ...prev, premise })), []);
+  const typedSynopsis = useCallback((synopsis: string) => setTyped((prev) => ({ ...prev, synopsis })), []);
   const scroll = useRef<HTMLElement>(null);
   const jump = async (section: PageSection, target?: string | (() => void)) => {
     // Leaving a room unmounts its panels, so their edits are saved first.
@@ -1244,7 +1246,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     hasTreatment: allTreatments.length > 0,
     hasScript: Boolean(chain.activeScript) || opened.script,
   });
-  useEffect(() => setTyped({}), [premise, synopsis]);
   /** What the navigation says beside a closed step. A step that only waits to be opened needs nothing. */
   const need = (step: LockableStep) => {
     if (steps[step]) return undefined;
@@ -1267,7 +1268,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   return (
     <div
       style={getPageBackground()}
-      className="relative isolate flex h-screen w-screen flex-col overflow-hidden text-text-primary"
+      className="relative isolate flex min-h-0 w-screen flex-1 flex-col overflow-hidden text-text-primary"
     >
       <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
 
@@ -1301,18 +1302,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         inert={room ? true : undefined}
         aria-label="Writing document"
         className="relative h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
-        onInput={(e) => {
-          const field = e.target as HTMLTextAreaElement;
-          if (field.id === 'write-idea-premise') setTyped((prev) => ({ ...prev, premise: field.value }));
-          if (field.id === 'write-story-synopsis') setTyped((prev) => ({ ...prev, synopsis: field.value }));
-        }}
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + 112;
           const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
           const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
           // Whoever is typing is in the section they type in, even on a page too short to bring it to the top.
-          const field = root.contains(document.activeElement) ? document.activeElement?.closest('input, textarea, select') : null;
+          const field = root.contains(document.activeElement) ? document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') : null;
           const at = field?.getBoundingClientRect();
           const typing =
             at && at.bottom > line && at.top < root.getBoundingClientRect().bottom
@@ -1567,9 +1563,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               aria-label="Idea"
               onFocusCapture={() => setActiveSection('idea')}
               onPointerDownCapture={() => setActiveSection('idea')}
-              className={`w-full ${PAGE_GRID}`}
+              className="w-full"
             >
               <IdeaEditor
+                onTyped={typedPremise}
                 project={project}
                 ideaNode={chain.activeIdea}
                 privateStoryId={
@@ -1580,8 +1577,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 onUpdateProject={commitProjectUpdate}
                 onEnsureIdeaNode={ensureIdeaNode}
                 onFlushSave={flushBeforeSwitch}
-                onDevelopStory={handleDevelopStory}
-                developingStory={developingStory}
               />
             </section>
 
@@ -1594,7 +1589,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               className="w-full"
             >
               <div className="border-t border-subtle" />
-              <div className={`py-6 lg:py-8 ${PAGE_GRID}`}>
+              <div className="py-6 lg:py-8">
                 {!steps.story ? (
                   <StepGate
                     label="Continue to story"
@@ -1611,11 +1606,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 ) : (
                   <>
                   {!premiseReady(premise) && chain.activeStory && (
-                    <p data-art-exclusion className={`${PAGE_COLUMN} text-sm text-text-muted`}>
+                    <p data-art-exclusion className={`${PAGE_FLUSH} text-sm text-text-muted`}>
                       The premise is under {PREMISE_WORDS} words now. This story stays open.
                     </p>
                   )}
                   <StoryEditor
+                    onTyped={typedSynopsis}
                     project={project}
                     storyNode={chain.activeStory}
                     ideaNode={chain.activeIdea}
@@ -1637,9 +1633,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               className="w-full"
             >
               <div className="border-t border-subtle" />
-              <div className={`py-6 lg:py-8 ${PAGE_GRID}`}>
+              <div className="py-6 lg:py-8">
                 {!chain.treatment ? (
-                  <div data-art-exclusion className={PAGE_COLUMN}>
+                  <div data-art-exclusion className={PAGE_FLUSH}>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <button
                         type="button"
@@ -1685,7 +1681,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
                   starts as far from the top as the cards stay when they stick. */}
               <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
-              <div className={`pt-6 pb-6 lg:pb-8 ${PAGE_GRID}`}>
+              <div className={`pt-6 pb-6 lg:pb-8 ${steps.script ? PAGE_GRID : ''}`}>
                 {!steps.script ? (
                   <StepGate
                     label="Continue to script"
@@ -2123,8 +2119,8 @@ function WritingLeftPanel({
   useLayoutEffect(() => syncRef.current());
 
   return (
-    // Above the page: the reminders' menus hang out over it.
-    <aside data-art-exclusion aria-label="Writing sections" className="relative z-10 lg:sticky lg:top-6 lg:self-start">
+    // Above the page beside it, because its menus open over the text.
+    <aside data-art-exclusion aria-label="Writing sections" className="relative lg:sticky lg:top-6 lg:z-20 lg:self-start">
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -2175,7 +2171,7 @@ function WritingLeftPanel({
           )}
         </nav>
       ) : (
-      <nav ref={navRef} className="relative flex flex-col gap-3 lg:block lg:h-[calc(100vh-10.75rem)]">
+      <nav ref={navRef} className="relative flex flex-col gap-3 lg:block lg:h-[calc(100vh-12.25rem)]">
         {visible.map((section, k) => {
           const active = activeSection === section.id;
           return (

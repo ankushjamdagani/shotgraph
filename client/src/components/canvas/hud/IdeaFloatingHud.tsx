@@ -1,3 +1,4 @@
+import { MarkdownEditor, focusField } from '../../ui/markdown-editor';
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
@@ -489,16 +490,17 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1">
-                  <label htmlFor="idea-pitch-input">Pitch</label>
+                  <span aria-hidden="true" onClick={focusField('idea-pitch-input')}>Pitch</span>
                   <span>{ideaFields.pitch.length} chars</span>
                 </div>
-                <textarea
+                <MarkdownEditor
                   id="idea-pitch-input"
+                  label="Pitch"
                   value={ideaFields.pitch}
-                  onChange={(e) => setIdeaFields((prev) => ({ ...prev, pitch: e.target.value }))}
+                  onChange={(pitch) => setIdeaFields((prev) => ({ ...prev, pitch }))}
                   rows={5}
                   placeholder="Describe your film idea, conflict, stakes, or 'what if'..."
-                  className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
+                  className="max-h-60 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5 text-xs leading-relaxed text-text-primary transition focus-within:border-text-primary"
                 />
                 <p className="mt-1.5 text-[11px] text-text-muted leading-relaxed">
                   Use Sharpen to answer conflict, stakes, and ending questions and review proposed updates.

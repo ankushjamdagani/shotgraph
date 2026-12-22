@@ -1,3 +1,4 @@
+import { MarkdownText } from '../../ui/markdown-text';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Clapperboard,
@@ -328,7 +329,7 @@ export function ScrollableNodeText({
         }
         className="nowheel max-h-[calc(5*1.625em)] overflow-y-auto pr-1 text-[11.5px] leading-relaxed text-zinc-300 font-sans"
       >
-        <p className="whitespace-pre-wrap break-words">{content}</p>
+        <p className="whitespace-pre-wrap break-words"><MarkdownText>{content}</MarkdownText></p>
       </div>
     </div>
   );
@@ -352,7 +353,7 @@ export function StoryCardPreview({ synopsis, payoff, cast, structure }: {
       {ending && ending !== text && (
         <div className="border-t border-white/10 pt-2">
           <h4 className="mb-0.5 text-[11px] font-semibold text-sky-200">Ending payoff</h4>
-          <p className="line-clamp-2 break-words text-[11.5px] leading-relaxed text-zinc-300">{ending}</p>
+          <p className="line-clamp-2 break-words text-[11.5px] leading-relaxed text-zinc-300"><MarkdownText>{ending}</MarkdownText></p>
         </div>
       )}
       {(cast.length > 0 || structure) && (

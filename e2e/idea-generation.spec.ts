@@ -1,3 +1,4 @@
+import { expectProse } from './prose';
 import { test, expect } from './fixtures';
 
 const idea = {
@@ -55,7 +56,7 @@ test('Cancel discards a pending Sharpen result and keeps the saved Idea', async 
   await hud.getByRole('button', { name: 'Sharpen Idea', exact: true }).click();
   await synthesized;
   await hud.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(pitch).toHaveValue(saved);
+  await expectProse(pitch, saved);
   const settled = page.waitForResponse(r => r.url().endsWith('/api/skills/execute'));
   release();
   await settled;

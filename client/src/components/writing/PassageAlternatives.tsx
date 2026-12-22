@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GitBranch, Sparkles, X } from 'lucide-react';
 import type { PassageEdit } from '../../../../server/src/domain/writing';
 import { replacePassage } from '../../../../server/src/domain/writing';
+import { readField, replaceInField } from './textField';
 import type { FilmProject } from '../../types';
 import { apiJson } from '../../services/api';
 import { useAiAction, textModelEngine } from '../ai/useAiAction';
@@ -85,7 +86,7 @@ export function PassageAlternatives({
           direction,
           modelEngine: textModelEngine(action.model?.id),
           modelName: action.model?.modelName,
-          context: element.value.slice(Math.max(0, start - 3000), start + text.length + 3000),
+          context: readField(element).value.slice(Math.max(0, start - 3000), start + text.length + 3000),
         }),
       },
     );
@@ -94,18 +95,12 @@ export function PassageAlternatives({
   };
   const apply = async () => {
     if (!element.isConnected) throw new Error('Select the passage again.');
-    const next = replacePassage(element.value, edit);
+    // Throws when the passage was edited since it was selected.
+    replacePassage(readField(element).value, edit);
     if (naming) await onBranch(name.trim(), edit);
     else {
       dialog.current?.close();
-      element.focus({ preventScroll: true });
-      element.setSelectionRange(start, start + text.length);
-      if (!document.execCommand('insertText', false, edit.replacement)) {
-        const proto =
-          element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(element, next);
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+      replaceInField(element, start, start + text.length, edit.replacement);
     }
     onClose();
   };

@@ -137,11 +137,15 @@ Removed: the All/Story/Shots/Edit mode tabs and the Checks button (replaced by E
 
 ### Linear (the way through the whole film)
 
-The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), Checks, theme, Settings and the command palette; undoing an auto-arrange lives in the History dropdown.
+The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), History, theme and the command palette; Checks is a menu in the status bar, and Settings is in the project menu; undoing an auto-arrange lives in the History dropdown.
 
 The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Story and Script, picture first. None of them opens a dialog.
 
-Idea, Story and Script share one grid (`pageGrid.ts`): field labels hang in a left column, scene cards collect in that same column, and the text keeps one left edge all the way down. Text never moves sideways on scroll.
+Idea, Story and Treatment start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll.
+
+Words that can be edited inside a sentence (the brief, a Story's structure) have a faint tint. Their choices float under the word, so opening one never moves the page.
+
+Premise, context, synopsis, angle and payoff are saved as markdown and never show its symbols: `markdown-editor.tsx` edits them, and `markdown-text.tsx` shows them on cards.
 
 One rule per direction, so a film with many scenes and shots stays readable:
 

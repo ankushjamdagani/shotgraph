@@ -1,8 +1,9 @@
-import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
+import { FIELD_LABEL, PAGE_FLUSH } from './pageGrid';
+import { MarkdownEditor, focusField } from '../ui/markdown-editor';
 import { BriefSentence, useBriefSave } from './BriefSentence';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -11,7 +12,7 @@ import { useSyncedDraft } from './useSyncedDraft';
 import { mediaUrl } from '../timeline/productionAssembly';
 import { IdeaConversation } from './IdeaConversation';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
-import { StageActionsMenu } from './StageActionsMenu';
+import { IdeaCover } from './IdeaCover';
 
 interface IdeaEditorProps {
   project: FilmProject;
@@ -20,8 +21,8 @@ interface IdeaEditorProps {
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureIdeaNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
-  onDevelopStory: (ideaNodeId: string) => Promise<void>;
-  developingStory?: boolean;
+  /** Follows the premise as it is written, before it is saved. */
+  onTyped?: (text: string) => void;
 }
 
 interface IdeaDraftState {
@@ -94,14 +95,14 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   onUpdateProject,
   onEnsureIdeaNode,
   onFlushSave,
-  onDevelopStory,
-  developingStory = false,
+  onTyped,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     ideaNode?.id,
     readIdeaDraft(project, ideaNode),
     project.id,
   );
+  useEffect(() => onTyped?.(draft.pitch), [draft.pitch, onTyped]);
   const projectRef = useRef(project);
   projectRef.current = project;
   const ideaNodeRef = useRef(ideaNode);
@@ -113,10 +114,8 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   useEffect(() => {
     setShowContext(false);
   }, [privateStoryId, ideaNode?.id]);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const [uploadingCover, setUploadingCover] = useState(false);
+  const [savingCover, setSavingCover] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const briefSave = useBriefSave(project, ideaNode, onEnsureIdeaNode, onUpdateProject);
 
   const saveDraft = async (): Promise<boolean> => {
@@ -169,8 +168,8 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: snapshot.title.trim() || targetNode.title,
+            // The server merges these in, so a cover changed meanwhile is left alone.
             artifacts: {
-              ...(targetNode.artifacts ?? {}),
               pitch: snapshot.pitch,
               ideaTurns: snapshot.ideaTurns,
               dramaticQuestion: snapshot.dramaticQuestion,
@@ -197,138 +196,70 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
-  const handleCoverUpload = async (file: File) => {
-    setUploadingCover(true);
-    try {
-      await onFlushSave();
-      let targetNode = ideaNodeRef.current;
-      if (!targetNode) {
-        targetNode = await onEnsureIdeaNode();
-        if (!targetNode) return;
-      }
-      const query = new URLSearchParams({
-        filename: file.name,
-        start: '0',
-        duration: '1',
-      });
-      const uploadRes = await apiFetch(
-        `/api/projects/${projectRef.current.id}/nodes/${targetNode.id}/media?${query}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: file,
-        },
-      );
-      const uploadData = await uploadRes.json();
-      const relative = uploadData?.node?.artifacts?.mediaUrl;
-      if (!uploadRes.ok || !relative) {
-        throw new Error(uploadData?.error || 'Could not upload cover image');
-      }
-      const patchRes = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${projectRef.current.id}/nodes/${targetNode.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            artifacts: {
-              ...(uploadData.node.artifacts ?? {}),
-              coverImageUrl: relative,
-            },
-          }),
-        },
-      );
-      if (patchRes.project) onUpdateProject(patchRes.project);
-      toast.success('Cover image added');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Cover upload failed');
-    } finally {
-      setUploadingCover(false);
-    }
-  };
-
-  const handleRemoveCover = async () => {
-    const targetNode = ideaNodeRef.current;
+  /** A cover is a picture or a colour; `null` clears the other one. */
+  const saveCover = async (cover: { coverImageUrl: string | null; coverColor: string | null }) => {
+    const targetNode = ideaNodeRef.current ?? (await onEnsureIdeaNode());
     if (!targetNode) return;
+    const res = await apiJson<{ success: boolean; project: FilmProject }>(
+      `/api/projects/${projectRef.current.id}/nodes/${targetNode.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artifacts: cover }),
+      },
+    );
+    if (res.project) onUpdateProject(res.project);
+  };
+
+  const changeCover = async (change: () => Promise<void>, failure: string) => {
+    setSavingCover(true);
     try {
-      const nextArtifacts = { ...(targetNode.artifacts ?? {}) };
-      delete nextArtifacts.coverImageUrl;
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${projectRef.current.id}/nodes/${targetNode.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifacts: nextArtifacts }),
-        },
-      );
-      if (res.project) onUpdateProject(res.project);
+      await change();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not remove cover');
+      toast.error(err instanceof Error ? err.message : failure);
+    } finally {
+      setSavingCover(false);
     }
   };
 
-  const coverRelative = ideaNode?.artifacts?.coverImageUrl as string | undefined;
+  const uploadCover = async (file: File) => {
+    await onFlushSave();
+    const targetNode = ideaNodeRef.current ?? (await onEnsureIdeaNode());
+    if (!targetNode) return;
+    const query = new URLSearchParams({ filename: file.name, start: '0', duration: '1' });
+    const uploadRes = await apiFetch(
+      `/api/projects/${projectRef.current.id}/nodes/${targetNode.id}/media?${query}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    );
+    const uploadData = await uploadRes.json();
+    const relative = uploadData?.node?.artifacts?.mediaUrl;
+    if (!uploadRes.ok || !relative) throw new Error(uploadData?.error || 'Could not upload cover image');
+    await saveCover({ coverImageUrl: relative, coverColor: null });
+  };
+
+  const coverRelative = ideaNode?.artifacts?.coverImageUrl;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
+      {/* The cover is as wide as the page, so it sits outside the text's measure. */}
+      <IdeaCover
+        title={draft.title}
+        imageUrl={coverRelative ? mediaUrl(project.id, coverRelative) : undefined}
+        colorId={ideaNode?.artifacts?.coverColor}
+        busy={savingCover}
+        onUpload={(file) => void changeCover(() => uploadCover(file), 'Cover upload failed')}
+        onPickColor={(id) => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: id }), 'Could not change the cover')}
+        onRemove={() => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: null }), 'Could not remove the cover')}
+      />
       {/* Document Body */}
-      <div className={`${PAGE_COLUMN} pt-5 pb-12`}>
+      <div className={`${PAGE_FLUSH} title-on-cover pb-12`}>
         <div
           data-art-exclusion
           data-writing-editor="idea"
-          className="group/doc relative w-full space-y-10"
+          className="relative w-full space-y-10"
         >
-          <div className="absolute right-0 top-0 z-20">
-            <StageActionsMenu label="Idea actions" open={actionsOpen} onOpenChange={setActionsOpen}>
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={uploadingCover}
-                  onClick={() => {
-                    setActionsOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-text-muted transition hover:bg-card hover:text-text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  {uploadingCover ? (
-                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <ImagePlus className="size-3.5" aria-hidden="true" />
-                  )}
-                  <span>{coverRelative ? 'Replace cover' : 'Cover'}</span>
-                </button>
-
-                <div className="my-1 h-px bg-subtle" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  disabled={developingStory}
-                  onClick={async () => {
-                    setActionsOpen(false);
-                    const ok = await onFlushSave();
-                    if (!ok) return;
-                    const ensured = ideaNodeRef.current ?? (await onEnsureIdeaNode());
-                    if (ensured) await onDevelopStory(ensured.id);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  {developingStory ? (
-                    <>
-                      <span>Developing…</span>
-                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                    </>
-                  ) : (
-                    <>
-                      <span>Develop story</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </StageActionsMenu>
-          </div>
-
           {/* Project Title */}
-          <div className="!mt-0 space-y-5 pr-10">
+          <div>
             <label htmlFor="write-idea-title" className="sr-only">
               Project title
             </label>
@@ -338,69 +269,21 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               value={draft.title}
               onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
               placeholder="Untitled Film"
-              className="w-full rounded-lg bg-transparent py-1 text-4xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[50px] sm:leading-[1.08]"
+              className="block w-full rounded-lg bg-transparent py-1 text-4xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[50px] sm:leading-[54px]"
             />
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleCoverUpload(file);
-                e.currentTarget.value = '';
-              }}
-            />
-            {coverRelative && (
-              <div className="group relative overflow-hidden rounded-dialog border border-subtle bg-surface">
-                <img
-                  src={mediaUrl(project.id, coverRelative)}
-                  alt={`${draft.title || 'Project'} cover`}
-                  className="h-[clamp(140px,24vh,235px)] w-full object-cover"
-                />
-                <div className="absolute right-3 top-3 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                  <button
-                    type="button"
-                    disabled={uploadingCover}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded-lg bg-surface px-2.5 py-1 text-xs text-text-primary hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    Replace
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveCover()}
-                    aria-label="Remove cover image"
-                    className="rounded-lg bg-surface p-1.5 text-text-primary hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
-          <div className="relative">
-            <span className={`block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-2 ${HANGING_LABEL}`}>Brief</span>
-            <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
-          </div>
-          <div className="relative space-y-3 [@container_(min-width:620px)]:space-y-0">
-            <label
-              htmlFor="write-idea-premise"
-              className={`block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-2 ${HANGING_LABEL}`}
-            >
-              Premise
-            </label>
-
-            <AutoGrowTextarea
+          <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
+          <div>
+            <span aria-hidden="true" onClick={focusField('write-idea-premise')} className={FIELD_LABEL}>Premise</span>
+            <MarkdownEditor
               id="write-idea-premise"
-              data-selection-prose="true"
+              label="Premise"
               rows={3}
               value={draft.pitch}
-              onChange={(e) => setDraft((prev) => ({ ...prev, pitch: e.target.value }))}
+              onChange={(pitch) => setDraft((prev) => ({ ...prev, pitch }))}
               placeholder="A story, a scene, a character. What do you have in mind?"
-              className="w-full bg-transparent text-[20px] leading-[1.6] text-text-primary placeholder:text-text-muted/55 focus:outline-none sm:text-[22px]"
+              className="text-[20px] leading-[1.6] text-text-primary sm:text-[22px]"
             />
           </div>
 
@@ -421,24 +304,16 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             />
             <div className={draft.pitch.trim() || draft.ideaTurns?.length ? 'space-y-4 border-t border-subtle pt-4' : 'space-y-4'}>
               {showContext || draft.notes || draft.formatNotes ? (
-                <div className="relative">
-                  <label
-                    className={`text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-1 ${HANGING_LABEL}`}
-                    htmlFor="write-idea-notes"
-                  >
-                    Additional context
-                  </label>
-                  <AutoGrowTextarea
+                <div>
+                  <span aria-hidden="true" onClick={focusField('write-idea-notes')} className={FIELD_LABEL}>Additional context</span>
+                  <MarkdownEditor
                     id="write-idea-notes"
-                    data-selection-prose="true"
-                    rows={1}
+                    label="Additional context"
                     placeholder="Character details, references, creative constraints…"
-                    className="mt-2 w-full bg-transparent text-lg focus:outline-none [@container_(min-width:620px)]:mt-0"
+                    className="text-lg"
                     value={[draft.notes, draft.formatNotes].filter(Boolean).join('\n\n')}
                     onFocus={() => setShowContext(true)}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, notes: e.target.value, formatNotes: '' }))
-                    }
+                    onChange={(notes) => setDraft((prev) => ({ ...prev, notes, formatNotes: '' }))}
                   />
                 </div>
               ) : (

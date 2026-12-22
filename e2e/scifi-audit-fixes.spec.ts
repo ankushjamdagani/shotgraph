@@ -1,3 +1,4 @@
+import { expectProse } from './prose';
 import { targetRuntimeSec } from '../server/src/domain/creativeBrief';
 import { test, expect, replaceScriptScenes, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
@@ -26,11 +27,11 @@ test('Story failure preserves the selected draft and retry uses the dedicated ar
   await angleField.fill('Sci-fi red hat and dog escape.');
   await hud.getByRole('button', { name: 'Refine', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Story request exceeded' })).toBeVisible();
-  await expect(synopsisField).toHaveValue('Preserve this authored synopsis.');
+  await expectProse(synopsisField, 'Preserve this authored synopsis.');
   expect(captured).toMatchObject({ skillId: 'skill-story-arc', input: { angle: 'Sci-fi red hat and dog escape.', synopsis: 'Preserve this authored synopsis.' } });
   expect((await (await request.get(base)).json()).nodes[story.id].artifacts.synopsis).toBe('Preserve this authored synopsis.');
   retry = true; await hud.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(synopsisField).toHaveValue('The kid and dog escape the curfew together.');
+  await expectProse(synopsisField, 'The kid and dog escape the curfew together.');
   // Generated text is a draft until applied.
   expect((await (await request.get(base)).json()).nodes[story.id].artifacts.synopsis).toBe('Preserve this authored synopsis.');
   await hud.getByRole('button', { name: 'Apply', exact: true }).click();

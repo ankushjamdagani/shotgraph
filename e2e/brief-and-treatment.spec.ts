@@ -75,7 +75,13 @@ test('a brief value can be cancelled, is checked, and is kept when a save fails'
   const runtime = idea.getByRole('textbox', { name: 'Runtime', exact: true });
   await setBrief(idea, 'Runtime', '30');
 
+  // The menu floats: opening it moves neither the words nor the page below.
+  const premise = page.getByLabel('Premise', { exact: true });
+  const places = async () => [await value(idea, 'Runtime').boundingBox(), await value(idea, 'Rules').boundingBox(), await premise.boundingBox()];
+  const before = await places();
   await value(idea, 'Runtime').click();
+  await expect(runtime).toBeFocused();
+  expect(await places()).toEqual(before);
   await runtime.fill('75');
   await runtime.press('Escape');
   await expect(value(idea, 'Runtime')).toHaveText('30-second');

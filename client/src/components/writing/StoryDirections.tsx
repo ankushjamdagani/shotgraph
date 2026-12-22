@@ -1,3 +1,4 @@
+import { MarkdownText } from '../ui/markdown-text';
 import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
 import { briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useEffect, useRef, useState } from 'react';
@@ -320,8 +321,8 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                 )}
               </div>
 
-              <p className="leading-relaxed text-text-muted">
-                {selectedDirection.synopsis || selectedDirection.summary}
+              <p className="whitespace-pre-line leading-relaxed text-text-muted">
+                <MarkdownText>{selectedDirection.synopsis || selectedDirection.summary || ''}</MarkdownText>
               </p>
 
               {(selectedDirection.tension || selectedDirection.payoff) && (
@@ -335,7 +336,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                   {selectedDirection.payoff && (
                     <p>
                       <span className="font-medium text-text-primary">Payoff: </span>
-                      {selectedDirection.payoff}
+                      <MarkdownText>{selectedDirection.payoff}</MarkdownText>
                     </p>
                   )}
                 </div>

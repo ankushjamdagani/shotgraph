@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { CreativeBrief } from '../../../../server/src/domain/creativeBrief';
-import { BriefSentence, type SaveBrief } from './BriefSentence';
+import { BriefSentence, EDITABLE_WORD, type SaveBrief } from './BriefSentence';
 import { articleFor, briefWords, storyDifferences, type BriefField } from './briefWords';
 
 const phrases = {
@@ -53,7 +53,7 @@ export function StoryBriefLine({ idea, own, onSave }: {
           <Fragment key={field}>
             {index > 0 && (index === differences.length - 1 ? ' and ' : ', ')}
             {field === 'mode' ? 'it is ' + articleFor(words).toLowerCase() : phrases[field]}{' '}
-            <button type="button" className="max-w-full text-left text-warning hover:underline [overflow-wrap:anywhere]"
+            <button type="button" className={`max-w-full text-left [overflow-wrap:anywhere] ${EDITABLE_WORD} text-warning`}
               onClick={() => { setExpanded(true); setEditing(field); }}>{words}</button>
           </Fragment>
         );

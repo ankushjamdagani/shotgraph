@@ -1,3 +1,5 @@
+import { MarkdownText } from '../ui/markdown-text';
+import { plainProse } from '../../utils/markdown';
 import { previsAt, shotLayout } from '../../../../server/src/domain/shotSet';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
@@ -361,7 +363,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             </p>
           )}
           {node.artifacts?.payoff && (
-            <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Story payoff: {node.artifacts.payoff}</p>
+            <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Story payoff: <MarkdownText>{node.artifacts.payoff}</MarkdownText></p>
           )}
           {node.artifacts?.formatNotes && (
             <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Format notes: {node.artifacts.formatNotes}</p>
@@ -548,8 +550,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       status={data.status}
       summary={
         node.stage === "story" && node.artifacts?.angle ? (
-          <p className="truncate" title={node.artifacts.angle}>
-            {node.artifacts.angle}
+          <p className="truncate" title={plainProse(node.artifacts.angle)}>
+            <MarkdownText>{node.artifacts.angle}</MarkdownText>
           </p>
         ) : undefined
       }

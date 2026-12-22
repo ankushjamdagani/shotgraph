@@ -47,6 +47,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 - Per slice, run only the specs the slice touches. Run the full suite once at the end of a phase (about 5 min).
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
 - Two sessions in this folder share the e2e ports and `.tmp-e2e`: before a run, check `ps` for another `playwright test`. Collisions look like random timeouts. Use a separate copy with shifted ports in `e2e/fixtures.ts` instead.
+- Prose fields (Premise, Synopsis, Pitch…) are CodeMirror editors, not text boxes: `fill` works, but use `expectProse` from `e2e/prose.ts` instead of `toHaveValue`.
 - Never assert on things that depend on this machine's services (the footer's GlitchTip/Langfuse health probes a real local stack and times out under parallel load): stub them with `page.route`, as `project-history-save-as` does for `/api/monitoring`.
 
 ## Token efficiency

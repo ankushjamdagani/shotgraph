@@ -12,10 +12,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
+import { isFormatted, toggleFormat, type ProseFormat } from '../../utils/markdownEditing';
+import { editorOf, isTextField, readField, selectInField, type TextField } from './textField';
 import type { WritingSection } from './writingUtils';
 
-type EditableField = HTMLTextAreaElement | HTMLInputElement;
-type ProseFormatKind = 'bold' | 'italic' | 'heading' | 'bullet' | 'quote';
 
 interface SelectionRect {
   left: number;
@@ -25,7 +25,7 @@ interface SelectionRect {
 }
 
 export interface SelectionState {
-  element: EditableField;
+  element: TextField;
   start: number;
   end: number;
   text: string;
@@ -78,23 +78,32 @@ const MIRROR_STYLE_PROPS = [
   'wordBreak',
 ] as const;
 
-function isEligibleEditable(el: Element | null): el is EditableField {
-  if (!el) return false;
-  const isTextarea = el instanceof HTMLTextAreaElement;
-  const isTextInput =
-    el instanceof HTMLInputElement &&
-    (el.type === 'text' || el.type === 'search' || el.type === '');
-  if (!isTextarea && !isTextInput) return false;
-  if (el.readOnly || el.disabled) return false;
+function isEligibleEditable(el: Element | null): el is TextField {
+  if (!isTextField(el)) return false;
   if (!el.closest('[data-writing-editor]')) return false;
   if (el.closest('[data-no-selection-toolbar]')) return false;
   if (el.closest('aside[aria-label="Writing partner"]')) return false;
   return true;
 }
 
-function measureSelectionRect(el: EditableField, start: number, end: number): SelectionRect | null {
+function measureSelectionRect(el: TextField, start: number, end: number): SelectionRect | null {
   const elRect = el.getBoundingClientRect();
   if (elRect.width === 0 && elRect.height === 0) return null;
+
+  const editor = editorOf(el);
+  if (editor) {
+    const first = editor.coordsAtPos(start, 1);
+    const last = editor.coordsAtPos(end, -1);
+    if (!first || !last) return null;
+    const oneLine = last.top < first.bottom;
+    return {
+      left: oneLine ? first.left : elRect.left,
+      right: oneLine ? last.right : elRect.right,
+      top: first.top,
+      bottom: last.bottom,
+    };
+  }
+  const box = el as HTMLTextAreaElement | HTMLInputElement;
 
   const computed = window.getComputedStyle(el);
   const mirror = document.createElement('div');
@@ -119,7 +128,7 @@ function measureSelectionRect(el: EditableField, start: number, end: number): Se
     mirror.style.overflowWrap = 'normal';
   }
 
-  const value = el.value;
+  const value = box.value;
   const before = document.createTextNode(value.slice(0, start));
   const span = document.createElement('span');
   span.textContent = value.slice(start, end) || '\u200b';
@@ -164,14 +173,6 @@ function measureSelectionRect(el: EditableField, start: number, end: number): Se
   };
 }
 
-function formatSelectionReplacement(kind: ProseFormatKind, selected: string): string {
-  if (kind === 'bold') return `**${selected}**`;
-  if (kind === 'italic') return `*${selected}*`;
-  if (kind === 'heading') return `\n## ${selected}\n`;
-  if (kind === 'bullet') return `\n- ${selected}`;
-  return `\n> ${selected}`;
-}
-
 export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = ({
   activeSection,
   activeNodeId,
@@ -186,7 +187,6 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
   const toolbarRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<SelectionState | null>(null);
   selectionRef.current = selection;
-  const suppressInputDismissRef = useRef(false);
   const suppressSelectEvaluateRef = useRef(false);
   const isDraggingSelectionRef = useRef(false);
   const rafRef = useRef<number | null>(null);
@@ -204,13 +204,12 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
     if (!isEligibleEditable(activeEl)) {
       return;
     }
-    const start = activeEl.selectionStart;
-    const end = activeEl.selectionEnd;
-    if (start === null || end === null || end <= start) {
+    const { value, start, end } = readField(activeEl);
+    if (end <= start) {
       dismiss();
       return;
     }
-    const selectedText = activeEl.value.slice(start, end);
+    const selectedText = value.slice(start, end);
     if (!selectedText.trim()) {
       dismiss();
       return;
@@ -300,6 +299,10 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
       }
     };
 
+    const onSelectionChange = () => {
+      if (document.activeElement && editorOf(document.activeElement)) onSelect();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (toolbarRef.current && target && toolbarRef.current.contains(target)) {
@@ -329,7 +332,6 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
     };
 
     const onInput = () => {
-      if (suppressInputDismissRef.current) return;
       if (selectionRef.current) dismiss();
     };
 
@@ -358,8 +360,7 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
         if (wasInToolbar) {
           suppressSelectEvaluateRef.current = true;
           try {
-            element.focus({ preventScroll: true });
-            element.setSelectionRange(start, end);
+            selectInField(element, start, end);
           } finally {
             requestAnimationFrame(() => {
               suppressSelectEvaluateRef.current = false;
@@ -383,6 +384,8 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
     document.addEventListener('dblclick', onDblClick);
     document.addEventListener('keyup', onKeyUp);
     document.addEventListener('select', onSelect, true);
+    // Prose editors do not fire `select`.
+    document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('input', onInput, true);
@@ -397,6 +400,7 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
       document.removeEventListener('dblclick', onDblClick);
       document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('select', onSelect, true);
+      document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('input', onInput, true);
@@ -424,42 +428,13 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
     setCoords({ top, left });
   }, [selection]);
 
-  const applyProseFormat = (kind: ProseFormatKind) => {
-    const current = selectionRef.current;
-    if (!current) return;
-    const { element, start, end, text } = current;
-    const replacement = formatSelectionReplacement(kind, text);
-
-    suppressInputDismissRef.current = true;
-    try {
-      element.focus({ preventScroll: true });
-      element.setSelectionRange(start, end);
-
-      const beforeValue = element.value;
-      const inserted = document.execCommand('insertText', false, replacement);
-      if (!inserted || element.value === beforeValue) {
-        const nextValue =
-          beforeValue.slice(0, start) + replacement + beforeValue.slice(end);
-        const proto =
-          element instanceof HTMLTextAreaElement
-            ? HTMLTextAreaElement.prototype
-            : HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-        setter?.call(element, nextValue);
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-
-      const newEnd = start + replacement.length;
-      requestAnimationFrame(() => {
-        element.focus({ preventScroll: true });
-        element.setSelectionRange(start, newEnd);
-        evaluateSelection();
-      });
-    } finally {
-      requestAnimationFrame(() => {
-        suppressInputDismissRef.current = false;
-      });
-    }
+  const applyProseFormat = (kind: ProseFormat) => {
+    const editor = selectionRef.current && editorOf(selectionRef.current.element);
+    const change = editor && toggleFormat(editor.state, kind);
+    if (!change) return;
+    editor.dispatch(change);
+    editor.focus();
+    scheduleEvaluate();
   };
 
   const handleCopy = async () => {
@@ -475,8 +450,7 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
       }
     }
     requestAnimationFrame(() => {
-      current.element.focus({ preventScroll: true });
-      current.element.setSelectionRange(current.start, current.end);
+      selectInField(current.element, current.start, current.end);
     });
   };
 
@@ -494,13 +468,15 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
     const { element, start, end, scriptElementId } = current;
     onChangeScriptElementType(scriptElementId, kind);
     requestAnimationFrame(() => {
-      element.focus({ preventScroll: true });
-      element.setSelectionRange(start, end);
+      selectInField(element, start, end);
       evaluateSelection();
     });
   };
 
   if (!selection) return null;
+
+  const editor = editorOf(selection.element);
+  const formatted = (kind: ProseFormat) => !!editor && isFormatted(editor.state, kind);
 
   const showProseTools =
     (selection.stage === 'idea' || selection.stage === 'story') && selection.isProse;
@@ -537,10 +513,11 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
               key={id}
               type="button"
               aria-label={label}
+              aria-pressed={formatted(id)}
               title={label}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyProseFormat(id)}
-              className="flex size-7 items-center justify-center rounded-full text-zinc-300 transition hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+              className="flex size-7 items-center justify-center rounded-full text-zinc-300 transition hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-white aria-pressed:bg-zinc-700 aria-pressed:text-white"
             >
               <Icon className="size-3.5" aria-hidden="true" />
             </button>

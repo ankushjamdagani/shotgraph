@@ -231,6 +231,8 @@ export interface VersionNode extends UniversalGraphNode {
     logLine?: string;
     notes?: string;
     coverImageUrl?: string;
+    /** An id from `COVER_COLORS`, when the cover is a colour rather than a picture. */
+    coverColor?: string;
     dramaticQuestion?: string;
     formatNotes?: string;
     tags?: string[];

@@ -1,3 +1,4 @@
+import { MarkdownEditor } from '../../ui/markdown-editor';
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
@@ -63,8 +64,6 @@ function readParentIdea(node: VersionNode, project: FilmProject) {
 }
 
 const fieldLabelClass = 'block text-[10px] font-mono uppercase text-text-muted';
-const inputClass =
-  'w-full px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
 export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   node,
@@ -525,14 +524,14 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             {/* Angle */}
             <div>
               {renderFieldHeader('angle', 'Angle')}
-              <input
-                type="text"
-                aria-label="Angle"
+              <MarkdownEditor
+                id="story-angle-input"
+                label="Angle"
                 disabled={isGenerating}
                 value={angle}
-                onChange={(e) => setAngle(e.target.value)}
+                onChange={setAngle}
                 placeholder="One line: what makes this story variant different..."
-                className={inputClass}
+                className="rounded-lg border border-subtle bg-card p-2 text-xs text-text-primary transition focus-within:border-text-primary"
               />
             </div>
 
@@ -543,14 +542,15 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                 'Synopsis',
                 <span className="text-[10px] font-mono text-text-muted">{synopsisText.length} chars</span>,
               )}
-              <textarea
-                aria-label="Synopsis"
+              <MarkdownEditor
+                id="story-synopsis-input"
+                label="Synopsis"
                 disabled={isGenerating}
                 value={synopsisText}
-                onChange={(e) => setSynopsisText(e.target.value)}
+                onChange={setSynopsisText}
                 rows={6}
                 placeholder="Write the story synopsis..."
-                className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
+                className="max-h-60 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5 text-xs leading-relaxed text-text-primary transition focus-within:border-text-primary"
               />
             </div>
 
@@ -576,14 +576,15 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             {/* Ending Payoff */}
             <div>
               {renderFieldHeader('payoff', 'Ending Payoff')}
-              <textarea
+              <MarkdownEditor
+                id="story-payoff-input"
+                label="Ending Payoff"
                 rows={2}
-                aria-label="Ending Payoff"
                 disabled={isGenerating}
                 value={payoff}
-                onChange={(e) => setPayoff(e.target.value)}
+                onChange={setPayoff}
                 placeholder="Concrete climax & resolution beat..."
-                className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none resize-none transition"
+                className="max-h-60 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5 text-xs leading-relaxed text-text-primary transition focus-within:border-text-primary"
               />
             </div>
 

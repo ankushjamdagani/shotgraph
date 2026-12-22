@@ -1,5 +1,5 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { PAGE_COLUMN } from './pageGrid';
+import { PAGE_FLUSH } from './pageGrid';
 
 /** The way from one written step to the next. It always answers: pressed too early, it says what is missing. */
 export function StepGate({
@@ -26,7 +26,7 @@ export function StepGate({
   const button =
     'inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors duration-fast disabled:opacity-60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus';
   return (
-    <div data-art-exclusion className={PAGE_COLUMN}>
+    <div data-art-exclusion className={PAGE_FLUSH}>
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

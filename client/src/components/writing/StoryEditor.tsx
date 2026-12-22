@@ -1,11 +1,11 @@
-import { useBriefSave } from './BriefSentence';
+import { EDITABLE_WORD, useBriefSave } from './BriefSentence';
 import { StoryBriefLine } from './StoryBriefLine';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { STORY_STRUCTURE_LABELS, type StoryStructure } from '../../../../server/src/domain/story';
-import { AutoGrowTextarea } from './IdeaEditor';
-import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
+import { MarkdownEditor, focusField } from '../ui/markdown-editor';
+import { FIELD_LABEL, PAGE_FLUSH } from './pageGrid';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -19,9 +19,9 @@ interface StoryEditorProps {
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
+  /** Follows the synopsis as it is written, before it is saved. */
+  onTyped?: (text: string) => void;
 }
-
-const label = `block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-1.5 ${HANGING_LABEL}`;
 
 interface StoryDraftState {
   structure: StoryStructure;
@@ -48,12 +48,14 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   ideaNode,
   onUpdateProject,
   onEnsureStoryNode,
+  onTyped,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
     readStoryDraft(storyNode, ideaNode?.artifacts.payoff),
     project.id,
   );
+  useEffect(() => onTyped?.(draft.synopsis), [draft.synopsis, onTyped]);
   const projectRef = useRef(project);
   projectRef.current = project;
   const { structure } = draft;
@@ -107,7 +109,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Main Content */}
-      <div className={`${PAGE_COLUMN} pt-5 pb-12`}>
+      <div className={`${PAGE_FLUSH} pt-5 pb-12`}>
         <div
           data-art-exclusion
           data-writing-editor="story"
@@ -128,63 +130,58 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             />
           </div>
 
-          <div className="relative">
-            <span className={label}>Brief</span>
+          <div className="space-y-2">
             <StoryBriefLine key={briefSave.key} idea={idea?.creativeBrief ?? {}} own={storyNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
-          </div>
-          <div className="relative text-[22px] text-text-muted">
-            <label htmlFor="write-story-structure" className={label}>Structure</label>
-            Told in{' '}
-            <select id="write-story-structure" value={structure} className="bg-transparent text-text-primary"
-              onChange={event => {
-                const next = event.target.value as StoryStructure;
-                setDraft(prev => ({ ...prev, structure: next }));
-              }}>
-              {Object.entries(STORY_STRUCTURE_LABELS).map(([key, name]) => (
-                <option key={key} value={key} className="bg-card">{key === 'three_act' ? 'three acts' : name.toLowerCase()}</option>
-              ))}
-            </select>
+            <div className="text-[22px] text-text-muted">
+              <label htmlFor="write-story-structure" className="sr-only">Structure</label>
+              Told in{' '}
+              <select id="write-story-structure" value={structure}
+                className={`${EDITABLE_WORD} [field-sizing:content] cursor-pointer appearance-none text-text-primary`}
+                onChange={event => {
+                  const next = event.target.value as StoryStructure;
+                  setDraft(prev => ({ ...prev, structure: next }));
+                }}>
+                {Object.entries(STORY_STRUCTURE_LABELS).map(([key, name]) => (
+                  <option key={key} value={key} className="bg-card">{key === 'three_act' ? 'three acts' : name.toLowerCase()}</option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="space-y-9 pt-2">
-            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
-              <label htmlFor="write-story-synopsis" className={label}>
-                Synopsis
-              </label>
-              <textarea
+            <div>
+              <span aria-hidden="true" onClick={focusField('write-story-synopsis')} className={FIELD_LABEL}>Synopsis</span>
+              <MarkdownEditor
                 id="write-story-synopsis"
-                data-selection-prose="true"
-                rows={7}
+                label="Synopsis"
+                rows={3}
                 value={draft.synopsis}
-                onChange={(e) => setDraft((prev) => ({ ...prev, synopsis: e.target.value }))}
+                onChange={(synopsis) => setDraft((prev) => ({ ...prev, synopsis }))}
                 placeholder="Describe what happens from beginning to end…"
-                className="w-full [field-sizing:content] min-h-28 resize-y bg-transparent text-[19px] leading-[1.65] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
+                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
               />
             </div>
-
-            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
-              <label htmlFor="write-story-angle" className={label}>
-                Creative angle
-              </label>
-              <AutoGrowTextarea
+            <div>
+              <span aria-hidden="true" onClick={focusField('write-story-angle')} className={FIELD_LABEL}>Creative angle</span>
+              <MarkdownEditor
                 id="write-story-angle"
+                label="Creative angle"
                 rows={1}
                 value={draft.angle}
-                onChange={(e) => setDraft((prev) => ({ ...prev, angle: e.target.value }))}
+                onChange={(angle) => setDraft((prev) => ({ ...prev, angle }))}
                 placeholder="What makes this story direction distinct?"
-                className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
+                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
               />
             </div>
-            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
-              <label htmlFor="write-story-payoff" className={label}>
-                Ending payoff
-              </label>
-              <AutoGrowTextarea
+            <div>
+              <span aria-hidden="true" onClick={focusField('write-story-payoff')} className={FIELD_LABEL}>Ending payoff</span>
+              <MarkdownEditor
                 id="write-story-payoff"
+                label="Ending payoff"
                 rows={1}
                 value={draft.payoff}
-                onChange={(e) => setDraft((prev) => ({ ...prev, payoff: e.target.value }))}
+                onChange={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
                 placeholder="How does the final image or reveal land?"
-                className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
+                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
               />
             </div>
           </div>

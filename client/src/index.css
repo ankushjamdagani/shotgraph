@@ -292,3 +292,26 @@ input, textarea { caret-color: var(--accent-primary); }
     --rail: 240px;
   }
 }
+
+/* The title is a tab of the page's own colour with its first line half on the cover. The tab is as
+   wide as the words, and its side padding hangs outside so the words keep the page's left edge.
+   `--title-half` is half of the first line plus the field's top padding. */
+.title-on-cover {
+  --title-half: 28px;
+  margin-top: calc(-1 * var(--title-half));
+}
+@media (min-width: 640px) {
+  .title-on-cover { --title-half: 35px; }
+}
+.title-on-cover #write-idea-title {
+  position: relative;
+  z-index: 10;
+  field-sizing: content;
+  width: auto;
+  min-width: 8rem;
+  max-width: calc(100% + 16px);
+  margin-left: -16px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--project-body-background);
+}
