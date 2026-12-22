@@ -21,6 +21,8 @@ const ALLOWED_FIELDS_BY_STAGE: Record<WritingSection, readonly WritingPartnerSug
   idea: ['pitch', 'dramaticQuestion', 'notes'],
   story: ['angle', 'synopsis', 'payoff'],
   script: ['action', 'dialogue'],
+  scene: ['notes'],
+  edit: ['notes'],
 };
 
 function normalizeClientSuggestion(
@@ -81,6 +83,10 @@ interface WritingPartnerPanelProps {
     options?: { speakerId?: string },
   ) => Promise<boolean>;
   prefillRequest?: { id: number; text: string } | null;
+  /** Sits above the film strip when it is on screen. */
+  raised?: boolean;
+  /** The open shot room has its own Ask AI button. */
+  hideLauncher?: boolean;
 }
 
 const CONTEXTUAL_PROMPTS: Record<WritingSection, Array<{ label: string; prompt: string }>> = {
@@ -126,6 +132,34 @@ const CONTEXTUAL_PROMPTS: Record<WritingSection, Array<{ label: string; prompt: 
       prompt: 'How can I cut this scene down to start later and leave earlier?',
     },
   ],
+  scene: [
+    {
+      label: 'Check visual continuity',
+      prompt: 'Suggest continuity details (props, wardrobe, lighting) to protect in this scene.',
+    },
+    {
+      label: 'Sharpen shot coverage',
+      prompt: 'Suggest how to cover the key emotional turn of this scene visually.',
+    },
+    {
+      label: 'Layer sound & atmosphere',
+      prompt: 'Suggest specific ambient or SFX cues that heighten tension in this scene.',
+    },
+  ],
+  edit: [
+    {
+      label: 'Check cut rhythm',
+      prompt: 'Review the pacing and transitions across the combined scene cut.',
+    },
+    {
+      label: 'Suggest sound bridges',
+      prompt: 'Propose J-cuts, L-cuts, or music transitions between scenes.',
+    },
+    {
+      label: 'Tighten overall runtime',
+      prompt: 'Where can I trim beats or shots to hit the target runtime cleanly?',
+    },
+  ],
 };
 
 export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
@@ -140,6 +174,8 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   onUpdateProject,
   onInsertSuggestion,
   prefillRequest,
+  raised = false,
+  hideLauncher = false,
 }) => {
   const [messagesByScope, setMessagesByScope] = useState<Record<string, PartnerMessage[]>>({});
   const [composer, setComposer] = useState('');
@@ -273,9 +309,9 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   return (
     <aside
       aria-label="Writing partner"
-      className="pointer-events-none fixed bottom-4 right-4 z-30 flex justify-end sm:bottom-6 sm:right-6"
+      className={`pointer-events-none fixed right-4 z-30 flex justify-end sm:right-6 ${raised ? 'bottom-[94px]' : 'bottom-4 sm:bottom-6'}`}
     >
-      {!expanded ? (
+      {!expanded ? hideLauncher ? null : (
         <button
           type="button"
           data-art-exclusion
@@ -284,7 +320,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
             requestAnimationFrame(() => composerRef.current?.focus());
           }}
           aria-label="Ask AI"
-          className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-subtle bg-surface/95 px-4 py-2.5 text-xs font-medium text-text-primary shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:border-control hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-subtle bg-surface px-4 py-2.5 text-xs font-medium text-text-primary shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:border-control hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
         >
           <Sparkles className="size-3.5 text-text-primary" aria-hidden="true" />
           <span>Ask AI</span>

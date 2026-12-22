@@ -333,6 +333,7 @@ test('failed edits remain recoverable and overruns save with warnings while deli
   ).toBe(4);
   await page.unroute(route);
   await page
+    .getByRole('contentinfo', { name: 'Project status' })
     .getByRole('button', { name: 'Retry', exact: true })
     .click();
   await expect

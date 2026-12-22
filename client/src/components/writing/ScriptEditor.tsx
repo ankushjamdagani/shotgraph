@@ -1,6 +1,10 @@
+import { PAGE_COLUMN, RAIL_FROM } from './pageGrid';
+import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
+import { cn } from '../ui/cn';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
-import type { ScriptDraftNoticeSummary } from './WritingTopBar';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
+import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowDown,
@@ -40,7 +44,11 @@ import {
   validateScriptDraft,
   type ScriptValidationResult,
 } from './scriptDraftValidation';
-import { createEmptyScreenplayScene, createScreenplayElement, makeWritingId } from './writingUtils';
+import {
+  createEmptyScreenplayScene,
+  createScreenplayElement,
+  makeWritingId,
+} from './writingUtils';
 
 interface ScriptEditorProps {
   story?: VersionNode;
@@ -48,6 +56,8 @@ interface ScriptEditorProps {
   scriptNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureScriptNode: () => Promise<VersionNode | undefined>;
+  /** Where the scenes' cards go, beside the page. The film stage places and sizes them. */
+  railHost: HTMLElement | null;
   selectedSceneIndex: number;
   onSelectSceneIndex: (index: number) => void;
   onRegisterElementTypeHandler?: (
@@ -69,6 +79,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onUpdateProject,
   onEnsureScriptNode,
   story,
+  railHost,
   selectedSceneIndex,
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
@@ -115,9 +126,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   });
   const elementRefs = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
   const speakerRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const sluglineRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const editorContainerRef = useRef<HTMLDivElement | null>(null);
-  const [visibleSceneIdx, setVisibleSceneIdx] = useState(0);
+  const sluglineRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  // Only a phone has no room for cards; each scene then keeps its heading on the page.
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (!railHost) return;
+    const measure = () => setWide(railHost.clientWidth >= RAIL_FROM);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(railHost);
+    return () => observer.disconnect();
+  }, [railHost]);
+  const rail = wide ? railHost : null;
 
   const safeIdx = Math.min(Math.max(0, selectedSceneIndex), Math.max(0, scenes.length - 1));
   const activeScene = scenes[safeIdx];
@@ -504,7 +524,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     goToScene(insertIdx);
     setFocusedElementId(newScene.elements[0]?.id ?? null);
     requestAnimationFrame(() => {
-      sluglineRefs.current[newScene.id]?.focus();
+      sluglineRefs.current[newScene.id]?.focus({ preventScroll: true });
+      sluglineRefs.current[newScene.id]?.select();
     });
   };
 
@@ -518,6 +539,114 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     onSelectSceneIndex(to);
     setFocusedElementId(null);
   };
+
+  const deleteScene = (index: number) => {
+    preRemovalScenesRef.current = scenesRef.current;
+    setScenes((prev) => prev.filter((_, i) => i !== index));
+    goToScene(Math.max(0, index - 1));
+  };
+
+  /** One line of text that may wrap. */
+  const headField = (
+    scene: ScreenplayScene,
+    index: number,
+    field: 'slugline' | 'objective',
+    props: React.TextareaHTMLAttributes<HTMLTextAreaElement>,
+  ) => (
+    <>
+      <label htmlFor={`${field}-${scene.id}`} className="sr-only">
+        {field === 'slugline' ? 'Scene heading' : 'Scene objective'}
+      </label>
+      <textarea
+        ref={(node) => {
+          if (field === 'slugline') sluglineRefs.current[scene.id] = node;
+        }}
+        id={`${field}-${scene.id}`}
+        rows={1}
+        value={scene[field]}
+        onChange={(e) => {
+          const box = e.target;
+          const line = box.value.replace(/\s*\n\s*/g, ' ');
+          const text = field === 'slugline' ? line.toUpperCase() : line;
+          if (box.value !== text) {
+            // Changed in the box first, or React's own write would send the cursor to the end.
+            const at = box.selectionStart - (box.value.length - text.length);
+            box.value = text;
+            box.setSelectionRange(at, at);
+          }
+          updateScene(index, (sc) =>
+            field === 'slugline'
+              ? { ...sc, slugline: text, locationId: '' }
+              : { ...sc, objective: text },
+          );
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault();
+        }}
+        placeholder={field === 'slugline' ? 'INT. LOCATION - DAY' : 'Scene objective (optional note)…'}
+        {...props}
+        style={{ fieldSizing: 'content', ...props.style } as React.CSSProperties}
+      />
+    </>
+  );
+
+  const sceneActions = (scene: ScreenplayScene, index: number) => (
+    <>
+      <ScreenplayAssistant
+        key={scene.id}
+        project={project}
+        story={story}
+        scenes={scenes}
+        index={index}
+        focused={safeIdx === index ? focusedElementId : null}
+        onApply={(next) => updateScene(index, () => next)}
+        className={CARD_ACTION}
+      />
+      {scenes.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label={`Move scene ${index + 1} up`}
+            title="Move scene up"
+            disabled={index === 0}
+            onClick={() => moveScene(index, index - 1)}
+            className={cn(CARD_ACTION, 'ml-auto')}
+          >
+            <ArrowUp className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Move scene ${index + 1} down`}
+            title="Move scene down"
+            disabled={index === scenes.length - 1}
+            onClick={() => moveScene(index, index + 1)}
+            className={CARD_ACTION}
+          >
+            <ArrowDown className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete scene ${index + 1}`}
+            title="Delete scene"
+            onClick={() => deleteScene(index)}
+            className={CARD_ACTION}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+          </button>
+        </>
+      )}
+    </>
+  );
+
+  const sluglineProblem = (reason: string) => (
+    <div
+      role="alert"
+      className="flex shrink-0 items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
+    >
+      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{reason}</span>
+    </div>
+  );
 
   const insertElementAt = (sceneIdx: number, atIndex: number, kind: ScriptBeat['kind']) => {
     const targetScene = scenes[sceneIdx];
@@ -587,30 +716,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     });
     return () => onRegisterElementTypeHandler(null);
   }, [onRegisterElementTypeHandler]);
-
-  useEffect(() => {
-    const container = editorContainerRef.current;
-    if (!container || scenes.length === 0) return;
-    const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-scene-index]'));
-    if (nodes.length === 0) return;
-    const visibleSet = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const idx = Number((entry.target as HTMLElement).dataset.sceneIndex);
-          if (Number.isNaN(idx)) continue;
-          if (entry.isIntersecting) visibleSet.add(idx);
-          else visibleSet.delete(idx);
-        }
-        if (visibleSet.size > 0) {
-          setVisibleSceneIdx(Math.min(...visibleSet));
-        }
-      },
-      { threshold: [0.1, 0.4], rootMargin: '-12% 0px -45% 0px' },
-    );
-    for (const node of nodes) observer.observe(node);
-    return () => observer.disconnect();
-  }, [scenes.length]);
 
   const names = Array.from(
     new Set([
@@ -811,13 +916,58 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      <div className="px-3 pt-5 pb-28 sm:px-6">
-        <div className="relative mx-auto w-full max-w-[820px]">
+      {/* Beside the cards the page starts as close to them as the shots do. */}
+      <div className={`${PAGE_COLUMN} pb-28 [@container_(min-width:620px)]:pl-0`}>
+        <div className="relative w-full">
           <div
-            ref={editorContainerRef}
             data-writing-editor="script"
             className="group/doc relative w-full"
           >
+          {rail &&
+            createPortal(
+              <nav aria-label="Scene blocks">
+                {scenes.map((scene, i) => {
+                  const issue = validationIssues.find((x) => x.sceneIndex === i && x.field === 'slugline');
+                  return (
+                    <div key={scene.id} data-rail-track className="pointer-events-none absolute left-0">
+                      <div
+                        data-scene-card={i}
+                        onFocusCapture={() => onSelectSceneIndex(i)}
+                        onPointerDownCapture={() => onSelectSceneIndex(i)}
+                        className={cn(CARD, 'sticky')}
+                      >
+                        <div className="flex h-full flex-col" style={{ fontFamily: SCREENPLAY_FONT }}>
+                          <div className="flex min-h-0 flex-col px-4 pt-[var(--pad,14px)]">
+                            {headField(scene, i, 'slugline', {
+                              'aria-invalid': Boolean(issue) || undefined,
+                              title: scene.slugline,
+                              className: cn(
+                                CARD_TITLE,
+                                // Wraps where the card on the stage does, which keeps room for its arrow.
+                                'mr-6 block max-h-[calc(var(--title-lines,3)*1.4em)] shrink-0 resize-none overflow-hidden bg-transparent p-0 group-hover/card:group-data-[tight]/card:max-h-[1.4em] group-data-[tight]/card:focus:!max-h-[calc(var(--title-lines,3)*1.4em)] placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                                issue && 'underline decoration-amber-400 decoration-wavy',
+                              ),
+                              style: {
+                                fontSize: 'var(--title, 15px)',
+                              },
+                            })}
+                            {headField(scene, i, 'objective', {
+                              className: cn(
+                                CARD_NOTE,
+                                // On a card with no line to spare it takes the heading's second one while pointed at or edited.
+                                'mt-2 block max-h-[calc(var(--note-lines,2)*1.45em)] w-full shrink-0 resize-none overflow-hidden bg-transparent p-0 group-data-[tight]/card:hidden group-hover/card:group-data-[tight]/card:block group-data-[tight]/card:focus:!block placeholder:text-transparent focus:outline-none focus:placeholder:text-text-muted/60 focus-visible:bg-white/[0.04] group-hover/card:placeholder:text-text-muted/60',
+                              ),
+                            })}
+                          </div>
+                          <div className={CARD_ACTIONS}>{sceneActions(scene, i)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </nav>,
+              rail,
+            )}
           <datalist id="screenplay-characters">
             {names.map((name) => (
               <option key={name} value={name} />
@@ -849,31 +999,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               data-art-exclusion
               className="relative flex rounded-xl border border-subtle bg-surface/95 shadow-xl"
             >
-              <nav
-                aria-label="Scene blocks"
-                className="sticky top-20 hidden w-12 shrink-0 flex-col items-center gap-2 self-start py-7 sm:flex"
-              >
-                {scenes.map((sc, i) => {
-                  const isVisible = visibleSceneIdx === i;
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      aria-current={isVisible ? 'true' : undefined}
-                      aria-label={`Scene ${i + 1}: ${sc.slugline || 'Untitled'}`}
-                      title={sc.slugline || `Scene ${i + 1}`}
-                      onClick={() => goToScene(i)}
-                      className={`flex items-center justify-center rounded-full font-sans transition-all focus-visible:outline-2 focus-visible:outline-focus ${
-                        isVisible
-                          ? 'size-6 bg-text-primary text-[11px] font-bold tabular-nums text-surface shadow-sm ring-2 ring-accent-primary/35'
-                          : 'size-5 border border-subtle bg-card text-[10px] font-medium tabular-nums text-text-muted hover:border-control hover:text-text-primary'
-                      }`}
-                    >
-                      {i + 1}
-                    </button>
-                  );
-                })}
-              </nav>
               <div className="min-w-0 flex-1">
                 {scenes.map((activeScene, sceneIndex) => {
               const sluglineIssue = validationIssues.find(
@@ -885,7 +1010,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   .filter((issue) => issue.sceneIndex === sceneIndex && issue.elementId)
                   .map((issue) => [issue.elementId!, issue]),
               );
-
               return (
                 <div
                   key={activeScene.id}
@@ -893,116 +1017,39 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   onFocusCapture={() => onSelectSceneIndex(sceneIndex)}
                   onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                  className="group/scene relative w-full scroll-mt-40 border-b border-subtle px-5 pb-9 pt-7 text-text-primary last:border-b-0 last:pb-12 sm:pl-4 sm:pr-12"
+                  className="group/scene relative w-full scroll-mt-6 text-text-primary [&_textarea]:scroll-mt-32 [@container_(min-width:620px)]:[&_textarea]:scroll-mt-10"
                 >
-                  {/* Scene Heading (Slugline) */}
-                  <div className="mb-6 border-b border-subtle pb-3">
+                  <div className="relative border-b border-subtle px-5 pb-9 group-last/scene:border-b-0 group-last/scene:pb-12 sm:pl-4 sm:pr-12 group-[:not(:last-child)]/scene:min-h-[var(--scene-height,0px)] [@container_(min-width:620px)]:pl-[calc(var(--script-edge)+28px)] [@container_(min-width:620px)]:pr-[var(--script-edge)] [@container_(min-width:620px)]:pt-4">
+                  {/* The heading lives on the scene's card. Without cards it stays in view here while its scene is read. */}
+                  {!rail && (
                     <div
-                      className={`rounded-md ${
-                        sceneHasInvalidSlugline
-                          ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
-                          : ''
-                      }`}
+                      data-scene-heading
+                      className="pointer-events-none sticky top-0 z-20 -mx-5 -mt-6 mb-6 bg-[var(--project-body-background)] pt-6 sm:-ml-4 sm:-mr-[49px]"
                     >
-                      <div
-                        className={`flex items-center justify-between gap-2 ${
-                          sceneHasInvalidSlugline ? 'px-2 pt-1.5 pb-1' : ''
-                        }`}
-                      >
-                      <label htmlFor={`slugline-${activeScene.id}`} className="sr-only">
-                        Scene heading
-                      </label>
-                      <input
-                        ref={(node) => {
-                          sluglineRefs.current[activeScene.id] = node;
-                        }}
-                        id={`slugline-${activeScene.id}`}
-                        type="text"
-                        aria-invalid={sceneHasInvalidSlugline || undefined}
-                        value={activeScene.slugline}
-                        onChange={(e) =>
-                          updateScene(sceneIndex, (sc) => ({
-                            ...sc,
-                            slugline: e.target.value.toUpperCase(),
-                            locationId: '',
-                          }))
-                        }
-                        placeholder="INT. LOCATION - DAY"
-                        className={`min-w-0 flex-1 rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
-                          sceneHasInvalidSlugline ? 'underline decoration-amber-400 decoration-wavy' : ''
-                        }`}
-                      />
-                      <div className="flex shrink-0 items-center gap-1">
-                        <ScreenplayAssistant
-                          key={activeScene.id}
-                          project={project}
-                          story={story}
-                          scenes={scenes}
-                          index={sceneIndex}
-                          focused={safeIdx === sceneIndex ? focusedElementId : null}
-                          onApply={(next) => updateScene(sceneIndex, () => next)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-subtle bg-card px-2.5 py-0.5 font-sans text-[11px] font-medium text-text-secondary transition hover:border-control hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                        />
-                        {scenes.length > 1 && (
-                          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
-                            <button
-                              type="button"
-                              aria-label={`Move scene ${sceneIndex + 1} up`}
-                              disabled={sceneIndex === 0}
-                              onClick={() => moveScene(sceneIndex, sceneIndex - 1)}
-                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                            >
-                              <ArrowUp className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Move scene ${sceneIndex + 1} down`}
-                              disabled={sceneIndex === scenes.length - 1}
-                              onClick={() => moveScene(sceneIndex, sceneIndex + 1)}
-                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                            >
-                              <ArrowDown className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Delete scene"
-                              onClick={() => {
-                                preRemovalScenesRef.current = scenesRef.current;
-                                setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
-                                goToScene(Math.max(0, sceneIndex - 1));
-                              }}
-                              className="rounded p-1 text-text-muted transition hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-                        )}
+                      {/* The ground above the heading hides lines scrolling past the gap it keeps from the top. */}
+                      <div className="pointer-events-auto rounded-t-xl border-y border-r border-subtle px-5 pb-3 pt-5 sm:pl-4 sm:pr-12">
+                        <div className="flex items-start justify-between gap-2">
+                          {headField(activeScene, sceneIndex, 'slugline', {
+                            'aria-invalid': sceneHasInvalidSlugline || undefined,
+                            className: cn(
+                              'min-w-0 flex-1 resize-none rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                              sceneHasInvalidSlugline && 'underline decoration-amber-400 decoration-wavy',
+                            ),
+                          })}
+                          <div className="flex shrink-0 items-center font-sans">{sceneActions(activeScene, sceneIndex)}</div>
+                        </div>
+                        {sluglineIssue && sluglineProblem(sluglineIssue.reason)}
+                        {headField(activeScene, sceneIndex, 'objective', {
+                          className:
+                            'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-xs italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                        })}
                       </div>
                     </div>
-                    {sluglineIssue && (
-                      <div
-                        role="alert"
-                        className="flex items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
-                      >
-                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>{sluglineIssue.reason}</span>
-                      </div>
-                    )}
-                    </div>
-                    <label htmlFor={`objective-${activeScene.id}`} className="sr-only">
-                      Scene objective
-                    </label>
-                    <input
-                      id={`objective-${activeScene.id}`}
-                      type="text"
-                      value={activeScene.objective}
-                      onChange={(e) =>
-                        updateScene(sceneIndex, (sc) => ({ ...sc, objective: e.target.value }))
-                      }
-                      placeholder="Scene objective (optional note)…"
-                      className="mt-1.5 w-full rounded bg-transparent px-1 text-xs italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
-                    />
-                    {!needsAssetConfirmation &&
+                  )}
+                  {rail && sluglineIssue && validation.sceneIndex !== sceneIndex && (
+                    <div className="mt-2">{sluglineProblem(sluglineIssue.reason)}</div>
+                  )}
+                  {!needsAssetConfirmation &&
                       !validation.valid &&
                       validation.sceneIndex === sceneIndex &&
                       recoveryState.status !== 'recovered' && (
@@ -1020,7 +1067,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           </button>
                         </div>
                       )}
-                  </div>
 
                   {/* Screenplay Elements with Industry Indents (17px Courier) */}
                   <div className="space-y-1 text-[17px] leading-[1.55]">
@@ -1333,7 +1379,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       );
                     })()}
                   </div>
-                  <div className="group/scene-gap absolute inset-x-0 -bottom-3 z-10 flex h-6 items-center justify-center">
+                  </div>
+                  <div className="group/scene-gap absolute inset-x-0 -bottom-3 z-30 flex h-6 items-center justify-center">
                     <button
                       type="button"
                       onClick={() => insertSceneAt(sceneIndex + 1)}

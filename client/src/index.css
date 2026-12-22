@@ -254,3 +254,41 @@ input, textarea { caret-color: var(--accent-primary); }
   font-size: .75rem;
   font-weight: 500;
 }
+
+/* A shot's frame grows into its room, and folds back. */
+::view-transition-group(shot-room) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+}
+::view-transition-old(shot-room),
+::view-transition-new(shot-room) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+}
+
+/* The writing page beside its navigation. Its left column is as wide as the page allows; see pageGrid.ts. */
+.writing-column {
+  container-type: inline-size;
+}
+@container (min-width: 620px) {
+  .writing-column > * {
+    --rail: 190px;
+    --script-edge: 4px;
+  }
+}
+@container (min-width: 860px) {
+  .writing-column > * {
+    --script-edge: 20px;
+  }
+}
+@container (min-width: 1030px) {
+  .writing-column > * {
+    --rail: 240px;
+  }
+}

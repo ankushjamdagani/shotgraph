@@ -75,7 +75,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(projectId).toBeTruthy();
 
   // Verify Write workspace is open with active underline tab
-  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -204,11 +204,11 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('03-script');
 
   // 5. Return to Canvas and reopen Write
-  await page.getByRole('button', { name: 'Canvas', exact: true }).click();
+  await page.getByRole('button', { name: 'Nodes', exact: true }).click();
   await expect(page.locator('header.studio-header')).toBeVisible();
 
-  await page.locator('header.studio-header').getByRole('button', { name: 'Write', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute(
+  await page.locator('header.studio-header').getByRole('button', { name: 'Linear', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -455,8 +455,12 @@ test('one document branches a passage, compares, previews and activates without 
   const stories = page.getByRole('group', { name: 'Story variants' });
   const scripts = page.getByRole('group', { name: 'Screenplay variants' });
   await expect(page.getByRole('button', { name: 'Switch draft' })).toHaveCount(0);
-  await expect(stories.getByRole('button').first()).toHaveText('New story');
+  // A section lists its versions once its content is reached.
+  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  await sections.getByRole('button', { name: 'Script', exact: true }).click();
   await expect(scripts.getByRole('button').first()).toHaveText('New screenplay');
+  await sections.getByRole('button', { name: 'Story', exact: true }).click();
+  await expect(stories.getByRole('button').first()).toHaveText('New story');
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toContainText('Preview');
   const reminder = page.getByText('Idea updated · Your story is unchanged');
   await reminder.click();
@@ -558,14 +562,11 @@ test('one document branches a passage, compares, previews and activates without 
   );
   expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
   await premise.click();
-  await click('Focus');
-  await expect(page.getByLabel('Action line 1')).toBeHidden();
   await premise.selectText();
   await click('Explore alternatives');
   await page.getByLabel('Alternative text').fill('The last train leaves.');
   await click('Replace');
   await expect(premise).toHaveValue('The last train leaves.');
-  await click('Show all');
   await click('Open story Dawn');
   const saved = await snapshot();
   expect(saved.nodes[active.activeStoryId].creativeBrief).toEqual(active.nodes[active.activeStoryId].creativeBrief);

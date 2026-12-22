@@ -34,7 +34,7 @@ test('moves save status into a thin footer and exposes an updating durable histo
   await expect(menu.getByRole('button', { name: 'Save as…', exact: true }).locator('svg')).toHaveCount(1);
   await page.keyboard.press('Escape');
   const canvasWidth = (await page.locator('main.studio-main').boundingBox())!.width;
-  await footer.getByRole('button', { name: 'History', exact: true }).click();
+  await header.getByRole('button', { name: 'History', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Project history' });
   expect((await page.locator('main.studio-main').boundingBox())!.width).toBe(canvasWidth);
   expect((await history.boundingBox())!.height).toBeLessThan(500);
@@ -48,14 +48,14 @@ test('moves save status into a thin footer and exposes an updating durable histo
   await expect(header.getByRole('button', { name: 'History title', exact: true })).toBeAttached();
   await page.keyboard.press('Escape');
   await page.reload();
-  await footer.getByRole('button', { name: 'History', exact: true }).click();
+  await header.getByRole('button', { name: 'History', exact: true }).click();
   await expect(history.getByText('Renamed project', { exact: true })).toBeVisible();
   await expect(history.getByText(project.name + ' → History title', { exact: true })).toBeVisible();
   await expect(history).toHaveCSS('opacity', '1');
   await page.screenshot({ path: info.outputPath('history-dark.png') });
   await page.evaluate(() => { localStorage.setItem('studio_theme', 'paper-ink'); });
   await page.reload();
-  await footer.getByRole('button', { name: 'History', exact: true }).click();
+  await header.getByRole('button', { name: 'History', exact: true }).click();
   await expect(history.getByText('Renamed project', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('history-light.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -64,10 +64,10 @@ test('moves save status into a thin footer and exposes an updating durable histo
   await page.screenshot({ path: info.outputPath('history-mobile.png') });
   await history.getByRole('button', { name: 'Close history' }).click();
   await expect(history).toHaveCount(0);
-  await footer.getByRole('button', { name: 'History', exact: true }).click();
+  await header.getByRole('button', { name: 'History', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(history).toHaveCount(0);
-  await expect(footer.getByRole('button', { name: 'History', exact: true })).toBeFocused();
+  await expect(header.getByRole('button', { name: 'History', exact: true })).toBeFocused();
 });
 
 test('Save as flushes edits, creates a named independent project, and opens it', async ({ page, project, request, scratch }) => {

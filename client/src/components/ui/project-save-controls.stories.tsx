@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { ProjectHistoryList } from '../project/ProjectHistoryPanel';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ProjectSaveControls } from './project-save-controls';
 import { SystemStatusView } from '../observability/SystemStatusChip';
@@ -29,14 +27,7 @@ const size = (value?: ProjectStorage, defaultOpen = false, usageState: UsageStat
   <ProjectSizeView storage={value} storageFailed={storageFailed} usage={usageState} defaultOpen={defaultOpen} onOpenGallery={() => {}} now={Date.parse('2026-11-22T10:00:00Z')} />;
 const meta = {
   title: 'Project/Status bar', component: ProjectSaveControls,
-  args: { projectRoot: '/Projects/Short film', statusControl: status({ state: 'connected', attempt: 0 }), storageControl: size(storage), onRetry: () => {}, onHistoryChange: () => {}, onReviewLatest: () => {} },
-  render: function StatusBar(args) {
-    const [open, setOpen] = useState(args.historyOpen ?? false);
-    return <ProjectSaveControls {...args} historyOpen={open} onHistoryChange={setOpen}
-      historyContent={<ProjectHistoryList onSelect={() => {}} revision={1} entries={[
-        { id: '1', revision: 1, label: 'Renamed project', detail: 'Untitled → Station arrival', kind: 'automatic', savedAt: '2026-11-22T10:00:00Z' },
-      ]} />} />;
-  },
+  args: { projectRoot: '/Projects/Short film', statusControl: status({ state: 'connected', attempt: 0 }), storageControl: size(storage), onRetry: () => {}, onReviewLatest: () => {} },
   decorators: [Story => <div className="w-full bg-surface"><Story /></div>],
 } satisfies Meta<typeof ProjectSaveControls>;
 export default meta;
@@ -57,7 +48,6 @@ export const Offline: Story = { args: { ...Saved.args, statusControl: status({ s
 export const SizeOpen: Story = { args: { ...Saved.args, storageControl: size(storage, true) } };
 export const SizeMeasuring: Story = { args: { ...Saved.args, storageControl: size(undefined, true) } };
 export const SizeEmpty: Story = { args: { ...Saved.args, storageControl: size({ ...storage, total: 0, imported: 0, caches: 0, traces: 0, history: 0, other: 0, generated: { total: 0, byKind: {} } }, true) } };
-export const HistoryOpen: Story = { args: { ...Saved.args, historyOpen: true } };
 export const SizeUsagePartial: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, unpriced: { noPrice: 4, missingUsage: 1 } })) } };
 export const SizeUsageUnknown: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, estimateUsd: null, pricedCalls: 0, inputTokens: null, outputTokens: null, subscription: { calls: 0, inputTokens: null, outputTokens: null } })) } };
 export const SizeUsageOff: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, localTracing: false })) } };

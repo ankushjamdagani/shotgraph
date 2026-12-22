@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, MoreHorizontal, X } from 'lucide-react';
+import { Check, Loader2, MoreHorizontal, Redo2, Undo2, X } from 'lucide-react';
 import { apiJson } from '../../services/api';
 import { Button, IconButton } from '../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
@@ -61,10 +61,18 @@ export function ProjectHistoryList({ entries, revision, currentId, busy = false,
     })}
   </ol>;
 }
-export function ProjectHistoryPanel({ projectId, revision, busy = false, onClose, onRestore, onCopy }: {
+/** Auto-arrange steps on the canvas, kept apart from the project's saved edits. */
+export interface LayoutHistory {
+  canUndo: boolean;
+  canRedo: boolean;
+  undo(): void;
+  redo(): void;
+}
+export function ProjectHistoryPanel({ projectId, revision, busy = false, layout, onClose, onRestore, onCopy }: {
   projectId: string;
   revision: number;
   busy?: boolean;
+  layout?: LayoutHistory | null;
   onClose(): void;
   onRestore(historyId: string): Promise<void>;
   onCopy(historyId: string): Promise<void>;
@@ -107,6 +115,11 @@ export function ProjectHistoryPanel({ projectId, revision, busy = false, onClose
       <h2 className="text-sm font-semibold">History</h2>
       <IconButton size="icon-sm" label="Close history" disabled={busy || Boolean(busyId)} onClick={onClose}><X /></IconButton>
     </div>
+    {layout && <div role="group" aria-label="Layout history" className="flex items-center gap-1 border-b border-subtle py-1.5 pl-4 pr-2">
+      <span className="flex-1 text-xs">Canvas layout</span>
+      <IconButton size="icon-sm" label="Undo auto-arrange" title="Undo auto-arrange" disabled={busy || !layout.canUndo} onClick={layout.undo}><Undo2 /></IconButton>
+      <IconButton size="icon-sm" label="Redo auto-arrange" title="Redo auto-arrange" disabled={busy || !layout.canRedo} onClick={layout.redo}><Redo2 /></IconButton>
+    </div>}
     <p className="border-b border-subtle px-4 py-3 text-xs text-text-muted">Select an edit to return to that point. Newer edits stay available.</p>
     <div className="min-h-0 flex-1 overflow-y-auto">
       {error ? <div className="space-y-2 p-4"><p role="alert" className="text-sm">{error}</p><Button size="sm" variant="secondary" onClick={() => setRefresh(value => value + 1)}>Retry history</Button></div>

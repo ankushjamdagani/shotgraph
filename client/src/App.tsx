@@ -1,6 +1,5 @@
-import { evaluateProjectReadiness } from '../../server/src/domain/readiness';
 import { updateWorkingCut } from './components/canvas/workingCuts';
-import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
+import { ProjectHistoryPanel, type LayoutHistory } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ReadinessReport } from './components/project/ReadinessReport';
@@ -23,7 +22,7 @@ import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
 import { ApiError, apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { FilmProject, WorkspaceFocusMode } from './types.js';
+import { FilmProject } from './types.js';
 import {
   isCreateProjectRoute,
   navigateToCreateProject,
@@ -32,12 +31,12 @@ import {
 } from './utils/routes';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
 import { ExportPopover } from './components/export/ExportPopover';
+import { WorkspaceHeader, workspaceFromUrl, type WorkspaceHeaderShared, type WorkspaceTab } from './components/project/WorkspaceHeader';
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
 import { CommandPalette } from './components/palette/CommandPalette.js';
 import { ProjectHubModal } from './components/project/ProjectHubModal.js';
-import { ProjectNameMenu } from './components/project/ProjectNameMenu.js';
-import { StudioTheme, ThemeToggle } from './components/ui-ux/ThemeCustomizer.js';
+import { StudioTheme } from './components/ui-ux/ThemeCustomizer.js';
 import { StudioErrorBoundary } from './components/common/StudioErrorBoundary.js';
 
 // Lazy-loaded on-demand modals (Vercel rule: bundle-dynamic-imports)
@@ -51,22 +50,12 @@ const NewProjectWizard = lazy(() =>
 const WritingWorkspace = lazy(() =>
   import('./components/writing/WritingWorkspace.js').then((m) => ({ default: m.WritingWorkspace }))
 );
-const ScrollPipelineWorkspace = lazy(() =>
-  import('./components/scroll/ScrollPipelineWorkspace.js').then((m) => ({
-    default: m.ScrollPipelineWorkspace,
-  }))
-);
 const GenerationsGallery = lazy(() => import('./components/generations/GenerationsGallery'));
 const ProjectSettingsModal = lazy(() =>
   import('./components/project/ProjectSettingsModal.js').then((m) => ({ default: m.ProjectSettingsModal }))
 );
 import {
-  Command as CmdIcon,
   Video,
-  LayoutGrid,
-  PenLine,
-  Rows3,
-  Settings,
   Trash2,
 } from 'lucide-react';
 
@@ -109,7 +98,7 @@ function App() {
         body: JSON.stringify({ revision: projectRevision(current.id) }),
       });
       const result = await response.json();
-      if (action === 'copy') { setHistoryOpen(false); handleSelectProject(result.project); }
+      if (action === 'copy') { setHistoryOpen(false); handleSelectProject(result.project, { workspace: activeWorkspace }); }
       else {
         projectRef.current = result.project;
         setProject(result.project);
@@ -128,7 +117,7 @@ function App() {
   }, [saveProject]);
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const loadSequence = useRef(0);
-  const [canvasHistoryHost, setCanvasHistoryHost] = useState<HTMLDivElement | null>(null);
+  const [layoutHistory, setLayoutHistory] = useState<LayoutHistory | null>(null);
   const [backend, setBackend] = useState<BackendStatus>({ state: 'connecting', attempt: 0 });
   const retryBackend = useRef<() => void>(() => {});
     const [safeAreas, setSafeAreas] = useState(false);
@@ -175,8 +164,7 @@ function App() {
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<'write' | 'scroll' | 'canvas'>('canvas');
-  const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceTab>(workspaceFromUrl);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingActiveProject, setIsDeletingActiveProject] = useState(false);
@@ -293,6 +281,15 @@ function App() {
     // If no initialProjectId or create route, stay on root Projects Hub page (project = null)
   }, [loadProjectById]);
 
+  // The workspace lives in the URL, so a reload comes back to the same one.
+  const openProjectId = project?.id;
+  useEffect(() => {
+    if (!openProjectId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('workspace', activeWorkspace);
+    window.history.replaceState(window.history.state, '', url);
+  }, [openProjectId, activeWorkspace]);
+
   // Support browser Back/Forward navigation
   useEffect(() => {
     const handlePopState = () => {
@@ -301,6 +298,7 @@ function App() {
       if (current) window.history.replaceState({}, '', `/?projectId=${encodeURIComponent(current.id)}`);
       void requestNavigation(() => {
         window.history.replaceState({}, '', requested);
+        setActiveWorkspace(workspaceFromUrl());
         const pid = new URLSearchParams(window.location.search).get('projectId');
         if (isCreateProjectRoute()) {
           setIsNewProjectOpen(true);
@@ -439,12 +437,12 @@ function App() {
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
-  const handleSelectProject = (newProject: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => {
+  const handleSelectProject = (newProject: FilmProject, options?: { workspace?: WorkspaceTab }) => {
     void requestNavigation(() => {
     ++loadSequence.current;
     projectRef.current = newProject;
     setProject(newProject);
-    setActiveWorkspace(options?.workspace ?? 'canvas');
+    setActiveWorkspace(options?.workspace ?? 'nodes');
     const firstNode = Object.keys(newProject.nodes)[0] || null;
     setSelectedNodeId(firstNode);
     setIsNewProjectOpen(false);
@@ -577,238 +575,66 @@ function App() {
       void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
     } else setSelectedNodeId(id);
   };
+  const header: WorkspaceHeaderShared = {
+    project,
+    saveState,
+    onExitToProjects: () => void requestNavigation(handleExitToProjects),
+    onUpdateProject: updateProject,
+    onSelectProject: (next) => handleSelectProject(next, { workspace: activeWorkspace }),
+    onSaveAs: () => setSaveAsOpen(true),
+    onOpenProjectSettings: () => setIsProjectSettingsOpen(true),
+    onOpenExport: () => setIsExportOpen(true),
+    onDeleteProject: () => setIsDeleteModalOpen(true),
+    onOpenNewProject: () => {
+      void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
+    },
+    historyOpen,
+    onHistoryChange: (open) => { if (!historyBusy) setHistoryOpen(open); },
+    historyContent: (
+      <ProjectHistoryPanel
+        key={project.id}
+        projectId={project.id}
+        revision={project.revision ?? 0}
+        busy={historyBusy}
+        onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
+        onRestore={(id) => applyHistory(id, 'restore')}
+        onCopy={(id) => applyHistory(id, 'copy')}
+        layout={layoutHistory}
+      />
+    ),
+    exportControl: <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />,
+    theme,
+    onThemeChange: setTheme,
+    onOpenChecks: () => setIsReadinessOpen(true),
+    onOpenCommands: () => setIsCmdPaletteOpen(true),
+    onRetrySave: () => { void saveProject(); },
+  };
   return (
     <ProjectEditingContext.Provider value={editor}>
-    {activeWorkspace === 'write' ? (
+    {activeWorkspace === 'linear' ? (
       <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
         <Suspense fallback={null}>
           <WritingWorkspace
             key={project.id}
             project={project}
-            saveState={saveState}
             onUpdateProject={updateProject}
-            onSwitchWorkspace={(tab) => {
-              if (tab === 'scroll') {
-                setActiveWorkspace('scroll');
-              } else if (tab === 'canvas') {
-                setActiveWorkspace('canvas');
-              } else if (tab === 'edit') {
-                setActiveWorkspace('canvas');
-                setWorkspaceFocus('edit');
-              }
-            }}
-            onExitToProjects={() => void requestNavigation(handleExitToProjects)}
-            onSelectProject={(newProj) => handleSelectProject(newProj, { workspace: 'write' })}
-            onSaveAs={() => setSaveAsOpen(true)}
-            onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-            onOpenExport={() => setIsExportOpen(true)}
-            onDeleteProject={() => setIsDeleteModalOpen(true)}
-            onOpenNewProject={() => {
-              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
-            }}
-            historyOpen={historyOpen}
-            onHistoryChange={(open) => { if (!historyBusy) setHistoryOpen(open); }}
-            historyContent={
-              <ProjectHistoryPanel
-                key={project.id}
-                projectId={project.id}
-                revision={project.revision ?? 0}
-                busy={historyBusy}
-                onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
-                onRestore={(id) => applyHistory(id, 'restore')}
-                onCopy={(id) => applyHistory(id, 'copy')}
-              />
-            }
-            onSaveProject={saveProject}
-          />
-        </Suspense>
-      </div>
-    ) : activeWorkspace === 'scroll' ? (
-      <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
-        <Suspense fallback={null}>
-          <ScrollPipelineWorkspace
-            key={project.id}
-            project={project}
-            saveState={saveState}
+            header={header}
+            onSwitchWorkspace={setActiveWorkspace}
+            onMediaDrop={handleMediaDrop}
             projectJobs={projectJobs}
-            onUpdateProject={updateProject}
-            onSwitchWorkspace={(tab) => {
-              if (tab === 'write') {
-                setActiveWorkspace('write');
-              } else if (tab === 'canvas') {
-                setActiveWorkspace('canvas');
-              } else if (tab === 'edit') {
-                setActiveWorkspace('canvas');
-                setWorkspaceFocus('edit');
-              }
-            }}
-            onOpenNodeInCanvas={(nodeId) => {
-              setSelectedNodeId(nodeId);
-              setFocusNodeRequest({ projectId: project.id, nodeId, seq: Date.now() });
-              setActiveWorkspace('canvas');
-            }}
-            onExitToProjects={() => void requestNavigation(handleExitToProjects)}
-            onSelectProject={(newProj) => handleSelectProject(newProj)}
-            onSaveAs={() => setSaveAsOpen(true)}
-            onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-            onOpenExport={() => setIsExportOpen(true)}
-            onDeleteProject={() => setIsDeleteModalOpen(true)}
-            onOpenNewProject={() => {
-              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
-            }}
-            historyOpen={historyOpen}
-            onHistoryChange={(open) => { if (!historyBusy) setHistoryOpen(open); }}
-            historyContent={
-              <ProjectHistoryPanel
-                key={project.id}
-                projectId={project.id}
-                revision={project.revision ?? 0}
-                busy={historyBusy}
-                onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
-                onRestore={(id) => applyHistory(id, 'restore')}
-                onCopy={(id) => applyHistory(id, 'copy')}
-              />
-            }
-            onRetrySave={() => void saveProject()}
           />
         </Suspense>
       </div>
     ) : (
     <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
-      {/* Top Studio Navbar */}
-      <header data-preserve-canvas-draft className="studio-header flex items-center justify-between px-4 h-12 bg-surface border-b border-subtle shrink-0 z-40 select-none">
-        <div className="flex items-center gap-3">
-          {/* Logo & Return to Projects Page button */}
-          <button
-            onClick={() => void requestNavigation(handleExitToProjects)}
-            className="flex items-center gap-2 px-2 py-1 -ml-1 rounded hover:bg-card/70 transition group active:scale-[0.98]"
-            title="Shotgraph — Return to Projects (⌘O)"
-          >
-            <div className="w-5 h-5 rounded bg-text-primary text-app font-black text-[10px] flex items-center justify-center font-mono tracking-tight shadow-xs">
-              SG
-            </div>
-            <span className="font-extrabold text-xs tracking-wider text-text-primary group-hover:text-text-primary/90 transition">
-              SHOTGRAPH
-            </span>
-          </button>
-
-          <div className="h-4 w-[1px] bg-subtle" />
-
-          {/* All Projects Hub Link */}
-          <button
-            onClick={() => void requestNavigation(handleExitToProjects)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-card border border-transparent hover:border-subtle transition active:scale-[0.98]"
-            title="Go to Projects (⌘O)"
-          >
-            <LayoutGrid className="w-3.5 h-3.5 text-text-muted" />
-            <span>Projects</span>
-          </button>
-
-          {/* Active Project Switcher Menu Dropdown */}
-          <ProjectNameMenu
-            project={project}
-            onUpdateProject={updateProject}
-            onSelectProject={(newProj) => handleSelectProject(newProj)}
-            onSaveAs={() => setSaveAsOpen(true)}
-            onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-            onOpenExport={() => setIsExportOpen(true)}
-            onOpenProjectsHub={() => void requestNavigation(handleExitToProjects)}
-            onDeleteProject={() => setIsDeleteModalOpen(true)}
-            onOpenNewProject={() => {
-              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
-            }}
-          />
-        </div>
-
-        {/* Center / Right Control Strip */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void requestNavigation(() => setActiveWorkspace('write'))}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Switch to Write workspace"
-          >
-            <PenLine className="w-3.5 h-3.5 text-text-muted" />
-            <span>Write</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void requestNavigation(() => setActiveWorkspace('scroll'))}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Switch to Scroll pipeline view"
-          >
-            <Rows3 className="w-3.5 h-3.5 text-text-muted" />
-            <span>Scroll</span>
-          </button>
-
-          <div role="group" aria-label="Workspace focus" className="hidden md:flex items-center rounded border border-subtle bg-card p-0.5 text-[11px]">
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'story', label: 'Story' },
-                { id: 'shots', label: 'Shots' },
-                { id: 'edit', label: 'Edit' },
-              ] as const
-            ).map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                aria-pressed={workspaceFocus === mode.id}
-                onClick={() => setWorkspaceFocus(mode.id)}
-                className={`px-2 h-6 rounded-sm transition ${
-                  workspaceFocus === mode.id
-                    ? 'bg-accent-primary text-app font-semibold'
-                    : 'text-text-muted hover:text-text-primary'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
-          <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
-
-          <div ref={setCanvasHistoryHost} />
-
-          <button
-            onClick={() => setIsReadinessOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Inspect production readiness & blockers"
-          >
-            <span>
-              {(() => {
-                const r = evaluateProjectReadiness(project as any);
-                if (r.blockerCount > 0) return `Checks (${r.blockerCount})`;
-                if (r.warningCount > 0) return `Checks · ${r.warningCount}w`;
-                return 'Checks ✓';
-              })()}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setIsProjectSettingsOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Settings (⌘,)"
-          >
-            <Settings className="w-3.5 h-3.5 text-text-muted" />
-            <span>Settings</span>
-          </button>
-
-          <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />
-
-          <button
-            onClick={() => setIsCmdPaletteOpen(true)}
-            className="w-7 h-7 flex items-center justify-center rounded bg-card border border-subtle text-text-muted hover:text-text-primary hover:bg-subtle transition active:scale-[0.98]"
-            data-canvas-overlay
-            title="Command Palette (⌘K)"
-          >
-            <CmdIcon className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </header>
+      <WorkspaceHeader
+        {...header}
+        activeTab="nodes"
+        onSwitchWorkspace={(tab) => {
+          if (tab !== 'nodes') void requestNavigation(() => setActiveWorkspace(tab));
+        }}
+      />
 
       {/* Main Spatial Director Workspace */}
       <ProjectReview key={project.id} project={project}/>
@@ -817,10 +643,9 @@ function App() {
         <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
-            historyHost={canvasHistoryHost}
+            onLayoutHistoryChange={setLayoutHistory}
             project={project}
             selectedNodeId={selectedNodeId}
-            workspaceFocus={workspaceFocus}
             autoArrangeOnOpen={autoArrangeProjectId === project.id}
             onAutoArranged={() =>
               setAutoArrangeProjectId((current) =>
@@ -845,15 +670,12 @@ function App() {
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
         activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
         storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
-        historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
-        historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
-          onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}
         onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
     </div>
     )}
 
       {saveAsOpen && <SaveProjectAsDialog project={project} saveProject={saveProject} onClose={() => setSaveAsOpen(false)}
-        onSaved={copy => { setSaveAsOpen(false); handleSelectProject(copy); }} />}
+        onSaved={copy => { setSaveAsOpen(false); handleSelectProject(copy, { workspace: activeWorkspace }); }} />}
 
       {/* Lazy Suspense Boundary for On-Demand Modals */}
       <Suspense fallback={null}>

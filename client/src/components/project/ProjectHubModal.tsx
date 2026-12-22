@@ -64,7 +64,7 @@ interface ProjectHubModalProps {
   isOpen: boolean;
   onClose?: () => void;
   currentProjectId?: string;
-  onSelectProject: (project: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => void;
+  onSelectProject: (project: FilmProject, options?: { workspace?: 'linear' | 'nodes' }) => void;
   isStandalonePage?: boolean;
   currentTheme?: StudioTheme;
   onThemeChange?: (theme: StudioTheme) => void;
@@ -561,7 +561,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     }
   };
 
-  const handleOpenProject = async (idOrPath: string, workspace: 'write' | 'canvas' = 'canvas') => {
+  const handleOpenProject = async (idOrPath: string, workspace: 'linear' | 'nodes' = 'nodes') => {
     setIsLoading(true);
     setErrorMsg('');
     try {
@@ -813,13 +813,13 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           <Trash2 />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Open in Write">
+      <Tooltip label="Open in Linear">
         <Button
           variant="ghost"
           size="sm"
-          aria-label={`Write ${p.name}`}
+          aria-label={`Open ${p.name} in Linear`}
           onClick={() => {
-            void handleOpenProject(p.id, 'write');
+            void handleOpenProject(p.id, 'linear');
           }}
         >
           <PenLine className="size-3.5" />

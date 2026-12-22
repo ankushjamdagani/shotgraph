@@ -53,11 +53,4 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   await expect(exportDialog.getByRole('switch', { name: 'Allow stand-in pictures' })).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('Escape');
   await expect(exportDialog).toHaveCount(0);
-
-  // 4. Workspace focus modes switch and report which is active.
-  const focus = page.getByRole('group', { name: 'Workspace focus' });
-  for (const mode of ['Story', 'Edit', 'All']) {
-    await focus.getByRole('button', { name: mode, exact: true }).click();
-    await expect(focus.getByRole('button', { name: mode, exact: true })).toHaveAttribute('aria-pressed', 'true');
-  }
 });

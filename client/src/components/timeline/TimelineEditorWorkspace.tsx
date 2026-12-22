@@ -23,10 +23,11 @@ import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSourc
 import { pictureLayers, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import { timelineSources, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
-export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onInspectSource, initialStatus }: {
+export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onInspectSource, initialStatus, standalone = false }: {
     project: FilmProject;
     node?: VersionNode;
-    children: ReactNode;
+    children?: ReactNode;
+    standalone?: boolean;
     onUpdateProject: (p: FilmProject) => void;
     onSelectNode: (id: string) => void;
     selectedNodeId?: string | null;
@@ -351,7 +352,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     };
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
   {node && job?.status === 'running' && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
-  <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
+  <AssemblyWorkspace key={node?.id} standalone={standalone} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
     safeAreas={safeAreas} onToggleSafeAreas={onToggleSafeAreas}
     defaultTitleSize={Math.max(8, Math.round(Math.min(settings.width, settings.height) * 32 / 720))}
     playbackReady={!!preview && readyPreview === preview}

@@ -60,24 +60,6 @@ export type {
   VoiceSettings,
   VoiceTakeRecord,
 };
-export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
-
-const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
-  story: new Set<ProductionStage>(['ideation', 'treatment', 'story', 'script']),
-  shots: new Set<ProductionStage>([
-    'scene',
-    'shot',
-    'previs',
-    'footage',
-  ]),
-  edit: new Set<ProductionStage>(['footage', 'sound', 'assembly']),
-};
-
-export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
-  if (focus === 'all' || !stage) return true;
-  return WORKSPACE_FOCUS_STAGES[focus].has(stage);
-}
-
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
 
 export type ProductionStage =

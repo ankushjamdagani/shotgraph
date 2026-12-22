@@ -117,7 +117,6 @@ const renderBar = (props: {
     <ProjectSaveControls
       state={{ status: 'saved', pending: 0, dirty: 0, retryable: false, lastSavedAt: '2026-12-16T11:55:00Z' }}
       projectRoot="/Projects/Station arrival"
-      onHistoryChange={() => {}}
       onReviewLatest={() => {}}
       onRetry={() => {}}
       activityControl={

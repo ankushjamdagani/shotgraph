@@ -1,4 +1,7 @@
 import { CreativeBriefEditor } from './CreativeBriefEditor';
+import { AutoGrowTextarea } from './IdeaEditor';
+import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
+import { TreatmentBar } from './TreatmentBar';
 import { readBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useRef } from 'react';
 import type { FilmProject, VersionNode } from '../../types';
@@ -17,6 +20,8 @@ interface StoryEditorProps {
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
 }
+
+const label = `block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-1.5 ${HANGING_LABEL}`;
 
 interface StoryDraftState {
   title: string;
@@ -99,11 +104,11 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Main Content */}
-      <div className="px-6 pt-5 pb-12 sm:px-8">
+      <div className={`${PAGE_COLUMN} pt-5 pb-12`}>
         <div
           data-art-exclusion
           data-writing-editor="story"
-          className="group/doc relative mx-auto w-full max-w-[840px] space-y-8"
+          className="group/doc relative w-full space-y-8"
         >
           {/* Story Title */}
           <div className="flex items-center gap-3">
@@ -120,10 +125,17 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             />
           </div>
 
+          <TreatmentBar
+            project={project}
+            storyNode={storyNode}
+            treatmentNode={treatmentNode}
+            onUpdateProject={onUpdateProject}
+            onEnsureStoryNode={onEnsureStoryNode}
+          />
           <CreativeBriefEditor project={project} structure={structure} brief={brief} ensure={onEnsureStoryNode} flush={onFlushSave} update={onUpdateProject}/>
           <div className="space-y-9 pt-2">
-            <div className="space-y-2">
-              <label htmlFor="write-story-synopsis" className="block text-sm font-medium text-text-muted">
+            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
+              <label htmlFor="write-story-synopsis" className={label}>
                 Synopsis
               </label>
               <textarea
@@ -137,34 +149,31 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               />
             </div>
 
-            <div className="grid gap-6 sm:grid-cols-2">
-              {' '}
-              <div className="space-y-2">
-                <label htmlFor="write-story-angle" className="block text-sm font-medium text-text-muted">
-                  Creative angle
-                </label>
-                <input
-                  id="write-story-angle"
-                  type="text"
-                  value={draft.angle}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, angle: e.target.value }))}
-                  placeholder="What makes this story direction distinct?"
-                  className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="write-story-payoff" className="block text-sm font-medium text-text-muted">
-                  Ending payoff
-                </label>
-                <textarea
-                  id="write-story-payoff"
-                  rows={3}
-                  value={draft.payoff}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, payoff: e.target.value }))}
-                  placeholder="How does the final image or reveal land?"
-                  className="w-full resize-y bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
-                />
-              </div>
+            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
+              <label htmlFor="write-story-angle" className={label}>
+                Creative angle
+              </label>
+              <AutoGrowTextarea
+                id="write-story-angle"
+                rows={1}
+                value={draft.angle}
+                onChange={(e) => setDraft((prev) => ({ ...prev, angle: e.target.value }))}
+                placeholder="What makes this story direction distinct?"
+                className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
+              />
+            </div>
+            <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
+              <label htmlFor="write-story-payoff" className={label}>
+                Ending payoff
+              </label>
+              <AutoGrowTextarea
+                id="write-story-payoff"
+                rows={1}
+                value={draft.payoff}
+                onChange={(e) => setDraft((prev) => ({ ...prev, payoff: e.target.value }))}
+                placeholder="How does the final image or reveal land?"
+                className="w-full bg-transparent text-[19px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[20px]"
+              />
             </div>
           </div>
           <WritingChoices

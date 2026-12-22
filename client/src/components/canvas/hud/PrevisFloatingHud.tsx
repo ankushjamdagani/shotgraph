@@ -47,6 +47,8 @@ export interface PrevisFloatingHudProps {
   tabRequestId?: number;
   /** The shot plan to open, e.g. from the Scene's shot list. */
   focusPlanId?: string;
+  /** The user picked another shot inside this panel. */
+  onPlanChange?: (planId: string) => void;
   onCreateVariant?: () => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
   /** `workspace`: the full-screen layout, a large viewport over the scene's shot strip beside the controls. */
@@ -91,6 +93,7 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
   const selectPlan = (id: string, next: { sec?: number; play?: boolean } = {}) => {
     setEntry({ sec: next.sec ?? 0, play: next.play ?? false });
     setPlanId(id);
+    props.onPlanChange?.(id);
   };
   if (!scene || !activePlanId) {
     return (

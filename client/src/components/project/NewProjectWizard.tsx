@@ -81,7 +81,7 @@ export const WIZARD_WIDTH_CLASSES: Record<WizardWidth, string> = {
 interface NewProjectWizardProps {
   isOpen: boolean;
   onClose: () => void;
-  onProjectCreated: (project: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => void;
+  onProjectCreated: (project: FilmProject, options?: { workspace?: 'linear' | 'nodes' }) => void;
   addToProject?: {
     projectId: string;
     revision: number;
@@ -1044,7 +1044,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         } catch {}
         setIsExiting(true);
         setTimeout(() => {
-          onProjectCreated(data.project, { workspace: mode === 'write' ? 'write' : 'canvas' });
+          onProjectCreated(data.project, { workspace: mode === 'write' ? 'linear' : 'nodes' });
         }, 200);
       } else {
         setErrorMsg(data.error || 'Failed to create project.');

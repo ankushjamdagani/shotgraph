@@ -1,3 +1,4 @@
+import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
 import { CreativeBriefEditor } from './CreativeBriefEditor';
 import { readBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -48,7 +49,7 @@ function readIdeaDraft(project: FilmProject, node?: VersionNode): IdeaDraftState
   };
 }
 
-const AutoGrowTextarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
+export const AutoGrowTextarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function AutoGrowTextarea({ value, className = '', style, ...rest }, forwardedRef) {
     const localRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -288,11 +289,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Document Body */}
-      <div className="px-6 pt-5 pb-12 sm:px-8">
+      <div className={`${PAGE_COLUMN} pt-5 pb-12`}>
         <div
           data-art-exclusion
           data-writing-editor="idea"
-          className="group/doc relative mx-auto w-full max-w-[840px] space-y-10"
+          className="group/doc relative w-full space-y-10"
         >
           <div className="absolute right-0 top-0 z-20">
             <StageActionsMenu label="Idea actions" open={actionsOpen} onOpenChange={setActionsOpen}>
@@ -401,12 +402,13 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           <div ref={formatSectionRef}>
             <CreativeBriefEditor project={project} brief={brief} ensure={onEnsureIdeaNode} flush={onFlushSave} update={onUpdateProject}/>
           </div>
-          <div ref={premiseSectionRef} className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="write-idea-premise" className="text-sm font-medium text-text-muted">
-                Premise
-              </label>
-            </div>
+          <div ref={premiseSectionRef} className="relative space-y-3 [@container_(min-width:620px)]:space-y-0">
+            <label
+              htmlFor="write-idea-premise"
+              className={`block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-2 ${HANGING_LABEL}`}
+            >
+              Premise
+            </label>
 
             <AutoGrowTextarea
               id="write-idea-premise"
@@ -436,8 +438,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             />
             <div className="space-y-4 border-t border-subtle pt-4">
               {showContext || draft.notes || draft.formatNotes ? (
-                <div>
-                  <label className="text-sm text-text-muted" htmlFor="write-idea-notes">
+                <div className="relative">
+                  <label
+                    className={`text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-1 ${HANGING_LABEL}`}
+                    htmlFor="write-idea-notes"
+                  >
                     Additional context
                   </label>
                   <AutoGrowTextarea
@@ -445,7 +450,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                     data-selection-prose="true"
                     rows={1}
                     placeholder="Character details, references, creative constraints…"
-                    className="mt-2 w-full bg-transparent text-lg focus:outline-none"
+                    className="mt-2 w-full bg-transparent text-lg focus:outline-none [@container_(min-width:620px)]:mt-0"
                     value={[draft.notes, draft.formatNotes].filter(Boolean).join('\n\n')}
                     onFocus={() => setShowContext(true)}
                     onChange={(e) =>

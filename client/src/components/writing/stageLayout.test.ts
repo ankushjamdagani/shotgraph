@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { STAGE, captionHeight, cardsBesideScript, foldIntoStrip, frameRect, frameView, headerRect, planStage, shotArrival, stageAt, stageRows, stripRects, sweepAt } from './stageLayout';
+
+const H = 700;
+const made = { previs: true, takes: true };
+
+describe('stageRows', () => {
+  it.each([1, 4, 8, 20, 60])('keeps %i scenes on the stage at every focus', (count) => {
+    for (let focus = 0; focus <= count - 1; focus += 0.5) {
+      const rows = stageRows(count, H, focus);
+      expect(rows).toHaveLength(count);
+      expect(Math.min(...rows.map((row) => row.h))).toBeGreaterThan(0);
+      const last = rows[count - 1];
+      expect(last.y + last.h).toBeCloseTo(H - STAGE.bottom);
+    }
+  });
+
+  it('magnifies the scene in focus once rows get thin', () => {
+    const rows = stageRows(20, H, 12);
+    expect(rows[12].h).toBeGreaterThan(STAGE.minRow);
+    expect(rows[0].h).toBeLessThan(30);
+    expect(new Set(stageRows(4, H, 2).map((row) => row.h)).size).toBe(1);
+  });
+});
+
+it('gives an opened card most of the stage and shrinks the rest evenly', () => {
+  const rows = stageRows(3, H, 0, [0, 1, 0]);
+  expect(rows[1].h).toBeCloseTo((H - STAGE.top - STAGE.bottom) * 0.6);
+  expect(rows[0].h).toBeCloseTo(rows[2].h);
+  expect(rows[2].y + rows[2].h).toBeCloseTo(H - STAGE.bottom);
+});
+
+describe('stageAt', () => {
+  const plan = planStage(20, made, H);
+
+  it('never jumps between scenes as the page scrolls', () => {
+    let previous = stageAt(plan, -H).focus;
+    expect(previous).toBe(19);
+    for (let scroll = -H; scroll <= plan.length; scroll += 5) {
+      const { focus } = stageAt(plan, scroll);
+      expect(Math.abs(focus - previous)).toBeLessThan(0.5);
+      previous = focus;
+    }
+  });
+
+  it('runs the steps in order and finishes each before the next starts', () => {
+    const { spans } = plan;
+    expect(stageAt(plan, spans.shots.to)).toMatchObject({ step: 'shots', progress: { shots: 1, previs: 0 } });
+    expect(stageAt(plan, spans.previs.to)).toMatchObject({ step: 'previs', progress: { previs: 1, takes: 0 } });
+    expect(stageAt(plan, spans.takes.to)).toMatchObject({ step: 'takes', progress: { takes: 1, cut: 0 } });
+    expect(stageAt(plan, plan.length)).toMatchObject({ step: 'cut', progress: { cut: 1 } });
+  });
+
+  it('spends less scroll on a step with nothing in it', () => {
+    expect(planStage(20, { previs: false, takes: false }, H).length).toBeLessThan(plan.length);
+  });
+});
+
+describe('sweepAt', () => {
+  it('starts empty, ends full, and runs from the first scene to the last', () => {
+    for (const scene of [0, 3]) {
+      for (const shot of [0, 12]) {
+        expect(sweepAt(0, scene, shot, 4)).toBe(0);
+        expect(sweepAt(1, scene, shot, 4)).toBe(1);
+      }
+    }
+    expect(sweepAt(0.3, 0, 0, 4)).toBeGreaterThan(sweepAt(0.3, 3, 0, 4));
+  });
+});
+
+describe('frames and strip', () => {
+  it('gives frames the full height of their row in the shape of the film', () => {
+    const view = frameView(1100, 240, STAGE.endWidth);
+    const row = { y: 60, h: 240 };
+    const first = frameRect(row, 0, { viewWidth: view.w, aspect: 16 / 9, captionLines: 2 });
+    expect(first.h + captionHeight(row.h, 2) + STAGE.rowGap).toBeCloseTo(row.h);
+    expect(first.w / first.h).toBeCloseTo(16 / 9);
+    // Without captions the picture takes their room too.
+    const bare = frameRect(row, 0, { viewWidth: view.w, aspect: 16 / 9, captionLines: 0 });
+    expect(bare.h).toBeCloseTo(row.h - STAGE.rowGap);
+    // Many shots run on past the view, all the same size.
+    const last = frameRect(row, 11, { viewWidth: view.w, aspect: 16 / 9, captionLines: 2 });
+    expect(last).toMatchObject({ w: first.w, h: first.h });
+    expect(last.x).toBeGreaterThan(view.w);
+  });
+
+  it('never makes a frame wider than its view', () => {
+    const { w } = frameView(1100, 240, STAGE.endWidth);
+    expect(frameRect({ y: 24, h: 700 }, 0, { viewWidth: w, aspect: 16 / 9, captionLines: 2 }).w).toBeCloseTo(w);
+  });
+
+  it('lays clips end to end by duration, with a header spanning each scene', () => {
+    const strip = stripRects([{ durationSec: 2 }, { durationSec: 6 }, { durationSec: 4 }], {
+      width: 1200,
+      stageHeight: H,
+      laneCount: 1,
+    });
+    expect(strip.map((rect) => rect.x)).toEqual([0, 200, 800]);
+    expect(strip[2].x + strip[2].w).toBeLessThanOrEqual(1200);
+    expect(headerRect(strip.slice(0, 2))).toMatchObject({ x: 0, w: 798 });
+  });
+});
+
+it('scrolls a card up with its scene, holds it at its row, and lets it fill the space until the next', () => {
+  const rows = [{ y: 24, h: 200 }, { y: 224, h: 200 }, { y: 424, h: 200 }];
+  // The second scene is shorter than its card.
+  const at = (scrolled: number) =>
+    cardsBesideScript(rows, [50, 900, 1000], scrolled, 624).map(({ y, h }) => [y, h]);
+  expect(at(0)).toEqual([[50, 574], [900, 200], [1100, 200]]);
+  expect(at(500)).toEqual([[24, 376], [400, 200], [600, 200]]);
+  expect(at(700)).toEqual([[24, 200], [224, 200], [424, 200]]);
+});
+
+it('loads shots from the bottom row up, and from left to right within a row', () => {
+  const at = (row: number, shot: number, end: number) => shotArrival(row, end, shot, 3);
+  expect(at(424, 0, 430)).toBe(0);
+  expect(at(424, 0, 334)).toBe(1);
+  expect(at(424, 1, 334)).toBeLessThan(1);
+  expect(at(224, 0, 334)).toBe(0);
+  // Shots past the edge of the window come with the last one in it.
+  expect(at(424, 9, 300)).toBe(at(424, 2, 300));
+  expect(at(24, 9, -230)).toBe(1);
+});
+
+it('spreads a frame through time before dropping it onto the strip', () => {
+  const from = { x: 160, y: 60, w: 120, h: 70 };
+  const to = { x: 500, y: 560, w: 40, h: 72 };
+  const row = { y: 60, h: 100 };
+  expect(foldIntoStrip(from, to, row, 0, 'frame')).toEqual(from);
+  expect(foldIntoStrip(from, to, row, 1, 'frame')).toEqual(to);
+  const middle = foldIntoStrip(from, to, row, 0.5, 'frame');
+  expect(middle.x).toBeGreaterThan(480);
+  expect(middle.y).toBeLessThan(120);
+});

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Varanasi · Orbit prototype</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <b><i data-icon="Orbit"></i> Orbit</b><span class="divider"></span>
+  <button id="home">Varanasi</button><i data-icon="ChevronRight"></i><span id="crumb"></span>
+  <button id="help" aria-label="How to use Orbit" data-icon="CircleHelp"></button>
+  <button id="focusMode" title="Toggle inspector" aria-label="Toggle inspector"></button>
+</header>
+<main>
+  <section id="canvas" aria-label="Orbital canvas">
+    <nav id="stages"></nav>
+    <div id="field"><svg id="paths" width="100%" height="100%"></svg><div id="nodes"></div></div>
+    <footer><span><i data-icon="Hand"></i> Drag a ring to rotate</span>
+      <button id="align"><i data-icon="Crosshair"></i> Align path</button>
+      <button id="reset" title="Reset ring positions" aria-label="Reset ring positions" data-icon="RotateCcw"></button>
+    </footer>
+  </section>
+  <aside id="panel"></aside>
+</main>
+<dialog id="modal"></dialog>
+<script src="icons.js"></script><script src="app.js"></script>
+</html>

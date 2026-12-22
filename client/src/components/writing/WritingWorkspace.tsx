@@ -1,20 +1,32 @@
 import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
 import { DraftReminder } from './DraftReminder';
 import { readBrief, briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VariantCards } from './VariantCards';
 import { draftSections, writingHierarchy, type WritingDraft } from './writingBranches';
 import { writingIdea } from '../../../../server/src/domain/writing';
-import { Maximize2, Minimize2, Plus, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Box,
+  Clapperboard,
+  LayoutGrid,
+  Lightbulb,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Scissors,
+  ScrollText,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
-import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { projectSaveState } from '../../services/projectSaveState';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance, getPageBackground } from '../ui/page-background';
-import { WritingTopBar, type ScriptDraftNoticeSummary, type TopWorkspaceTab } from './WritingTopBar';
+import { WorkspaceHeader, type ScriptDraftNoticeSummary, type WorkspaceHeaderShared, type WorkspaceTab } from '../project/WorkspaceHeader';
 import { WritingPartnerPanel } from './WritingPartnerPanel';
 import { PassageAlternatives } from './PassageAlternatives';
 import type { PassageEdit } from '../../../../server/src/domain/writing';
@@ -22,10 +34,21 @@ import { WritingSelectionToolbar, type SelectionState } from './WritingSelection
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { ScriptEditor } from './ScriptEditor';
+import { ShotRoom } from './ShotRoom';
+import { PAGE_COLUMN, PAGE_GRID } from './pageGrid';
+import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
+import type { StageStep } from './stageLayout';
+import { FilmStrip } from './FilmStrip';
+import { morphRoom } from './roomMorph';
+import type { ProjectJob } from '../activity/projectJobs';
+import { CombinedTimelineSection } from './CombinedTimelineSection';
+import { buildPipelineFlowModel } from './pipelineFlowModel';
+import { AssetPanel } from '../assets/AssetPanel';
 import {
   makeWritingId,
   legacyIdeaTreatment,
   resolveWritingChain,
+  resolveSceneNodeForScriptScene,
   hasStoryContent,
   type WritingSection,
 } from './writingUtils';
@@ -37,38 +60,20 @@ import type { StoryDirectionChoice } from './StoryDirections';
 
 interface WritingWorkspaceProps {
   project: FilmProject;
-  saveState: ProjectSaveSnapshot;
+  header: WorkspaceHeaderShared;
   onUpdateProject: (updated: FilmProject) => void;
-  onSwitchWorkspace: (tab: TopWorkspaceTab) => void;
-  onExitToProjects: () => void;
-  onSelectProject: (project: FilmProject) => void;
-  onSaveAs: () => void;
-  onOpenProjectSettings: () => void;
-  onOpenExport: () => void;
-  onDeleteProject: () => void;
-  onOpenNewProject: () => void;
-  historyOpen: boolean;
-  onHistoryChange: (open: boolean) => void;
-  historyContent: React.ReactNode;
-  onSaveProject: () => Promise<boolean>;
+  onSwitchWorkspace: (tab: WorkspaceTab) => void;
+  onMediaDrop?: (nodeId: string, file: File) => void;
+  projectJobs?: readonly ProjectJob[];
 }
 
 export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   project,
-  saveState,
+  header,
   onUpdateProject,
   onSwitchWorkspace,
-  onExitToProjects,
-  onSelectProject,
-  onSaveAs,
-  onOpenProjectSettings,
-  onOpenExport,
-  onDeleteProject,
-  onOpenNewProject,
-  historyOpen,
-  onHistoryChange,
-  historyContent,
-  onSaveProject,
+  onMediaDrop,
+  projectJobs,
 }) => {
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -120,7 +125,19 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const [scriptSceneIdx, setScriptSceneIdx] = useState(0);
+  const [room, setRoom] = useState<RoomTarget | null>(null);
+  const [roomSettled, setRoomSettled] = useState(false);
+  const stage = useRef<FilmStageHandle>(null);
+  const [stageStep, setStageStep] = useState<StageStep>('shots');
+  const [railHost, setRailHost] = useState<HTMLElement | null>(null);
+  const [timelineActivated, setTimelineActivated] = useState(false);
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
+  const [assetPanelOpen, setAssetPanelOpen] = useState(false);
+  const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
+  const openAssetPanel = useCallback((assetId: string | null = null) => {
+    setActiveAssetId(assetId);
+    setAssetPanelOpen(true);
+  }, []);
 
   const [developingStory, setDevelopingStory] = useState(false);
   const [draftingScript, setDraftingScript] = useState(false);
@@ -140,16 +157,112 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const [selection, setSelection] = useState<SelectionState | null>(null);
-  const [focus, setFocus] = useState<WritingSection | null>(null);
   const [opened, setOpened] = useState({ story: false, script: false });
   const scroll = useRef<HTMLElement>(null);
-  const jump = (section: WritingSection, selector?: string) => {
+  const jump = async (section: WritingSection, target?: string | (() => void)) => {
+    // Leaving a room unmounts its panels, so their edits are saved first.
+    if (room && !(await flushBeforeSwitch())) return;
+    setRoom(null);
     setActiveSection(section);
-    setFocus((prev) => (prev ? section : null));
-    if (section !== 'idea') setOpened((prev) => ({ ...prev, [section]: true }));
+    if (section === 'story' || section === 'script') {
+      setOpened((prev) => ({ ...prev, [section]: true }));
+    }
+    if (section === 'edit') {
+      setTimelineActivated(true);
+    }
     requestAnimationFrame(() => {
+      if (typeof target === 'function') {
+        target();
+        return;
+      }
       const root = scroll.current?.querySelector('[data-section="' + section + '"]');
-      ((selector && root?.querySelector(selector)) || root)?.scrollIntoView({ block: 'start' });
+      ((target && root?.querySelector(target)) || root)?.scrollIntoView({ block: 'start' });
+    });
+  };
+  const [navCollapsed, setNavCollapsed] = useNavCollapsed();
+  const keepPlace = useRef<(() => void) | null>(null);
+  const collapseNav = (collapsed: boolean) => {
+    // The text rewraps in its new width, so hold whatever is being looked at where it is.
+    const main = scroll.current;
+    const edge = (main?.getBoundingClientRect().top ?? 0) + 40;
+    const held = Array.from(main?.querySelectorAll<HTMLElement>('[data-section], [data-scene-index], [data-film-stage]') ?? [])
+      .filter((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().top <= edge)
+      .at(-1);
+    const was = held?.getBoundingClientRect().top ?? 0;
+    keepPlace.current = () => {
+      if (main && held?.isConnected) main.scrollBy({ top: held.getBoundingClientRect().top - was, behavior: 'instant' });
+    };
+    setNavCollapsed(collapsed);
+  };
+  useLayoutEffect(() => {
+    const keep = keepPlace.current;
+    if (!keep) return;
+    keepPlace.current = null;
+    keep();
+    // Again once the script and the stage have measured themselves.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(keep);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [navCollapsed]);
+  const jumpToScene = (index: number) => {
+    setScriptSceneIdx(index);
+    void jump('scene', () => stage.current?.showScene(index));
+  };
+  const jumpToScript = (index: number) => {
+    setScriptSceneIdx(index);
+    void jump('script', `[data-scene-index="${index}"]`);
+  };
+  const jumpToSection = (id: PanelSectionId) => {
+    // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its strip lands.
+    const step = PANEL_STEPS[id];
+    const section = id === 'previs' || id === 'takes' ? 'scene' : id;
+    const onStage = step && flowModel.scenes.length > 0;
+    return jump(section, onStage ? () => stage.current?.goTo(step) : undefined);
+  };
+  const openRoom = async (target: RoomTarget, from?: HTMLElement | null) => {
+    if (!(await flushBeforeSwitch())) return;
+    setScriptSceneIdx(target.sceneIndex);
+    if (room) {
+      setRoom(target);
+      return;
+    }
+    setRoomSettled(false);
+    await morphRoom(
+      () => {
+        setRoom(target);
+        setActiveSection('scene');
+      },
+      { before: from },
+    );
+    setRoomSettled(true);
+  };
+  const closeRoom = async () => {
+    if (!room || !(await flushBeforeSwitch())) return;
+    await morphRoom(() => setRoom(null), {
+      // Fold back into the frame of the shot that was open last, wherever the user went meanwhile.
+      after: () => {
+        const main = scroll.current;
+        const lane = main?.querySelector<HTMLElement>(`[data-lane-index="${room.sceneIndex}"]`);
+        const frame = room.planId
+          ? lane?.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(room.planId)}"]`)
+          : null;
+        const button = frame?.closest('button') ?? lane?.querySelector('button');
+        const at = button?.getBoundingClientRect();
+        const page = main?.getBoundingClientRect();
+        const seen =
+          at && page && button && button.style.visibility !== 'hidden' && at.bottom > page.top && at.top < page.bottom;
+        if (!seen) stage.current?.showScene(room.sceneIndex, 'instant');
+        // Bring the frame into its row's view before the room lands on it.
+        const shelf = frame?.closest<HTMLElement>('[data-shot-shelf]');
+        if (shelf && button) {
+          const box = shelf.getBoundingClientRect();
+          const now = button.getBoundingClientRect();
+          shelf.scrollLeft += Math.min(0, now.left - box.left - 16) + Math.max(0, now.right - box.right + 6);
+        }
+        button?.focus({ preventScroll: true });
+        return frame;
+      },
     });
   };
   const remembered = useRef(new Map<string, string>());
@@ -185,8 +298,26 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     commitProjectUpdate(res.project);
   };
 
-  const handleTopSwitch = async (tab: TopWorkspaceTab) => {
-    if (tab === 'write') return;
+  const choosePrevis = async (nodeId: string) => {
+    if (!(await flushBeforeSwitch())) return;
+    const latest = projectRef.current;
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${latest.id}/nodes/${nodeId}/activate-variant`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ revision: latest.revision ?? 0 }),
+        },
+      );
+      commitProjectUpdate(res.project);
+    } catch {
+      toast.error('Could not switch the previs version.');
+    }
+  };
+
+  const handleTopSwitch = async (tab: WorkspaceTab) => {
+    if (tab === 'linear') return;
     const saved = await flushBeforeSwitch();
     if (!saved) return;
     onSwitchWorkspace(tab);
@@ -580,6 +711,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       idea: ['pitch', 'dramaticQuestion', 'notes'],
       story: ['angle', 'synopsis', 'payoff'],
       script: ['action', 'dialogue'],
+      scene: ['notes'],
+      edit: ['notes'],
     };
     if (!allowedFields[activeSection].includes(suggestion.targetField)) {
       toast.error(`Suggestion field "${suggestion.targetField}" is not valid for ${activeSection}.`);
@@ -663,7 +796,41 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         return true;
       }
 
-      // Script insertion
+      // Script & Scene insertion
+      if (activeSection === 'scene' || activeSection === 'edit') {
+        const sceneTarget = resolveSceneNodeForScriptScene(
+          projectRef.current,
+          chain.activeScript,
+          activeScriptScene?.id,
+        );
+        if (!sceneTarget) {
+          toast.error('Select a saved scene first.');
+          return false;
+        }
+        const existingNotes = sceneTarget.artifacts?.sceneNotes ?? '';
+        const nextNotes = [existingNotes, previewText].filter(Boolean).join('\n\n');
+        const res = await apiJson<{ project?: FilmProject }>(
+          `/api/projects/${projectRef.current.id}/nodes/${sceneTarget.id}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              artifacts: {
+                ...(sceneTarget.artifacts ?? {}),
+                sceneNotes: nextNotes,
+              },
+            }),
+          },
+        );
+        if (!res.project) {
+          toast.error('Could not save Scene note.');
+          return false;
+        }
+        commitProjectUpdate(res.project);
+        toast.success('Inserted into Scene notes');
+        return true;
+      }
+
       const target = await ensureScriptNode();
       if (!target) {
         toast.error('Could not find or create a Script node.');
@@ -776,6 +943,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     : [];
   const activeScriptScene =
     activeScriptScenes[Math.min(scriptSceneIdx, Math.max(0, activeScriptScenes.length - 1))];
+  const activeSceneNode = useMemo(
+    () => resolveSceneNodeForScriptScene(project, chain.activeScript, activeScriptScene?.id),
+    [project, chain.activeScript, activeScriptScene?.id],
+  );
+  const flowModel = useMemo(
+    () => buildPipelineFlowModel(project, chain.activeScript, projectJobs),
+    [project, chain.activeScript, projectJobs],
+  );
 
   const activeSceneSpeakers = useMemo(() => {
     if (!activeScriptScene) return [];
@@ -816,6 +991,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         .join('\n')
         .slice(0, MAX_CONTEXT_SUMMARY);
     }
+    if (activeSection === 'edit') {
+      return [
+        direction,
+        `Combined Cut: ${flowModel.scenes.length} scenes, ${flowModel.totalShots} shots, ${flowModel.totalCutDurationSec.toFixed(1)}s total (target ${project.targetDurationSec}s).`,
+        `Ready takes: ${flowModel.readyShots}/${flowModel.totalShots}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, MAX_CONTEXT_SUMMARY);
+    }
     if (!activeScriptScene) return direction + '\nEmpty script';
 
     const speakerNames = activeSceneSpeakers.map((s) => s.name);
@@ -844,6 +1029,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     activeScriptScenes.length,
     activeSceneSpeakers,
     scriptSceneIdx,
+    flowModel.scenes.length,
+    flowModel.totalShots,
+    flowModel.totalCutDurationSec,
+    flowModel.readyShots,
   ]);
 
   const activeNodeId =
@@ -851,25 +1040,34 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       ? chain.activeIdea?.id
       : activeSection === 'story'
         ? chain.activeStory?.id
-        : chain.activeScript?.id;
+        : activeSection === 'script'
+          ? chain.activeScript?.id
+          : activeSection === 'edit'
+            ? project.activeWorkingCutId ?? chain.activeScript?.id
+            : activeSceneNode?.id;
 
   const partnerScopeKey = `${current.id}:${activeSection}:${activeNodeId ?? 'none'}:${
-    activeSection === 'script' ? (activeScriptScene?.id ?? String(scriptSceneIdx)) : ''
+    activeSection === 'script' || activeSection === 'scene'
+      ? (activeScriptScene?.id ?? String(scriptSceneIdx))
+      : ''
   }`;
+
+  // The strip lands in the Cut section as the timeline itself, so it steps aside there.
+  const showStrip = flowModel.scenes.length > 0;
+  const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
+  const stripHidden = !room && inCut;
 
   return (
     <div
       style={getPageBackground()}
       className="relative isolate flex h-screen w-screen flex-col overflow-hidden text-text-primary"
     >
-      {!focus && <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />}
+      <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
 
-      <WritingTopBar
-        project={project}
-        saveState={saveState}
+      <WorkspaceHeader
+        {...header}
         scriptDraftNotice={scriptDraftNotice}
         onJumpToScriptNotice={() => {
-          setFocus(null);
           requestAnimationFrame(() => {
             const notice = scroll.current?.querySelector<HTMLElement>('[data-script-draft-status]');
             if (notice) {
@@ -879,87 +1077,26 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             }
           });
         }}
-        activeTab="write"
+        activeTab="linear"
+        onOpenCast={() => openAssetPanel(null)}
         onSwitchWorkspace={(tab) => void handleTopSwitch(tab)}
         onExitToProjects={() =>
           void flushBeforeSwitch().then((ok) => {
-            if (ok) onExitToProjects();
+            if (ok) header.onExitToProjects();
           })
         }
         onUpdateProject={commitProjectUpdate}
-        onSelectProject={onSelectProject}
-        onSaveAs={onSaveAs}
-        onOpenProjectSettings={onOpenProjectSettings}
-        onOpenExport={onOpenExport}
-        onDeleteProject={onDeleteProject}
-        onOpenNewProject={onOpenNewProject}
-        historyOpen={historyOpen}
-        onHistoryChange={onHistoryChange}
-        historyContent={historyContent}
-        onRetrySave={() => {
-          void onSaveProject();
-        }}
       />
 
-      {/* Centered Stage Sub-Bar */}
-      <div
-        data-art-exclusion
-        className="relative z-20 flex h-11 shrink-0 items-center justify-between border-b border-subtle px-4 sm:px-6"
-      >
-        <div className="w-24" />
-
-        {storyCard && (
-          <nav aria-label="Active writing chain" className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-text-muted">
-            <button
-              type="button"
-              onClick={() => jump('story')}
-              className="truncate rounded px-1.5 py-0.5 transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-              title="Jump to Story"
-            >
-              {storyCard.name}
-            </button>
-            {scriptCard && (
-              <>
-                <span aria-hidden="true" className="opacity-40">/</span>
-                <button
-                  type="button"
-                  onClick={() => jump('script')}
-                  className="truncate rounded px-1.5 py-0.5 transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                  title="Jump to Screenplay"
-                >
-                  {scriptCard.name}
-                </button>
-              </>
-            )}
-            {!current.active && (
-              <span className="shrink-0 rounded-full border border-subtle bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-text-primary">
-                Preview
-              </span>
-            )}
-          </nav>
-        )}
-        <button
-          type="button"
-          aria-pressed={!!focus}
-          className="inline-flex h-8 w-24 items-center justify-end gap-1.5 rounded-lg px-2 text-xs font-medium text-text-muted transition hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-          onClick={() => {
-            setFocus(focus ? null : activeSection);
-            requestAnimationFrame(() =>
-              scroll.current?.querySelector('[data-section="' + activeSection + '"]')?.scrollIntoView(),
-            );
-          }}
-        >
-          {focus ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-          {focus ? 'Show all' : 'Focus'}
-        </button>
-      </div>
+      <div className="relative min-h-0 flex-1 overflow-clip">
       <main
         ref={scroll}
+        inert={room ? true : undefined}
         aria-label="Writing document"
-        className={`relative min-h-0 flex-1 overflow-y-auto ${focus ? 'pb-16' : 'pb-24'}`}
+        className="relative h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
         onScroll={(e) => {
           const root = e.currentTarget;
-          const line = root.getBoundingClientRect().top + 72;
+          const line = root.getBoundingClientRect().top + 112;
           const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
           const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
           const section = (
@@ -968,16 +1105,23 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           if (section) setActiveSection(section as WritingSection);
         }}
       >
-        <div className="mx-auto grid w-full max-w-[1128px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[256px_minmax(0,840px)] lg:gap-8">
+        <div
+          className={`mx-auto grid w-full max-w-[1640px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:gap-8 ${
+            navCollapsed ? 'lg:grid-cols-[36px_minmax(0,1fr)]' : 'lg:grid-cols-[228px_minmax(0,1fr)]'
+          }`}
+        >
           <WritingLeftPanel
             scrollRef={scroll}
-            activeSection={activeSection}
-            onSelectSection={(section) => jump(section)}
+            collapsed={navCollapsed}
+            onCollapse={collapseNav}
+            activeSection={
+              inCut ? 'edit' : activeSection === 'scene' && stageStep !== 'shots' ? (stageStep as PanelSectionId) : activeSection
+            }
+            onSelectSection={(section) => jumpToSection(section)}
             sections={[
               {
                 id: 'idea',
                 title: 'Idea',
-                hidden: !!focus && focus !== 'idea',
                 primaryAction: chain.activeIdea?.artifacts.pitch?.trim()
                   ? {
                       label: developingStory ? 'Developing…' : 'Develop story',
@@ -993,7 +1137,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               {
                 id: 'story',
                 title: 'Story',
-                hidden: !!focus && focus !== 'story',
                 variantControl: (storyCard || opened.story) && (
                   <VariantCards
                     compact
@@ -1072,9 +1215,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               {
                 id: 'script',
                 title: 'Script',
-                hidden: focus
-                  ? focus !== 'script'
-                  : !(chain.activeStory || opened.story || chain.activeScript || opened.script),
+                hidden: !(chain.activeStory || opened.story || chain.activeScript || opened.script),
                 variantControl: storyCard && scriptCard && (
                   <VariantCards
                     compact
@@ -1147,16 +1288,62 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     </>
                   ) : undefined,
               },
+              ...(['scene', 'previs', 'takes'] as const).map((id) => ({
+                id,
+                title: { scene: 'Scenes', previs: 'Previs', takes: 'Takes' }[id],
+                hidden: !(chain.activeScript && activeScriptScenes.length > 0),
+                variantControl: flowModel.scenes.length > 0 && (
+                  <ol
+                    className="relative -mx-2"
+                  >
+                    {flowModel.scenes.map((scene) => (
+                      <li key={scene.scriptScene.id}>
+                        <button
+                          type="button"
+                          onClick={() => jumpToScene(scene.index)}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text-muted transition-colors duration-fast hover:bg-white/[0.07] hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
+                        >
+                          <span className="w-4 shrink-0 font-mono tabular-nums">{scene.index + 1}</span>
+                          <span className="min-w-0 flex-1 truncate">{scene.scriptScene.slugline}</span>
+                          <span
+                            className="shrink-0 font-mono tabular-nums"
+                            title={{ scene: 'Shots', previs: 'Shots with a previs', takes: 'Shots with a keyframe or take' }[id]}
+                          >
+                            {id === 'previs' && `${scene.shots.filter((shot) => shot.layers.previs).length}/`}
+                            {id === 'takes' && `${scene.shots.filter((shot) => shot.layers.take).length}/`}
+                            {scene.shots.length}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                ),
+              })),
+              {
+                id: 'edit',
+                title: 'Edit',
+                hidden: !(chain.activeScript || opened.script || project.activeWorkingCutId),
+                variantControl: flowModel.combinedCut.length > 0 && (
+                  <div className="flex items-center justify-between text-[11px] text-text-muted">
+                    <span>{flowModel.combinedCut.length} clips</span>
+                    <span className="font-mono tabular-nums">
+                      {flowModel.totalCutDurationSec.toFixed(1)}s
+                    </span>
+                  </div>
+                ),
+              },
             ]}
           />
 
-          <div className="min-w-0">
+          {/* The room at the end belongs to this column, so the navigation beside it stays put to the last line. */}
+          <div className="writing-column min-w-0 space-y-2 overflow-x-clip pb-28">
+            {/* 01 · IDEA */}
             <section
               data-section="idea"
               aria-label="Idea"
-              hidden={!!focus && focus !== 'idea'}
               onFocusCapture={() => setActiveSection('idea')}
               onPointerDownCapture={() => setActiveSection('idea')}
+              className={`w-full ${PAGE_GRID}`}
             >
               <IdeaEditor
                 project={project}
@@ -1174,15 +1361,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 developingStory={developingStory}
               />
             </section>
+
+            {/* 02 · STORY & LOOK */}
             <section
               data-section="story"
               aria-label="Story"
-              hidden={!!focus && focus !== 'story'}
               onFocusCapture={() => setActiveSection('story')}
               onPointerDownCapture={() => setActiveSection('story')}
+              className="w-full"
             >
-              {focus !== 'story' && <div className="border-t border-subtle lg:-ml-[288px]" />}
-              <div className="py-6 lg:py-8">
+              <div className="border-t border-subtle" />
+              <div className={`py-6 lg:py-8 ${PAGE_GRID}`}>
                 {!(chain.activeStory || opened.story) ? (
                   <SectionStarter
                     title="Story"
@@ -1209,19 +1398,23 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 )}
               </div>
             </section>
+
+            {/* 03 · SCREENPLAY */}
             <section
               data-section="script"
               aria-label="Screenplay"
               hidden={
-                focus
-                  ? focus !== 'script'
-                  : !(chain.activeStory || opened.story || chain.activeScript || opened.script)
+                !(chain.activeStory || opened.story || chain.activeScript || opened.script)
               }
               onFocusCapture={() => setActiveSection('script')}
               onPointerDownCapture={() => setActiveSection('script')}
+              className="relative w-full"
             >
-              {focus !== 'script' && <div className="border-t border-subtle lg:-ml-[288px]" />}
-              <div className="py-6 lg:py-8">
+              <div className="border-t border-subtle" />
+              {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
+                  starts as far from the top as the cards stay when they stick. */}
+              <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
+              <div className={`pt-6 pb-6 lg:pb-8 ${PAGE_GRID}`}>
                 {!(chain.activeScript || opened.script) ? (
                   <SectionStarter
                     title="Screenplay"
@@ -1243,6 +1436,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     scriptNode={chain.activeScript}
                     onUpdateProject={commitProjectUpdate}
                     onEnsureScriptNode={ensureScriptNode}
+                    railHost={railHost}
                     selectedSceneIndex={scriptSceneIdx}
                     onSelectSceneIndex={setScriptSceneIdx}
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
@@ -1251,9 +1445,142 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 )}
               </div>
             </section>
+
+            {/* 04 · SCENES: one pinned stage; scrolling walks it from shots to previs to takes and into the cut .
+                The section starts where the script ends, though its stage reaches up behind the script. */}
+            <section
+              data-section="scene"
+              aria-label="Scenes"
+              hidden={
+                !(chain.activeScript && activeScriptScenes.length > 0)
+              }
+              onFocusCapture={() => setActiveSection('scene')}
+              onPointerDownCapture={() => setActiveSection('scene')}
+              className="flow-root w-full"
+            >
+              <div data-art-exclusion>
+                <FilmStage
+                  ref={stage}
+                  project={project}
+                  flowModel={flowModel}
+                  scrollRef={scroll}
+                  railHost={railHost}
+                  onOpenRoom={(target, from) => void openRoom(target, from)}
+                  onOpenScript={jumpToScript}
+                  onStep={setStageStep}
+                  onChoosePrevis={(id) => void choosePrevis(id)}
+                />
+              </div>
+            </section>
+
+            {/* 05 · COMBINED EDIT & TIMELINE */}
+            <section
+              data-section="edit"
+              aria-label="Edit and Timeline"
+              hidden={
+                !(chain.activeScript || opened.script || project.activeWorkingCutId)
+              }
+              onFocusCapture={() => setActiveSection('edit')}
+              onPointerDownCapture={() => setActiveSection('edit')}
+              className="w-full"
+            >
+              <div className="border-t border-subtle" />
+              <div className="py-8 lg:py-10">
+                <CombinedTimelineSection
+                  project={project}
+                  flowModel={flowModel}
+                  forceActivate={timelineActivated || activeSection === 'edit'}
+                  onUpdateProject={commitProjectUpdate}
+                  onInspectSource={(nodeId, beatId) => {
+                    const node = project.nodes[nodeId];
+                    if (!node) return;
+                    if (node.stage === 'script' && beatId) {
+                      const sceneIdx = activeScriptScenes.findIndex((sc) =>
+                        sc.elements?.some((el) => el.id === beatId),
+                      );
+                      if (sceneIdx >= 0) {
+                        setScriptSceneIdx(sceneIdx);
+                        jump('script', `[data-scene-index="${sceneIdx}"]`);
+                      } else {
+                        jump('script');
+                      }
+                      return;
+                    }
+                    const targetShot =
+                      node.stage === 'shot'
+                        ? node
+                        : node.stage === 'footage' && node.parentId
+                          ? project.nodes[node.parentId]
+                          : undefined;
+                    if (targetShot?.stage === 'shot') {
+                      const sceneMatch = flowModel.scenes.find((s) =>
+                        s.shots.some(
+                          (shot) =>
+                            shot.shotNode?.id === targetShot.id ||
+                            shot.plan?.linkedShotId === targetShot.id,
+                        ),
+                      );
+                      if (sceneMatch) {
+                        const shotMatch = sceneMatch.shots.find(
+                          (shot) =>
+                            shot.shotNode?.id === targetShot.id ||
+                            shot.plan?.linkedShotId === targetShot.id,
+                        );
+                        void openRoom({
+                          sceneIndex: sceneMatch.index,
+                          planId: shotMatch?.plan?.id ?? null,
+                          step: 'shots',
+                        });
+                        return;
+                      }
+                    }
+                    const sceneMatch = flowModel.scenes.find(
+                      (s) => s.sceneNode?.id === node.id || (node.sceneId && s.sceneNode?.sceneId === node.sceneId),
+                    );
+                    if (sceneMatch) {
+                      jumpToScene(sceneMatch.index);
+                    }
+                  }}
+                  onOpenExport={header.onOpenExport}
+                />
+              </div>
+            </section>
           </div>
         </div>
       </main>
+      {room && (
+        <ShotRoom
+          project={project}
+          scriptNode={chain.activeScript}
+          scriptScenes={activeScriptScenes}
+          flowModel={flowModel}
+          target={room}
+          settled={roomSettled}
+          onTargetChange={(target) => {
+            setScriptSceneIdx(target.sceneIndex);
+            setRoom(target);
+          }}
+          onClose={() => void closeRoom()}
+          onAskAi={() => setPartnerExpanded(true)}
+          onUpdateProject={commitProjectUpdate}
+          onFlushSave={flushBeforeSwitch}
+          onOpenAsset={openAssetPanel}
+          onJumpToScriptScene={jumpToScript}
+          onMediaDrop={onMediaDrop}
+        />
+      )}
+      {showStrip && (
+        <FilmStrip
+          project={project}
+          flowModel={flowModel}
+          sceneIndex={room?.sceneIndex ?? null}
+          planId={room?.planId ?? null}
+          hidden={stripHidden}
+          onOpenRoom={(target, from) => void openRoom(target, from)}
+          onSelectScene={jumpToScene}
+        />
+      )}
+      </div>
 
       {selection && (
         <PassageAlternatives
@@ -1273,27 +1600,60 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
       />
 
-      {(!focus || partnerExpanded) && (
-        <WritingPartnerPanel
-          project={project}
-          expanded={partnerExpanded}
-          onExpandedChange={setPartnerExpanded}
-          activeSection={activeSection}
-          activeNodeId={activeNodeId}
-          scopeKey={partnerScopeKey}
-          contextSummary={contextSummary}
-          sceneSpeakers={activeSceneSpeakers}
-          onUpdateProject={commitProjectUpdate}
-          onInsertSuggestion={handleInsertSuggestion}
-          prefillRequest={partnerPrefill}
-        />
+      <WritingPartnerPanel
+        project={project}
+        expanded={partnerExpanded}
+        onExpandedChange={setPartnerExpanded}
+        activeSection={activeSection}
+        activeNodeId={activeNodeId}
+        scopeKey={partnerScopeKey}
+        contextSummary={contextSummary}
+        sceneSpeakers={activeSceneSpeakers}
+        onUpdateProject={commitProjectUpdate}
+        onInsertSuggestion={handleInsertSuggestion}
+        prefillRequest={partnerPrefill}
+        raised={showStrip && !stripHidden}
+        hideLauncher={room !== null}
+      />
+      {assetPanelOpen && (
+        <div
+          data-art-exclusion
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setAssetPanelOpen(false);
+              setActiveAssetId(null);
+            }
+          }}
+        >
+          <AssetPanel
+            project={project}
+            activeAssetId={activeAssetId}
+            selectedNodeId={activeNodeId}
+            onUpdateProject={commitProjectUpdate}
+            onSelectAsset={setActiveAssetId}
+            onClose={() => {
+              setAssetPanelOpen(false);
+              setActiveAssetId(null);
+            }}
+          />
+        </div>
       )}
     </div>
   );
 };
 
+/** The left navigation splits the film stage into its steps. */
+type PanelSectionId = WritingSection | 'previs' | 'takes';
+const PANEL_STEPS: Partial<Record<PanelSectionId, StageStep>> = {
+  scene: 'shots',
+  previs: 'previs',
+  takes: 'takes',
+  edit: 'cut',
+};
+
 interface WritingPanelSection {
-  id: WritingSection;
+  id: PanelSectionId;
   title: string;
   hidden?: boolean;
   variantControl?: React.ReactNode;
@@ -1305,167 +1665,254 @@ interface WritingPanelSection {
   alerts?: React.ReactNode;
 }
 
+const PANEL_ICONS: Record<PanelSectionId, LucideIcon> = {
+  idea: Lightbulb,
+  story: BookOpen,
+  script: ScrollText,
+  scene: LayoutGrid,
+  previs: Box,
+  takes: Clapperboard,
+  edit: Scissors,
+};
+
+const NAV_COLLAPSED = 'shotgraph.linearNavCollapsed';
+/** Below this the navigation starts collapsed, to leave the room to the page. */
+const NAV_OPEN_FROM = '(min-width: 1440px)';
+/** Below this it lies above the page instead, always open. */
+const NAV_BESIDE = '(min-width: 1024px)';
+
+/** Follows the window until the user picks, then keeps their choice. */
+function useNavCollapsed(): [boolean, (collapsed: boolean) => void] {
+  const [choice, setChoice] = useState(() => {
+    try {
+      const saved = localStorage.getItem(NAV_COLLAPSED);
+      return saved === null ? null : saved === 'true';
+    } catch {
+      return null;
+    }
+  });
+  const matches = () => ({
+    roomy: window.matchMedia(NAV_OPEN_FROM).matches,
+    beside: window.matchMedia(NAV_BESIDE).matches,
+  });
+  const [screen, setScreen] = useState(matches);
+  useEffect(() => {
+    const queries = [NAV_OPEN_FROM, NAV_BESIDE].map((query) => window.matchMedia(query));
+    const update = () => setScreen(matches());
+    queries.forEach((query) => query.addEventListener('change', update));
+    return () => queries.forEach((query) => query.removeEventListener('change', update));
+  }, []);
+  const choose = (collapsed: boolean) => {
+    setChoice(collapsed);
+    try {
+      localStorage.setItem(NAV_COLLAPSED, String(collapsed));
+    } catch {
+      // Private windows may refuse; the choice then lasts until the page closes.
+    }
+  };
+  return [screen.beside && (choice ?? !screen.roomy), choose];
+}
+
+const ICON_BUTTON =
+  'rounded-lg text-text-muted transition-colors duration-fast hover:bg-white/[0.07] hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
+
+/** Height of a closed section in the left navigation. */
+const NAV_ROW = 42;
+
+/**
+ * The left navigation follows the page. A section waits at the foot of the list until its content reaches it,
+ * rides up level with the content's top edge, and stays under the sections before it. Its details have the
+ * space down to the next section, so they open on the way up and close as the next one arrives.
+ */
 function WritingLeftPanel({
   scrollRef,
+  collapsed,
+  onCollapse,
   activeSection,
   onSelectSection,
   sections,
 }: {
   scrollRef: React.RefObject<HTMLElement | null>;
-  activeSection: WritingSection;
-  onSelectSection: (section: WritingSection) => void;
+  /** Down to a strip of icons. */
+  collapsed: boolean;
+  onCollapse: (collapsed: boolean) => void;
+  activeSection: PanelSectionId;
+  onSelectSection: (section: PanelSectionId) => void;
   sections: WritingPanelSection[];
 }) {
   const navRef = useRef<HTMLElement>(null);
-  const topGroupRef = useRef<HTMLDivElement>(null);
-  const bottomItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
+  const syncRef = useRef<() => void>(() => {});
   const visible = sections.filter((s) => !s.hidden);
-  const activeIdx = Math.max(
-    0,
-    visible.findIndex((s) => s.id === activeSection),
-  );
-  const topSections = visible.slice(0, activeIdx + 1);
-  const bottomSections = visible.slice(activeIdx + 1);
-  const bottomIdsKey = bottomSections.map((s) => s.id).join(',');
+  const action = visible.find((s) => s.id === activeSection)?.primaryAction;
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
+  // Not a layout effect: the page around this panel is attached after it.
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-
     let raf = 0;
-    const syncPositions = () => {
+    const sync = () => {
       raf = 0;
       const nav = navRef.current;
       if (!nav) return;
-
-      const isDesktop = window.innerWidth >= 1024;
-      const ids = bottomIdsKey ? bottomIdsKey.split(',') : [];
-
-      if (!isDesktop) {
-        for (const id of ids) {
-          const el = bottomItemRefs.current[id];
-          if (el) el.style.transform = '';
-        }
+      const rows = Array.from(nav.querySelectorAll<HTMLElement>('[data-nav-section]'));
+      const bodies = rows.map((row) => row.querySelector<HTMLElement>('[data-nav-body]'));
+      if (window.innerWidth < 1024) {
+        rows.forEach((row, k) => {
+          row.style.transform = '';
+          bodies[k]?.removeAttribute('style');
+        });
         return;
       }
-
-      const navRect = nav.getBoundingClientRect();
-      const topEnd = topGroupRef.current
-        ? topGroupRef.current.getBoundingClientRect().bottom - navRect.top + 12
-        : 0;
-
-      ids.forEach((id, k) => {
-        const item = bottomItemRefs.current[id];
-        const secEl = scroller.querySelector<HTMLElement>(`[data-section="${id}"]`);
-        if (!item || !secEl) return;
-
-        const restingTop = item.offsetTop;
-        const secTopInNav = secEl.getBoundingClientRect().top - navRect.top;
-        const minTop = topEnd + k * 28;
-        const targetTop = Math.max(minTop, Math.min(restingTop, secTopInNav));
-        const dy = targetTop - restingTop;
-        item.style.transform = dy < -0.5 ? `translateY(${dy.toFixed(1)}px)` : '';
+      const frame = nav.getBoundingClientRect();
+      const tops: number[] = [];
+      rows.forEach((row, k) => {
+        const id = row.dataset.navSection;
+        const content = Array.from(
+          scroller.querySelectorAll<HTMLElement>(`[data-step-anchor="${id}"], [data-section="${id}"]`),
+        ).find((el) => el.getClientRects().length > 0);
+        const rest = frame.height - (rows.length - k) * NAV_ROW;
+        const level = content ? content.getBoundingClientRect().top - frame.top : rest;
+        tops.push(k === 0 ? 0 : Math.max(k * NAV_ROW, tops[k - 1] + NAV_ROW, Math.min(rest, level)));
+      });
+      const needs = bodies.map((body) => body?.scrollHeight ?? 0);
+      rows.forEach((row, k) => {
+        const room = Math.max(0, (tops[k + 1] ?? frame.height) - tops[k] - NAV_ROW);
+        row.style.transform = `translateY(${tops[k].toFixed(1)}px)`;
+        row.toggleAttribute('data-open', room > NAV_ROW / 2);
+        const body = bodies[k];
+        if (!body) return;
+        body.style.maxHeight = `${room.toFixed(1)}px`;
+        body.style.visibility = room > 8 ? 'visible' : 'hidden';
+        // Menus inside may hang out of a section that has all the space it needs.
+        body.style.overflowY = needs[k] <= room + 1 ? 'visible' : 'auto';
       });
     };
-
     const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(syncPositions);
+      if (!raf) raf = requestAnimationFrame(sync);
     };
-
-    schedule();
+    syncRef.current = sync;
+    sync();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     scroller.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      observer.disconnect();
       scroller.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
     };
-  }, [scrollRef, activeSection, bottomIdsKey]);
+  }, [scrollRef]);
 
-  const renderCollapsed = (section: WritingPanelSection, showDivider: boolean, registerRef = false) => (
-    <button
-      key={section.id}
-      ref={
-        registerRef
-          ? (el) => {
-              bottomItemRefs.current[section.id] = el;
-            }
-          : undefined
-      }
-      type="button"
-      onClick={() => onSelectSection(section.id)}
-      className={`group/nav inline-flex w-full items-center justify-between gap-2 py-0.5 text-left text-[13px] font-medium text-text-muted transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
-        showDivider ? 'border-t border-subtle pt-3' : 'rounded-md'
-      }`}
-    >
-      <span>{section.title}</span>
-      {section.alerts && (
-        <span className="size-1.5 rounded-full bg-warning" aria-label="Alert" />
-      )}
-    </button>
-  );
-
-  const renderSection = (section: WritingPanelSection, showDivider: boolean, isBottom = false) => {
-    const inView = activeSection === section.id;
-    if (!inView) {
-      return renderCollapsed(section, showDivider, isBottom);
-    }
-    return (
-      <div
-        key={section.id}
-        className={`w-full space-y-3 ${showDivider ? 'border-t border-subtle pt-3' : 'py-0.5'}`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-text-primary">
-            {section.title}
-          </h2>
-          {section.alerts && (
-            <div className="flex shrink-0 items-center gap-1.5">{section.alerts}</div>
-          )}
-        </div>
-        {section.variantControl && (
-          <div className="border-t border-subtle/60 pt-2.5">{section.variantControl}</div>
-        )}
-        {section.primaryAction && (
-          <div className="pt-0.5">
-            <button
-              type="button"
-              disabled={section.primaryAction.busy}
-              onClick={section.primaryAction.onClick}
-              className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md bg-text-primary px-3 text-xs font-medium text-app transition-opacity duration-fast ease-studio hover:opacity-90 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
-            >
-              <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{section.primaryAction.label}</span>
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  };
+  // A section's details may have changed size.
+  useLayoutEffect(() => syncRef.current());
 
   return (
-    <aside
-      data-art-exclusion
-      aria-label="Writing sections"
-      className="lg:sticky lg:top-6 lg:self-start"
-    >
-      <nav
-        ref={navRef}
-        className="relative flex flex-col gap-4 lg:min-h-[calc(100vh-11rem)] lg:justify-between"
+    <aside data-art-exclusion aria-label="Writing sections" className="relative lg:sticky lg:top-6 lg:self-start">
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        onClick={() => onCollapse(!collapsed)}
+        className={`absolute right-0 top-0 z-10 hidden size-9 items-center lg:flex ${collapsed ? 'justify-center' : 'justify-end'} ${ICON_BUTTON}`}
       >
-        <div
-          ref={topGroupRef}
-          className="flex flex-col items-start gap-y-3 lg:gap-y-4"
-        >
-          {topSections.map((s, idx) => renderSection(s, idx > 0, false))}
-        </div>
-        {bottomSections.length > 0 && (
-          <div className="flex flex-col items-start gap-y-2.5 pt-2 lg:gap-y-3">
-            {bottomSections.map((s) => renderSection(s, true, true))}
-          </div>
-        )}
+        <ToggleIcon className="size-4" aria-hidden="true" />
+      </button>
+      {collapsed ? (
+        <nav className="flex flex-col gap-1 pt-11">
+          {visible.map((section) => {
+            const Icon = PANEL_ICONS[section.id];
+            const active = activeSection === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-label={section.title}
+                aria-current={active ? 'location' : undefined}
+                title={section.title}
+                onClick={() => onSelectSection(section.id)}
+                className={`relative flex size-9 items-center justify-center ${ICON_BUTTON} ${active ? 'bg-white/[0.07] !text-text-primary' : ''}`}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+                {section.alerts && (
+                  <span role="img" className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" aria-label="Alert" />
+                )}
+              </button>
+            );
+          })}
+          {action && (
+            <button
+              type="button"
+              aria-label={action.label}
+              title={action.label}
+              disabled={action.busy}
+              onClick={action.onClick}
+              className="mt-2 flex size-9 items-center justify-center rounded-lg bg-text-primary text-app transition-opacity duration-fast hover:opacity-90 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </nav>
+      ) : (
+      <nav ref={navRef} className="relative flex flex-col gap-3 lg:block lg:h-[calc(100vh-10.75rem)]">
+        {visible.map((section, k) => {
+          const active = activeSection === section.id;
+          return (
+            <div
+              key={section.id}
+              data-nav-section={section.id}
+              style={{ zIndex: visible.length - k }}
+              className={`group/nav w-full lg:absolute lg:inset-x-0 lg:top-0 pt-2.5 ${k > 0 ? 'border-t border-subtle' : ''}`}
+            >
+              <div className={`flex h-6 items-center justify-between gap-2 ${k === 0 ? 'lg:pr-9' : ''}`}>
+                <h2 className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    aria-current={active ? 'location' : undefined}
+                    onClick={() => onSelectSection(section.id)}
+                    className="w-full rounded-md text-left text-[13px] font-medium text-text-muted transition-[color,font-size] duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:text-[15px] group-data-[open]/nav:font-semibold group-data-[open]/nav:text-text-primary"
+                  >
+                    {section.title}
+                  </button>
+                </h2>
+                {section.alerts && (
+                  <>
+                    <span
+                      className="size-1.5 rounded-full bg-warning group-data-[open]/nav:hidden"
+                      aria-label="Alert"
+                    />
+                    <div className="hidden shrink-0 items-center gap-1.5 group-data-[open]/nav:flex">{section.alerts}</div>
+                  </>
+                )}
+              </div>
+              <div
+                data-nav-body
+                className={`[scrollbar-width:thin] lg:max-h-0 lg:overflow-hidden ${active ? '' : 'max-lg:hidden'}`}
+              >
+                <div className="space-y-3 pb-3 pt-2">
+                  {section.variantControl && (
+                    <div className="border-t border-subtle/60 pt-2.5">{section.variantControl}</div>
+                  )}
+                  {/* One call to action at a time: the section in charge has it. */}
+                  {section.primaryAction && active && (
+                    <button
+                      type="button"
+                      disabled={section.primaryAction.busy}
+                      onClick={section.primaryAction.onClick}
+                      className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md bg-text-primary px-3 text-xs font-medium text-app transition-opacity duration-fast ease-studio hover:opacity-90 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                    >
+                      <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{section.primaryAction.label}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </nav>
+      )}
     </aside>
   );
 }
@@ -1577,7 +2024,7 @@ function SectionStarter({
   const card =
     'rounded-xl border border-subtle bg-card px-5 py-4 text-left hover:border-control hover:bg-hover disabled:opacity-60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus';
   return (
-    <div data-art-exclusion className="mx-auto max-w-[840px]">
+    <div data-art-exclusion className={PAGE_COLUMN}>
       <div className="grid gap-3 sm:grid-cols-2">
         <button
           aria-label={'Start ' + title.toLowerCase()}

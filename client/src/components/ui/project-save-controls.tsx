@@ -1,19 +1,14 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, Check, History, Loader2 } from 'lucide-react';
-import { Button } from './button';
-import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { AlertCircle, Check, Loader2 } from 'lucide-react';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 
 const labels = {
   saved: 'All changes saved', saving: 'Saving…', dirty: 'Unsaved changes',
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
-export function ProjectSaveControls({ state, projectRoot, historyOpen = false, onHistoryChange, historyContent, activityControl, storageControl, statusControl, onReviewLatest, onRetry }: {
+export function ProjectSaveControls({ state, projectRoot, activityControl, storageControl, statusControl, onReviewLatest, onRetry }: {
   state: ProjectSaveSnapshot;
   projectRoot: string;
-  historyOpen?: boolean;
-  onHistoryChange(open: boolean): void;
-  historyContent?: ReactNode;
   /** Running jobs and recent generations chip (see `ActivityChip`). */
   activityControl?: ReactNode;
   /** Project size chip (see `ProjectSizeChip`). */
@@ -41,14 +36,6 @@ export function ProjectSaveControls({ state, projectRoot, historyOpen = false, o
       {activityControl}
       {storageControl}
       {statusControl}
-      <Popover open={historyOpen} onOpenChange={onHistoryChange}>
-        <PopoverTrigger asChild>
-          <Button size="sm" variant="quiet" className="h-full rounded-none px-1 text-xs"><History aria-hidden="true" />History</Button>
-        </PopoverTrigger>
-        <PopoverContent data-preserve-canvas-draft aria-label="Project history" className="w-96 overflow-hidden">
-          {historyContent ?? <p className="p-4 text-sm text-text-muted">No saved history yet.</p>}
-        </PopoverContent>
-      </Popover>
     </div>
   </footer>;
 }

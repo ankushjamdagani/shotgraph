@@ -1,3 +1,4 @@
+import { HANGING_LABEL } from './pageGrid';
 import { STORY_STRUCTURE_LABELS, storyStructureSchema, type StoryStructure } from '../../../../server/src/domain/story';
 import { useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
@@ -171,9 +172,9 @@ export function CreativeBriefEditor({
           setError('');
           dialog.current?.showModal();
         }}
-        className="flex w-full items-center gap-3 border-y border-subtle py-4 text-left text-sm hover:bg-hover"
+        className="relative flex w-full items-center gap-3 border-y border-subtle py-4 text-left text-sm hover:bg-hover"
       >
-        <span className="shrink-0 font-medium">{title}</span>
+        <span className={`shrink-0 font-medium [@container_(min-width:620px)]:text-text-muted ${HANGING_LABEL}`}>{title}</span>
         <span className="min-w-0 flex-1 truncate text-text-muted first-letter:uppercase">
           {summary || 'Add direction'}
         </span>

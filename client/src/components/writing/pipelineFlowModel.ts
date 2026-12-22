@@ -1,0 +1,333 @@
+import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
+import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
+import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
+import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
+import { scenePrevis } from '../../../../server/src/domain/shotPlan';
+import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
+import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
+import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
+import type { FilmProject, VersionNode } from '../../types';
+import type { ProjectJob } from '../activity/projectJobs';
+import {
+  indexShotTakes,
+  jobForNode,
+  nodeStatus,
+  usableShotTakes,
+  type NodeStatus,
+} from '../canvas/graph/nodeStatus';
+import { resolveSceneNodeForScriptScene } from './writingUtils';
+
+export type SceneRailStation = 'plan' | 'previs' | 'shots';
+
+export type BestCutLayer = PictureLayer | 'slate';
+
+export interface SceneShotEntry {
+  id: string;
+  label: string;
+  shotType?: string;
+  plan?: ShotPlan;
+  shotNode?: VersionNode;
+  status: NodeStatus;
+  durationSec: number;
+  rehearsalState: 'approved' | 'stale' | 'draft' | 'none';
+  bestLayer: BestCutLayer;
+  previewPath?: string;
+  /** Drawn from the shot plan when no picture has been made yet. */
+  schematicUrl?: string;
+  /** What each production step shows in this shot's frame; a missing step has no picture. */
+  layers: Record<'shot' | 'previs' | 'take', { previewPath?: string; schematicUrl?: string } | undefined>;
+  /** The script lines, sounds and actions this shot covers. */
+  beats: ScriptBeat[];
+  dots: {
+    sketch: boolean;
+    previs: boolean;
+    keyframe: boolean;
+    take: boolean;
+  };
+}
+
+export interface SceneFlowEntry {
+  index: number;
+  scriptScene: ScreenplayScene;
+  sceneNode?: VersionNode;
+  sceneStatus?: NodeStatus;
+  previsNode?: VersionNode;
+  previsStatus?: NodeStatus;
+  /** Every version of this scene's previs, oldest first; `previsNode` is the chosen one. */
+  previsVersions: string[];
+  plans: ShotPlan[];
+  cutPlans: ShotPlan[];
+  shots: SceneShotEntry[];
+  /** Spoken lines and cues in the script that no shot covers yet. */
+  uncoveredBeats: ScriptBeat[];
+  plannedDurationSec: number;
+  approvedPrevisCount: number;
+  createdShotCount: number;
+  readyTakeCount: number;
+}
+
+export interface CombinedCutShot {
+  id: string;
+  sceneIndex: number;
+  sceneTitle: string;
+  planId?: string;
+  shotId?: string;
+  label: string;
+  shotType?: string;
+  durationSec: number;
+  bestLayer: BestCutLayer;
+  previewPath?: string;
+  schematicUrl?: string;
+  beats: ScriptBeat[];
+  hasPreferredTake: boolean;
+}
+
+export interface PipelineFlowModel {
+  scenes: SceneFlowEntry[];
+  combinedCut: CombinedCutShot[];
+  totalCutDurationSec: number;
+  totalShots: number;
+  readyShots: number;
+  approvedPrevis: number;
+  readiness: ReturnType<typeof evaluateProjectReadiness>;
+}
+
+function resolveBestLayer(
+  project: FilmProject,
+  sceneNode: VersionNode,
+  plan: ShotPlan,
+): { bestLayer: BestCutLayer; previewPath?: string } {
+  const take = layerPicture(project.nodes, sceneNode, plan, 'take');
+  if (take) {
+    // A video take uses the shot's approved keyframe or previs still as a thumbnail preview if needed.
+    const thumb =
+      layerPicture(project.nodes, sceneNode, plan, 'keyframe')?.file ??
+      layerPicture(project.nodes, sceneNode, plan, 'previs')?.file ??
+      layerPicture(project.nodes, sceneNode, plan, 'sketch')?.file;
+    return { bestLayer: 'take', previewPath: thumb ?? take.file };
+  }
+  const keyframe = layerPicture(project.nodes, sceneNode, plan, 'keyframe');
+  if (keyframe) return { bestLayer: 'keyframe', previewPath: keyframe.file };
+  const previs = layerPicture(project.nodes, sceneNode, plan, 'previs');
+  if (previs) return { bestLayer: 'previs', previewPath: previs.file };
+  const sketch = layerPicture(project.nodes, sceneNode, plan, 'sketch');
+  if (sketch) return { bestLayer: 'sketch', previewPath: sketch.file };
+  return { bestLayer: 'slate' };
+}
+
+function resolveLayers(
+  project: FilmProject,
+  sceneNode: VersionNode,
+  plan: ShotPlan,
+  previsNode: VersionNode | undefined,
+): SceneShotEntry['layers'] {
+  // Without its shot or previs, the plan resolves to its own sketch, reference or schematic.
+  const planned = planPreviewPicture({}, sceneNode, { ...plan, linkedShotId: undefined }, project.aspectRatio);
+  const camera = previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
+  const shoot =
+    layerPicture(project.nodes, sceneNode, plan, 'take') ?? layerPicture(project.nodes, sceneNode, plan, 'keyframe');
+  return {
+    shot: planned.kind === 'schematic' ? { schematicUrl: planned.url } : { previewPath: planned.file },
+    previs: camera ? { previewPath: camera } : undefined,
+    take: shoot ? { previewPath: shoot.file } : undefined,
+  };
+}
+
+function resolveRehearsalState(
+  project: FilmProject,
+  previsNode: VersionNode | undefined,
+  planId: string,
+): SceneShotEntry['rehearsalState'] {
+  if (!previsNode) return 'none';
+  const record = previsNode.previsShots?.[planId];
+  if (record?.approvedRehearsal) {
+    return currentGenerationRehearsal(project, previsNode, planId) ? 'approved' : 'stale';
+  }
+  return record?.blocking || record?.camera ? 'draft' : 'none';
+}
+
+/** Where a shot stands, in words, and the room step where its next piece of work happens. */
+export function shotProgress(shot: SceneShotEntry): {
+  label: string;
+  step: SceneRailStation;
+  tone: 'idle' | 'active' | 'warning' | 'done';
+} {
+  const failed = shot.status.state === 'failed';
+  if (shot.status.state === 'running') return { label: shot.status.label, step: 'shots', tone: 'active' };
+  if (failed) return { label: shot.status.label, step: 'shots', tone: 'warning' };
+  if (shot.dots.take) return { label: 'Take ready', step: 'shots', tone: 'done' };
+  if (shot.rehearsalState === 'stale') return { label: 'Camera needs review', step: 'previs', tone: 'warning' };
+  if (shot.dots.keyframe) return { label: 'Keyframe ready', step: 'shots', tone: 'active' };
+  if (shot.rehearsalState === 'approved') return { label: 'Camera approved', step: 'shots', tone: 'active' };
+  if (shot.shotNode) return { label: 'Ready to shoot', step: 'shots', tone: 'active' };
+  if (shot.rehearsalState === 'draft') return { label: 'Camera in draft', step: 'previs', tone: 'active' };
+  return { label: shot.dots.sketch ? 'Sketched' : 'Planned', step: 'plan', tone: 'idle' };
+}
+
+/**
+ * Builds the end-to-end production state for the active Script across
+ * Script scenes -> Scene/Shot plans -> Previs -> Shots -> Combined Edit cut.
+ */
+export function buildPipelineFlowModel(
+  project: FilmProject,
+  scriptNode: VersionNode | undefined,
+  jobs: readonly ProjectJob[] = [],
+): PipelineFlowModel {
+  const scriptScenes: ScreenplayScene[] = Array.isArray(scriptNode?.artifacts?.scenes)
+    ? scriptNode.artifacts.scenes
+    : [];
+  const takesByShot = indexShotTakes(project);
+  const cutChoice =
+    project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
+
+  const scenes: SceneFlowEntry[] = scriptScenes.map((scriptScene, index) => {
+    const sceneNode = resolveSceneNodeForScriptScene(project, scriptNode, scriptScene.id);
+    const sceneStatus = sceneNode
+      ? nodeStatus(project, sceneNode, jobForNode(project, jobs, sceneNode.id), { takesByShot })
+      : undefined;
+
+    const previsNode = sceneNode ? scenePrevis(project.nodes, sceneNode.id, cutChoice) : undefined;
+    const previsStatus = previsNode
+      ? nodeStatus(project, previsNode, jobForNode(project, jobs, previsNode.id), { takesByShot })
+      : undefined;
+
+    const previsVersions = sceneNode
+      ? Object.values(project.nodes)
+          .filter((node) => node.stage === 'previs' && node.parentId === sceneNode.id)
+          .map((node) => node.id)
+      : [];
+
+    const plans = sceneNode?.shotList ?? [];
+    const cutPlans = plans.filter(inCut);
+
+    const shots: SceneShotEntry[] = sceneNode
+      ? cutPlans.map((plan, shotIdx) => {
+          const shotNode = plan.linkedShotId ? project.nodes[plan.linkedShotId] : undefined;
+          const status = shotNode
+            ? nodeStatus(project, shotNode, jobForNode(project, jobs, shotNode.id), { takesByShot })
+            : ({ state: 'empty', label: 'Planned' } satisfies NodeStatus);
+
+          const hasSketch = Boolean(layerPicture(project.nodes, sceneNode, plan, 'sketch'));
+          const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
+          const hasPrevis = rehearsalState === 'approved' || Boolean(previsNode?.previsShots?.[plan.id]?.camera);
+          const hasKeyframe = Boolean(layerPicture(project.nodes, sceneNode, plan, 'keyframe'));
+          const usableTakes = shotNode
+            ? (takesByShot.get(shotNode.id) ?? usableShotTakes(project, shotNode.id))
+            : [];
+          const hasTake =
+            Boolean(layerPicture(project.nodes, sceneNode, plan, 'take')) || usableTakes.length > 0;
+
+          const { bestLayer, previewPath } = resolveBestLayer(project, sceneNode, plan);
+          const picture = previewPath
+            ? undefined
+            : planPreviewPicture(project.nodes, sceneNode, plan, project.aspectRatio);
+          const durationSec =
+            rehearsalDuration(plan, previsNode?.previsShots?.[plan.id]) ??
+            shotNode?.plannedDurationSec ??
+            plan.duration ??
+            4;
+
+          return {
+            id: shotNode?.id ?? plan.id,
+            label: plan.label || shotNode?.title || `Shot ${shotIdx + 1}`,
+            shotType: plan.shotType,
+            plan,
+            shotNode,
+            status,
+            durationSec,
+            rehearsalState,
+            bestLayer,
+            previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
+            schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
+            layers: resolveLayers(project, sceneNode, plan, previsNode),
+            beats: beatsForPanel(plan, scriptScene.elements ?? []),
+            dots: {
+              sketch: hasSketch,
+              previs: hasPrevis,
+              keyframe: hasKeyframe,
+              take: hasTake,
+            },
+          };
+        })
+      : [];
+
+    const coveredBeatIds = new Set(shots.flatMap((shot) => shot.beats.map((beat) => beat.id)));
+
+    const plannedDurationSec =
+      shots.length > 0
+        ? shots.reduce((sum, s) => sum + s.durationSec, 0)
+        : (sceneNode?.plannedDurationSec ?? 0);
+
+    return {
+      index,
+      scriptScene,
+      sceneNode,
+      sceneStatus,
+      previsNode,
+      previsStatus,
+      previsVersions,
+      plans,
+      cutPlans,
+      shots,
+      uncoveredBeats: (scriptScene.elements ?? []).filter(
+        (beat) => (beat.kind === 'dialogue' || beat.kind === 'cue') && !coveredBeatIds.has(beat.id),
+      ),
+      plannedDurationSec,
+      approvedPrevisCount: shots.filter((s) => s.rehearsalState === 'approved').length,
+      createdShotCount: shots.filter((s) => Boolean(s.shotNode)).length,
+      readyTakeCount: shots.filter((s) => s.bestLayer === 'take').length,
+    };
+  });
+
+  const combinedCut: CombinedCutShot[] = scenes.flatMap((scene): CombinedCutShot[] => {
+    const sceneTitle = scene.scriptScene.slugline || scene.sceneNode?.title || `Scene ${scene.index + 1}`;
+    if (scene.shots.length > 0) {
+      return scene.shots.map((shot) => ({
+        id: shot.id,
+        sceneIndex: scene.index,
+        sceneTitle,
+        planId: shot.plan?.id,
+        shotId: shot.shotNode?.id,
+        label: shot.label,
+        shotType: shot.shotType,
+        durationSec: shot.durationSec,
+        bestLayer: shot.bestLayer,
+        previewPath: shot.previewPath,
+        schematicUrl: shot.schematicUrl,
+        beats: shot.beats,
+        hasPreferredTake: shot.bestLayer === 'take',
+      }));
+    }
+    if (scene.sceneNode || scene.scriptScene.slugline) {
+      return [
+        {
+          id: `scene-placeholder-${scene.scriptScene.id}`,
+          sceneIndex: scene.index,
+          sceneTitle,
+          label: sceneTitle,
+          durationSec: scene.sceneNode?.plannedDurationSec ?? 10,
+          bestLayer: 'slate' as const,
+          beats: [],
+          hasPreferredTake: false,
+        },
+      ];
+    }
+    return [];
+  });
+
+  const allShots = scenes.flatMap((s) => s.shots);
+  const totalCutDurationSec = combinedCut.reduce((sum, c) => sum + c.durationSec, 0);
+  const readiness = evaluateProjectReadiness(
+    project as Parameters<typeof evaluateProjectReadiness>[0],
+  );
+
+  return {
+    scenes,
+    combinedCut,
+    totalCutDurationSec,
+    totalShots: allShots.length,
+    readyShots: allShots.filter((s) => s.bestLayer === 'take').length,
+    approvedPrevis: allShots.filter((s) => s.rehearsalState === 'approved').length,
+    readiness,
+  };
+}

@@ -2,7 +2,22 @@ import type { FilmProject, VersionNode } from '../../types';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
 
-export type WritingSection = 'idea' | 'story' | 'script';
+export type WritingSection = 'idea' | 'story' | 'script' | 'scene' | 'edit';
+
+export function resolveSceneNodeForScriptScene(
+  project: FilmProject,
+  scriptNode: VersionNode | undefined,
+  scriptSceneId: string | undefined,
+): VersionNode | undefined {
+  if (!scriptNode || !scriptSceneId) return undefined;
+  return Object.values(project.nodes).find(
+    (node) =>
+      node.stage === 'scene' &&
+      node.parentId === scriptNode.id &&
+      !node.orphaned &&
+      node.artifacts?.scriptSceneId === scriptSceneId,
+  );
+}
 
 export function listStageNodes(
   project: FilmProject,

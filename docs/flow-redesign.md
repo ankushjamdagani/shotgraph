@@ -136,6 +136,22 @@ Removed: Frames/Generate/Bundle/Takes tabs, the separate generation brief, "Choo
 
 Removed: the All/Story/Shots/Edit mode tabs and the Checks button (replaced by Export readiness and stale badges).
 
+### Linear (the way through the whole film)
+
+The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), Checks, theme, Settings and the command palette; undoing an auto-arrange lives in the History dropdown.
+
+Idea, Story and Script share one grid (`pageGrid.ts`): field labels hang in a left column, scene cards collect in that same column, and the text keeps one left edge all the way down. Text never moves sideways on scroll.
+
+One rule per direction, so a film with many scenes and shots stays readable:
+
+- **Down** moves the film through production. Idea, Story and Script are read as a page. A scene's heading and objective are written on its card, not on the page (only a phone-width page has no cards, so there the heading stays on the page). The card scrolls up beside its script and stays once it reaches its row. Its actions follow the view: Scene AI, reorder and delete beside the script; open or edit the script, and switch previs version, on the film stage. The newest card fills the height left below it and gives it up as the next one arrives, so the cards are always one continuous list. Shots take the full height of their scene's row in the film's shape; a scene with more than fit scrolls sideways on its own. Every frame in the film is one size, including the empty one a scene is planned from.
+- **The film stage** then pins, and its steps are sections of the left navigation: Scenes, Previs, Takes, Edit. The stage pins behind the last screen of the script. As the script leaves, the space under it fills with shots from the last scene up, each appearing in place, one at a time from left to right; previs wipes over them in the same frame, takes wipe over previs, and the frames spread out in time and drop into one strip above the timeline editor. A frame keeps its place through every step. A step shows only its own work: a shot without a previs or take says so, and only the timeline falls back to the best picture. In the left navigation a section waits at the foot of the list, rises level with its content's top edge, and opens into the space above the next section. Nothing is marked active by scrolling. The navigation collapses to a strip of icons, and starts that way in windows under 1440px; the choice is remembered.
+- **Right** is time: a scene's shots in cut order.
+- **In** is one shot. Its frame grows into the shot room on the step the stage is showing (Plan, Previs, Shoot), and Escape folds it back into the same frame. Scene settings, continuity and sound are in Plan.
+- **The film strip** along the bottom is every shot, sized by duration. It jumps anywhere, and marks the shot open in the shot room. At Cut it steps aside, because there the strip is on the stage.
+
+Position is a pure function of scroll (`stageLayout.ts`), so scrolling back rewinds. All scenes always fit the stage: past about seven, the scene in focus is magnified and the rest become thin rows. Every step runs from the first scene to the last, and the focus glides back to the top between steps. Reduced motion snaps between states.
+
 ### Timeline (project-level, one timeline type)
 - **Auto-assembled:** Active Script scene order, then each Scene's shot order (chosen alternate), then one placement per shot with duration from the shot list.
 - Each placement shows the **best available picture**: ★ take → approved keyframe → previs capture → sketch → slate card. A **layer toggle** forces one layer (Sketch / Previs / Keyframe / Take) to watch a timed storyboard or animatic.

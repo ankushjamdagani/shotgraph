@@ -94,6 +94,7 @@ test('cut versions copy, switch and delete from the timeline dropdown, and survi
     await expect(page.getByRole('slider', { name: 'Trim Platform wide end', exact: true })).toHaveAttribute('aria-valuenow', '2');
     await expect(page.getByLabel('Cut duration (s)')).toHaveCount(0);
     await page.getByRole('button', { name: 'Auto-arrange', exact: true }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'History', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo auto-arrange', exact: true })).toBeEnabled();
     const arranged = await snapshot();
     expect(arranged.nodes[script.id].position.x).toBeLessThan(arranged.nodes[scene.id].position.x);
@@ -101,10 +102,11 @@ test('cut versions copy, switch and delete from the timeline dropdown, and survi
     expect(arranged.nodes[shot.parentId].position.x).toBeLessThan(arranged.nodes[shot.id].position.x);
     await page.getByRole('button', { name: 'Undo auto-arrange', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo auto-arrange', exact: true })).toBeDisabled();
-    const redo = page.getByRole('banner').getByRole('button', { name: 'Redo auto-arrange', exact: true });
+    const redo = page.getByRole('dialog', { name: 'Project history' }).getByRole('button', { name: 'Redo auto-arrange', exact: true });
     await expect(redo).toBeEnabled();
     await redo.click();
     await expect(redo).toBeDisabled();
+    await page.keyboard.press('Escape');
     await page.getByRole('textbox', { name: 'Find node' }).fill('Platform wide');
     await page.getByRole('textbox', { name: 'Find node' }).press('Enter');
     await page.screenshot({ path: info.outputPath('working-cut-editor.png'), animations: 'disabled' });

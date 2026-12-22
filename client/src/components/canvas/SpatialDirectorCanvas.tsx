@@ -17,7 +17,8 @@ import { IconButton } from "../ui/button";
 import { AiActionButton } from "../ai/AiActionButton";
 import { textModelEngine, useAiAction } from "../ai/useAiAction";
 import { Tooltip } from "../ui/tooltip";
-import { Search, Undo2, Redo2 } from "lucide-react";
+import { Search } from "lucide-react";
+import type { LayoutHistory } from "../project/ProjectHistoryPanel";
 import { DraggableGraphMinimap } from "./graph/DraggableGraphMinimap";
 import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
 import { TimelinePreview } from "../timeline/TimelinePreview";
@@ -86,8 +87,6 @@ import {
   FilmProject,
   VersionNode,
   GraphEdge,
-  WorkspaceFocusMode,
-  isStageInWorkspaceFocus,
 } from "../../types.js";
 import {
   wouldCreateCycle,
@@ -121,7 +120,6 @@ import {
 interface SpatialDirectorCanvasProps {
   project: FilmProject;
   selectedNodeId: string | null;
-  workspaceFocus?: WorkspaceFocusMode;
   autoArrangeOnOpen?: boolean;
   onAutoArranged?: () => void;
   onSelectNode: (nodeId: string | null) => void;
@@ -132,7 +130,8 @@ interface SpatialDirectorCanvasProps {
   projectJobs?: ProjectJob[];
   onUpdateProject: (updated: FilmProject) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
-  historyHost?: HTMLElement | null;
+  /** Tells the project history what auto-arrange steps there are to undo; null once the canvas is gone. */
+  onLayoutHistoryChange?: (history: LayoutHistory | null) => void;
   onOpenProjectSettings?: () => void;
 }
 
@@ -206,7 +205,6 @@ function computeMinimalPanIntoBounds({
 function SpatialDirectorCanvasInner({
   project,
   selectedNodeId,
-  workspaceFocus = "all",
   autoArrangeOnOpen = false,
   onAutoArranged,
   onSelectNode,
@@ -218,7 +216,7 @@ function SpatialDirectorCanvasInner({
   onUpdateProject,
   onMediaDrop,
   onOpenProjectSettings,
-  historyHost,
+  onLayoutHistoryChange,
 }: SpatialDirectorCanvasProps) {
   const {
     fitView,
@@ -1234,6 +1232,21 @@ function SpatialDirectorCanvasInner({
       setLayoutBusy(false);
     }
   };
+  const replayLayoutRef = useRef(replayLayout);
+  useEffect(() => {
+    replayLayoutRef.current = replayLayout;
+  });
+  const canUndoLayout = !layoutBusy && layoutHistory.undo.length > 0;
+  const canRedoLayout = !layoutBusy && layoutHistory.redo.length > 0;
+  useEffect(() => {
+    onLayoutHistoryChange?.({
+      canUndo: canUndoLayout,
+      canRedo: canRedoLayout,
+      undo: () => void replayLayoutRef.current("undo").catch(() => {}),
+      redo: () => void replayLayoutRef.current("redo").catch(() => {}),
+    });
+    return () => onLayoutHistoryChange?.(null);
+  }, [onLayoutHistoryChange, canUndoLayout, canRedoLayout]);
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (
@@ -1715,10 +1728,9 @@ function SpatialDirectorCanvasInner({
             edgeInfo?.targetId === node.id,
           isHudOpen: activeHudId === node.id,
           isDimmed:
-            (focusedScene
+            focusedScene
               ? node.sceneId !== focusedScene
-              : !isNodeActiveLineage) ||
-            !isStageInWorkspaceFocus(node.stage, workspaceFocus),
+              : !isNodeActiveLineage,
           sceneCode: node.sceneId
             ? (() => {
                 const scene = project.scenes.find(
@@ -2009,7 +2021,6 @@ function SpatialDirectorCanvasInner({
     project,
     activeTimelineId,
     selectedNodeId,
-    workspaceFocus,
     edgeInfo,
     matchingNodeIds,
     query,
@@ -2031,22 +2042,6 @@ function SpatialDirectorCanvasInner({
     handleUpdateStickyNote,
     handleDeleteStickyNote,
   ]);
-
-  const prevFocusRef = useRef<WorkspaceFocusMode>(workspaceFocus);
-  useEffect(() => {
-    if (prevFocusRef.current === workspaceFocus) return;
-    prevFocusRef.current = workspaceFocus;
-    const focusNodes =
-      workspaceFocus === "all"
-        ? getNodes()
-        : getNodes().filter((n) => {
-            const projNode = project.nodes[n.id];
-            return projNode ? isStageInWorkspaceFocus(projNode.stage, workspaceFocus) : false;
-          });
-    if (focusNodes.length > 0) {
-      void fitView({ nodes: focusNodes, duration: 220, padding: 0.2 });
-    }
-  }, [workspaceFocus, fitView, getNodes, project.nodes]);
 
   useEffect(() => {
     setNodes((previous) => {
@@ -2305,36 +2300,6 @@ function SpatialDirectorCanvasInner({
 
   return (
     <div className="relative w-full h-full bg-app overflow-hidden select-none flex flex-col">
-      {historyHost &&
-        createPortal(
-          <div
-            className="flex items-center gap-0.5"
-            aria-label="Layout history"
-            role="group"
-          >
-            <Tooltip label="Undo auto-arrange">
-              <IconButton
-                size="icon-sm"
-                label="Undo auto-arrange"
-                disabled={layoutBusy || !layoutHistory.undo.length}
-                onClick={() => void replayLayout("undo").catch(() => {})}
-              >
-                <Undo2 />
-              </IconButton>
-            </Tooltip>
-            <Tooltip label="Redo auto-arrange">
-              <IconButton
-                size="icon-sm"
-                label="Redo auto-arrange"
-                disabled={layoutBusy || !layoutHistory.redo.length}
-                onClick={() => void replayLayout("redo").catch(() => {})}
-              >
-                <Redo2 />
-              </IconButton>
-            </Tooltip>
-          </div>,
-          historyHost,
-        )}
       {/* TOP-LEFT CONNECTED MENU (Mirrored-7: Horizontal top bar + Vertical left tools) */}
       <div className="absolute left-4 top-3 z-30 flex flex-col items-start pointer-events-none drop-shadow-lg">
         <div className="pointer-events-auto relative flex items-center gap-1 rounded-t-xl rounded-br-xl border border-subtle bg-surface/95 backdrop-blur-xl p-1 pl-10">

@@ -1,0 +1,947 @@
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, Plus, Volume2 } from 'lucide-react';
+import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
+import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
+import type { FilmProject } from '../../types';
+import { cn } from '../ui/cn';
+import {
+  shotProgress,
+  type PipelineFlowModel,
+  type SceneFlowEntry,
+  type SceneRailStation,
+  type SceneShotEntry,
+} from './pipelineFlowModel';
+import { prefersReducedMotion } from './roomMorph';
+import { RAIL_FROM, railWidth } from './pageGrid';
+import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
+import { ShotPicture } from './ShotFrame';
+import {
+  STAGE,
+  captionHeight,
+  cardsBesideScript,
+  clamp01,
+  ease,
+  foldIntoStrip,
+  frameRect,
+  frameView,
+  headerRect,
+  mix,
+  planStage,
+  shotArrival,
+  stageAt,
+  stageRows,
+  stripRects,
+  sweepAt,
+  type Rect,
+  type StageStep,
+} from './stageLayout';
+
+export interface RoomTarget {
+  sceneIndex: number;
+  planId: string | null;
+  step: SceneRailStation;
+}
+
+export interface FilmStageHandle {
+  /** Brings one scene into focus, on the step already showing when the stage is on screen. */
+  showScene: (index: number, behavior?: ScrollBehavior) => void;
+  goTo: (step: StageStep, behavior?: ScrollBehavior) => void;
+}
+
+interface FilmStageProps {
+  project: FilmProject;
+  flowModel: PipelineFlowModel;
+  scrollRef: React.RefObject<HTMLElement | null>;
+  /** Zero-height element at the top of the script. The script puts its scene cards there; the stage places them. */
+  railHost: HTMLElement | null;
+  ref?: React.Ref<FilmStageHandle>;
+  onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
+  onOpenScript: (index: number) => void;
+  onStep: (step: StageStep) => void;
+  onChoosePrevis: (nodeId: string) => void;
+}
+
+/** Height of the film strip along the bottom edge, which the stage stays clear of. */
+const FILM_STRIP = 76;
+
+const ROOM_STEP: Record<StageStep, SceneRailStation> = {
+  shots: 'plan',
+  previs: 'previs',
+  takes: 'shots',
+  cut: 'shots',
+};
+
+const TONE = {
+  idle: 'text-text-muted',
+  active: 'text-text-secondary',
+  warning: 'text-warning',
+  done: 'text-success',
+} as const;
+
+function aspectNumber(project: FilmProject): number {
+  const [w, h] = effectiveShotAspectRatio(undefined, project.aspectRatio).split(':').map(Number);
+  return w / h;
+}
+
+const beatText = (beat: ScriptBeat): string =>
+  beat.kind === 'dialogue'
+    ? `${beat.speaker}: ${beat.line}`
+    : beat.kind === 'cue'
+      ? beat.description
+      : beat.kind === 'action'
+        ? beat.description
+        : '';
+
+function place(el: HTMLElement | null | undefined, rect: Rect) {
+  if (!el) return;
+  el.style.transform = `translate(${rect.x.toFixed(1)}px, ${rect.y.toFixed(1)}px)`;
+  el.style.width = `${rect.w.toFixed(1)}px`;
+  el.style.height = `${rect.h.toFixed(1)}px`;
+}
+
+/** Keeps a card's heading readable, and centred, as its row gets thin. */
+function fitCard(el: HTMLElement | null | undefined, height: number) {
+  const title = mix(8, 15, clamp01((height - 10) / 30));
+  el?.style.setProperty('--title', `${title.toFixed(1)}px`);
+  el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
+  el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 64 ? '2' : '1');
+  // What the heading and the actions leave; the note goes first when that is less than a line.
+  const lines = Math.min(8, Math.floor((height - (height >= 110 ? 125 : 104)) / 19));
+  el?.style.setProperty('--note', lines > 0 ? '1' : '0');
+  el?.style.setProperty('--note-lines', String(Math.max(1, lines)));
+  el?.toggleAttribute('data-tight', lines < 1);
+  el?.toggleAttribute('data-thin', height < 92);
+}
+
+function show(el: HTMLElement | null | undefined, opacity: number) {
+  if (!el) return;
+  el.style.opacity = opacity.toFixed(3);
+  el.style.visibility = opacity > 0.02 ? 'visible' : 'hidden';
+}
+
+/** A scene's card: its heading and objective, opening onto its script. */
+function SceneCard({
+  scene,
+  expanded,
+  previs,
+  onToggle,
+  onOpenScript,
+}: {
+  scene: SceneFlowEntry;
+  expanded: boolean;
+  /** Which of the scene's previs versions is showing, while there is a choice. */
+  previs?: { shown: number; of: number; onNext: () => void };
+  /** Absent where a card is too narrow to read in; it then leads to the script. */
+  onToggle?: () => void;
+  onOpenScript: () => void;
+}) {
+  const { slugline, objective, elements } = scene.scriptScene;
+  const number = scene.index + 1;
+  return (
+    <div className="flex h-full flex-col" style={{ fontFamily: SCREENPLAY_FONT }}>
+      <button
+        type="button"
+        aria-expanded={onToggle ? expanded : undefined}
+        aria-label={`Scene ${number}: ${slugline || 'Untitled'}`}
+        title={slugline}
+        onClick={onToggle ?? onOpenScript}
+        className={cn(
+          'flex w-full flex-col justify-start px-4 pt-[var(--pad,14px)] text-left focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          // The whole card opens it, under the actions.
+          expanded ? 'shrink-0 pb-3' : 'min-h-0 after:absolute after:inset-0',
+        )}
+      >
+        <span className="flex items-start gap-2 text-text-primary">
+          <span
+            className={cn(CARD_TITLE, 'min-w-0 flex-1 overflow-hidden [-webkit-box-orient:vertical] [display:-webkit-box]')}
+            style={{ fontSize: 'var(--title, 15px)', WebkitLineClamp: 'var(--title-lines, 2)' }}
+          >
+            {slugline || 'Untitled'}
+          </span>
+          {onToggle && (
+            <ChevronDown
+              className={cn('mt-0.5 size-4 shrink-0 text-text-muted transition-transform', expanded && 'rotate-180')}
+              style={{ opacity: 'var(--note, 1)' }}
+              aria-hidden="true"
+            />
+          )}
+        </span>
+        {objective && (
+          <span
+            className={cn(CARD_NOTE, 'mt-2 overflow-hidden [-webkit-box-orient:vertical] [display:-webkit-box]')}
+            style={{ opacity: 'var(--note, 1)', WebkitLineClamp: expanded ? 3 : 'var(--note-lines, 2)' }}
+          >
+            {objective}
+          </span>
+        )}
+      </button>
+      {expanded && (
+        <div
+          data-card-script
+          tabIndex={0}
+          role="region"
+          aria-label={`Script of scene ${number}`}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto border-t border-subtle px-4 py-3 text-[13px] leading-[1.5] text-text-primary [scrollbar-width:thin] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        >
+          {(elements ?? []).map((beat) => (
+            <CardBeat key={beat.id} beat={beat} />
+          ))}
+        </div>
+      )}
+      {onToggle && (
+        <div className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
+          <button
+            type="button"
+            aria-label={`Edit scene ${number} in the script`}
+            onClick={onOpenScript}
+            className={CARD_ACTION}
+          >
+            Edit script
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </button>
+          {previs && (
+            <button
+              type="button"
+              aria-label={`Previs ${previs.shown} of ${previs.of} for scene ${number}. Show the next version`}
+              title={`Previs ${previs.shown} of ${previs.of}. Show the next version`}
+              onClick={previs.onNext}
+              className={CARD_ACTION}
+            >
+              <Layers className="size-3.5" aria-hidden="true" />
+              {previs.shown} of {previs.of}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One line of the script, laid out as on the page. */
+function CardBeat({ beat }: { beat: ScriptBeat }) {
+  if (beat.kind === 'dialogue') {
+    return (
+      <div className="px-3">
+        <p className="text-center font-bold uppercase">{beat.speaker}</p>
+        {beat.delivery && <p className="text-center italic text-text-muted">{beat.delivery}</p>}
+        <p>{beat.line}</p>
+      </div>
+    );
+  }
+  if (beat.kind === 'cue') return <p className="text-right font-bold uppercase text-text-secondary">{beat.description}</p>;
+  if (beat.kind === 'silence') return <p className="text-center italic text-text-muted">{beat.beatNote}</p>;
+  return <p>{beat.description}</p>;
+}
+
+interface Clip {
+  id: string;
+  scene: SceneFlowEntry;
+  /** Position within its scene. */
+  order: number;
+  count: number;
+  /** Absent for a scene with no shots, which keeps one empty frame to plan from. */
+  shot?: SceneShotEntry;
+  durationSec: number;
+}
+
+const isHeard = (beat: ScriptBeat) => beat.kind === 'dialogue' || beat.kind === 'cue';
+
+/** Room around a row's frames for outlines and the edges of stacked versions. */
+const BLEED = 6;
+/** A row's window starts at the edge of its scene's card, so frames scrolled aside pass under it. */
+const GUTTER = STAGE.boxGap;
+/** Page left under the last line of the script when its section ends. */
+const SCRIPT_TAIL = 144;
+
+interface FrameParts {
+  frame?: HTMLElement | null;
+  previs?: HTMLElement | null;
+  take?: HTMLElement | null;
+  best?: HTMLElement | null;
+  caption?: HTMLElement | null;
+}
+
+/**
+ * The film as one pinned stage. Scene cards collect on the left as the script is read, then each production step arrives
+ * beside them in place as the page scrolls, and the frames finally close up into the timeline. Everything on
+ * it is positioned from the scroll offset, so scrolling back rewinds it.
+ */
+export function FilmStage({
+  project,
+  flowModel,
+  scrollRef,
+  railHost,
+  ref,
+  onOpenRoom,
+  onOpenScript,
+  onStep,
+  onChoosePrevis,
+}: FilmStageProps) {
+  const { scenes, combinedCut } = flowModel;
+  const outerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const boxes = useRef<Array<HTMLElement | null>>([]);
+  const ends = useRef<Array<HTMLElement | null>>([]);
+  // Each scene's frames scroll sideways on their own; `pans` remembers how far.
+  const shelves = useRef<Array<HTMLElement | null>>([]);
+  const fills = useRef<Array<HTMLElement | null>>([]);
+  const pagers = useRef<Array<HTMLElement | null>>([]);
+  const pans = useRef<number[]>([]);
+  const frames = useRef<FrameParts[]>([]);
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const magnified = useRef<{ scene: number; at: number; arrived: boolean } | null>(null);
+  const drawRef = useRef<() => void>(() => {});
+  const [size, setSize] = useState({ width: 0, height: 0, beside: false });
+  const [step, setStep] = useState<StageStep>('shots');
+  // The one scene whose card is open on its script, and how far each card has opened.
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const expandedRef = useRef(expanded);
+  const opened = useRef<number[]>([]);
+  const drawnAt = useRef(0);
+  const [still] = useState(prefersReducedMotion);
+
+  const clips = useMemo<Clip[]>(() => {
+    const seconds = new Map(combinedCut.map((clip) => [clip.sceneIndex, clip.durationSec]));
+    return scenes.flatMap((scene): Clip[] =>
+      scene.shots.length > 0
+        ? scene.shots.map((shot, order) => ({
+            id: shot.id,
+            scene,
+            order,
+            count: scene.shots.length,
+            shot,
+            durationSec: shot.durationSec,
+          }))
+        : [{ id: scene.scriptScene.id, scene, order: 0, count: 1, durationSec: seconds.get(scene.index) ?? 10 }],
+    );
+  }, [scenes, combinedCut]);
+
+  const madePrevis = scenes.some((scene) => scene.shots.some((shot) => shot.dots.previs));
+  const madeTakes = scenes.some((scene) => scene.shots.some((shot) => shot.dots.take || shot.dots.keyframe));
+  const { width, height, beside } = size;
+  // The stage pins under the last screen of the script, so shots fill the space as it leaves.
+  const overlap = beside ? height : 0;
+  const lead = beside ? height : Math.round(height * 0.5);
+  const plan = useMemo(
+    () => planStage(scenes.length, { previs: madePrevis, takes: madeTakes }, lead),
+    [scenes.length, lead, madePrevis, madeTakes],
+  );
+  const lanes = (['dialogue', 'cue'] as const).filter((kind) =>
+    clips.some((clip) => clip.shot?.beats.some((beat) => beat.kind === kind)),
+  );
+  const laneCount = lanes.length;
+  const strip = useMemo(
+    () => stripRects(clips, { width, stageHeight: height, laneCount }),
+    [clips, width, height, laneCount],
+  );
+  const stripTop = height - STAGE.bottom - laneCount * STAGE.laneHeight - STAGE.stripHeight;
+  const boxWidth = railWidth(width) || (width >= 520 ? 120 : 72);
+  const aspect = aspectNumber(project);
+  const hasNotes = scenes.some((scene) => scene.shots.length > 0 && scene.uncoveredBeats.length > 0);
+  const view = useMemo(() => frameView(width, boxWidth, hasNotes ? STAGE.endWidth : 0), [width, boxWidth, hasNotes]);
+
+  useEffect(() => onStep(step), [step, onStep]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const measure = () =>
+      setSize({
+        width: stageRef.current?.clientWidth || railHost?.clientWidth || 0,
+        height: Math.max(420, scroller.clientHeight - FILM_STRIP),
+        // The window can be too narrow for cards beside the script, or the script hidden.
+        beside: (railHost?.clientWidth ?? 0) >= RAIL_FROM,
+      });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    if (stageRef.current) observer.observe(stageRef.current);
+    if (railHost) observer.observe(railHost);
+    return () => observer.disconnect();
+  }, [scrollRef, railHost]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const outer = outerRef.current;
+    if (!scroller || !outer || width === 0) return;
+    const script = railHost?.parentElement ?? null;
+    let raf = 0;
+
+    const draw = () => {
+      raf = 0;
+      const top = scroller.getBoundingClientRect().top;
+      const onPage = outer.offsetParent !== null;
+      // Distance of the stage below the top of the page; zero or less once it is pinned.
+      const offset = onPage ? outer.getBoundingClientRect().top - top : Number.POSITIVE_INFINITY;
+      const moment = stageAt(plan, -offset);
+      const { progress } = moment;
+
+      // The script's own cards stay until it has left; the stage's take over in the same places.
+      const handed = !beside || offset <= -overlap;
+      const scriptTop = script?.getBoundingClientRect().top ?? 0;
+      const articles = beside && script ? Array.from(script.querySelectorAll<HTMLElement>('[data-scene-index]')) : [];
+      // A card's top edge runs on from the rule above its scene.
+      const sceneTops = articles.map((el) => el.getBoundingClientRect().top - scriptTop - 1);
+      const scriptEnd = articles.length > 0 ? articles[articles.length - 1].getBoundingClientRect().bottom - top : lead + offset - SCRIPT_TAIL;
+
+      // The scene being read, until the shots take the focus back up to the top.
+      const read = sceneTops.reduce(
+        (sum, y, i) => (i === 0 ? 0 : sum + clamp01((height * 0.6 - (y + scriptTop - top)) / (height * 0.4))),
+        0,
+      );
+      let focus = beside ? mix(read, moment.focus, ease(-offset / (height * 0.3))) : moment.focus;
+      const pick = magnified.current;
+      if (pick) {
+        const away = Math.abs(scroller.scrollTop - pick.at);
+        if (away < 4) pick.arrived = true;
+        if (pick.arrived && away >= 240) magnified.current = null;
+        else focus = mix(pick.scene, focus, clamp01(away / 240));
+      }
+
+      const now = performance.now();
+      const moved = still ? 1 : Math.min(32, now - drawnAt.current) / 240;
+      drawnAt.current = now;
+      let settled = true;
+      opened.current = scenes.map((_, i) => {
+        const target = expandedRef.current === i && handed && progress.cut === 0 ? 1 : 0;
+        const value = opened.current[i] ?? 0;
+        const next = target > value ? Math.min(target, value + moved) : Math.max(target, value - moved);
+        if (next !== target) settled = false;
+        return next;
+      });
+      if (!settled) schedule();
+      const rows = stageRows(scenes.length, height, focus, opened.current.map(ease));
+      // One unbroken list, so neighbours share a border.
+      const slots = rows.map((row, i): Rect => ({
+        x: 0,
+        y: row.y,
+        w: boxWidth,
+        h: row.h + (i < rows.length - 1 ? 1 : 0),
+      }));
+      const cutAt = (scene: number) => {
+        const t = ease(progress.cut * 1.3 - (scene / Math.max(1, scenes.length)) * 0.3);
+        return still ? Math.round(t) : t;
+      };
+      const sweep = (name: 'previs' | 'takes', clip: Clip) => {
+        const t = sweepAt(progress[name], clip.scene.index, clip.order, scenes.length);
+        return still ? Math.round(t) : t;
+      };
+
+      // Beside the script the browser itself scrolls and holds the cards, so they never trail the page.
+      if (beside && script && railHost) {
+        const bottom = height - STAGE.bottom;
+        // A scene just added or deleted in the script is not on the stage until it is saved.
+        const seats = articles.length === scenes.length ? rows : stageRows(articles.length, height, focus);
+        const cards = cardsBesideScript(seats, sceneTops, top - scriptTop, bottom);
+        const end = script.offsetHeight + height;
+        railHost.querySelectorAll<HTMLElement>('[data-rail-track]').forEach((rail, i) => {
+          const box = rail.firstElementChild as HTMLElement | null;
+          const card = cards[i];
+          if (!box || !card) return;
+          rail.style.top = `${card.track.toFixed(1)}px`;
+          rail.style.height = `${(end - card.track).toFixed(1)}px`;
+          rail.style.width = `${boxWidth}px`;
+          box.style.top = `${seats[i].y.toFixed(1)}px`;
+          const next = cards[i + 1];
+          // It runs on a little under the next card, which would otherwise come away from it in a fast scroll.
+          const under = !next || next.y >= bottom ? 0 : opened.current[i] > 0 ? 1 : Math.min(24, next.h);
+          const above = i === 0 ? 12 : 0;
+          const below = next ? Math.min(12, Math.max(0, next.y - bottom)) : 12;
+          box.style.height = `${(card.h + under).toFixed(1)}px`;
+          box.style.borderRadius = `${above}px ${above}px ${below.toFixed(1)}px ${below.toFixed(1)}px`;
+          fitCard(box, card.h);
+          show(box, handed ? 0 : 1);
+        });
+      }
+
+      const headers = scenes.map((scene) => strip.filter((_, k) => clips[k].scene === scene));
+      scenes.forEach((_, i) => {
+        const rect = foldIntoStrip(slots[i], headerRect(headers[i]), rows[i], cutAt(i), 'header');
+        const box = boxes.current[i];
+        place(box, rect);
+        fitCard(box, rect.h);
+        // Thin rows have no room for a header over their frames, so theirs comes back on the strip.
+        const t = cutAt(i);
+        const crowded = rows[i].h < 70 ? clamp01(Math.abs(t - 0.5) / 0.4) : 1;
+        show(box, (handed ? 1 : 0) * crowded);
+      });
+
+      // The same for every scene, planned or not, so all frames are one size.
+      const shots = scenes.flatMap((scene) => scene.shots);
+      const captionLines = shots.length === 0 ? 0 : shots.some((shot) => shot.beats.some(isHeard)) ? 2 : 1;
+      const spaces = scenes.map((scene, i) => {
+        const last = frameRect(rows[i], Math.max(1, scene.shots.length) - 1, { viewWidth: view.w, aspect, captionLines });
+        const content = last.x + last.w;
+        const loose = cutAt(i) > 0;
+        const shelf = shelves.current[i];
+        const origin = { x: view.x - GUTTER, y: rows[i].y - BLEED };
+        place(shelf, { ...origin, w: view.w + GUTTER + BLEED, h: rows[i].h + BLEED });
+        if (fills.current[i]) fills.current[i].style.width = `${(content + GUTTER + BLEED).toFixed(1)}px`;
+        // On the way to the timeline frames leave their row, so it lets go of them and holds its place by hand.
+        if (shelf && shelf.hasAttribute('data-loose') !== loose) {
+          shelf.toggleAttribute('data-loose', loose);
+          shelf.scrollLeft = loose ? 0 : (pans.current[i] ?? 0);
+        }
+        const pan = Math.min(pans.current[i] ?? 0, Math.max(0, content - view.w));
+        const pitch = last.x / Math.max(1, scene.shots.length - 1) || last.w;
+        const first = Math.floor((pan + STAGE.frameGap) / pitch);
+        const visible = Math.max(1, Math.min(scene.shots.length, Math.ceil(view.w / pitch)));
+        const arrival = (order: number) => {
+          const t = ease(shotArrival(rows[i].y, scriptEnd, Math.max(0, order - first), visible));
+          return still ? Math.round(t) : t;
+        };
+        const arrived = arrival(first + visible - 1);
+        if (shelf) shelf.style.visibility = arrival(first) > 0 ? 'visible' : 'hidden';
+        const pager = pagers.current[i];
+        place(pager, { x: view.x, y: rows[i].y, w: view.w, h: last.h });
+        show(pager, loose || rows[i].h < STAGE.minRow || content <= view.w + 1 ? 0 : arrived);
+        pager?.toggleAttribute('data-before', pan > 4);
+        pager?.toggleAttribute('data-after', content - view.w - pan > 4);
+        return { origin, pan: loose ? pan : 0, seen: pan, end: Math.min(content - pan, view.w), arrived, arrival };
+      });
+
+      clips.forEach((clip, k) => {
+        const parts = frames.current[k];
+        if (!parts?.frame) return;
+        const i = clip.scene.index;
+        const row = rows[i];
+        const cut = cutAt(i);
+        const { origin, pan, seen, end: rowEnd, arrived, arrival } = spaces[i];
+        const shown = arrival(clip.order);
+        const slot = frameRect(row, clip.order, { viewWidth: view.w, aspect, captionLines });
+        // It appears where it will stay, growing the last little bit.
+        const inset = 0.04 * (1 - shown);
+        const from = {
+          x: view.x + slot.x - pan + (slot.w * inset) / 2,
+          y: slot.y + (slot.h * inset) / 2,
+          w: slot.w * (1 - inset),
+          h: slot.h * (1 - inset),
+        };
+        const onStage = foldIntoStrip(from, strip[k], row, cut, 'frame');
+        const rect = { ...onStage, x: onStage.x - origin.x, y: onStage.y - origin.y };
+        place(parts.frame, rect);
+        // What was scrolled out of sight unrolls as the frames set off, instead of popping up.
+        const hidden = cut > 0 ? 1 - ease(cut * 2) : 0;
+        const before = clamp01((seen - slot.x) / slot.w) * hidden;
+        const after = clamp01((slot.x + slot.w - seen - view.w) / slot.w) * hidden;
+        parts.frame.style.clipPath =
+          before + after > 0 ? `inset(0 ${(after * 100).toFixed(1)}% 0 ${(before * 100).toFixed(1)}%)` : '';
+        parts.frame.toggleAttribute('data-tiny', rect.w < 56);
+        show(parts.frame, shown);
+        const wipe = (el: HTMLElement | null | undefined, t: number) => {
+          if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
+        };
+        wipe(parts.previs, sweep('previs', clip));
+        wipe(parts.take, sweep('takes', clip));
+        // The timeline plays the best picture a shot has.
+        if (parts.best) parts.best.style.opacity = cut.toFixed(3);
+        const room = captionHeight(row.h, captionLines);
+        place(parts.caption, { x: rect.x, y: rect.y + rect.h + 4, w: rect.w, h: Math.max(0, room - 4) });
+        parts.caption?.toggleAttribute('data-wide', rect.w > 180);
+        show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(cut * 5), before + after > 0 ? 0 : 1));
+        if (clip.order === clip.count - 1) {
+          const end = ends.current[i];
+          place(end, { x: view.x + rowEnd + 12, y: slot.y, w: STAGE.endWidth - 14, h: slot.h });
+          show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(cut * 5)));
+        }
+      });
+      if (lanesRef.current) show(lanesRef.current, clamp01((progress.cut - 0.8) / 0.2));
+
+      setStep(moment.step);
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    drawRef.current = draw;
+    draw();
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    script?.addEventListener('focusin', schedule);
+    script?.addEventListener('focusout', schedule);
+    // Typing, showing or hiding a section moves everything below it.
+    const observer = new ResizeObserver(schedule);
+    if (script) observer.observe(script);
+    observer.observe(outer);
+    // Scenes added, deleted or reordered bring cards that have no place yet.
+    const cards = new MutationObserver(draw);
+    if (railHost) cards.observe(railHost, { childList: true, subtree: true });
+    return () => {
+      cards.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+      scroller.removeEventListener('scroll', schedule);
+      script?.removeEventListener('focusin', schedule);
+      script?.removeEventListener('focusout', schedule);
+      observer.disconnect();
+    };
+  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, still]);
+
+  useLayoutEffect(() => {
+    expandedRef.current = expanded;
+    drawRef.current();
+  }, [expanded]);
+
+  // Scenes on the page are at least as tall as their cards, so a short one stays level with its own.
+  useLayoutEffect(() => {
+    const script = railHost?.parentElement;
+    if (!script || !beside) return;
+    const row = (height - STAGE.top - STAGE.bottom) / Math.max(1, scenes.length);
+    script.style.setProperty('--scene-height', `${Math.ceil(row >= STAGE.minRow ? row : 170)}px`);
+    return () => {
+      script.style.removeProperty('--scene-height');
+    };
+  }, [railHost, beside, height, scenes.length]);
+
+  const scrollToStage = useCallback(
+    (position: number, behavior?: ScrollBehavior) => {
+      const scroller = scrollRef.current;
+      const outer = outerRef.current;
+      if (!scroller || !outer) return 0;
+      const start = outer.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const top = Math.round(start + position);
+      scroller.scrollTo({ top, behavior });
+      return top;
+    },
+    [scrollRef],
+  );
+
+  const goTo = useCallback(
+    (target: StageStep, behavior?: ScrollBehavior) => {
+      const { spans, length } = plan;
+      // The cut lands with the finished strip near the top and the editor under it.
+      scrollToStage(target === 'cut' ? length + stripTop - 72 : spans[target].to + STAGE.hold / 2, behavior);
+    },
+    [plan, scrollToStage, stripTop],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      showScene: (index, behavior) => {
+        const scroller = scrollRef.current;
+        const outer = outerRef.current;
+        if (!scroller || !outer) return;
+        const now = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
+        const { shots, cut } = plan.spans;
+        const at = now >= shots.to && now <= cut.from ? now : shots.to + STAGE.hold / 2;
+        magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
+        drawRef.current();
+      },
+      goTo,
+    }),
+    [plan, scrollRef, scrollToStage, goTo],
+  );
+
+  const open = (clip: Clip, from: HTMLElement | null) =>
+    onOpenRoom(
+      { sceneIndex: clip.scene.index, planId: clip.shot?.plan?.id ?? null, step: clip.shot ? ROOM_STEP[step] : 'plan' },
+      from,
+    );
+
+  const card = (i: number) => {
+    const versions = scenes[i].previsVersions;
+    const chosen = scenes[i].previsNode ? versions.indexOf(scenes[i].previsNode.id) : -1;
+    const readable = boxWidth >= 190 && step !== 'cut';
+    return (
+      <div
+        ref={(el) => {
+          boxes.current[i] = el;
+        }}
+        data-scene-card={i}
+        className={cn(
+          CARD,
+          'absolute top-0 transition-colors duration-fast hover:bg-surface',
+          i === 0 && 'rounded-t-xl',
+          i === scenes.length - 1 && 'rounded-b-xl',
+        )}
+      >
+        <SceneCard
+          scene={scenes[i]}
+          expanded={expanded === i && readable}
+          previs={
+            step === 'previs' && versions.length > 1
+              ? {
+                  shown: chosen + 1,
+                  of: versions.length,
+                  onNext: () => onChoosePrevis(versions[(chosen + 1) % versions.length]),
+                }
+              : undefined
+          }
+          onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}
+          onOpenScript={() => onOpenScript(i)}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <div
+      ref={outerRef}
+      data-film-stage={step}
+      className="pointer-events-none relative"
+      style={{ height: height + plan.length, marginTop: -overlap }}
+    >
+      {/* Where each step has fully arrived, for the left navigation to follow. */}
+      {([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => (
+        <div
+          key={id}
+          data-step-anchor={section}
+          aria-hidden="true"
+          className="absolute"
+          style={{ top: plan.spans[id].to }}
+        />
+      ))}
+      <div ref={stageRef} className="sticky top-0" style={{ height }}>
+        <ol>
+          {scenes.map((scene, i) => {
+            const title = scene.scriptScene.slugline || `Scene ${i + 1}`;
+            const versions = scene.previsVersions;
+            const unheard = scene.uncoveredBeats;
+            return (
+              <li key={scene.scriptScene.id} data-lane-index={i} aria-label={`Scene ${i + 1}: ${title}`}>
+                {card(i)}
+                <div
+                  ref={(el) => {
+                    shelves.current[i] = el;
+                  }}
+                  data-shot-shelf={i}
+                  onScroll={(e) => {
+                    const shelf = e.currentTarget;
+                    if (shelf.hasAttribute('data-loose')) return;
+                    pans.current[i] = shelf.scrollLeft;
+                    drawRef.current();
+                  }}
+                  className="pointer-events-auto absolute left-0 top-0 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] data-[loose]:pointer-events-none data-[loose]:overflow-visible"
+                >
+                  <div
+                    ref={(el) => {
+                      fills.current[i] = el;
+                    }}
+                    aria-hidden="true"
+                    className="h-px"
+                  />
+                  {clips.map((clip, k) =>
+                    clip.scene !== scene ? null : (
+                      <ClipFrame
+                        key={clip.id}
+                        project={project}
+                        clip={clip}
+                        stacked={step === 'previs' && versions.length > 1}
+                        parts={(frames.current[k] ??= {})}
+                        onOpen={(from) => open(clip, from)}
+                      />
+                    ),
+                  )}
+                </div>
+                <div
+                  ref={(el) => {
+                    pagers.current[i] = el;
+                  }}
+                  className="group/pager pointer-events-none absolute left-0 top-0 flex items-center justify-between px-2"
+                >
+                  {([-1, 1] as const).map((way) => (
+                    <button
+                      key={way}
+                      type="button"
+                      aria-label={`${way < 0 ? 'Earlier' : 'More'} shots in scene ${i + 1}`}
+                      onClick={() => {
+                        const shelf = shelves.current[i];
+                        shelf?.scrollBy({ left: way * shelf.clientWidth * 0.8, behavior: still ? 'auto' : 'smooth' });
+                      }}
+                      className={cn(
+                        'pointer-events-auto invisible flex size-8 items-center justify-center rounded-full border border-control bg-surface text-text-primary shadow-lg transition-colors duration-fast hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus',
+                        way < 0 ? 'group-data-[before]/pager:visible' : 'group-data-[after]/pager:visible',
+                      )}
+                    >
+                      {way < 0 ? (
+                        <ChevronLeft className="size-4" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="size-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  ref={(el) => {
+                    ends.current[i] = el;
+                  }}
+                  className="pointer-events-auto absolute left-0 top-0 flex flex-col items-start justify-center gap-1.5 text-[11px] text-text-muted"
+                >
+                  {step === 'shots' && scene.shots.length > 0 && unheard.length > 0 && (
+                    <span title={`Dialogue and sound no shot covers yet:\n${unheard.map(beatText).join('\n')}`}>
+                      {unheard.length} script {unheard.length === 1 ? 'line has' : 'lines have'} no shot
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+
+        {/* Dialogue and sound settle under the picture once it is one strip. */}
+        <div ref={lanesRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
+          {lanes.map((kind, lane) => (
+            <div
+              key={kind}
+              className="absolute inset-x-0 h-5"
+              style={{ top: stripTop + STAGE.stripHeight + 6 + lane * STAGE.laneHeight }}
+            >
+              {clips.flatMap((clip, k) => {
+                const beats = clip.shot?.beats.filter((beat) => beat.kind === kind) ?? [];
+                return beats.map((beat, b) => (
+                  <span
+                    key={beat.id}
+                    className={cn(
+                      'absolute h-5 truncate rounded px-1.5 text-[11px] leading-5',
+                      kind === 'dialogue' ? 'bg-white/[0.12] text-text-secondary' : 'bg-white/[0.05] text-text-muted',
+                    )}
+                    style={{
+                      left: strip[k].x + (strip[k].w / beats.length) * b,
+                      width: Math.max(4, strip[k].w / beats.length - 2),
+                    }}
+                  >
+                    {beat.kind === 'dialogue' ? beat.line : beatText(beat)}
+                  </span>
+                ));
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NoPicture({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-[11px] leading-[1.35] text-text-muted">
+      <span className="group-data-[tiny]:hidden">{children}</span>
+    </span>
+  );
+}
+
+function ClipFrame({
+  project,
+  clip,
+  stacked,
+  parts,
+  onOpen,
+}: {
+  project: FilmProject;
+  clip: Clip;
+  /** Other previs versions lie behind this one. */
+  stacked: boolean;
+  parts: FrameParts;
+  onOpen: (from: HTMLElement | null) => void;
+}) {
+  const { shot, scene, order } = clip;
+  const frameClass =
+    'pointer-events-auto absolute left-0 top-0 rounded-md text-left focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus';
+  if (!shot) {
+    return (
+      <button
+        ref={(el) => {
+          parts.frame = el;
+        }}
+        type="button"
+        onClick={(e) => onOpen(e.currentTarget)}
+        aria-label={`Plan the shots for scene ${scene.index + 1}`}
+        className={cn(
+          frameClass,
+          'group flex items-center justify-center gap-1.5 overflow-hidden border border-dashed border-control text-xs text-text-muted hover:text-text-primary',
+        )}
+      >
+        <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate group-data-[tiny]:hidden">Plan the shots</span>
+      </button>
+    );
+  }
+  const progress = shotProgress(shot);
+  const heard = shot.beats.filter(isHeard);
+  const { previs, take } = shot.layers;
+  const layer = 'absolute inset-0 size-full bg-black object-cover';
+  return (
+    <>
+      <button
+        ref={(el) => {
+          parts.frame = el;
+        }}
+        type="button"
+        aria-label={`Open shot ${order + 1}, ${shot.label}. ${progress.label}`}
+        title={`${shot.label} (${shot.durationSec.toFixed(1)}s). ${progress.label}`}
+        onClick={(e) => onOpen(e.currentTarget.querySelector<HTMLElement>('[data-shot-frame]'))}
+        className={cn(
+          'group',
+          frameClass,
+          stacked && 'shadow-[4px_-4px_0_-1px_#111,4px_-4px_0_0_rgba(255,255,255,.22)]',
+        )}
+      >
+        <span
+          data-shot-frame={shot.plan?.id ?? shot.id}
+          className="absolute inset-0 block overflow-hidden rounded-md bg-black"
+        >
+          <ShotPicture project={project} shot={shot.layers.shot ?? shot} className={layer} />
+          {/* Each step covers the one before with its own work, or says there is none yet. */}
+          <span
+            ref={(el) => {
+              parts.previs = el;
+            }}
+            data-layer="previs"
+            className="absolute inset-0 block"
+          >
+            {previs ? <ShotPicture project={project} shot={previs} className={layer} /> : <NoPicture>No previs yet</NoPicture>}
+          </span>
+          <span
+            ref={(el) => {
+              parts.take = el;
+            }}
+            data-layer="take"
+            className="absolute inset-0 block"
+          >
+            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>No take yet</NoPicture>}
+            {take && !shot.dots.take && (
+              <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] leading-[18px] text-white">
+                Keyframe
+              </span>
+            )}
+          </span>
+          {!take && (
+            <span
+              ref={(el) => {
+                parts.best = el;
+              }}
+              className="absolute inset-0 block opacity-0"
+            >
+              <ShotPicture project={project} shot={shot} className={layer} />
+            </span>
+          )}
+          <span className="absolute inset-0 rounded-md ring-1 ring-inset ring-white/15 transition-shadow duration-normal group-hover:ring-white/50" />
+        </span>
+      </button>
+      <span
+        ref={(el) => {
+          parts.caption = el;
+        }}
+        className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-[11px] leading-[18px]"
+      >
+        <span className="flex items-center gap-1.5">
+          <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>
+          <span className="min-w-0 flex-1 truncate text-text-primary">{shot.label}</span>
+          {shot.status.state === 'running' && <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />}
+          <span className={cn('hidden shrink-0 group-data-[wide]/caption:inline', TONE[progress.tone])}>
+            {progress.label}
+          </span>
+        </span>
+        {heard[0] && (
+          <span className="flex items-center gap-1 text-text-muted">
+            {heard[0].kind === 'dialogue' ? (
+              <MessageSquareQuote className="size-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <Volume2 className="size-3 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{beatText(heard[0])}</span>
+            {heard.length > 1 && <span className="shrink-0">+{heard.length - 1}</span>}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}

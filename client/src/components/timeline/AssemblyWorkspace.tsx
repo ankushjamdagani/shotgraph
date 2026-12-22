@@ -137,6 +137,7 @@ const clock = (t: number, fps = 30) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}:${String(Math.floor(t * fps) % Math.round(fps)).padStart(2, '0')}`;
 interface WorkspaceProps {
   kind?:'video'|'motion';
+  standalone?: boolean;
   layoutId?: string;
   documentScope?: string;
   renderTimeline?: (time: number, seek: (time: number) => void) => ReactNode;
@@ -177,6 +178,7 @@ interface WorkspaceProps {
 }
 export function AssemblyWorkspace({
   kind='video',
+  standalone = false,
   layoutId,
   documentScope,
   renderTimeline,
@@ -211,7 +213,8 @@ export function AssemblyWorkspace({
   const [layout, setLayout] = useState(() => readLayout(layoutKey));
   /** Full-screen Edit: the canvas steps aside and the preview and timeline take the whole window. */
   const [fullEdit, setFullEdit] = useState(false);
-  const sideUsed = !layout.hidden && (['left', 'right'] as const).some(dock => layout.preview === dock || layout.timeline === dock);
+  const effectiveHidden = !standalone && layout.hidden;
+  const sideUsed = !effectiveHidden && (['left', 'right'] as const).some(dock => layout.preview === dock || layout.timeline === dock);
   const [dragPanel, setDragPanel] = useState<Panel>();
   const [highlight, setHighlight] = useState('');
   const movePanel = (name: Panel, target: DropTarget) => {
@@ -2039,7 +2042,7 @@ export function AssemblyWorkspace({
     if (!names.length) return null;
     const side = dock === 'left' || dock === 'right';
     const opposingDock = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const;
-    const opposing = !layout.hidden && [layout.preview, layout.timeline].includes(opposingDock[dock]);
+    const opposing = !effectiveHidden && [layout.preview, layout.timeline].includes(opposingDock[dock]);
     const tabbed = names.length === 2 && layout.mode === 'tabs';
     const collapsed = !tabbed && names.every(name => layout[`${name}Collapsed`]);
     const horizontal = (layout.splitAxis ?? defaultAxis(dock)) === 'horizontal';
@@ -2068,12 +2071,13 @@ export function AssemblyWorkspace({
         }}
       />
     );
-    const grow = fullEdit && !collapsed && (side || !sideUsed);
-    const resizeHandle = !layout.hidden && !collapsed && !grow && handle(side ? 'width' : 'height', dock);
+    const expandPanels = standalone || fullEdit;
+    const grow = expandPanels && !collapsed && (side || !sideUsed);
+    const resizeHandle = !effectiveHidden && !collapsed && !grow && handle(side ? 'width' : 'height', dock);
     return (
       <>
         {(dock === 'right' || dock === 'bottom') && resizeHandle}
-        {!layout.hidden && collapsed && side && (
+        {!effectiveHidden && collapsed && side && (
           <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-x border-subtle bg-surface py-1">
             {names.map(name => (
               <IconButton key={name} size="icon-sm" label={`Restore ${name}`} aria-expanded={false} draggable
@@ -2084,7 +2088,7 @@ export function AssemblyWorkspace({
           </div>
         )}
         <div data-panel-dock={dock}
-          className={layout.hidden || (side && collapsed) ? 'hidden' : grow ? `flex min-h-0 min-w-0 flex-1 overflow-hidden ${horizontal ? '' : 'flex-col'}` :
+          className={effectiveHidden || (side && collapsed) ? 'hidden' : grow ? `flex min-h-0 min-w-0 flex-1 overflow-hidden ${horizontal ? '' : 'flex-col'}` :
             `flex min-h-0 min-w-0 shrink-0 overflow-hidden ${side ? opposing ? 'max-w-[42%]' : 'max-w-[65%]' : opposing ? 'max-h-[42%]' : 'max-h-[65%]'} ${horizontal ? '' : 'flex-col'}`}
           style={grow ? undefined : side ? { width: layout.sizes[dock] } : { height: collapsed ? 40 : layout.sizes[dock] }}>
           {tabbed ? (
@@ -2139,8 +2143,10 @@ export function AssemblyWorkspace({
     );
   };
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary"
-      data-full-edit={fullEdit || undefined}
+    <div className={standalone && fullEdit
+      ? 'fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-app text-text-primary'
+      : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary'}
+      data-full-edit={(standalone || fullEdit) || undefined}
       onKeyDown={event => {
         if (event.key === 'Escape' && fullEdit && !(event.target as HTMLElement).closest('[role=dialog],[role=menu],input,textarea')) {
           setFullEdit(false);
@@ -2188,7 +2194,7 @@ export function AssemblyWorkspace({
             onClick={() => { setFullEdit(value => !value); setLayout(old => old.hidden ? { ...old, hidden: false } : old); }}>
             {fullEdit ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
-          {!fullEdit && <IconButton size="icon-sm" aria-expanded={!layout.hidden}
+          {!standalone && !fullEdit && <IconButton size="icon-sm" aria-expanded={!layout.hidden}
             label={layout.hidden ? 'Restore editing panels' : 'Collapse editing panels'}
             onClick={() => { if (!layout.hidden) setPlaying(false); setLayout(old => ({ ...old, hidden: !old.hidden })); }}>
             {layout.hidden ? <ChevronDown /> : <ChevronUp />}
@@ -2197,9 +2203,9 @@ export function AssemblyWorkspace({
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {renderDock('top')}
-        <div className={fullEdit && !sideUsed ? 'hidden' : 'relative flex min-h-0 flex-1'}>
+        <div className={(standalone || fullEdit) && !sideUsed ? 'hidden' : 'relative flex min-h-0 flex-1'}>
           {renderDock('left')}
-          <div className={fullEdit ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
+          <div className={standalone || fullEdit ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
             {children || <div className="flex h-full items-center justify-center bg-app text-sm text-text-muted">Your scene canvas</div>}
           </div>
           {renderDock('right')}
