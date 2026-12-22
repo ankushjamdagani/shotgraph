@@ -1,6 +1,6 @@
 # Linear: brief, treatment and shot room
 
-Status: **approved** 2026-12-22. Slice 1 is built; slices 2 to 6 are not. Slice 1 plan: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-22. Slices 1 and 2 are built; slices 3 to 6 are not. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md` and `2026-12-22-writing-brief-story-treatment.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
@@ -46,7 +46,7 @@ When the Idea's brief changes, Stories that already have text and use the change
 | Avoid (optional) | `avoid` | Avoid list |
 | Images | `images[]`: uploaded or generated, each may be a guide | Moodboard, Style frames |
 
-- **Up to 2 images guide the shots.** The shot bundle already sends only the first 2 approved style frames, so a higher limit would make the label "Guides every shot" untrue. Choosing a third asks which one to replace.
+- **Up to 2 images guide the shots.** The shot bundle already sends only the first 2 approved style frames, and video models accept only 3 or 4 references, shared with people, places and props. They are labelled **Main guide** (chosen first; sent to assets, keyframes and video) and **Second guide** (video only, when there is room). Choosing a third asks which one to replace.
 - A Scene's **Look changes** stay a delta over the Story's treatment and cover every field except Images. As today, a Scene that changes the look does not send the Story's guide images.
 
 ### Prompt rules
@@ -75,7 +75,7 @@ One function turns a treatment into prompt text. Images, keyframes, previs and v
 2. Look thumbnails, using the existing previews for the film's genre.
 3. Look in your words, Grain, Haze.
 4. Light, Palette, Pace, Avoid. "Take from image" fills the palette from the large picture.
-5. The image wall, with "Add or generate".
+5. The image wall, with Add and Generate.
 
 **Scene look changes** are edited in the scene strip.
 
@@ -155,7 +155,7 @@ Each slice removes what it replaces, works on its own and is verified before the
 | # | Slice | Main areas |
 |---|---|---|
 | 1 ✅ | Brief and treatment fields, resolvers, prompt rules | `server/src/domain/creativeBrief.ts`, `treatment.ts`, `creativePlan.ts`, prompt builders |
-| 2 | Brief sentence, Story line, Treatment section | `client/src/components/writing/` |
+| 2 ✅ | Brief sentence, Story line, Treatment section | `client/src/components/writing/` |
 | 3 | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
 | 4 | Shoot | Parts of `ShotFloatingHud.tsx` |
 | 5 | Previs tabs, reach by item, per-shot differences | `PrevisFloatingHud.tsx`, previs domain and routes |

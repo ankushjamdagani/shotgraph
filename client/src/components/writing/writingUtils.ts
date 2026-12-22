@@ -3,6 +3,7 @@ import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
 
 export type WritingSection = 'idea' | 'story' | 'script' | 'scene' | 'edit';
+export type PageSection = WritingSection | 'treatment';
 
 export function resolveSceneNodeForScriptScene(
   project: FilmProject,

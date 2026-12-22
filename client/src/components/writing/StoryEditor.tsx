@@ -1,7 +1,9 @@
-import { CreativeBriefEditor } from './CreativeBriefEditor';
+import { useBriefSave } from './BriefSentence';
+import { StoryBriefLine } from './StoryBriefLine';
+import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import { STORY_STRUCTURE_LABELS, type StoryStructure } from '../../../../server/src/domain/story';
 import { AutoGrowTextarea } from './IdeaEditor';
 import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
-import { TreatmentBar } from './TreatmentBar';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { useRef } from 'react';
 import type { FilmProject, VersionNode } from '../../types';
@@ -14,16 +16,15 @@ import { WritingChoices } from './WritingChoices';
 interface StoryEditorProps {
   project: FilmProject;
   storyNode?: VersionNode;
-  treatmentNode?: VersionNode;
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
-  onFlushSave: () => Promise<boolean>;
 }
 
 const label = `block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-1.5 ${HANGING_LABEL}`;
 
 interface StoryDraftState {
+  structure: StoryStructure;
   title: string;
   angle: string;
   synopsis: string;
@@ -33,6 +34,7 @@ interface StoryDraftState {
 function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftState {
   const a = node?.artifacts ?? {};
   return {
+    structure: a.structure ?? 'three_act',
     title: node?.title ?? '',
     angle: a.angle ?? '',
     synopsis: a.synopsis ?? a.textContent ?? '',
@@ -43,11 +45,9 @@ function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftSt
 export const StoryEditor: React.FC<StoryEditorProps> = ({
   project,
   storyNode,
-  treatmentNode,
   ideaNode,
   onUpdateProject,
   onEnsureStoryNode,
-  onFlushSave,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
@@ -56,7 +56,9 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   );
   const projectRef = useRef(project);
   projectRef.current = project;
-  const structure = storyNode?.artifacts?.structure ?? 'three_act';
+  const { structure } = draft;
+  const idea = resolveAncestorIdea(project, storyNode) ?? ideaNode;
+  const briefSave = useBriefSave(project, storyNode, onEnsureStoryNode, onUpdateProject);
   const brief = effectiveBrief(project, storyNode ?? ideaNode);
   const storyNodeRef = useRef(storyNode);
   storyNodeRef.current = storyNode;
@@ -79,6 +81,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             title: snapshot.title.trim() || target.title || 'Story',
             artifacts: {
               ...(target.artifacts ?? {}),
+              structure: snapshot.structure,
               angle: snapshot.angle,
               synopsis: snapshot.synopsis,
               payoff: snapshot.payoff,
@@ -125,14 +128,23 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             />
           </div>
 
-          <TreatmentBar
-            project={project}
-            storyNode={storyNode}
-            treatmentNode={treatmentNode}
-            onUpdateProject={onUpdateProject}
-            onEnsureStoryNode={onEnsureStoryNode}
-          />
-          <CreativeBriefEditor project={project} structure={structure} brief={brief} ensure={onEnsureStoryNode} flush={onFlushSave} update={onUpdateProject}/>
+          <div className="relative">
+            <span className={label}>Brief</span>
+            <StoryBriefLine key={briefSave.key} idea={idea?.creativeBrief ?? {}} own={storyNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
+          </div>
+          <div className="relative text-[22px] text-text-muted">
+            <label htmlFor="write-story-structure" className={label}>Structure</label>
+            Told in{' '}
+            <select id="write-story-structure" value={structure} className="bg-transparent text-text-primary"
+              onChange={event => {
+                const next = event.target.value as StoryStructure;
+                setDraft(prev => ({ ...prev, structure: next }));
+              }}>
+              {Object.entries(STORY_STRUCTURE_LABELS).map(([key, name]) => (
+                <option key={key} value={key} className="bg-card">{key === 'three_act' ? 'three acts' : name.toLowerCase()}</option>
+              ))}
+            </select>
+          </div>
           <div className="space-y-9 pt-2">
             <div className="relative space-y-2 [@container_(min-width:620px)]:space-y-0">
               <label htmlFor="write-story-synopsis" className={label}>

@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../../ui/tooltip';
 import type { FilmProject, VersionNode } from '../../../types';
-import { cleanTreatment, shouldResetTreatmentDraft, TreatmentFloatingHud } from './TreatmentFloatingHud';
+import { cleanTreatment, shouldResetTreatmentDraft } from '../../treatment/useTreatmentEditor';
+import { TreatmentFloatingHud } from './TreatmentFloatingHud';
 
 function makeTreatmentNode(overrides: Partial<VersionNode> = {}): VersionNode {
   return {
@@ -61,7 +62,8 @@ describe('TreatmentFloatingHud', () => {
 
     expect(html).toContain('Images');
     expect(html).toContain('1 of 2 guide shots');
-    expect(html).toContain('Guides shots');
+    expect(html).toContain('Main guide');
+    expect(html).toContain('Use as guide');
     expect(html).toContain('Delete neon-rain.png');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');

@@ -48,7 +48,7 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 
 ### Treatment (replaces Mood + Look)
 - Feel, look preset, look in your own words, grain, haze, light, palette (black and white, or 1 to 3 colours), pace, **avoid list**. A field that is not set adds nothing to prompts.
-- **Images:** one list, uploaded or generated from the Treatment. Up to 2 can guide the shots: they are sent as reference images to keyframes, assets and video takes, never to storyboard sketches, which are deliberately a drawn storyboard medium.
+- **Images:** one list, uploaded or generated from the Treatment. Up to 2 can guide the shots. The main guide (chosen first) is sent as a reference image to assets, keyframes and video takes; the second goes to video takes only. Video models take people, places and props first, then guides if there is room. Guides never go to storyboard sketches, which are deliberately a drawn storyboard medium.
 - Attaches to **Story** (film default) and **Scene** (override). On a Scene the override is a **look-shift delta**: only the changed fields, shown as chips. It stays live against the parent.
 - Variants are A/B looks, each with its own images.
 
@@ -138,6 +138,8 @@ Removed: the All/Story/Shots/Edit mode tabs and the Checks button (replaced by E
 ### Linear (the way through the whole film)
 
 The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), Checks, theme, Settings and the command palette; undoing an auto-arrange lives in the History dropdown.
+
+The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Story and Script, picture first. None of them opens a dialog.
 
 Idea, Story and Script share one grid (`pageGrid.ts`): field labels hang in a left column, scene cards collect in that same column, and the text keeps one left edge all the way down. Text never moves sideways on scroll.
 

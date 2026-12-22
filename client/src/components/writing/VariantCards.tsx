@@ -1,8 +1,4 @@
 import { StoryDirections, type StoryDirectionsProps } from './StoryDirections';
-import { BriefFields } from './CreativeBriefEditor';
-import { effectiveBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
-import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
-import { briefChanges } from './briefChanges';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Compass, Copy, FilePenLine, Plus, X } from 'lucide-react';
 import type { FilmProject } from '../../types';
@@ -29,7 +25,7 @@ export function VariantCards({
   current?: WritingVariant;
   directions?: Omit<StoryDirectionsProps, 'project'>;
   onPick: (draft: WritingVariant) => void;
-  onBranch?: (name: string, brief: CreativeBrief) => Promise<unknown>;
+  onBranch?: (name: string) => Promise<unknown>;
   onActivate: () => Promise<void>;
   onFlush: () => Promise<boolean>;
   compact?: boolean;
@@ -37,7 +33,6 @@ export function VariantCards({
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<'choose' | 'directions' | 'create' | 'branch'>('choose');
   const [name, setName] = useState('');
-  const [brief, setBrief] = useState<CreativeBrief>({});
   const [busy, setBusy] = useState(false);
   const duplicate = drafts.some((d) => d.name.toLowerCase() === name.trim().toLowerCase());
 
@@ -79,10 +74,6 @@ export function VariantCards({
 
   const show = async (next: typeof mode) => {
     if (!dialog.current?.open && !(await onFlush())) return;
-    if (next === 'branch' && current) {
-      const source = project.nodes[current.id];
-      setBrief(effectiveBrief(project, source));
-    }
     setMode(next);
     setName('');
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -364,17 +355,15 @@ export function VariantCards({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (name.trim() && !duplicate) {
-                  const idea = resolveAncestorIdea(project, current ? project.nodes[current.id] : undefined);
-                  const changes = briefChanges(effectiveBrief(project, idea), brief);
                   void run(() =>
-                    mode === 'branch' && onBranch ? onBranch(name.trim(), changes) : onCreate(name.trim()),
+                    mode === 'branch' && onBranch ? onBranch(name.trim()) : onCreate(name.trim()),
                   );
                 }
               }}
             >
               <p className="mb-4 leading-6 text-text-muted">
                 {mode === 'branch'
-                  ? current?.scriptId ? 'Copy this story and its selected screenplay. You can adjust the brief below.' : 'Copy this story. You can adjust the brief below.'
+                  ? current?.scriptId ? 'Copy this story and its selected screenplay.' : 'Copy this story.'
                   : story
                     ? 'Start a blank story from this idea.'
                     : 'Start a blank screenplay for the selected story.'}
@@ -390,7 +379,6 @@ export function VariantCards({
                   placeholder="A different ending"
                 />
               </label>
-              {mode === 'branch' && <BriefFields value={brief} change={setBrief} />}
               {duplicate && <p role="alert">Choose a different name.</p>}
               <button
                 disabled={!name.trim() || duplicate}

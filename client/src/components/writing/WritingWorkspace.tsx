@@ -13,6 +13,7 @@ import {
   Clapperboard,
   LayoutGrid,
   Lightbulb,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -35,6 +36,8 @@ import type { PassageEdit } from '../../../../server/src/domain/writing';
 import { WritingSelectionToolbar, type SelectionState } from './WritingSelectionToolbar';
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
+import { TreatmentSection } from './TreatmentSection';
+import { TreatmentVariants } from './TreatmentVariants';
 import { ScriptEditor } from './ScriptEditor';
 import { ShotRoom } from './ShotRoom';
 import { PAGE_COLUMN, PAGE_GRID } from './pageGrid';
@@ -47,11 +50,12 @@ import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { AssetPanel } from '../assets/AssetPanel';
 import {
+  listStageNodes,
   makeWritingId,
-  legacyIdeaTreatment,
   resolveWritingChain,
   resolveSceneNodeForScriptScene,
   hasStoryContent,
+  type PageSection,
   type WritingSection,
 } from './writingUtils';
 import type { WritingPartnerSuggestion } from '../../../../server/src/routes/writingPartnerRoutes';
@@ -89,7 +93,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [onUpdateProject],
   );
 
-  const [activeSection, setActiveSection] = useState<WritingSection>('idea');
+  const [activeSection, setActiveSection] = useState<PageSection>('idea');
+  const writingSection: WritingSection = activeSection === 'treatment' ? 'story' : activeSection;
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(() => project.activeStoryId ?? null);
   const [selectedScriptId, setSelectedScriptId] = useState<string | null>(
@@ -162,7 +167,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [opened, setOpened] = useState({ story: false, script: false });
   const scroll = useRef<HTMLElement>(null);
-  const jump = async (section: WritingSection, target?: string | (() => void)) => {
+  const jump = async (section: PageSection, target?: string | (() => void)) => {
     // Leaving a room unmounts its panels, so their edits are saved first.
     if (room && !(await flushBeforeSwitch())) return;
     setRoom(null);
@@ -440,6 +445,112 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return created;
   }, [ensureStoryNode, createNodeForStage, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
+  const allTreatments = useMemo(() => listStageNodes(project, 'treatment'), [project]);
+  const [switchingTreatment, setSwitchingTreatment] = useState(false);
+
+  const ensureTreatmentLinked = useCallback(async (): Promise<boolean> => {
+    const latest = projectRef.current;
+    const latestChain = resolveWritingChain(latest, selectedIdeaId, selectedStoryId, selectedScriptId);
+    const treatment = latestChain.treatment;
+    if (!treatment) return false;
+    const existingEdge = latestChain.activeStory
+      ? Object.values(latest.edges ?? {}).find(
+          (e) =>
+            e.type === 'treatment' &&
+            e.sourceNodeId === treatment.id &&
+            e.targetNodeId === latestChain.activeStory!.id,
+        )
+      : undefined;
+    if (existingEdge) return true;
+    try {
+      const targetStory = latestChain.activeStory ?? (await ensureStoryNode());
+      if (!targetStory) return false;
+      const fresh = projectRef.current;
+      const linked = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${fresh.id}/treatment-links`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: fresh.revision ?? 0,
+            treatmentId: treatment.id,
+            storyId: targetStory.id,
+          }),
+        },
+      );
+      commitProjectUpdate(linked.project);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to link treatment');
+      return false;
+    }
+  }, [commitProjectUpdate, ensureStoryNode, selectedIdeaId, selectedScriptId, selectedStoryId]);
+
+  const handlePickTreatment = async (treatmentId: string) => {
+    if (!(await flushBeforeSwitch())) return;
+    setSwitchingTreatment(true);
+    try {
+      const targetStory = await ensureStoryNode();
+      if (!targetStory) return;
+      const latest = projectRef.current;
+      const linked = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${latest.id}/treatment-links`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: latest.revision ?? 0,
+            treatmentId,
+            storyId: targetStory.id,
+          }),
+        },
+      );
+      commitProjectUpdate(linked.project);
+      void jump('treatment');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to switch treatment');
+    } finally {
+      setSwitchingTreatment(false);
+    }
+  };
+
+  const handleCreateTreatment = async () => {
+    if (!(await flushBeforeSwitch())) return;
+    setSwitchingTreatment(true);
+    try {
+      const targetStory = await ensureStoryNode();
+      if (!targetStory) return;
+      const latest = projectRef.current;
+      const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
+        `/api/projects/${latest.id}/nodes`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
+        },
+      );
+      commitProjectUpdate(created.project);
+      const linked = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${latest.id}/treatment-links`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: created.project.revision ?? 0,
+            treatmentId: created.node.id,
+            storyId: targetStory.id,
+          }),
+        },
+      );
+      commitProjectUpdate(linked.project);
+      void jump('treatment');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create treatment');
+    } finally {
+      setSwitchingTreatment(false);
+    }
+  };
+
   const createVariant = async (stage: 'story' | 'script', name: string) => {
     if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
     const owner = stage === 'story' ? await ensureIdeaNode() : await ensureStoryNode();
@@ -454,7 +565,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     jump(stage);
   };
 
-  const branchDraft = async (name: string, edit?: PassageEdit, creativeBrief?: CreativeBrief) => {
+  const branchDraft = async (name: string, edit?: PassageEdit) => {
     if (hierarchy.some((d) => d.name.toLowerCase() === name.toLowerCase()))
       throw new Error('Choose a different name.');
     if (!(await flushBeforeSwitch())) throw new Error('Finish or save the current edit first.');
@@ -470,7 +581,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         body: JSON.stringify({
           revision: latest.revision ?? 0,
           name,
-          creativeBrief,
           edit,
           storyId: story.id,
           scriptId: source.activeScript?.id,
@@ -715,8 +825,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       scene: ['notes'],
       edit: ['notes'],
     };
-    if (!allowedFields[activeSection].includes(suggestion.targetField)) {
-      toast.error(`Suggestion field "${suggestion.targetField}" is not valid for ${activeSection}.`);
+    if (!allowedFields[writingSection].includes(suggestion.targetField)) {
+      toast.error(`Suggestion field "${suggestion.targetField}" is not valid for ${writingSection}.`);
       return false;
     }
 
@@ -727,7 +837,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
 
     try {
-      if (activeSection === 'idea') {
+      if (writingSection === 'idea') {
         const target = await ensureIdeaNode();
         if (!target) {
           toast.error('Could not find or create an Idea node.');
@@ -765,7 +875,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         return true;
       }
 
-      if (activeSection === 'story') {
+      if (writingSection === 'story') {
         const target = await ensureStoryNode();
         if (!target) {
           toast.error('Could not find or create a Story node.');
@@ -798,7 +908,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       }
 
       // Script & Scene insertion
-      if (activeSection === 'scene' || activeSection === 'edit') {
+      if (writingSection === 'scene' || writingSection === 'edit') {
         const sceneTarget = resolveSceneNodeForScriptScene(
           projectRef.current,
           chain.activeScript,
@@ -965,9 +1075,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, [activeScriptScene]);
 
   const contextSummary = useMemo(() => {
-    const direction = briefContext(effectiveBrief(project, activeSection === 'idea' ? chain.activeIdea : chain.activeStory));
+    const direction = briefContext(effectiveBrief(project, writingSection === 'idea' ? chain.activeIdea : chain.activeStory));
     const MAX_CONTEXT_SUMMARY = 12000;
-    if (activeSection === 'idea') {
+    if (writingSection === 'idea') {
       const a = chain.activeIdea?.artifacts ?? {};
       return [
         direction,
@@ -979,20 +1089,25 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         .join('\n')
         .slice(0, MAX_CONTEXT_SUMMARY);
     }
-    if (activeSection === 'story') {
+    if (writingSection === 'story') {
       const a = chain.activeStory?.artifacts ?? {};
+      const treatmentDescription =
+        activeSection === 'treatment' && chain.treatment?.treatment
+          ? describeTreatment(chain.treatment.treatment)
+          : '';
       return [
         direction,
         'Structure: ' + STORY_STRUCTURE_LABELS[a.structure ?? 'three_act'],
         a.angle ? `Angle: ${a.angle}` : '',
         a.synopsis ? `Synopsis: ${a.synopsis}` : '',
         a.payoff ? `Payoff: ${a.payoff}` : '',
+        treatmentDescription ? `Treatment: ${treatmentDescription}` : '',
       ]
         .filter(Boolean)
         .join('\n')
         .slice(0, MAX_CONTEXT_SUMMARY);
     }
-    if (activeSection === 'edit') {
+    if (writingSection === 'edit') {
       return [
         direction,
         `Combined Cut: ${flowModel.scenes.length} scenes, ${flowModel.totalShots} shots, ${flowModel.totalCutDurationSec.toFixed(1)}s total (target ${targetRuntimeSec(project)}s).`,
@@ -1024,6 +1139,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       .slice(0, MAX_CONTEXT_SUMMARY);
   }, [
     activeSection,
+    writingSection,
     project,
     chain,
     activeScriptScene,
@@ -1037,18 +1153,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   ]);
 
   const activeNodeId =
-    activeSection === 'idea'
+    writingSection === 'idea'
       ? chain.activeIdea?.id
-      : activeSection === 'story'
+      : writingSection === 'story'
         ? chain.activeStory?.id
-        : activeSection === 'script'
+        : writingSection === 'script'
           ? chain.activeScript?.id
-          : activeSection === 'edit'
+          : writingSection === 'edit'
             ? project.activeWorkingCutId ?? chain.activeScript?.id
             : activeSceneNode?.id;
 
-  const partnerScopeKey = `${current.id}:${activeSection}:${activeNodeId ?? 'none'}:${
-    activeSection === 'script' || activeSection === 'scene'
+  const partnerScopeKey = `${current.id}:${writingSection}:${activeNodeId ?? 'none'}:${
+    writingSection === 'script' || writingSection === 'scene'
       ? (activeScriptScene?.id ?? String(scriptSceneIdx))
       : ''
   }`;
@@ -1103,7 +1219,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           const section = (
             atEnd ? visible.at(-1) : visible.filter((el) => el.getBoundingClientRect().top <= line).at(-1)
           )?.dataset.section;
-          if (section) setActiveSection(section as WritingSection);
+          if (section) setActiveSection(section as PageSection);
         }}
       >
         <div
@@ -1155,7 +1271,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onFlush={flushBeforeSwitch}
                     onActivate={activateDraft}
                     onCreate={(name) => createVariant('story', name)}
-                    onBranch={(name, brief) => branchDraft(name, undefined, brief)}
+                    onBranch={branchDraft}
                   />
                 ),
                 alerts: chain.activeStory?.isStale ? (
@@ -1212,6 +1328,20 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                           onClick: () => jump('story'),
                         }
                       : undefined,
+              },
+              {
+                id: 'treatment',
+                title: 'Treatment',
+                hidden: !(chain.activeStory || opened.story || allTreatments.length > 0),
+                variantControl: (
+                  <TreatmentVariants
+                    treatments={allTreatments}
+                    currentId={chain.treatment?.id}
+                    busy={switchingTreatment}
+                    onPick={(id) => void handlePickTreatment(id)}
+                    onCreate={() => void handleCreateTreatment()}
+                  />
+                ),
               },
               {
                 id: 'script',
@@ -1354,7 +1484,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     ? chain.activeStory.id
                     : undefined
                 }
-                treatmentNode={legacyIdeaTreatment(project)}
                 onUpdateProject={commitProjectUpdate}
                 onEnsureIdeaNode={ensureIdeaNode}
                 onFlushSave={flushBeforeSwitch}
@@ -1389,12 +1518,55 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 ) : (
                   <StoryEditor
                     project={project}
-                    treatmentNode={chain.treatment}
                     storyNode={chain.activeStory}
                     ideaNode={chain.activeIdea}
                     onUpdateProject={commitProjectUpdate}
                     onEnsureStoryNode={ensureStoryNode}
-                    onFlushSave={flushBeforeSwitch}
+                  />
+                )}
+              </div>
+            </section>
+
+            {/* 02b · TREATMENT */}
+            <section
+              data-section="treatment"
+              aria-label="Treatment"
+              hidden={!(chain.activeStory || opened.story || allTreatments.length > 0)}
+              onFocusCapture={() => setActiveSection('treatment')}
+              onPointerDownCapture={() => setActiveSection('treatment')}
+              className="w-full"
+            >
+              <div className="border-t border-subtle" />
+              <div className={`py-6 lg:py-8 ${PAGE_GRID}`}>
+                {!chain.treatment ? (
+                  <div data-art-exclusion className={PAGE_COLUMN}>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        aria-label="Start treatment"
+                        disabled={switchingTreatment}
+                        onClick={() => void handleCreateTreatment()}
+                        className="rounded-xl border border-subtle bg-card px-5 py-4 text-left hover:border-control hover:bg-hover disabled:opacity-60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                      >
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                          <Plus size={15} />
+                          Start treatment
+                        </span>
+                        <span className="mt-2 block text-sm text-text-muted">
+                          Set the look, light, palette, pace, and guide images.
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <TreatmentSection
+                    key={chain.treatment.id}
+                    project={project}
+                    storyNode={chain.activeStory}
+                    treatmentNode={chain.treatment}
+                    projectJobs={projectJobs}
+                    onUpdateProject={commitProjectUpdate}
+                    onEnsureLinked={ensureTreatmentLinked}
                   />
                 )}
               </div>
@@ -1593,7 +1765,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
       <WritingSelectionToolbar
         onExplore={setSelection}
-        activeSection={activeSection}
+        activeSection={writingSection}
         activeNodeId={activeNodeId}
         onAskAi={handleAskAiSelection}
         onChangeScriptElementType={(elementId, kind) => {
@@ -1605,7 +1777,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         project={project}
         expanded={partnerExpanded}
         onExpandedChange={setPartnerExpanded}
-        activeSection={activeSection}
+        activeSection={writingSection}
         activeNodeId={activeNodeId}
         scopeKey={partnerScopeKey}
         contextSummary={contextSummary}
@@ -1645,7 +1817,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 };
 
 /** The left navigation splits the film stage into its steps. */
-type PanelSectionId = WritingSection | 'previs' | 'takes';
+type PanelSectionId = PageSection | 'previs' | 'takes';
 const PANEL_STEPS: Partial<Record<PanelSectionId, StageStep>> = {
   scene: 'shots',
   previs: 'previs',
@@ -1669,6 +1841,7 @@ interface WritingPanelSection {
 const PANEL_ICONS: Record<PanelSectionId, LucideIcon> = {
   idea: Lightbulb,
   story: BookOpen,
+  treatment: Palette,
   script: ScrollText,
   scene: LayoutGrid,
   previs: Box,

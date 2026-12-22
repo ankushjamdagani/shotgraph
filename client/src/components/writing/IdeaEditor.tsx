@@ -1,5 +1,5 @@
 import { HANGING_LABEL, PAGE_COLUMN } from './pageGrid';
-import { CreativeBriefEditor } from './CreativeBriefEditor';
+import { BriefSentence, useBriefSave } from './BriefSentence';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
@@ -17,13 +17,11 @@ interface IdeaEditorProps {
   project: FilmProject;
   ideaNode?: VersionNode;
   privateStoryId?: string;
-  treatmentNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureIdeaNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
   onDevelopStory: (ideaNodeId: string) => Promise<void>;
   developingStory?: boolean;
-  scrollTarget?: string | null;
 }
 
 interface IdeaDraftState {
@@ -98,7 +96,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   onFlushSave,
   onDevelopStory,
   developingStory = false,
-  scrollTarget,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     ideaNode?.id,
@@ -120,21 +117,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const [uploadingCover, setUploadingCover] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleSectionRef = useRef<HTMLDivElement>(null);
-  const premiseSectionRef = useRef<HTMLDivElement>(null);
-  const formatSectionRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!scrollTarget) return;
-    if (scrollTarget === 'format') formatSectionRef.current?.querySelector('button')?.click();
-    const map: Record<string, React.RefObject<HTMLDivElement | null>> = {
-      title: titleSectionRef,
-      premise: premiseSectionRef,
-      format: formatSectionRef,
-    };
-    const target = map[scrollTarget]?.current;
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [scrollTarget]);
+  const briefSave = useBriefSave(project, ideaNode, onEnsureIdeaNode, onUpdateProject);
 
   const saveDraft = async (): Promise<boolean> => {
     const snapshot = draftRef.current;
@@ -345,7 +328,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           </div>
 
           {/* Project Title */}
-          <div ref={titleSectionRef} className="!mt-0 space-y-5 pr-10">
+          <div className="!mt-0 space-y-5 pr-10">
             <label htmlFor="write-idea-title" className="sr-only">
               Project title
             </label>
@@ -398,10 +381,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             )}
           </div>
 
-          <div ref={formatSectionRef}>
-            <CreativeBriefEditor project={project} brief={brief} ensure={onEnsureIdeaNode} flush={onFlushSave} update={onUpdateProject}/>
+          <div className="relative">
+            <span className={`block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-2 ${HANGING_LABEL}`}>Brief</span>
+            <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
           </div>
-          <div ref={premiseSectionRef} className="relative space-y-3 [@container_(min-width:620px)]:space-y-0">
+          <div className="relative space-y-3 [@container_(min-width:620px)]:space-y-0">
             <label
               htmlFor="write-idea-premise"
               className={`block text-sm font-medium text-text-muted [@container_(min-width:620px)]:top-2 ${HANGING_LABEL}`}

@@ -1,0 +1,209 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BRIEF_LABELS, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
+import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import { apiJson } from '../../services/api';
+import type { FilmProject, VersionNode } from '../../types';
+import { useHudDraft } from '../canvas/graph/HudDraftContext';
+import { briefChanges } from './briefChanges';
+import { articleFor, BRIEF_CHOICES, briefWords, parseBriefField, type BriefField } from './briefWords';
+
+export type SaveBrief = (field: BriefField, value: CreativeBrief[BriefField]) => Promise<boolean>;
+
+export function useBriefSave(
+  project: FilmProject,
+  node: VersionNode | undefined,
+  ensure: () => Promise<VersionNode | undefined>,
+  update: (project: FilmProject) => void,
+) {
+  const latest = useRef({ project, node });
+  const queue = useRef(Promise.resolve(true));
+  // Keep the editor mounted when its first save assigns an id.
+  const [scope, setScope] = useState({ id: node?.id, key: 0 });
+  if (scope.id !== node?.id) {
+    setScope({ id: node?.id, key: scope.id ? scope.key + 1 : scope.key });
+  }
+  useLayoutEffect(() => {
+    latest.current = { project, node };
+  }, [project, node]);
+
+  const onSave: SaveBrief = (field, value) => {
+    const save = async () => {
+      const target = node ?? latest.current.node ?? (await ensure());
+      if (!target) return false;
+      const current = latest.current;
+      const base = current.node?.id === target.id
+        ? current.node
+        : current.project.nodes[target.id] ?? target;
+      const next = { ...base.creativeBrief, [field]: value };
+      const creativeBrief = target.stage === 'story'
+        ? briefChanges(resolveAncestorIdea(current.project, base)?.creativeBrief ?? {}, next)
+        : next;
+      const result = await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creativeBrief }),
+      });
+      const saved = result.project.nodes[target.id];
+      if (!saved) return false;
+      // The next queued write can run before React renders the response.
+      if (!latest.current.node || latest.current.node.id === target.id) {
+        latest.current = { project: result.project, node: saved };
+      }
+      update(result.project);
+      return true;
+    };
+    queue.current = queue.current.then(save).catch(() => false);
+    return queue.current;
+  };
+  return { onSave, key: scope.key };
+}
+
+const empty = { durationSec: 'any length', genre: 'any genre', mode: 'film', language: 'any language', rules: 'Add a rule' };
+type Change = { value: CreativeBrief[BriefField]; failed?: boolean };
+
+export function BriefSentence({ value, onSave, label, editing, onEditingChange }: {
+  value: CreativeBrief;
+  onSave: SaveBrief;
+  label: string;
+  editing?: BriefField | null;
+  onEditingChange?: (field: BriefField | null) => void;
+}) {
+  const [local, setLocal] = useState<BriefField | null>(null);
+  const field = editing === undefined ? local : editing;
+  function open(next: BriefField | null) {
+    setLocal(next);
+    onEditingChange?.(next);
+  }
+  const group = useRef<HTMLDivElement>(null);
+  const [changes, setChanges] = useState<Partial<Record<BriefField, Change>>>({});
+  const pending = useRef(Promise.resolve(true));
+  const shown = (key: BriefField) => changes[key] ? changes[key].value : value[key];
+  const words = (key: BriefField) => briefWords(key, shown(key));
+  const initial = field === 'mode' ? String(shown(field) ?? '') : field ? words(field) : '';
+  const [draft, setDraft] = useState({ field, original: initial, text: initial, error: '' });
+  if (draft.field !== field) {
+    // Take a snapshot on opening, even if another save refreshes value while typing.
+    setDraft({ field, original: initial, text: initial, error: '' });
+  }
+  const { original, text, error } = draft;
+  const active = useRef(field);
+
+  useLayoutEffect(() => {
+    active.current = field;
+    if (!field) return;
+    const root = group.current;
+    if (field === 'mode') {
+      (root?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? root?.querySelector<HTMLElement>('[data-choice]'))?.focus();
+    } else {
+      const input = root?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+      input?.focus();
+      input?.select();
+    }
+  }, [field]);
+
+  function save(key: BriefField, next: CreativeBrief[BriefField]) {
+    const change = { value: next };
+    setChanges(prev => ({ ...prev, [key]: change }));
+    pending.current = onSave(key, next).catch(() => false).then(ok => {
+      setChanges(prev => {
+        if (prev[key] !== change) return prev;
+        const copy = { ...prev };
+        if (ok) delete copy[key];
+        else copy[key] = { ...change, failed: true };
+        return copy;
+      });
+      return ok;
+    });
+  }
+
+  function close(restore = false) {
+    active.current = null;
+    open(null);
+    if (restore && field) requestAnimationFrame(() => {
+      if (!active.current) group.current?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus();
+    });
+  }
+
+  function commit(input = text, restore = false) {
+    if (!field || active.current !== field) return true;
+    if (input !== original) {
+      const parsed = parseBriefField(field, input);
+      if (parsed.error) {
+        setDraft({ ...draft, error: parsed.error });
+        // Only after Enter: taking focus back on blur would trap the user here.
+        if (restore) group.current?.querySelector<HTMLElement>('input, textarea')?.focus();
+        return false;
+      }
+      if (parsed.value !== shown(field)) save(field, parsed.value);
+    }
+    close(restore);
+    return true;
+  }
+
+  // Window blur can fire with or without a corresponding focusout.
+  useEffect(() => {
+    if (!field) return;
+    const leave = () => commit();
+    window.addEventListener('blur', leave);
+    return () => window.removeEventListener('blur', leave);
+  });
+
+  useHudDraft(Boolean(field || Object.keys(changes).length), async () => {
+    if (!commit() || Object.values(changes).some(change => change.failed)) return false;
+    return pending.current;
+  });
+
+  function part(key: BriefField) {
+    const name = BRIEF_LABELS[key];
+    if (field === key && key !== 'mode') {
+      const Input = key === 'rules' ? 'textarea' : 'input';
+      return <Input aria-label={name} aria-invalid={!!error} value={text}
+        className="max-w-full rounded border border-subtle bg-card px-1 align-middle text-text-primary [field-sizing:content] min-w-24"
+        onChange={event => { setDraft({ ...draft, text: event.target.value, error: '' }); }}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || (key === 'rules' && event.shiftKey)) return;
+          event.preventDefault();
+          commit(text, true);
+        }} />;
+    }
+    const word = words(key);
+    return <button type="button" data-field={key} aria-label={name + ': ' + (word || 'not set')}
+      className={`max-w-full whitespace-pre-wrap text-left [overflow-wrap:anywhere] hover:underline ${word ? 'text-text-primary' : 'border-b border-dashed border-subtle text-text-muted'}`}
+      onClick={() => { if (field !== key && commit()) open(key); }}>
+      {word || empty[key]}
+    </button>;
+  }
+
+  return (
+    <div ref={group} role="group" aria-label={label} data-no-selection-toolbar="true"
+      className="text-[22px] leading-relaxed text-text-muted"
+      onMouseDown={event => {
+        // Some browsers blur the input without focusing the clicked button.
+        if (field && event.target instanceof HTMLButtonElement) event.preventDefault();
+      }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) commit(); }}
+      onKeyDown={event => {
+        if (field && event.key === 'Escape') {
+          event.stopPropagation();
+          close(true);
+        }
+      }}>
+      {articleFor(words('durationSec') || empty.durationSec)} {part('durationSec')} {part('genre')} {part('mode')} in {part('language')}. {part('rules')}
+      {field && <div role="group" aria-label={BRIEF_LABELS[field]} className="mt-2 flex flex-wrap gap-3 text-base">
+        {BRIEF_CHOICES[field].map(choice => (
+          <button type="button" key={choice} data-choice aria-pressed={parseBriefField(field, choice).value === shown(field)}
+            className="rounded border border-subtle bg-card px-2 hover:text-text-primary aria-pressed:text-text-primary"
+            onClick={() => commit(choice, true)}>{choice.replaceAll('_', ' ')}</button>
+        ))}
+        {shown(field) !== undefined && <button type="button" onClick={() => commit('', true)}>Clear</button>}
+      </div>}
+      {error && <div role="alert" className="text-base text-warning">{error}</div>}
+      {Object.entries(changes).map(([key, change]) => change.failed && (
+        <div key={key} role="alert" className="text-base text-warning">
+          {BRIEF_LABELS[key as BriefField]} · Not saved <button type="button" className="underline"
+            onClick={() => save(key as BriefField, change.value)}>Retry</button>
+        </div>
+      ))}
+    </div>
+  );
+}
