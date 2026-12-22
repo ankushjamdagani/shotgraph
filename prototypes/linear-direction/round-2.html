@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linear: brief and treatment, round 2</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0a;--card:#141414;--hover:#1e1e1e;--line:#242424;--ctl:#707070;--t:#fff;--m:#949494;--warn:#e0a23a;--rail:190px}
+*{box-sizing:border-box}html{scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--t);font:14px/1.5 'Plus Jakarta Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+:focus-visible{outline:1px solid #888;outline-offset:3px;border-radius:4px}
+header{position:fixed;inset:0 0 auto;height:56px;z-index:5;display:flex;align-items:center;gap:24px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--line)}header b{font-weight:600}header span{color:var(--m)}
+nav{position:fixed;left:24px;top:84px;width:170px;display:grid}nav a{color:var(--m);text-decoration:none;padding:9px 0;border-bottom:1px solid var(--line)}nav a:hover{color:var(--t)}
+main{margin:0 40px 0 224px;padding:96px 0 50vh}
+section{max-width:940px;margin:0 auto;padding:48px 0;border-top:1px solid var(--line)}section:first-child{border:0;padding-top:0}
+.row{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:0 20px;padding:13px 0}.row>.l{color:var(--m);padding-top:5px}
+h1,h2{font-weight:600;letter-spacing:-.02em;line-height:1.15;margin:0 0 14px calc(var(--rail) + 20px)}h1{font-size:42px}h2{font-size:34px}
+.prose{font-size:19px;line-height:1.6;margin:0}.mono{font-family:'JetBrains Mono',monospace;font-size:16px}
+.sent{font-size:26px;line-height:1.6;letter-spacing:-.01em;color:var(--m);margin:0;text-wrap:pretty}
+.v{cursor:text;outline:0;border-radius:4px;transition:background .12s}.v:hover,.v.on{background:var(--hover)}.v.on{box-shadow:0 0 0 4px var(--hover)}.v.empty{color:var(--m)}
+.sent .v{color:var(--t);border-bottom:1px solid #555;border-radius:0}.sent .v.empty{color:var(--m);border-bottom-style:dashed}
+.opts{display:flex;flex-wrap:wrap;gap:6px}.opts:not(:empty){padding:14px 0 6px}.opts button{padding:5px 12px;border:1px solid var(--line);border-radius:99px;color:var(--m);font-size:13px}.opts button:hover,.opts .cur{color:var(--t);border-color:var(--ctl)}.opts em{font-style:normal;color:var(--m);font-size:12px;align-self:center;margin-left:6px}
+.diff{color:var(--m);margin:0;font-size:15px;padding-top:4px}.diff .v{color:var(--warn)}.diff button{color:var(--t);text-decoration:underline;margin-left:8px;font-size:13px}
+.wall{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.wall figure{margin:0;position:relative;aspect-ratio:16/9}.wall figure:first-child{grid-column:span 2;grid-row:span 2}
+img{width:100%;height:100%;object-fit:cover;display:block;border-radius:6px}figure:not(.pinned) img{opacity:.5}
+.pin{position:absolute;left:8px;bottom:8px;font-size:12px;padding:3px 9px;border-radius:99px;background:#000c}
+.add{border:1px dashed #444;border-radius:6px;color:var(--m);aspect-ratio:16/9}.add:hover{color:var(--t);border-color:var(--ctl)}
+.note{color:var(--m);font-size:13px;margin:10px 0 0}
+/* two: picture first */
+.hero{position:relative;aspect-ratio:21/9;margin:0 0 8px}.hero img{border-radius:8px}.hero::after{content:'';position:absolute;inset:40% 0 0;background:linear-gradient(transparent,#000d);border-radius:0 0 8px 8px}
+.hero .feel{position:absolute;z-index:1;left:28px;right:28px;bottom:20px;font-size:38px;font-weight:600;letter-spacing:-.02em;line-height:1.15}.hero .v:hover,.hero .v.on{background:#0008;box-shadow:none}.hero .opts{font-size:14px;font-weight:400;letter-spacing:0}.hero .opts button{background:#000a;color:#ddd}
+.looks{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:28px}.looks button{text-align:left;color:var(--m);font-size:12px}.looks img{aspect-ratio:16/9;height:auto;margin-bottom:6px;opacity:.6}.looks button:hover img,.looks [aria-pressed=true] img{opacity:1}.looks [aria-pressed=true]{color:var(--t)}.looks [aria-pressed=true] img{outline:2px solid #fff;outline-offset:2px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}.cols .field{border-top:1px solid var(--line);padding:14px 0 20px}.cols small{display:block;color:var(--m);font-size:13px;margin-bottom:3px}
+.credit{font-size:17px;color:var(--m);margin:0}.credit .v{color:var(--t)}.credit .v.empty{color:var(--m)}
+.hero img{object-position:50% 12%}.cap,.hero .v,.cols .v{display:inline-block}.cap::first-letter,.hero .v::first-letter,.cols .v::first-letter{text-transform:uppercase}
+/* three: write freely */
+.free{width:100%;font-size:21px;line-height:1.7;outline:0;margin:0}.free:focus{background:transparent}
+mark{background:none;color:inherit;border-bottom:2px solid var(--c);padding-bottom:1px}
+.found{display:flex;flex-wrap:wrap;gap:8px 22px;padding:18px 0 4px;color:var(--m);font-size:13px}.found i{display:inline-block;width:14px;height:2px;background:var(--c);vertical-align:4px;margin-right:7px}.found .miss{color:var(--t);text-decoration:underline dashed #777;text-underline-offset:4px}
+.sw-bar{position:fixed;z-index:9;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:4px;background:#fff;color:#000;border-radius:12px;padding:5px;box-shadow:0 10px 40px #000}.sw-bar button{padding:9px 16px;border-radius:8px;font-weight:600;white-space:nowrap}.sw-bar [aria-pressed=true]{background:#000;color:#fff}
+@media(max-width:1000px){nav{display:none}main{margin:0 20px}.row{display:block}h1,h2{margin-left:0}.looks{grid-template-columns:repeat(3,1fr)}.sw-bar button{padding:8px 10px;font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><b>Shotgraph</b><span>The Red-Knickers Caper</span><span style="margin-left:auto" id="saved">Saved</span></header>
+<nav aria-label="Film sections"><a href="#idea">Idea</a><a href="#story">Story</a><a href="#look">Treatment</a><a href="#script">Script</a></nav><main id="main"></main>
+<div class="sw-bar" role="group" aria-label="Variant" id="bar"></div>
+<script>
+const S={type:'narrative film',time:'30-second',genre:'mystery',lang:'English',rules:'',structure:'three acts',
+ feel:'playful and lighthearted',look:'crisp studio digital',light:'hard midday sun',palette:'kite red against warm stone',pace:'quick, with a long hold on the reveal',avoid:'',
+ premise:'A boy in red knickers chases a drifting kite that belonged to his vanished older sibling, the last clue before the trail goes cold. As adults and neighbors try to stop him, he refuses to give up the pursuit.',
+ syn:'Spotting his vanished older sister’s signature kite bobbing above the rooftops, a boy in bright red knickers launches into a joyful, stubborn sprint. Well-meaning neighbors try to corral him, yet he treats every roadblock like a playground dare.',
+ angle:'Treats the urgent mystery chase like a breezy neighborhood obstacle course.',end:'He snags the kite, only to find an unexpected stranger holding the string.','x.time':'60-second','y.light':'cool shade between the laundry lines'};
+const PH={rules:'Add a rule',avoid:'anything you want kept out'};
+const LOOKS={'crisp studio digital':'crisp-studio-digital','naturalistic daylight':'naturalistic-daylight','warm 35mm film':'warm-35mm-film','gritty 16mm':'gritty-16mm','moody chiaroscuro':'moody-chiaroscuro','graphic illustrated':'graphic-illustrated'};
+const OPT={type:['narrative film','advert','music video','documentary','explainer'],time:['15-second','30-second','60-second','3-minute'],genre:['mystery','comedy','drama','horror','sci-fi'],lang:['English','Hindi','Spanish','French'],rules:['One location','No dialogue','Safe for children'],structure:['three acts','a slow burn','a twist reveal','a loop'],
+ feel:['playful and lighthearted','tense and urgent','intimate and bittersweet','dry and deadpan'],look:Object.keys(LOOKS),light:['hard midday sun','soft overcast','golden hour','neon night'],palette:['kite red against warm stone','muted earth','cold blues'],pace:['quick, with a long hold on the reveal','measured','one long take'],avoid:['text on screen','lens flare','modern cars']};
+const pinned=[1,1,0,0];
+const b=k=>k.replace(/^[xy]\./,'');
+const v=k=>`<span class="v ${S[k]?'':'empty'}" tabindex="0" role="textbox" aria-label="${b(k)}" data-k="${k}">${S[k]||PH[k]||'Add'}</span>`;
+const row=(l,h)=>`<div class="row"><div class="l">${l}</div><div class="field">${h}<div class="opts"></div></div></div>`;
+const prose=k=>`<p class="prose">${v(k)}</p>`;
+const diff=(k,of,verb)=>row('',S[k]&&S[k]!==S[b(k)]?`<p class="diff">Same ${of}, except ${verb} ${v(k)}<button data-reset="${k}">Reset to ${S[b(k)]}</button></p>`:`<p class="diff">Same ${of}.<button data-differ="${k}">Change for this one</button></p>`);
+const wall=()=>`<div class="wall">${['frame1','frame2','warm-35mm-film','naturalistic-daylight'].map((f,i)=>`<figure class="${pinned[i]?'pinned':''}"><img src="img/${f}.jpg" alt="Treatment image ${i+1}"><button class="pin" data-pin="${i}">${pinned[i]?'Guides every shot':'Use as guide'}</button></figure>`).join('')}<button class="add">Add or generate</button></div>`;
+const briefSent=()=>row('Brief',`<p class="sent">A ${v('time')} ${v('genre')} ${v('type')} in ${v('lang')}. ${v('rules')}</p>`);
+const idea=br=>`<section id="idea"><h1>The Red-Knickers Caper</h1>${br}${row('Premise',prose('premise'))}</section>
+<section id="story"><h2>The Red-Knickers Caper</h2>${diff('x.time','brief as the idea','it is')}${row('Structure',`<p class="prose">Told in ${v('structure')}</p>`)}${row('Synopsis',prose('syn'))}${row('Creative angle',prose('angle'))}${row('Ending payoff',prose('end'))}</section>`;
+const script=()=>`<section id="script"><h2>Script</h2>${row('1','<p class="prose mono">EXT. COBBLESTONE STREET - DAY<br><br>Leo lands on one foot in the hopscotch grid and freezes.</p>')}${row('2','<p class="prose mono">EXT. LAUNDRY ALLEY - CONTINUOUS<br><br>Leo ducks under wet sheets as Mrs. Gable blocks the path.</p>')}${diff('y.light','treatment as the story','the light is')}</section>`;
+const COL={feel:'#e58fb1',look:'#7db4f0',light:'#f0c265',palette:'#ea7a66',pace:'#86cfa0',avoid:'#aaa'},LAB={feel:'Feel',look:'Look',light:'Light',palette:'Palette',pace:'Pace',avoid:'Avoid'};
+const RX={feel:/playful[^.,]*|tense[^.,]*|bittersweet[^.,]*|deadpan[^.,]*/i,look:/crisp studio digital|naturalistic[^.,]*|35mm[^.,]*|16mm[^.,]*/i,light:/(hard |soft |low )?(midday sun|overcast|golden hour|neon)[^.,]*/i,palette:/kite red[^.,]*|cold blues|muted earth/i,pace:/(quick|fast|measured|slow)[^.,]*(cuts?|takes?)[^.,]*/i,avoid:/(never|no|avoid) [^.]*/i};
+let notes='This should feel playful and lighthearted, like a game only Leo knows he is playing. Shoot it crisp studio digital under hard midday sun. Kite red is the only loud color. Quick cuts all the way down the street, then hold when he reaches the string.';
+const marked=()=>{let h=notes;for(const k in RX)h=h.replace(RX[k],m=>m.includes('<')?m:`<mark style="--c:${COL[k]}">${m}</mark>`);return h};
+const found=()=>Object.keys(RX).map(k=>RX[k].test(notes)?`<span style="--c:${COL[k]}"><i></i>${LAB[k]}</span>`:`<button class="miss" data-miss="${k}">Say what to ${k==='avoid'?'avoid':'do for '+LAB[k].toLowerCase()}</button>`).join('');
+const V={
+1:{name:'Written as a note',html:()=>idea(briefSent())+`<section id="look"><h2>Treatment</h2>${row('Images',wall())}${row('Direction',`<p class="sent">It feels ${v('feel')}. It looks like ${v('look')}, lit by ${v('light')}, in ${v('palette')}. The cutting is ${v('pace')}. Avoid ${v('avoid')}.</p>`)}</section>`+script()},
+2:{name:'Picture first',html:()=>idea(row('Brief',`<p class="credit">${['time','genre','type','lang','rules'].map(v).join(' &nbsp;·&nbsp; ')}</p>`))+`<section id="look"><div class="hero"><img src="img/${S.look==='crisp studio digital'?'frame1.jpg':'looks/'+(LOOKS[S.look]||'crisp-studio-digital')+'.jpg'}" alt="Current look"><div class="feel field">${v('feel')}<div class="opts"></div></div></div>
+ <div class="looks" role="group" aria-label="Look">${Object.entries(LOOKS).map(([n,f])=>`<button data-look="${n}" aria-pressed="${S.look===n}"><img src="img/looks/${f}.jpg" alt=""><span class="cap">${n}</span></button>`).join('')}</div>
+ <div class="cols">${[['light','Light'],['palette','Palette'],['pace','Pace'],['avoid','Avoid']].map(([k,l])=>`<div class="field"><small>${l}</small><p class="prose">${v(k)}</p><div class="opts"></div></div>`).join('')}</div>${wall()}</section>`+script()},
+3:{name:'Write freely',html:()=>idea(briefSent())+`<section id="look"><h2>Treatment</h2>${row('Images',wall())}${row('Direction',`<p class="free" id="free" contenteditable="plaintext-only" role="textbox" aria-label="Treatment notes">${marked()}</p><div class="found" id="found">${found()}</div>`)}</section>`+script()}};
+let cur=location.hash.slice(1) in V?location.hash.slice(1):'1',open=null;
+const $=s=>document.querySelector(s),save=()=>{saved.textContent='Saving…';setTimeout(()=>saved.textContent='Saved',500)};
+function draw(){main.innerHTML=V[cur].html();bar.innerHTML=Object.entries(V).map(([k,x])=>`<button data-v="${k}" aria-pressed="${k===cur}">${k}. ${x.name}</button>`).join('')}
+function close(){if(!open)return;const {el,k}=open;open=null;if(el.textContent!==(PH[k]||'Add')){S[k]=el.textContent.trim();save()}draw()}
+function edit(el){if(open?.el===el)return;const k=el.dataset.k;if(open){close();el=$(`[data-k="${k}"]`)}open={el,k};el.classList.add('on');if(!S[k])el.textContent='';el.contentEditable='plaintext-only';el.focus();const o=OPT[b(k)];
+ if(o)el.closest('.field').querySelector('.opts').innerHTML=o.map(x=>`<button data-o="${x}" class="${x===S[k]?'cur':''}">${x}</button>`).join('')+'<em>or type your own</em>'}
+document.addEventListener('mousedown',e=>{if(open&&!e.target.closest('.opts,.v'))close()});
+document.addEventListener('focusout',e=>{if(e.target.id==='free'){notes=e.target.textContent.trim();save();e.target.innerHTML=marked();$('#found').innerHTML=found()}});
+document.addEventListener('click',e=>{const el=e.target.closest('.v');if(el)return edit(el);const d=e.target.closest('button')?.dataset||{};
+ if(d.o&&open){S[open.k]=d.o;open=null;save();draw()}else if(d.v){close();cur=d.v;history.replaceState(0,'','#'+cur);const y=scrollY;draw();scrollTo(0,y)}
+ else if(d.pin){pinned[d.pin]^=1;draw()}else if(d.look){S.look=d.look;save();draw()}
+ else if(d.reset){S[d.reset]='';draw()}else if(d.differ){S[d.differ]=OPT[b(d.differ)].find(x=>x!==S[b(d.differ)]);draw();edit($(`[data-k="${d.differ}"]`))}
+ else if(d.miss){const f=$('#free');f.focus();f.append(d.miss==='avoid'?' Avoid ':' ');getSelection().selectAllChildren(f);getSelection().collapseToEnd()}});
+document.addEventListener('keydown',e=>{if(!e.target.classList?.contains('v'))return;if(e.key==='Enter'){e.preventDefault();open?close():edit(e.target)}else if(e.key==='Escape'&&open){open=null;draw()}});
+draw();
+</script></body></html>
