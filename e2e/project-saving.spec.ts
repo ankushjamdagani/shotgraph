@@ -1,11 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { test, expect } from './fixtures';
+import { test, expect, openProjectSettings } from './fixtures';
 const saveShortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
 test('Save project flushes open settings and records an immutable save point without duplicating unchanged saves', async ({ page, project, request, scratch }) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   const name = page.getByRole('textbox', { name: 'Project Name', exact: true });
   await name.fill('Saved from global shortcut');
   await page.keyboard.press(saveShortcut);
@@ -25,7 +25,7 @@ test('Save project flushes open settings and records an immutable save point wit
 
 test('ordinary settings save automatically and invalid drafts prevent navigation', async ({ page, project, request }) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('Automatically saved title');
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Automatically saved title');
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('');
@@ -41,7 +41,7 @@ test('ordinary settings save automatically and invalid drafts prevent navigation
 
 test('failed writes retain the field value and global Save retries the draft', async ({ page, project, request }) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   let failed = false;
   await page.route('**/api/projects/' + project.id, async route => {
     if (route.request().method() === 'PATCH' && !failed) {
@@ -61,7 +61,7 @@ test('failed writes retain the field value and global Save retries the draft', a
 
 test('revision conflicts preserve local edits and block an explicit Save overwrite', async ({ page, project, request }) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   await page.route('**/api/projects/' + project.id, async route => {
     if (route.request().method() === 'PATCH') await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Project changed in another session' }) });
     else await route.continue();
@@ -124,7 +124,7 @@ test('global Save includes a note while its text editor still has focus', async 
 
 test('an edit made during a slow automatic save is also saved', async ({ page, project, request }) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   let first = true;
   let started!: () => void;
   const startedSaving = new Promise<void>(resolve => { started = resolve; });
@@ -166,7 +166,7 @@ test('project defaults preserve creative settings from older projects', async ({
   } });
   expect(seed.ok()).toBe(true);
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   const settings = page.getByRole('dialog', { name: 'Project Settings' });
   await expect(settings.getByText(/Genre|Work Mode|Target Duration|Typography/)).toHaveCount(0);
   await settings.getByRole('textbox', { name: 'Project Name', exact: true }).fill('Updated defaults');

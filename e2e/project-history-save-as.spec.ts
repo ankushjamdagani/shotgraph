@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openProjectSettings } from './fixtures';
 const shortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
 test('moves save status into a thin footer and exposes an updating durable history list', async ({ page, project, request }, info) => {
@@ -43,7 +43,7 @@ test('moves save status into a thin footer and exposes an updating durable histo
   const save=page.waitForResponse(response=>response.url().endsWith('/save')&&response.request().method()==='POST');
   await page.keyboard.press(shortcut);expect((await save).ok()).toBeTruthy();
   await expect(history.getByRole('listitem')).toHaveCount(before);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('History title');
   await expect(header.getByRole('button', { name: 'History title', exact: true })).toBeAttached();
   await page.keyboard.press('Escape');
@@ -111,7 +111,7 @@ test('Save as reports an existing destination and preserves its inputs', async (
 
 test('AI Providers uses the same tab styling and icon treatment as the other settings tabs', async ({ page, project }, info) => {
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
   const settings = page.getByRole('dialog', { name: 'Project Settings', exact: true });
   const general = settings.getByRole('button', { name: 'General Specs', exact: true });
   const providers = settings.getByRole('button', { name: 'AI Providers', exact: true });

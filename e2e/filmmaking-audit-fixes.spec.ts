@@ -14,12 +14,13 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   const base = `/api/projects/${project.id}`;
   await page.goto('/?projectId=' + project.id);
 
-  // 1. Checks readiness dialog reports the project's format and the studio's delivery scope.
-  await page.getByRole('button', { name: /^Checks/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Project Delivery Readiness' });
+  // 1. Checks, in the status bar, reports the project's format and the studio's delivery scope.
+  await page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: /^Checks/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Checks' });
   await expect(dialog).toContainText('Local single-user studio');
   await expect(dialog).toContainText(`${project.fps} fps`);
   await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
 
   // 2. Overlay blend mode and ProRes 422 HQ delivery profile save cleanly into the active timeline.
   const videoId = project.activeWorkingCutId;

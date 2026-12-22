@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { test, expect, createShotFromPanel, PNG_1X1 } from './fixtures';
+import { test, expect, createShotFromPanel, PNG_1X1, openProjectSettings } from './fixtures';
 
 test('creates an image, reuses it for a video take, and recovers a queued job', async ({ request, scratch, page, ports }) => {
   const pngPath = join(scratch, 'reference.png');
@@ -118,7 +118,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       };
       if (kind === 'video' && useReference) {
         await page.goto(`/?projectId=${projectId}`);
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await openProjectSettings(page);
         const settings = page.getByRole('dialog', { name: 'Project Settings' });
         await settings.getByRole('button', { name: 'AI Providers', exact: true }).click();
         const connect = settings.getByRole('button', { name: 'Check connection' });

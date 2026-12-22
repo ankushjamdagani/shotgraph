@@ -201,3 +201,9 @@ export async function openCodeTake(page: import('@playwright/test').Page, shotId
   }
   await edit.click();
 }
+
+/** Opens Project Settings from the project menu in the header. */
+export async function openProjectSettings(page: import('@playwright/test').Page) {
+  await page.getByTitle(/Project options$/).click();
+  await page.getByTestId('project-title-menu').getByRole('button', { name: /^Settings/ }).click();
+}

@@ -18,9 +18,17 @@ import {
 } from 'lucide-react';
 import { FilmProject, ProjectRegistryEntry } from '../../types.js';
 import { toast } from '../../services/toastService.js';
+import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
+import type { ScriptDraftNoticeSummary } from './WorkspaceHeader';
+import { ProjectSaveIcon, projectSaveView } from './projectSaveView';
 
 interface ProjectNameMenuProps {
   project: FilmProject;
+  saveState: ProjectSaveSnapshot;
+  scriptDraftNotice?: ScriptDraftNoticeSummary | null;
+  onJumpToScriptNotice?: () => void;
+  onRetrySave: () => void;
+  onReviewLatest: () => void;
   onSaveAs: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (newProject: FilmProject) => void;
@@ -33,6 +41,11 @@ interface ProjectNameMenuProps {
 
 export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   project,
+  saveState,
+  scriptDraftNotice,
+  onJumpToScriptNotice,
+  onRetrySave,
+  onReviewLatest,
   onSaveAs,
   onUpdateProject,
   onSelectProject,
@@ -118,6 +131,14 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isRenaming]);
+
+  const saveView = projectSaveView(saveState, scriptDraftNotice);
+  const saveAction = {
+    retry: { label: 'Retry', run: onRetrySave },
+    review: { label: 'Review latest', run: onReviewLatest },
+    script: onJumpToScriptNotice && { label: 'Go to screenplay', run: onJumpToScriptNotice },
+    none: undefined,
+  }[saveView.action];
 
   const totalDuration = project.scenes.reduce((acc, s) => acc + s.targetDurationSec, 0);
 
@@ -210,13 +231,14 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
         <button
           onClick={() => setIsOpen(!isOpen)}
           className="flex w-48 max-w-[32vw] items-center gap-2 px-2.5 h-7 rounded bg-card hover:bg-subtle/70 border border-subtle text-text-primary transition group shadow-xs active:scale-[0.98]"
-          title="Project options"
+          title={`${saveView.label} · Project options`}
           aria-expanded={isOpen}
         >
           <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
           <span className="text-xs font-semibold text-text-primary transition min-w-0 flex-1 truncate text-left">
             {project.name}
           </span>
+          <ProjectSaveIcon view={saveView} />
           <ChevronDown
             className={`w-3 h-3 text-text-muted group-hover:text-text-primary transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
@@ -227,7 +249,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
       {/* DaVinci Resolve / macOS Style Dropdown Menu */}
       {isOpen && (
-        <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-full bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
+        <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-60 bg-surface border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
           {/* Header Info Banner */}
           <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
             <div className="flex items-center justify-between gap-2">
@@ -242,6 +264,23 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <span>{project.scenes.length} scenes</span>
               <span className="text-subtle">•</span>
               <span>{Object.keys(project.nodes).length} nodes</span>
+            </div>
+          </div>
+
+          <div data-testid="project-save-status" className="flex items-start gap-2 border-b border-subtle px-2.5 py-2 text-xs">
+            <ProjectSaveIcon view={saveView} className="mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-text-primary">{saveView.label}</div>
+              {saveView.detail && <div className="mt-0.5 break-words text-[11px] text-text-muted">{saveView.detail}</div>}
+              {saveAction && (
+                <button
+                  type="button"
+                  onClick={() => { setIsOpen(false); saveAction.run(); }}
+                  className="mt-1 text-[11px] font-medium text-text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {saveAction.label}
+                </button>
+              )}
             </div>
           </div>
 
@@ -345,7 +384,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
             {/* Submenu for Recent Projects */}
             {isSubmenuOpen && (
-              <div className="absolute left-full top-0 ml-1 w-64 bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
+              <div className="absolute left-full top-0 ml-1 w-64 bg-surface border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
                 <div className="px-2.5 py-1 text-[9px] font-mono uppercase tracking-wider font-semibold text-text-muted border-b border-subtle">
                   Recent Projects
                 </div>

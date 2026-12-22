@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openProjectSettings } from './fixtures';
 
 const saveShortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
@@ -36,7 +36,7 @@ test('sends a scrubbed GlitchTip envelope on mocked 500 with studio.trace_id and
   });
 
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openProjectSettings(page);
 
   let patchHadBody = false;
   await page.route(`**/api/projects/${project.id}`, async (route) => {

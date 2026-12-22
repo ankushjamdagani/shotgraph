@@ -1,8 +1,7 @@
-import React, { useMemo } from 'react';
-import { AlertCircle, Check, Command, Film, History, Loader2, Settings, Users } from 'lucide-react';
+import React from 'react';
+import { Command, Film, History, Users } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
-import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { ThemeToggle, type StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ProjectNameMenu } from './ProjectNameMenu';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -47,9 +46,10 @@ interface WorkspaceHeaderProps {
   exportControl: React.ReactNode;
   theme: StudioTheme;
   onThemeChange: (theme: StudioTheme) => void;
-  onOpenChecks: () => void;
   onOpenCommands: () => void;
   onRetrySave: () => void;
+  /** Opens the explanation for a project that changed elsewhere. */
+  onReviewLatest: () => void;
 }
 
 /** What the header shows in every workspace. */
@@ -63,15 +63,6 @@ export const workspaceFromUrl = (): WorkspaceTab =>
 
 const TOOL =
   'flex size-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
-
-const SAVE_LABELS: Record<ProjectSaveSnapshot['status'], string> = {
-  saved: 'Saved',
-  saving: 'Saving…',
-  dirty: 'Unsaved',
-  invalid: 'Needs review',
-  error: 'Save failed',
-  conflict: 'Conflict',
-};
 
 /** The one header above every workspace. */
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
@@ -96,25 +87,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   exportControl,
   theme,
   onThemeChange,
-  onOpenChecks,
   onOpenCommands,
   onRetrySave,
+  onReviewLatest,
 }) => {
-  const StatusIcon =
-    saveState.status === 'saving'
-      ? Loader2
-      : saveState.status === 'saved'
-        ? Check
-        : AlertCircle;
-
-  const readiness = useMemo(() => evaluateProjectReadiness(project as any), [project]);
-  const checks =
-    readiness.blockerCount > 0
-      ? `Checks (${readiness.blockerCount})`
-      : readiness.warningCount > 0
-        ? `Checks · ${readiness.warningCount}w`
-        : 'Checks ✓';
-
   const assetCount = Object.keys(project.assets ?? {}).length;
 
   return (
@@ -143,6 +119,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         <div className="min-w-0">
           <ProjectNameMenu
             project={project}
+            saveState={saveState}
+            scriptDraftNotice={scriptDraftNotice}
+            onJumpToScriptNotice={onJumpToScriptNotice}
+            onRetrySave={onRetrySave}
+            onReviewLatest={onReviewLatest}
             onUpdateProject={onUpdateProject}
             onSelectProject={onSelectProject}
             onSaveAs={onSaveAs}
@@ -188,45 +169,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         })}
       </nav>
 
-      {/* Right: Saved status, History and the project's tools */}
+      {/* Right: History and the project's tools */}
       <div className="flex flex-1 items-center justify-end gap-2">
-        {scriptDraftNotice && saveState.status === 'saved' ? (
-          <button
-            type="button"
-            onClick={onJumpToScriptNotice}
-            title="Jump to screenplay draft notice"
-            role="status"
-            aria-live="polite"
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
-              scriptDraftNotice.tone === 'warning'
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                : 'border-subtle bg-white/[0.04] text-text-muted hover:text-text-primary'
-            }`}
-          >
-            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="hidden sm:inline">{scriptDraftNotice.label}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 text-xs text-text-muted" role="status" aria-live="polite">
-            <StatusIcon
-              aria-hidden="true"
-              className={`size-3.5 shrink-0 ${
-                saveState.status === 'saving' ? 'animate-spin motion-reduce:animate-none' : ''
-              }`}
-            />
-            <span className="hidden sm:inline">{SAVE_LABELS[saveState.status]}</span>
-            {saveState.status === 'error' && saveState.retryable && (
-              <button
-                type="button"
-                onClick={onRetrySave}
-                className="ml-1 underline underline-offset-2 text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-              >
-                Retry
-              </button>
-            )}
-          </div>
-        )}
-
         {onOpenCast && (
           <button
             type="button"
@@ -240,38 +184,27 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             {assetCount > 0 && <span className="font-mono text-[11px] tabular-nums">{assetCount}</span>}
           </button>
         )}
-        <Popover open={historyOpen} onOpenChange={onHistoryChange}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="History"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <History aria-hidden="true" className="size-3.5" />
-              <span className="hidden sm:inline">History</span>
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            data-preserve-canvas-draft
-            aria-label="Project history"
-            className="w-96 overflow-hidden"
-          >
-            {historyContent}
-          </PopoverContent>
-        </Popover>
-        <button
-          type="button"
-          onClick={onOpenChecks}
-          title="Inspect production readiness & blockers"
-          className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          {checks}
-        </button>
         <div className="flex items-center">
+          <Popover open={historyOpen} onOpenChange={onHistoryChange}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label="History"
+                title="History"
+                className={TOOL}
+              >
+                <History aria-hidden="true" className="size-3.5" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              data-preserve-canvas-draft
+              aria-label="Project history"
+              className="w-96 overflow-hidden"
+            >
+              {historyContent}
+            </PopoverContent>
+          </Popover>
           <ThemeToggle currentTheme={theme} onThemeChange={onThemeChange} className={TOOL} />
-          <button type="button" aria-label="Settings" title="Settings (⌘,)" onClick={onOpenProjectSettings} className={TOOL}>
-            <Settings aria-hidden="true" className="size-3.5" />
-          </button>
           <button
             type="button"
             aria-label="Command Palette"

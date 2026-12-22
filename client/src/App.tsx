@@ -2,7 +2,7 @@ import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel, type LayoutHistory } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
-import { ReadinessReport } from './components/project/ReadinessReport';
+import { ChecksChip } from './components/project/ChecksChip';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
 import { SystemStatusChip } from './components/observability/SystemStatusChip';
 import { ActivityChip } from './components/activity/ActivityChip';
@@ -124,9 +124,22 @@ function App() {
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
   const [timelineSource, setTimelineSource] = useState<{ nodeId: string; beatId?: string }>();
   const [focusNodeRequest, setFocusNodeRequest] = useState<{ projectId: string; nodeId: string; seq: number }>();
-  const openActivityNode = useCallback((projectId: string, nodeId: string) => {
-    setFocusNodeRequest(prev => ({ projectId, nodeId, seq: (prev?.seq ?? 0) + 1 }));
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceTab>(workspaceFromUrl);
+  const pendingFocus = useRef<{ projectId: string; nodeId: string } | undefined>(undefined);
+  const focusNode = useCallback((target: { projectId: string; nodeId: string }) => {
+    setFocusNodeRequest(prev => ({ ...target, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
+  /** Nodes live on the canvas, so opening one from Linear goes there first. */
+  const openActivityNode = useCallback((projectId: string, nodeId: string) => {
+    if (activeWorkspace === 'nodes') focusNode({ projectId, nodeId });
+    else void requestNavigation(() => { pendingFocus.current = { projectId, nodeId }; setActiveWorkspace('nodes'); });
+  }, [activeWorkspace, focusNode, requestNavigation]);
+  useEffect(() => {
+    // The canvas ignores a request that was there when it mounted, so this waits for the mount.
+    if (activeWorkspace !== 'nodes' || !pendingFocus.current) return;
+    focusNode(pendingFocus.current);
+    pendingFocus.current = undefined;
+  }, [activeWorkspace, focusNode]);
   const { jobs: projectJobs, error: projectJobsError, cancel: cancelProjectJob, refresh: refreshProjectJobs } = useProjectJobs(project?.id);
   const prevJobStatusesRef = useRef<Map<string, ProjectJob['status']> | null>(null);
   const prevJobProjectIdRef = useRef<string | undefined>(undefined);
@@ -163,8 +176,6 @@ function App() {
   useEffect(() => onOpenGenerationsGallery((options) => setGalleryRequest(options)), []);
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [isReadinessOpen, setIsReadinessOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceTab>(workspaceFromUrl);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingActiveProject, setIsDeletingActiveProject] = useState(false);
@@ -605,10 +616,17 @@ function App() {
     exportControl: <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />,
     theme,
     onThemeChange: setTheme,
-    onOpenChecks: () => setIsReadinessOpen(true),
     onOpenCommands: () => setIsCmdPaletteOpen(true),
     onRetrySave: () => { void saveProject(); },
+    onReviewLatest: () => setReviewLatest(true),
   };
+  const statusBar = (
+      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
+        checksControl={<ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} />}
+        activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
+        storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
+        onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
+  );
   return (
     <ProjectEditingContext.Provider value={editor}>
     {activeWorkspace === 'linear' ? (
@@ -624,6 +642,7 @@ function App() {
             projectJobs={projectJobs}
           />
         </Suspense>
+        {statusBar}
       </div>
     ) : (
     <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
@@ -667,10 +686,7 @@ function App() {
 
       </main>
       </div>
-      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
-        activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
-        storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
-        onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
+      {statusBar}
     </div>
     )}
 
@@ -732,15 +748,6 @@ function App() {
       </Suspense>
 
         {/* Command Palette */}
-      <Dialog open={isReadinessOpen} onOpenChange={setIsReadinessOpen}>
-        <DialogContent>
-          <DialogTitle>Project Delivery Readiness</DialogTitle>
-          <DialogDescription>
-            Deterministic checks across format, timing, footage/voice assets, stale renders, and workflow bindings.
-          </DialogDescription>
-          <ReadinessReport project={project} />
-        </DialogContent>
-      </Dialog>
 
       <CommandPalette
         onSaveProject={() => { void saveProject(); }}
