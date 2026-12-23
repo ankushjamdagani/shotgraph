@@ -115,6 +115,8 @@ export const shotKeyframesSchema = z.object({
   approval: frameIds.extend({
     startFrameId: z.string().min(1), approvedAt: z.string().min(1), styleConflictFingerprint: z.string().optional(),
     planSignature: z.string().optional(), rehearsalId: z.string().optional(), keptFor: z.string().optional(),
+    /** `castSignature` of the shot when it was approved or kept. */
+    castSignature: z.string().optional(),
   }).optional(),
   errors: z.object({ start: z.string().optional(), end: z.string().optional() }).strict().optional(),
   endFrame: z.enum(['none', 'wanted']).optional(),
@@ -293,7 +295,8 @@ export function shotPlanSignature(
     reference: panel.reference ?? '',
     referenceAssetId: panel.referenceAssetId ?? '',
     referenceVariantId: panel.referenceVariantId ?? '',
-    subjectAssetIds: [...(panel.subjectAssetIds ?? [])].sort(),
+    // In order: the first is whose shoulder or eyes the camera uses. None at all (everyone) differs from an empty list.
+    subjectAssetIds: panel.subjectAssetIds ?? null,
     locationId: panel.locationId,
     aspectRatio: options.aspectRatio?.trim() ?? '',
     style: options.style ?? '',

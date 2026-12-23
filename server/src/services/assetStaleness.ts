@@ -1,5 +1,5 @@
 import type { FilmProject, VersionNode } from './projectService.js';
-import { shotKeyframeFreshness } from './frameFreshness.js';
+import { shotApprovalState, shotKeyframeFreshness } from './frameFreshness.js';
 import { createHash } from 'node:crypto';
 import {
   resolveNodeAssets,
@@ -74,6 +74,13 @@ export function detectAssetStaleness(
   return { stale: false };
 }
 
+/** A reason that is already there stays: it may ask for something else. */
+function markStale(node: AssetNodeLike, reason?: string): void {
+  if (node.isStale && node.staleReason) return;
+  node.isStale = true;
+  node.staleReason = reason;
+}
+
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
   const renderStages = new Set(['footage', 'previs', 'scene', 'shot']);
   const currentStyleHash = computeStyleHash(project.styleTokens);
@@ -84,8 +91,7 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
       const resolved = resolveNodeAssets(project, node.id);
       const check = detectAssetStaleness(node, resolved, currentStyleHash || undefined);
       if (check.stale) {
-        node.isStale = true;
-        node.staleReason = check.reason;
+        markStale(node, check.reason);
         continue;
       }
     }
@@ -93,9 +99,10 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
       const shot = node as VersionNode;
       const keys = shot.keyframes;
       const reason = 'Shot keyframe inputs have changed.';
-      const stale = keys?.takes.some(t => t.which && (keys.selection[`${t.which}FrameId`] === t.id || keys.approval?.[`${t.which}FrameId`] === t.id)
+      // An approval kept on purpose stands, whatever its frames were drawn from.
+      const stale = shotApprovalState(project as FilmProject, shot).status !== 'approved' && keys?.takes.some(t => t.which && (keys.selection[`${t.which}FrameId`] === t.id || keys.approval?.[`${t.which}FrameId`] === t.id)
         && shotKeyframeFreshness(project as FilmProject, shot, t, t.which) === 'stale');
-      if (stale) { node.isStale = true; node.staleReason = reason; }
+      if (stale) markStale(node, reason);
       else if (node.staleReason === reason) { delete node.isStale; delete node.staleReason; }
     }
     if (node.stage === 'scene' && currentStyleHash && Array.isArray(node.shotList)) {
@@ -103,8 +110,7 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
         panel.frame?.source === 'generated' && panel.frame.styleHash !== currentStyleHash,
       );
       if (hasStyleChange) {
-        node.isStale = true;
-        node.staleReason = storyboardStyleReason;
+        markStale(node, storyboardStyleReason);
       } else if (node.staleReason === storyboardStyleReason) {
         delete node.isStale;
         delete node.staleReason;

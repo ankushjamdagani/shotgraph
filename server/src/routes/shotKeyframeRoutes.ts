@@ -1,4 +1,4 @@
-import { planSignature } from '../domain/shotBundleReadiness.js';
+import { planSignature, shotCastSignature } from '../domain/shotBundleReadiness.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -138,6 +138,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       keys.approval = {
         startFrameId, endFrameId, approvedAt: new Date().toISOString(), planSignature: planSignature(fresh, planOwner, plan),
         rehearsalId: shot.sourceRehearsal?.id, styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
+        castSignature: shotCastSignature(fresh, shot),
       };
     }, { historyLabel: input.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
     if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', ...conflict });
@@ -157,6 +158,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         adoptRehearsal(fresh, shot, { previs: fresh.nodes[rehearsalState.previsId], planId: rehearsalState.planId });
       }
       approval.keptFor = shotFingerprint(fresh, shot.id);
+      approval.castSignature = shotCastSignature(fresh, shot);
     }, { historyLabel: 'Kept keyframe approval' });
     if (rejection) return reply.code(409).send({ success: false, error: rejection });
     return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };

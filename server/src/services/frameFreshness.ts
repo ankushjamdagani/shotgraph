@@ -1,4 +1,4 @@
-import { planSignature, shotFingerprint, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
+import { castChanged, planSignature, shotFingerprint, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { keyframeStyleGate } from './styleConflictInputs.js';
 import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type ShotPlan } from '../domain/storyboard.js';
@@ -57,6 +57,7 @@ export function shotApprovalState(project: FilmProject, shot: VersionNode): Shot
   if (keys.endFrame === 'wanted' && !end) return result('incomplete', 'A current end keyframe is required.');
   const gate = keyframeStyleGate(project, shot.id);
   if ((gate.conflicts.length ? gate.fingerprint : undefined) !== approval.styleConflictFingerprint) return result('reconfirm', 'Style conflicts changed.');
+  if (castChanged(project, shot)) return result('reconfirm', 'The cast or a look changed.');
   if (approval.keptFor === shotFingerprint(project, shot.id)) return result('approved');
   if (keys.endFrame === 'wanted' && end === 'stale') return result('incomplete', 'A current end keyframe is required.');
   if (start === 'stale' || end === 'stale') {

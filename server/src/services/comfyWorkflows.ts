@@ -418,7 +418,6 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
         return existing;
       }
     }
-    const assetIds = new Set(resolveGenerationAssets(project, project.nodes[input.nodeId]).map(asset => asset.id));
     const job: MediaJob = {
       id,
       nodeId: input.nodeId,
@@ -434,8 +433,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       shotPlan,
       styleHash,
       referenceHash,
-      assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId).filter(entry =>
-        assetIds.has(entry.asset.id)), styleHash),
+      assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId), styleHash),
       brief: shotGenerationBrief(project, input.nodeId),
       generatedAgainst: generatedAgainst(project.nodes[input.nodeId]),
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),

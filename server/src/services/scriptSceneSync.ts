@@ -5,6 +5,7 @@ import { formatSlugline } from '../domain/assetReferences.js';
 import { boundSceneTitle } from '../domain/scene.js';
 import { targetRuntimeSec } from '../domain/creativeBrief.js';
 import type { FilmProject, VersionNode } from './projectService.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { getDefaultPortsForType } from './graphEngine.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { captureShotTreatment, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
@@ -322,5 +323,6 @@ export function syncScriptScenes(
       });
     }
   }
-
+  // Who is in a scene follows the script.
+  syncDownstreamAssetStaleness(project);
 }

@@ -7,7 +7,7 @@ import { invalidActionMarks, sortActionMarks, type ActionMark } from './generati
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
 import type { ShotPlan } from './storyboard.js';
 import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
-import type { FilmProject, PrevisShot, VersionNode } from '../services/projectService.js';
+import type { FilmProject, PrevisShot, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
 
 /** Panel-spec defaults for camera fields the Previs card leaves empty. */
 export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
@@ -60,6 +60,11 @@ export function actionMarksFreshnessReasons(
   return reasons;
 }
 
+/** A changed cast or look asks for the frame's approval again (`castChanged`), not the camera's. */
+function withoutAssets({ assets: _assets, ...context }: NonNullable<RehearsalSnapshot['context']>) {
+  return context;
+}
+
 function sceneInputs(project: FilmProject, previs: VersionNode, planId: string) {
   const match = planById(project.nodes, previs.id, planId);
   if (!match) return;
@@ -67,7 +72,7 @@ function sceneInputs(project: FilmProject, previs: VersionNode, planId: string) 
   const shot = previs.previsShots?.[planId];
   const ratio = rehearsalPanelAspectRatio(plan, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return {
-    context: resolveRehearsalContext(project, board, plan, ratio, previs),
+    context: withoutAssets(resolveRehearsalContext(project, board, plan, ratio, previs)),
     blocking: shotLayout(previs, board.shotList, planId),
     detailLevel: previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
     duration: rehearsalDuration(plan, shot),
@@ -101,7 +106,7 @@ export function rehearsalChange(project: FilmProject, previs: VersionNode, planI
       || stableStringify(current.blocking ?? {objects:[]}) !== stableStringify(approved.blocking ?? {objects:[]})) return 'scene';
   if (approved.context) {
     if (current.fps !== approved.fps || current.ratio !== approved.aspectRatio ||
-        stableStringify(current.context) !== stableStringify(approved.context)) return 'scene';
+        stableStringify(current.context) !== stableStringify(withoutAssets(approved.context))) return 'scene';
   } else if (panel?.frame?.mediaUrl !== approved.referenceUrl) return 'scene';
   return 'current';
 }

@@ -1,3 +1,4 @@
+import { buildProjectAsset } from '../../src/domain/assets.js';
 import { makeRehearsalCurrent, shotProject } from '../helpers/shotProject.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -245,14 +246,15 @@ test('maps aspect ratios to 64-pixel-aligned dimensions', () => {
   expect(imageDimensionsForAspect(undefined)).toBeUndefined();
 });
 
-test('an approved rehearsal supplies the shot format, continuity, cast and moving marks', () => {
+test('an approved rehearsal supplies the shot format, continuity and moving marks, with the cast as it is now', () => {
   const project = {
     aspectRatio: '16:9',
     fps: 24,
     scenes: [],
+    assets: { mara: buildProjectAsset({ id: 'mara', name: 'Mara', coreDescription: 'Blue jacket' }) },
     nodes: {
       shot: {
-        id: 'shot', stage: 'shot', prompt: 'Mara crosses the doorway.', artifacts: {},
+        id: 'shot', stage: 'shot', prompt: 'Mara crosses the doorway.', artifacts: {}, assetBindings: [{ assetId: 'mara' }],
         sourceRehearsal: {
           id: 'approved',
           durationSec: 3,
@@ -265,7 +267,7 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
               environment: { practicals: 'Sodium practicals' },
               continuity: { enteringState: 'Mara carries the brass key' },
             },
-            assets: [{ id: 'mara', name: 'Mara', coreDescription: 'Blue jacket' }],
+            assets: [{ id: 'mara', name: 'Mara', coreDescription: 'An older red jacket' }],
           },
           blocking: { camera: { subjects: ['Mara'], angle: 'eye', side: 'left' }, objects: [{ name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5], position: [0, 1, 0], endPosition: [1.5, 1, 0] }] },
         },
@@ -283,5 +285,5 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
   expect(plan.continuity).toContain('Panel travel: runs right');
   expect(plan.continuity).toContain('Look target: door');
   expect(plan.continuity).toContain('Mara carries the brass key');
-  expect(plan.assets).toEqual([{ id: 'mara', description: 'Blue jacket' }]);
+  expect(plan.assets).toEqual([{ id: 'mara', description: expect.stringContaining('Blue jacket') }]);
 });

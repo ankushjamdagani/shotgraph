@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { computeAssetSnapshots } from '../../src/services/assetStaleness.js';
 import { buildProjectAsset, planCast, resolveNodeAssets } from '../../src/domain/assets.js';
 import type { ShotPlan } from '../../src/domain/storyboard.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -458,4 +459,45 @@ it('a scene kept after its Script scene is deleted keeps who and where it had', 
   expect(cast).not.toContain('c_tom');
   expect(planCast(project, kept, kept.shotList!.at(-1)!).map(entry => entry.asset.id)).toEqual([removed.locationId]);
   expect(() => validateProject(project)).not.toThrow();
+});
+
+describe('a take goes stale when who is in its scene changes', () => {
+  async function withTake() {
+    const project = await sampleProject();
+    const scene = nodeFor(project, scriptScenes(project)[0].id);
+    project.nodes.take_cast = {
+      id: 'take_cast', stage: 'footage', parentId: scene.id, sceneId: scene.sceneId, title: 'Take', prompt: '', modelEngine: 'external', versionLabel: 'v1',
+      artifacts: {}, metadata: { createdAt: '2026-01-01T00:00:00Z', status: 'ready' }, position: { x: 0, y: 0 },
+    } as VersionNode;
+    const record = () => {
+      Object.assign(project.nodes.take_cast, { isStale: false, staleReason: undefined, inputAssetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, 'take_cast')) });
+    };
+    (project.assets ??= {}).c_tom = buildProjectAsset({ id: 'c_tom', name: 'Tom' });
+    record();
+    return { project, scene, record };
+  }
+
+  it('through a script line, continuity, and an asset that takes or shares a name', async () => {
+    const { project, scene, record } = await withTake();
+    await patchScript(project, scriptScenes(project).map((item, i) => i ? item : { ...item,
+      elements: [...item.elements, { id: 'n1', kind: 'action', description: 'Tom enters with Zelda.' }] } as ScreenplayScene));
+    expect(project.nodes.take_cast.isStale).toBe(true);
+
+    record();
+    await ProjectService.updateNode(project, scene.id, { artifacts: { ...project.nodes[scene.id].artifacts, continuity: { enteringState: 'Calm.', exitingState: '' } } });
+    expect(project.nodes.take_cast.isStale).toBe(false);
+
+    const create = async (name: string) => {
+      const res = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/assets`, headers, payload: { name } });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().project as FilmProject;
+    };
+    expect((await create('Zelda')).nodes.take_cast.isStale).toBe(true);
+
+    Object.assign(project, await ProjectService.loadProject(project.projectRoot));
+    record();
+    await ProjectService.saveProject(project);
+    // Two people called Tom: the line links to neither.
+    expect((await create('Tom')).nodes.take_cast.isStale).toBe(true);
+  });
 });

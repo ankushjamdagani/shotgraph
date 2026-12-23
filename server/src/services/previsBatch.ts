@@ -7,7 +7,7 @@ import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { assetsAtPlace, resolveNodeAssets } from '../domain/assets.js';
+import { assetsAtPlace, castSignature, planCast, resolveNodeAssets } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
@@ -547,6 +547,7 @@ function previsPanelBasis(
       subjectAssetIds: panel.subjectAssetIds,
       locationId: panel.locationId,
     },
+    cast: castSignature(planCast(project, board, panel, previs)),
     ...effectiveOptics(project.camera, shot?.camera?.cameraBody,
       rehearsalPanelAspectRatio(panel, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),
       panel.lens?.trim() || shot?.camera?.lensFocalLength),

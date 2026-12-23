@@ -1335,7 +1335,9 @@ export class ProjectService {
     }
     if (
       patch.assetBindings !== undefined ||
-      patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.treatment !== undefined || patch.lookShift !== undefined
+      patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.treatment !== undefined || patch.lookShift !== undefined ||
+      // Practicals and continuity name people and props.
+      (current.stage === 'scene' && patch.artifacts !== undefined)
     ) {
       syncDownstreamAssetStaleness(project);
     }

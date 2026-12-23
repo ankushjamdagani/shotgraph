@@ -1,6 +1,7 @@
 import { resolvePlan } from './shotPlan.js';
 // Is a shot ready to become a ShotBundle? Pure: used by the project readiness report and by the bundle builder.
 import { resolveGenerationAssets } from '../services/rehearsalContext.js';
+import { castSignature, resolveNodeAssets } from './assets.js';
 import { storyboardAspectRatio } from './aspectRatio.js';
 import { computeStyleHash } from './styleTreatment.js';
 import { isFrameStale, shotPlanSignature } from './storyboard.js';
@@ -44,7 +45,17 @@ export function planSignature(project: FilmProject, board: VersionNode, panel: S
 export function shotFingerprint(project: FilmProject, shotId: string) {
   const found = resolvePlan(project.nodes, shotId);
   if (!found?.shot) throw Object.assign(new Error('Shot plan not found.'), { statusCode: 404 });
-  return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id]);
+  return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id, shotCastSignature(project, found.shot)]);
+}
+
+export function shotCastSignature(project: FilmProject, shot: VersionNode) {
+  return castSignature(resolveNodeAssets(project, shot.id));
+}
+
+/** Someone, or how they look, differs from what was approved. Keeping the approval on purpose stores the new cast. */
+export function castChanged(project: FilmProject, shot: VersionNode): boolean {
+  const approved = shot.keyframes?.approval?.castSignature;
+  return approved !== undefined && approved !== shotCastSignature(project, shot);
 }
 
 // Pure callers can check stored visual inputs. Server callers supply the full evaluation including the prompt hash.
@@ -52,6 +63,7 @@ function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNo
   const frames = approvedKeyframes(shot);
   const approval = shot.keyframes?.approval;
   if (!frames || !approval || (!frames.end && (shot.keyframes?.endFrame === 'wanted' || approval.endFrameId))) return false;
+  if (castChanged(project, shot)) return false;
   if (approval.keptFor === shotFingerprint(project, shot.id)) return true;
   const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return [frames.start, frames.end].every(frame => {

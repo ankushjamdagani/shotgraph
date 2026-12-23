@@ -3,13 +3,14 @@ import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { formatSlugline } from '../domain/assetReferences.js';
 import { resolveNodeAssets, sceneLocationId } from '../domain/assets.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
-import { shotFingerprint } from '../domain/shotBundleReadiness.js';
+import { shotCastSignature, shotFingerprint } from '../domain/shotBundleReadiness.js';
 import { scenePrevis } from '../domain/shotPlan.js';
 import { keepCamera, rehearsalChange } from '../domain/shotRehearsal.js';
 import { previsAt } from '../domain/shotSet.js';
 import {
   angleOptions, inCut, isFrameStale, shotPlanSignature, type ShotPlan, type StoryboardFrame,
 } from '../domain/storyboard.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { moveFilmPanels } from './filmTimeline.js';
 import { shotApprovalState } from './frameFreshness.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -212,7 +213,10 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
     if (rehearsalChange(project, home, plan.id) !== 'current') keepCamera(project, home, plan.id);
   }
   for (const shot of holding.frames) {
-    if (shotApprovalState(project, shot).status !== 'approved') shot.keyframes!.approval!.keptFor = shotFingerprint(project, shot.id);
+    const approval = shot.keyframes!.approval!;
+    approval.castSignature = shotCastSignature(project, shot);
+    if (shotApprovalState(project, shot).status !== 'approved') approval.keptFor = shotFingerprint(project, shot.id);
   }
+  syncDownstreamAssetStaleness(project);
   return node;
 }

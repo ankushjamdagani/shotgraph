@@ -359,6 +359,13 @@ export function planCast(
   return shot ? withOwnBindings(project, shot, cast) : cast;
 }
 
+/** Who is shown and with which picture. An approval stores it, so a later change to either asks again. */
+export function castSignature(entries: ResolvedAssetEntry[]): string {
+  return entries
+    .map(({ asset, variant }) => `${asset.id}:${variant.id}:${variant.media?.contentHash ?? variant.media?.mediaUrl ?? ''}`)
+    .sort().join('|');
+}
+
 /** People first (the lead leads), then the place, then props: the order pictures and descriptions are sent in. */
 export function orderedCast(entries: ResolvedAssetEntry[]): ResolvedAssetEntry[] {
   const rank = ({ asset }: ResolvedAssetEntry) => asset.category === 'character' ? 0 : asset.category === 'environment' ? 1 : 2;
@@ -451,7 +458,7 @@ function withOwnBindings(project: AssetProjectLike, node: AssetNodeLike, inherit
  * - previs: inherited scene assets plus local bindings and exclusions.
  * - shot: inherits the production chain through Previs, narrowed by its plan (`shotCast`), plus direct bindings and
  *   exclusions.
- * - footage (AI, imported or code takes): inherits the source Shot plus direct bindings and exclusions.
+ * - footage (AI, imported or code takes): inherits the source Shot, or the parent that generated it, plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
   const node = project.nodes[nodeId];
@@ -460,7 +467,9 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
   if (['shot', 'previs', 'footage'].includes(node.stage)) {
     const from = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
       : node.stage === 'shot' ? shotSource(project, node)
-      : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot');
+      : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot')
+        // A picture made from a Scene has no Shot.
+        ?? project.nodes[node.parentId ?? ''];
     if (!from) return withOwnBindings(project, node, []);
     let inherited = resolveNodeAssets(project, from.id);
     if (node.stage === 'shot') {

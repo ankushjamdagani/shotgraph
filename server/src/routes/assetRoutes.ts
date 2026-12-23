@@ -263,8 +263,9 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       if (!existing.some((b) => b.assetId === assetId)) {
         target.assetBindings = [...existing, { assetId }];
       }
-      syncDownstreamAssetStaleness(project);
     }
+    // The script may already name it, or it may make a name ambiguous.
+    syncDownstreamAssetStaleness(project);
 
     await ProjectService.saveProject(project);
     return { success: true, asset, project };
@@ -491,6 +492,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
 
     project.assets = project.assets ?? {};
     project.assets[newAssetId] = cloned;
+    syncDownstreamAssetStaleness(project);
     await ProjectService.saveProject(project);
     return { success: true, asset: cloned, project };
   });

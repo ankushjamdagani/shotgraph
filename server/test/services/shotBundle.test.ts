@@ -80,10 +80,11 @@ describe('buildShotBundle', () => {
 
   it('keeps environment assets out of the subject and joins sentences cleanly', () => {
     const project = shotProject();
-    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { assets: unknown[]; scene: { environment: Record<string, string> } } } };
-    shot.sourceRehearsal.context.assets.push({ id: 'asset_alley', name: 'Alley', coreDescription: 'Wet cobbles and neon', variantId: 'v1', variantLabel: 'Default' });
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { scene: { environment: Record<string, string> } } } };
+    project.nodes.board_1.assetBindings!.push({ assetId: 'asset_alley' });
     shot.sourceRehearsal.context.scene.environment.location = 'Rain-soaked alley.';
     (project.assets as Record<string, unknown>).asset_alley = { ...(project.assets as Record<string, Record<string, unknown>>).asset_mara, id: 'asset_alley', name: 'Alley', category: 'environment' };
+    refreshFixtureFrames(project);
     const { sections } = buildShotBundle(project, 'shot_1').bundle!.text;
     expect(sections.subject).toContain('Mara');
     expect(sections.subject).not.toContain('Alley');
@@ -103,8 +104,7 @@ describe('buildShotBundle', () => {
   it('does not repeat the render style the look already names, and warns when no subject asset is linked', () => {
     const project = shotProject();
     (project.styleTokens as { imageTreatment: { renderStyle: string } }).imageTreatment.renderStyle = 'stop_motion';
-    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { assets: unknown[] } } };
-    shot.sourceRehearsal.context.assets.length = 0;
+    project.nodes.board_1.assetBindings = [];
     project.nodes.treatment_1 = {
       id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
       modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},

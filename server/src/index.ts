@@ -2203,7 +2203,8 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       // This path generates the cut length with no head handle, so marks sit at their cut-relative time.
       ...(isVideo && job.rehearsal?.actionMarks?.length ? { actionMarks: resolveGeneratedActionMarks(job.rehearsal.actionMarks, 0) } : {}),
       ...(job.styleHash ? { inputStyleHash: job.styleHash } : {}),
-      ...(job.assetSnapshots?.length ? { inputAssetSnapshots: job.assetSnapshots } : {}),
+      // An empty list is kept: a take made with nobody goes stale when someone is added.
+      ...(job.assetSnapshots ? { inputAssetSnapshots: job.assetSnapshots } : {}),
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,

@@ -22,13 +22,9 @@ function describeRehearsalAsset({ asset, variant, viaNodeId }: ResolvedAssetEntr
   };
 }
 
+/** Always the live cast. The assets saved in a rehearsal only record what it was made with. */
 export function resolveGenerationAssets(project: FilmProject, node: VersionNode) {
-  const live = resolveNodeAssets(project, node.id);
-  const approvedAssets = node.stage === 'shot' ? node.sourceRehearsal?.context?.assets : undefined;
-  if (!approvedAssets) return live.map(describeRehearsalAsset);
-  const direct = live.filter(entry => entry.viaNodeId === node.id).map(describeRehearsalAsset);
-  const replaced = new Set([...(node.excludedAssetIds ?? []), ...direct.map(asset => asset.id)]);
-  return [...approvedAssets.filter(asset => !replaced.has(asset.id)), ...direct];
+  return resolveNodeAssets(project, node.id).map(describeRehearsalAsset);
 }
 
 export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode) {

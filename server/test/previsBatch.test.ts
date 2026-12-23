@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildProjectAsset } from '../src/domain/assets.js';
 import {
   clearPrevisBatchJobs,
   startPrevisBatchJob,
@@ -158,6 +159,21 @@ describe('previsBatch', () => {
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previsId = finalJob?.panels[0].previsId!;
     expect(reloaded.nodes[previsId]?.previsShots?.['pnl-1']?.changes).toBeUndefined();
+  });
+
+  it('skips a panel whose cast changed mid-run', async () => {
+    const project = await createSceneProject(1);
+    const job = startPrevisBatchJob({
+      project, projectRoot: project.projectRoot, nodeId: 'node_scene',
+      generateLayout: async () => {
+        await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+          fresh.assets!.tom = buildProjectAsset({ id: 'tom', name: 'Tom' });
+          fresh.nodes.node_scene.assetBindings = [{ assetId: 'tom' }];
+        });
+        return { layout: sampleLayout('Actor') };
+      },
+    });
+    expect((await waitForPrevisBatchJob(job.id))?.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
   });
 
   it('skips a panel removed mid-run with panel.removed', async () => {
