@@ -14,3 +14,17 @@ export function useIdeaLayout() {
   }, []);
   return [layout, change] as const;
 }
+
+/** `prose` reads answers on from the premise, `notes` lists them under their questions. A build shows prose. */
+export type IdeaQuestionsLayout = 'prose' | 'notes';
+export const IDEA_QUESTIONS_KEY = 'shotgraph:idea-questions';
+
+export function useIdeaQuestionsLayout() {
+  const [layout, setLayout] = useState<IdeaQuestionsLayout>(() =>
+    import.meta.env.DEV && localStorage.getItem(IDEA_QUESTIONS_KEY) === 'notes' ? 'notes' : 'prose');
+  const change = useCallback((next: IdeaQuestionsLayout) => {
+    localStorage.setItem(IDEA_QUESTIONS_KEY, next);
+    setLayout(next);
+  }, []);
+  return [layout, change] as const;
+}

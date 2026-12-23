@@ -14,7 +14,7 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import { IdeaAnswers } from './IdeaAnswers';
 import { useIdeaQuestions } from './useIdeaQuestions';
 import { premiseMoved } from './reviseIdeaAnswer';
-import { useIdeaLayout } from './useIdeaLayout';
+import { useIdeaLayout, useIdeaQuestionsLayout, type IdeaQuestionsLayout } from './useIdeaLayout';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { IdeaCover } from './IdeaCover';
 
@@ -123,6 +123,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   ideaNodeRef.current = ideaNode;
 
   const [layout, setLayout] = useIdeaLayout();
+  const [questionsLayout, setQuestionsLayout] = useIdeaQuestionsLayout();
   const brief = effectiveBrief(project, ideaNode);
   const [showContext, setShowContext] = useState(false);
 
@@ -274,7 +275,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
         value={draft.title}
         onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
         placeholder="Untitled Film"
-        className="block w-full rounded-lg bg-transparent text-[length:clamp(36px,6cqi,68px)] font-semibold leading-[1.06] tracking-[-0.035em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+        className="block w-full rounded-lg bg-transparent text-film font-semibold tracking-[-0.035em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
       />
       <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
     </div>
@@ -285,11 +286,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             <MarkdownEditor
               id="write-idea-premise"
               label="Premise"
-              rows={3}
+              rows={questionsLayout === 'prose' && draft.ideaTurns.some((turn) => turn.answer) ? 1 : 3}
               value={draft.pitch}
               onChange={(pitch) => setDraft((prev) => ({ ...prev, pitch }))}
               placeholder="A story, a scene, a character. What do you have in mind?"
-              className="text-[22px] leading-normal tracking-[-0.01em] text-text-primary sm:text-2xl"
+              className="text-writing text-text-primary"
             />
           </div>
   );
@@ -300,7 +301,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                     id="write-idea-notes"
                     label="Additional context"
                     placeholder="Character details, references, creative constraints…"
-                    className="text-lg"
+                    className="text-writing"
                     value={[draft.notes, draft.formatNotes].filter(Boolean).join('\n\n')}
                     onFocus={() => setShowContext(true)}
                     onChange={(notes) => setDraft((prev) => ({ ...prev, notes, formatNotes: '' }))}
@@ -321,7 +322,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const questions = (
             <IdeaQuestionsPanel
               key={privateStoryId ?? 'active'}
-              layout={layout}
+              layout={questionsLayout}
               project={project}
               onUpdateProject={onUpdateProject}
               premise={draft.pitch}
@@ -348,7 +349,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   );
   return (
     <div data-writing-editor="idea" className="pb-12 text-text-primary">
-      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
+      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} questions={questionsLayout} onQuestionsChange={setQuestionsLayout} /></Suspense>}
       {layout === 'card' ? (
         <div data-art-exclusion className="space-y-8">
           <IdeaCover {...cover}>
@@ -378,15 +379,15 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 };
 
 function IdeaQuestionsPanel({ layout, premiseChanged, onKeepAll, ...options }: Parameters<typeof useIdeaQuestions>[0] & {
-  layout: 'poster' | 'card';
+  layout: IdeaQuestionsLayout;
   premiseChanged: boolean;
   onKeepAll: () => void;
 }) {
   const questions = useIdeaQuestions(options);
   return (
     <IdeaAnswers
-      questions={questions}
       layout={layout}
+      questions={questions}
       canAsk={Boolean(options.premise.trim())}
       premiseChanged={premiseChanged}
       onKeepAll={onKeepAll}

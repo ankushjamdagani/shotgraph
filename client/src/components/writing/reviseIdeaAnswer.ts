@@ -12,6 +12,12 @@ export function reviseIdeaAnswer(turns: IdeaTurn[], index: number, next?: string
   });
 }
 
+/** Undoes a deletion. Answers changed since then keep their change; the others lose the review it caused. */
+export function restoreIdeaTurn(turns: IdeaTurn[], before: IdeaTurn[], index: number): IdeaTurn[] {
+  return turns.map((turn, i) =>
+    i === index || (i > index && before[i] && turn.answer === before[i].answer && turn.skipped === before[i].skipped) ? before[i] : turn);
+}
+
 const words = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** Whether the premise says something else than when the answers were last known to fit it. */

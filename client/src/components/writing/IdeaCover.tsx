@@ -32,15 +32,10 @@ export function IdeaCover({ layout, children, title, imageUrl, colorId, busy, on
       data-testid={hasCover ? 'idea-cover' : undefined}
       className={cn(
         'relative rounded-2xl',
+        // The same size with or without a cover, so adding one never moves the page.
         card
-          ? cn('z-10 flex flex-col justify-end p-5 pt-16 sm:px-8 sm:pb-7', hasCover ? 'min-h-[320px] sm:min-h-[380px]' : 'border border-dashed border-control bg-card/40')
-          : cn(
-              'w-full shrink-0 self-start',
-              hasCover
-                ? 'h-[clamp(180px,36vh,380px)] [@container_(min-width:860px)]:h-auto [@container_(min-width:860px)]:w-[clamp(280px,36cqi,420px)]'
-                : 'h-[clamp(90px,18vh,190px)] border border-dashed border-control bg-card/40 [@container_(min-width:860px)]:h-auto [@container_(min-width:860px)]:w-[clamp(140px,18cqi,210px)]',
-              '[@container_(min-width:860px)]:aspect-[2/3]',
-            ),
+          ? 'z-10 flex min-h-[320px] flex-col justify-end p-5 pt-16 sm:min-h-[380px] sm:px-8 sm:pb-7'
+          : 'h-[clamp(180px,36vh,380px)] w-full shrink-0 self-start [@container_(min-width:860px)]:aspect-[2/3] [@container_(min-width:860px)]:h-auto [@container_(min-width:860px)]:w-[var(--rail)]',
       )}
     >
       <input
@@ -54,12 +49,15 @@ export function IdeaCover({ layout, children, title, imageUrl, colorId, busy, on
           if (file) onUpload(file);
           event.currentTarget.value = '';
         }}
-      />      {/* Clipped on its own, so the brief's menu can reach past the card. */}
-      {hasCover && (
+      />
+      {/* Clipped on its own, so the brief's menu can reach past the card. */}
+      {hasCover ? (
         <div aria-hidden={!imageUrl} className="absolute inset-0 overflow-hidden rounded-2xl" style={{ background }}>
           {imageUrl && <img src={imageUrl} alt={`${title || 'Project'} cover`} className="size-full object-cover" />}
           {card && <div aria-hidden="true" className="idea-cover-shade absolute inset-0" />}
         </div>
+      ) : (
+        <div aria-hidden="true" className="absolute inset-0 rounded-2xl border border-dashed border-control bg-card/40" />
       )}
       {children && <div className={cn('relative', hasCover && 'on-cover')}>{children}</div>}
       <Popover open={open} onOpenChange={setOpen}>

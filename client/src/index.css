@@ -282,14 +282,11 @@ input, textarea { caret-color: var(--accent-primary); }
     --script-edge: 4px;
   }
 }
+/* From here the Idea puts its cover beside its text, and the script's cards are as wide as the cover. */
 @container (min-width: 860px) {
   .writing-column > * {
-    --script-edge: 20px;
-  }
-}
-@container (min-width: 1030px) {
-  .writing-column > * {
-    --rail: 240px;
+    --rail: clamp(280px, 36cqi, 420px);
+    --script-edge: 12px;
   }
 }
 

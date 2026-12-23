@@ -25,7 +25,8 @@ test('the cover takes a colour or an image and can be removed', async ({ page, p
   await expect.poll(async () => (await artifacts()).coverColor).toBe('dusk');
 
   const coverBox = await cover.boundingBox();
-  expect(coverBox!.width / emptyBox!.width).toBeCloseTo(2, 1);
+  expect(coverBox!.width).toBeCloseTo(emptyBox!.width, 0);
+  expect(coverBox!.height).toBeCloseTo(emptyBox!.height, 0);
   const edit = cover.getByRole('button', { name: 'Edit cover' });
   await expect(edit).toBeVisible();
   await edit.click();

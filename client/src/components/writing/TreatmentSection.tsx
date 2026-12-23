@@ -49,8 +49,8 @@ async function sampleImagePalette(src: string): Promise<string[]> {
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div className="relative grid min-h-9 grid-cols-[56px_minmax(0,1fr)] items-center gap-2.5 border-t border-subtle px-3">
-      <Label {...(htmlFor ? { htmlFor } : {})} className="text-xs text-text-muted">
+    <div className="relative grid min-h-[42px] grid-cols-[112px_minmax(0,1fr)] items-center gap-2.5 border-t border-subtle px-3">
+      <Label {...(htmlFor ? { htmlFor } : {})} className="text-sm text-text-muted">
         {label}
       </Label>
       {children}
@@ -169,7 +169,8 @@ export function TreatmentSection({
             haze={draft.haze}
           />
 
-          <div className="relative z-10 m-3 w-full self-center rounded-md bg-surface [@container_(min-width:620px)]:w-[348px]">
+          {/* Beside the Idea cover, the right edges line up: the cover's width less this box's 12px margin and 1px border. */}
+          <div className="relative z-10 m-3 w-full self-center rounded-md bg-surface [@container_(min-width:620px)]:w-[348px] [@container_(min-width:860px)]:w-[calc(clamp(280px,36cqi,420px)-13px)]">
             <div className="flex min-h-11 items-center justify-between gap-3 px-3">
               <h3 className="truncate text-lg font-semibold tracking-tight">{preset?.name ?? 'No preset'}</h3>
               {saveFailed && (
@@ -182,10 +183,9 @@ export function TreatmentSection({
               )}
             </div>
 
-            <Row label="Words" htmlFor={id('look-words')}>
+            <Row label="Look details" htmlFor={id('look-words')}>
               <AutoGrowTextarea
                 id={id('look-words')}
-                aria-label="Look in your words"
                 rows={1}
                 maxLength={500}
                 value={draft.lookWords ?? ''}

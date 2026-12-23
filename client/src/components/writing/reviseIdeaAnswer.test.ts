@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { premiseMoved, reviseIdeaAnswer } from './reviseIdeaAnswer';
+import { premiseMoved, restoreIdeaTurn, reviseIdeaAnswer } from './reviseIdeaAnswer';
 
 const turns = [
   { question: 'Who?', answer: 'Arthur.', options: ['Arthur.', 'Rose.'] },
@@ -21,8 +21,21 @@ describe('changing an answer', () => {
     expect(next[1].previousAnswers).toEqual(['To escape.']);
     expect(reviseIdeaAnswer(next, 1, 'To escape.')[1].previousAnswers).toEqual([]);
   });
-  it('skips a question when its answer is removed', () => {
+  it('keeps a deleted question as skipped, so it is not asked again', () => {
     expect(reviseIdeaAnswer(turns, 0)[0]).toMatchObject({ answer: undefined, skipped: true });
+  });
+});
+
+describe('undoing a deletion', () => {
+  it('brings the answer back and drops the review it caused', () => {
+    expect(restoreIdeaTurn(reviseIdeaAnswer(turns, 0), turns, 0)).toEqual(turns);
+  });
+  it('leaves alone what changed or arrived since', () => {
+    const later = [...reviseIdeaAnswer(reviseIdeaAnswer(turns, 0), 1, 'To hide.'), { question: 'How?', options: ['By train.'] }];
+    const next = restoreIdeaTurn(later, turns, 0);
+    expect(next[0]).toBe(turns[0]);
+    expect(next[1].answer).toBe('To hide.');
+    expect(next[4]).toBe(later[4]);
   });
 });
 

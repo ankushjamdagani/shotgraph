@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { apiJson } from '../../services/api';
+import { toast } from '../../services/toastService';
 import type { FilmProject } from '../../types';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
-import { reviseIdeaAnswer } from './reviseIdeaAnswer';
+import { restoreIdeaTurn, reviseIdeaAnswer } from './reviseIdeaAnswer';
 
 interface Options {
   project: FilmProject;
@@ -34,7 +35,14 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
   const version = JSON.stringify([premise, context, turns]);
   const activeVersion = useRef(version);
   activeVersion.current = version;
-  useEffect(() => () => pending.current?.abort(), []);
+  const latest = useRef({ turns, onChange });
+  latest.current = { turns, onChange };
+  const undoToast = useRef<string | number | undefined>(undefined);
+  useEffect(() => () => {
+    pending.current?.abort();
+    // Undo belongs to this story's answers, so it leaves with them.
+    if (undoToast.current !== undefined) toast.dismiss(undoToast.current);
+  }, []);
 
   const post = <T,>(route: string, signal: AbortSignal, extra?: object) =>
     apiJson<T>(`/api/projects/${project.id}/writing/${route}`, {
@@ -115,16 +123,33 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     if (step === 'review') review();
   });
 
-  /** Without text: skips the open question, or removes an earlier answer. */
-  const answer = (index: number, text?: string) => {
+  const answer = (index: number, text: string) => {
     if (pending.current) return;
-    const value = text?.trim() || undefined;
+    const value = text.trim();
+    if (!value) return;
     const current = open && index === turns.length - 1;
     if (!current && turns[index].answer === value) return;
     const revised = reviseIdeaAnswer(turns, index, value);
     if (current) next.current = 'question';
     else if (revised.some((turn) => turn.review?.status === 'pending')) next.current = 'review';
     onChange(revised);
+  };
+
+  /** Deletes a question and its answer. The turn stays stored as skipped, so the model does not ask it again. */
+  const remove = (index: number) => {
+    if (pending.current) return;
+    const before = turns;
+    const revised = reviseIdeaAnswer(turns, index);
+    if (revised.some((turn) => turn.review?.status === 'pending')) next.current = 'review';
+    onChange(revised);
+    if (undoToast.current !== undefined) toast.dismiss(undoToast.current);
+    undoToast.current = toast.success(before[index].question, 'Question deleted', 6500, {
+      label: 'Undo',
+      onClick: () => {
+        stop();
+        latest.current.onChange(restoreIdeaTurn(latest.current.turns, before, index));
+      },
+    });
   };
 
   const keep = (index: number) =>
@@ -136,5 +161,5 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     setWork(null);
   };
 
-  return { action, turns, open, work, error, request, answer, keep, stop };
+  return { action, turns, open, work, error, request, answer, remove, keep, stop };
 }
