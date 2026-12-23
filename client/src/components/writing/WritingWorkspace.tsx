@@ -1,5 +1,6 @@
-import { STORY_STRUCTURE_LABELS, storyText } from '../../../../server/src/domain/story';
+import { describeStructure, storyText } from '../../../../server/src/domain/story';
 import { DraftReminder } from './DraftReminder';
+import { IdeaChanged } from './IdeaChanged';
 import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
@@ -679,6 +680,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
   };
 
+  const reviewStory = () => {
+    setActiveSection('story');
+    handleAskAiSelection('Review the story against this idea and suggest changes. ' + draftSections(project, current)[0]);
+  };
+
   const handleCreateStoryFromDirection = async (direction: StoryDirectionChoice) => {
     const saved = await flushBeforeSwitch();
     if (!saved) {
@@ -687,7 +693,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     const parentIdea = await ensureIdeaNode();
     // A story nobody has written in yet is the one to fill.
     const active = chain.activeStory && projectRef.current.nodes[chain.activeStory.id];
-    const blank = active && !hasStoryContent(active) ? active : undefined;
+    const blank = active && !hasStoryContent(active) && !active.artifacts?.payoff?.trim() ? active : undefined;
     const created = blank ?? await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
     if (!created) {
       throw new Error('Could not create story variant.');
@@ -704,7 +710,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             synopsis: direction.synopsis,
             ...(direction.payoff ? { payoff: direction.payoff } : {}),
             ...(direction.angle ? { angle: direction.angle } : {}),
-            structure: chain.activeStory?.artifacts?.structure ?? 'three_act',
+            structure: active?.artifacts?.structure ?? 'three_act',
             // The suggestion was written for this feel and pace.
             ...storyTone(active),
           },
@@ -716,7 +722,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setSelectedScriptId(null);
     setScriptSceneIdx(0);
     jump('story');
-    if (!blank) toast.success(`Created story variant "${direction.title}"`);
+    if (!blank) {
+      toast.success(`Opened “${direction.title}” as a new story. ${active ? `“${active.title}” is kept.` : ''}`.trim(), undefined, 6000,
+        active && { label: 'Go back', onClick: () => setSelectedStoryId(active.id) });
+    }
   };
 
   const handleDevelopStory = async (ideaNodeId: string) => {
@@ -823,7 +832,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       ).trim();
 
       const storyContext = [
-        'Structure: ' + STORY_STRUCTURE_LABELS[latestStory.artifacts?.structure ?? 'three_act'],
+        'Structure: ' + describeStructure(latestStory.artifacts?.structure),
         latestStory.artifacts?.angle ? `Creative angle: ${latestStory.artifacts.angle}` : '',
         answersText(latestChain.activeIdea?.artifacts.ideaTurns)
           ? `Decisions from the idea:\n${answersText(latestChain.activeIdea?.artifacts.ideaTurns)}`
@@ -1177,7 +1186,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           : '';
       return [
         direction,
-        'Structure: ' + STORY_STRUCTURE_LABELS[a.structure ?? 'three_act'],
+        'Structure: ' + describeStructure(a.structure),
         a.angle ? `Angle: ${a.angle}` : '',
         a.synopsis ? `Synopsis: ${a.synopsis}` : '',
         a.payoff ? `Payoff: ${a.payoff}` : '',
@@ -1405,13 +1414,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     compact
                     source="Idea"
                     draft="story"
-                    onReview={() => {
-                      setActiveSection('story');
-                      handleAskAiSelection(
-                        'Review the story against this idea and suggest changes. ' +
-                          draftSections(project, current)[0],
-                      );
-                    }}
+                    onReview={reviewStory}
                     onDismiss={keepStory}
                   />
                 ) : undefined,
@@ -1656,11 +1659,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   <StoryEditor
                     onTyped={typedSynopsis}
                     onChooseDirection={handleCreateStoryFromDirection}
+                    storyTitles={chain.stories.map((story) => story.title)}
                     notice={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
-                      <p className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 rounded-lg bg-warning/10 px-3.5 py-2.5 text-[15px] text-warning">
-                        The idea changed after this story was written. Does it still fit?
-                        <button type="button" onClick={() => void keepStory()} className="text-text-primary hover:underline">Yes, keep it</button>
-                      </p>
+                      <IdeaChanged reason={chain.activeStory.staleReason} onReview={reviewStory} onKeep={() => void keepStory()} />
                     )}
                     project={project}
                     storyNode={chain.activeStory}

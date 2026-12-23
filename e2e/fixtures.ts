@@ -78,6 +78,13 @@ export const test = base.extend<{
             stop(server);
         }
     }, { scope: 'worker', auto: true }],
+    page: async ({ page }, use) => {
+        // The Story page asks for suggested stories by itself: a test must never reach a real model. A spec's own route wins.
+        await page.route('**/api/ai/story-directions', (route) => route.fulfill({ json: { success: true, directions: ['One', 'Two', 'Three'].map((n) => ({
+            title: `Stub story ${n}`, story: `Stub opening ${n}.\n\nStub middle ${n}.`, payoff: `Stub ending ${n}.`, angle: `Stub angle ${n}`,
+        })) } }));
+        await use(page);
+    },
     baseURL: async ({ ports }, use) => { await use(`http://127.0.0.1:${ports.client}`); },
     request: async ({ playwright, baseURL }, use) => {
         const bootstrap = await playwright.request.newContext({ baseURL });

@@ -12,6 +12,9 @@ export interface SyncedDraftMeta<T> {
   ) => void;
 }
 
+/** Enough for the typing done while one save is on its way. */
+const TYPED_KEPT = 200;
+
 /**
  * Keeps a local editor draft synchronized with server-backed node state without
  * clobbering in-progress user edits during lazy first-node creation (`undefined -> id`)
@@ -35,6 +38,15 @@ export function useSyncedDraft<T>(
   const prevNodeIdRef = useRef<string | undefined>(nodeId);
   const prevSavedSignatureRef = useRef<string>(savedSignature);
 
+  /**
+   * What was typed since the last settled save. The project can bring one of these back before that save
+   * answers here; if the draft has moved on, even back to the old text, it is an echo and not news.
+   */
+  const typedRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (isDirty) typedRef.current = [...typedRef.current, draftSignature].slice(-TYPED_KEPT);
+  }, [isDirty, draftSignature]);
+
   useEffect(() => {
     const projectChanged = prevProjectIdRef.current !== projectId;
     const nodeChanged = prevNodeIdRef.current !== nodeId;
@@ -52,7 +64,9 @@ export function useSyncedDraft<T>(
     prevNodeIdRef.current = nodeId;
     prevSavedSignatureRef.current = savedSignature;
 
-    if (switchingActualNodes || localMatchesPrevSaved) {
+    const echo = typedRef.current.includes(savedSignature);
+    if (switchingActualNodes || (localMatchesPrevSaved && !echo)) {
+      typedRef.current = [];
       draftRef.current = storedValue;
       setDraft(storedValue);
     }
@@ -64,6 +78,7 @@ export function useSyncedDraft<T>(
       prevNodeIdRef.current = savedNodeId;
       prevSavedSignatureRef.current = nextSignature;
       if (JSON.stringify(draftRef.current) === savingSignature) {
+        typedRef.current = [];
         draftRef.current = nextStored;
         setDraft(nextStored);
       }

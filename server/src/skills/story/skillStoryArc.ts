@@ -5,11 +5,11 @@ import { runModelJson } from '../../runners/modelRunner.js';
 import { ideaInputSchema } from '../../domain/idea.js';
 import {
   ENDING_SPEC,
+  describeStructure,
   STORY_STRUCTURE_LABELS,
   SYNOPSIS_SPEC,
   storyCharacterSchema,
   storyStructureSchema,
-  type StoryStructure,
 } from '../../domain/story.js';
 
 export const storyArcTargetFieldSchema = z.enum([
@@ -64,12 +64,13 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
   outputSchema: storyArcOutput,
   async execute(input, context) {
     const target = input.targetField ?? 'all';
-    const structureLabel = STORY_STRUCTURE_LABELS[input.structure as StoryStructure] ?? input.structure;
+    const structureLabel = STORY_STRUCTURE_LABELS[input.structure];
+    const source = JSON.stringify({ ...input, structure: describeStructure(input.structure) });
 
     if (target === 'characters') {
       const res = await runModelJson<{ characters?: Array<{ name: string; role: string; description?: string }> }>(
         'Create one or more newly introduced story characters (supporting ally, foil, or embodied antagonist) based on the user direction and story/idea context.\n' +
-          JSON.stringify({ ...input, structureLabel }) +
+          source +
           '\nReturn only JSON: {"characters":[{"name":"character name","role":"concise role in this story","description":"optional short visual/character note"}]}.',
         context.modelEngine,
         { ...context, cwd: context.projectRoot, model: context.modelName },
@@ -92,7 +93,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
       };
       return runModelJson(
         `Refine ONLY the "${target}" field for this Story based on the user direction and surrounding story/idea context. Respect runtime and structure (${structureLabel}).\n` +
-          JSON.stringify({ ...input, structureLabel }) +
+          source +
           `\n${ANSWERS_RULE}\nReturn only JSON: ${fieldSpec[target]}.`,
         context.modelEngine,
         { ...context, cwd: context.projectRoot, model: context.modelName },
@@ -101,7 +102,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
 
     return runModelJson(
       `Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied characters, bound assets/props/environments, setting and intended ending unless the user direction or Idea changes ask to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole. Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime and structure (${structureLabel}).\n` +
-        JSON.stringify({ ...input, structureLabel }) +
+        source +
         `\n${ANSWERS_RULE}\nReturn only JSON: {"synopsis":"${SYNOPSIS_SPEC}","payoff":"${ENDING_SPEC}"` +
         ',"angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
       context.modelEngine,

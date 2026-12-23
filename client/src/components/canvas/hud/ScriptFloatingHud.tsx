@@ -1,5 +1,5 @@
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
-import { STORY_STRUCTURE_LABELS, storyText } from '../../../../../server/src/domain/story';
+import { describeStructure, storyText } from '../../../../../server/src/domain/story';
 import { effectiveTreatment } from '../../../../../server/src/domain/treatment';
 import { describeTreatment } from '../../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
@@ -378,7 +378,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         .filter((a): a is NonNullable<typeof a> => Boolean(a && a.category === 'character')),
     );
     const storyContext = [
-      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],
+      'Structure: ' + describeStructure(parentNode?.artifacts?.structure),
       parentNode?.artifacts?.angle ? `Creative angle: ${parentNode.artifacts.angle}` : '',
     ]
       .filter(Boolean)
@@ -613,7 +613,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
     const parentNode = resolveStoryParent();
     const storyContext = [
-      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],parentNode?.prompt, storyText(parentNode?.artifacts)].filter(Boolean).join('\n\n');
+      'Structure: ' + describeStructure(parentNode?.artifacts?.structure),parentNode?.prompt, storyText(parentNode?.artifacts)].filter(Boolean).join('\n\n');
     const brief = effectiveBrief(project, node);
     const targetSec = targetRuntimeSec(project, node);
 

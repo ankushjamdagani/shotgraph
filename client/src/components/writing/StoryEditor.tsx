@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import { answersText, resolveAncestorIdea } from '../../../../server/src/domain/idea';
-import type { StoryStructure } from '../../../../server/src/domain/story';
+import { describeStructure, type StoryStructure } from '../../../../server/src/domain/story';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
 import type { FilmProject, VersionNode } from '../../types';
@@ -11,14 +11,15 @@ import { MarkdownEditor } from '../ui/markdown-editor';
 import { useBriefSave } from './BriefSentence';
 import { StoryBriefLine } from './StoryBriefLine';
 import { StoryCurve } from './StoryCurve';
-import { StoryEnding } from './StoryEnding';
-import { clock, joinSynopsis, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
-import { StoryStarts } from './StoryStarts';
+import { StoryPartField } from './StoryPartField';
+import { joinSynopsis, PART_PROMPTS, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
+import { quietButton, StorySuggestions } from './StorySuggestions';
 import { StoryTone } from './StoryTone';
 import { StructurePicker } from './StructurePicker';
 import { readField, selectInField } from './textField';
-import type { StoryDirectionChoice } from './useStoryDirections';
+import type { DirectionOption, StoryDirectionChoice } from './useStoryDirections';
 import { useStoryLayout } from './useStoryLayout';
+import { useStorySuggestions } from './useStorySuggestions';
 import { useSyncedDraft } from './useSyncedDraft';
 
 interface StoryEditorProps {
@@ -27,10 +28,12 @@ interface StoryEditorProps {
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
-  /** Fills an unwritten story with one of the suggested ones. */
+  /** Fills an unwritten story with a suggested one, or opens it beside a written one. */
   onChooseDirection: (direction: StoryDirectionChoice) => Promise<void>;
   /** Follows the synopsis as it is written, before it is saved. */
   onTyped?: (text: string) => void;
+  /** Titles of the idea's stories. */
+  storyTitles: string[];
   /** Says that the idea changed after this story was written. */
   notice?: ReactNode;
 }
@@ -71,6 +74,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onEnsureStoryNode,
   onChooseDirection,
   onTyped,
+  storyTitles,
   notice,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
@@ -113,6 +117,17 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     if (middle) selectInField(middle, cursor.current, cursor.current);
     cursor.current = null;
   }, [draft.synopsis]);
+
+  /** What each part said before a suggestion replaced it, until someone types there. */
+  const [undo, setUndo] = useState<{ key: number; texts: readonly (string | undefined)[] }>();
+  const replaced = undo?.key === briefSave.key ? undo.texts : [];
+  const setPart = (index: number, text: string) => {
+    if (index === 0) write(text, parts.middle);
+    else if (index === 1) write(parts.opening, text);
+    else setDraft((prev) => ({ ...prev, payoff: text }));
+  };
+  const remember = (index: number, text: string | undefined) =>
+    setUndo({ key: briefSave.key, texts: [0, 1, 2].map((i) => (i === index ? text : replaced[i])) });
 
   const saveDraft = async (): Promise<boolean> => {
     const snapshot = draftRef.current;
@@ -158,31 +173,107 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
   const shape = STORY_SHAPES[structure];
-  const written = Boolean(draft.synopsis.trim());
-  const ended = Boolean(draft.payoff.trim());
-  const seconds = brief.durationSec;
+  const texts = [parts.opening, parts.middle, draft.payoff] as const;
+  const written = texts.some((text) => text.trim());
+  const suggestions = useStorySuggestions({
+    project,
+    brief,
+    ideaId: ideaNode?.id,
+    storyId: storyNode?.id,
+    story: {
+      structure,
+      feel: draft.feel,
+      pace: draft.pace,
+      current: written
+        ? { title: draft.title.slice(0, 300), angle: draft.angle.slice(0, 1000), story: draft.synopsis.slice(0, 7000), payoff: draft.payoff.slice(0, 2000) }
+        : undefined,
+    },
+  });
+  /** The suggested story shown in place of the writer's own. It belongs to the story it was opened over. */
+  const [preview, setPreview] = useState<{ key: number; story: DirectionOption }>();
+  const [taking, setTaking] = useState(false);
+  const shown = preview?.key === briefSave.key ? preview.story : undefined;
+  const show = (story: DirectionOption | undefined) => setPreview(story && { key: briefSave.key, story });
+  const shownParts = shown && splitSynopsis(shown.synopsis, structure);
+  const shownTexts = shownParts && ([shownParts.opening, shownParts.middle, shown.payoff ?? ''] as const);
+  const take = async () => {
+    if (!shown) return;
+    setTaking(true);
+    try {
+      await onChooseDirection(shown);
+      show(undefined);
+      setUndo(undefined);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not use this story.');
+    } finally {
+      setTaking(false);
+    }
+  };
+  const filled = (text: string) => Boolean(text.trim());
+  const [first, second, third] = shownTexts ?? texts;
+  const writtenParts = [filled(first), filled(second), filled(third)] as const;
   const under = layout === 'under';
   const heights = standHeights(shape);
+  const use = (index: number, text: string) => {
+    remember(index, texts[index]);
+    // An empty line in the opening would start the middle.
+    setPart(index, index === 0 ? text.replace(/\s*\n\s*/g, ' ') : text);
+  };
   const curveLabel =
-    `Tension over the story: ${shape.parts.map(([name, at]) => (seconds ? `${name} at ${clock(at * seconds)}` : name)).join(', ')}.` +
-    (ended ? '' : ' No ending yet.');
+    `Tension over the story: ${shape.parts.map(([name]) => name).join(', ')}.` +
+    (writtenParts[2] ? '' : ' No ending yet.');
 
-  const part = (index: 0 | 1 | 2, shown: boolean, field: ReactNode) => {
-    const [name, at] = shape.parts[index];
+  const context = {
+    creativeBrief: brief,
+    structure: describeStructure(structure),
+    feel: draft.feel.slice(0, 500),
+    pace: draft.pace.slice(0, 500),
+    premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
+    answers: answersText(ideaNode?.artifacts.ideaTurns).slice(0, 3000),
+    notes: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes].filter(Boolean).join('\n').slice(0, 2000),
+    title: draft.title.slice(0, 300),
+    angle: draft.angle.slice(0, 1000),
+    story: { opening: parts.opening.slice(0, 3000), middle: parts.middle.slice(0, 4000), ending: draft.payoff.slice(0, 2000) },
+  };
+  const part = (index: 0 | 1 | 2) => {
+    const [name] = shape.parts[index];
     return (
       <div
         style={under ? ({ '--stand': `${heights[index]}px` } as React.CSSProperties) : undefined}
         className={cn(
-          'min-w-0 space-y-3.5 text-[19px] leading-[1.6] tracking-[-0.01em]',
+          'min-w-0 space-y-3.5 text-writing',
           index < 2 && '[@container_(min-width:860px)]:pr-9',
           under && '[@container_(min-width:860px)]:pb-[var(--stand)]',
         )}
       >
-        <div aria-hidden="true" className="flex items-baseline gap-2.5 text-sm font-medium">
-          <span className={shown ? 'text-text-primary' : 'text-text-muted'}>{name}</span>
-          {seconds !== undefined && <span className="text-[13px] font-normal tabular-nums text-text-muted">{clock(at * seconds)}</span>}
+        <div aria-hidden="true" className={cn('text-sm font-medium', writtenParts[index] ? 'text-text-primary' : 'text-text-muted')}>{name}</div>
+        <div data-passage-offset={index === 1 ? parts.middleStart : undefined}>
+          <StoryPartField
+            key={briefSave.key}
+            project={project}
+            field={(['opening', 'middle', 'payoff'] as const)[index]}
+            name={name}
+            label={`${['Opening', 'Middle', 'Ending'][index]}: ${name}`}
+            value={texts[index]}
+            onChange={(text) => {
+              remember(index, undefined);
+              if (index === 0) writeOpening(text);
+              else setPart(index, text);
+            }}
+            onUse={(text) => use(index, text)}
+            onUndo={replaced[index] === undefined ? undefined : () => {
+              setPart(index, replaced[index]!);
+              remember(index, undefined);
+            }}
+            placeholder={(shape.prompts ?? PART_PROMPTS)[index]}
+            context={context}
+            preview={shownTexts?.[index]}
+            onUsePreview={() => {
+              use(index, shownTexts?.[index] ?? '');
+              show(undefined);
+            }}
+          />
         </div>
-        {field}
       </div>
     );
   };
@@ -190,25 +281,38 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   return (
     <div data-art-exclusion data-writing-editor="story" className="w-full space-y-8 pb-12 pt-5 text-text-primary">
       {StoryLayoutPanel && <Suspense fallback={null}><StoryLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
-      <div className="max-w-[820px] space-y-2">
-        <label htmlFor="write-story-title" className="sr-only">Story title</label>
-        <input
-          id="write-story-title"
-          type="text"
-          value={draft.title}
-          onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-          placeholder="Untitled Story"
-          className="block w-full bg-transparent text-[34px] font-semibold leading-tight tracking-[-0.03em] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[40px]"
-        />
-        <MarkdownEditor
-          id="write-story-angle"
-          label="Creative angle"
-          rows={1}
-          value={draft.angle}
-          onChange={(angle) => setDraft((prev) => ({ ...prev, angle }))}
-          placeholder="What makes this telling different?"
-          className="text-[20px] leading-normal text-text-muted"
-        />
+      {/* The same three columns as the parts below: the suggestions stand over the last one. */}
+      <div className="grid gap-y-7 [@container_(min-width:860px)]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+      <div className="min-w-0 space-y-5">
+        <div className="space-y-1.5 [@container_(min-width:860px)]:pr-9">
+        <div className="flex min-h-9 items-center gap-5">
+          {shown && <p className="story-suggested min-w-0 text-section font-semibold tracking-[-0.03em]">{shown.title}</p>}
+          <label htmlFor="write-story-title" className="sr-only">Story title</label>
+          <input
+            id="write-story-title"
+            type="text"
+            hidden={Boolean(shown)}
+            value={draft.title}
+            onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+            placeholder="Untitled Story"
+            className="min-w-24 max-w-full bg-transparent [field-sizing:content] text-section font-semibold tracking-[-0.03em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+          />
+          {!shown && notice}
+        </div>
+        {shown && <p className="story-suggested text-writing">{shown.angle || shown.summary}</p>}
+        <div hidden={Boolean(shown)}>
+          <MarkdownEditor
+            id="write-story-angle"
+            label="Creative angle"
+            rows={1}
+            value={draft.angle}
+            onChange={(angle) => setDraft((prev) => ({ ...prev, angle }))}
+            placeholder="What makes this telling different?"
+            className="text-writing text-text-muted"
+          />
+        </div>
+        </div>
+        <div className="max-w-[820px] [@container_(min-width:860px)]:pr-9">
         <StoryBriefLine
           key={briefSave.key}
           structure={<StructurePicker value={structure} onChange={(next) => setDraft((prev) => ({ ...prev, structure: next }))} />}
@@ -216,20 +320,22 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           own={storyNode?.creativeBrief ?? {}}
           onSave={briefSave.onSave}
         />
+        </div>
         <StoryTone
           feel={draft.feel}
           pace={draft.pace}
           onChangeFeel={(feel) => setDraft((prev) => ({ ...prev, feel }))}
           onChangePace={(pace) => setDraft((prev) => ({ ...prev, pace }))}
         />
-        {notice}
+      </div>
+      <StorySuggestions suggestions={suggestions} shown={shown} own={storyTitles} written={written} onShow={show} />
       </div>
 
       <div className={cn('relative', under && 'story-curve-line [@container_(min-width:860px)]:border-b')}>
         <StoryCurve
           structure={structure}
           layout={layout}
-          written={{ story: written, ending: ended }}
+          written={writtenParts}
           label={curveLabel}
           className={under
             ? 'mb-5 [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:inset-x-0 [@container_(min-width:860px)]:bottom-0 [@container_(min-width:860px)]:mb-0'
@@ -239,52 +345,20 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           'grid gap-y-7 [@container_(min-width:860px)]:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,3fr)]',
           under && '[@container_(min-width:860px)]:items-end',
         )}>
-          {part(0, written, (
-            <MarkdownEditor
-              id="write-story-opening"
-              label={`Opening: ${shape.parts[0][0]}`}
-              rows={2}
-              value={parts.opening}
-              onChange={writeOpening}
-              placeholder="How does it start?"
-            />
-          ))}
-          {part(1, written, (
-            <div data-passage-offset={parts.middleStart}>
-              <MarkdownEditor
-                id="write-story-middle"
-                label={`Middle: ${shape.parts[1][0]}`}
-                rows={2}
-                value={parts.middle}
-                onChange={(middle) => write(parts.opening, middle)}
-                placeholder="What gets harder?"
-              />
-            </div>
-          ))}
-          {part(2, ended, (
-            <StoryEnding
-              key={briefSave.key}
-              project={project}
-              name={shape.parts[2][0]}
-              storyWritten={written}
-              value={draft.payoff}
-              onChange={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
-              context={{
-                creativeBrief: brief,
-                structure,
-                premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
-                answers: answersText(ideaNode?.artifacts.ideaTurns).slice(0, 3000),
-                context: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes].filter(Boolean).join('\n').slice(0, 2000),
-                story: draft.synopsis.slice(0, 7000),
-                angle: draft.angle.slice(0, 1000),
-              }}
-            />
-          ))}
+          {part(0)}
+          {part(1)}
+          {part(2)}
         </div>
       </div>
 
-      {!written && (
-        <StoryStarts project={project} brief={brief} ideaId={ideaNode?.id} storyId={storyNode?.id} onChoose={onChooseDirection} />
+      {shown && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <button type="button" disabled={taking} onClick={() => void take()}
+            className="inline-flex min-h-[38px] items-center rounded-lg bg-text-primary px-3.5 text-sm text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-60 motion-reduce:transition-none">
+            {taking ? 'Opening…' : written ? 'Open as new story' : 'Use this story'}
+          </button>
+          <button type="button" disabled={taking} onClick={() => show(undefined)} className={quietButton}>{written ? 'Keep mine' : 'Not now'}</button>
+        </div>
       )}
     </div>
   );

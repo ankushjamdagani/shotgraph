@@ -6,26 +6,28 @@ const MIDDLE = 'The next night she sets out a second loaf and waits in the dark.
 const endings = ['He breaks the loaf and holds out half.', 'She hands him an apron.', 'He runs.'];
 const directions = [
   { title: 'Two Loaves', story: `${OPENING}\n\n${MIDDLE}`, payoff: endings[0], angle: 'Told by sound' },
-  { title: 'The Night Shift', story: 'A boy learns to bake.\n\nHe is slow.', payoff: endings[1] },
+  { title: 'The Night Shift', story: 'A boy learns to bake.\n\nHe is slow.', payoff: endings[1], angle: 'Told by the boy' },
+  { title: 'Cold Ovens', story: 'The ovens never cool.\n\nShe counts the loaves.', payoff: endings[2], angle: 'Told backwards' },
 ];
+const others = ['Flour', 'Salt', 'Yeast'].map((title) => ({ title, story: `${title} spills.\n\nNobody sweeps.`, payoff: 'Dawn.', angle: `About ${title.toLowerCase()}` }));
+const models = { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] };
 
 for (const layout of ['above', 'under'] as const) {
   test(`a story is written in three parts with the curve ${layout} the text`, async ({ page, request, project }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.addInitScript((value) => localStorage.setItem('shotgraph:story-layout', value), layout);
-    await page.route('**/ai/models?output=*', (route) => route.fulfill({
-      json: { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] },
-    }));
-    const asked: { alreadyOffered: string[]; story: string }[] = [];
-    await page.route('**/writing/idea-options', (route) => {
-      asked.push(JSON.parse(route.request().postDataJSON().context));
-      return route.fulfill({ json: { options: endings } });
+    await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+    const asked: { field: string; context: { alreadyOffered: string[]; story: Record<string, string> } }[] = [];
+    await page.route('**/writing/story-part', (route) => {
+      const { field, context } = route.request().postDataJSON();
+      asked.push({ field, context: JSON.parse(context) });
+      return route.fulfill({ json: { options: field === 'payoff' ? endings : ['One.', 'Two.', 'Three.'].map((text) => `${field} ${text}`) } });
     });
-    const avoided: unknown[] = [];
+    const requests: { avoid?: string[]; directive: string; current?: { story?: string } }[] = [];
     await page.route('**/api/ai/story-directions', (route) => {
-      avoided.push(route.request().postDataJSON().avoid);
-      return route.fulfill({ json: { success: true, directions } });
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true, directions: requests.length === 1 ? directions : others } });
     });
     const saved = async () => {
       const latest = await (await request.get(`/api/projects/${project.id}`)).json();
@@ -41,19 +43,55 @@ for (const layout of ['above', 'under'] as const) {
     const ending = page.getByLabel(/^Ending: /);
     await opening.fill('');
     await middle.fill('');
-    await expect(story).toContainText('The ending comes last.');
+    const list = story.getByRole('region', { name: 'Suggested stories' });
+    const card = (title: string) => list.getByRole('button', { name: title });
 
-    // Suggested stories fill the unwritten one, and asking again asks for others.
-    await story.getByRole('button', { name: 'Suggest stories' }).click();
-    await story.getByRole('button', { name: 'More stories' }).click();
-    await expect.poll(() => avoided.length).toBe(2);
-    expect(avoided[1]).toEqual(['Two Loaves', 'The Night Shift']);
-    await story.getByRole('button', { name: 'Start from Two Loaves' }).click();
+    // Three stories are there without asking, and are asked for once.
+    await list.scrollIntoViewIfNeeded();
+    for (const { title } of directions) await expect(card(title)).toBeVisible();
+    await expect(list.getByRole('heading', { name: 'Start from a suggested story' })).toBeVisible();
+
+    // A part can be suggested with nothing else written, and its suggestion shows in the part's own place.
+    await story.getByRole('button', { name: 'Suggest: Setup' }).click();
+    await expect(story.getByText('opening One.')).toBeVisible();
+    await expect(opening).toBeHidden();
+    await story.getByRole('button', { name: 'Next suggestion' }).click();
+    await expect(story.getByText('2 of 3')).toBeVisible();
+    await story.getByRole('button', { name: 'Use this', exact: true }).click();
+    await expectProse(opening, 'opening Two.');
+    await story.getByRole('button', { name: 'Undo: Setup' }).click();
+    await expectProse(opening, /^How does it start\?\s*$/);
+
+    // A few words in the middle leave the opening unwritten.
+    await middle.fill('She waits.');
+    await expect(story.getByText('Setup', { exact: true })).toHaveClass(/text-text-muted/);
+    await expect(story.getByText('Confrontation', { exact: true })).toHaveClass(/text-text-primary/);
+    await expect(story.getByRole('button', { name: 'Suggest: Resolution' })).toBeVisible();
+
+    // Another set follows what is on the page now. The first stays a click away.
+    await list.getByRole('button', { name: /^(More stories|Refresh)/ }).click();
+    await expect(card('Flour')).toBeVisible();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ avoid: directions.map(({ title }) => title), current: { story: expect.stringContaining('She waits.') } });
+    await list.getByRole('button', { name: 'Previous three stories' }).click();
+    await expect(card('Two Loaves')).toBeVisible();
+    await middle.fill('');
+    await expect.poll(async () => (await saved())[0]?.artifacts.synopsis?.trim() ?? '').toBe('');
+
+    // A suggested story is looked at in place before it fills the unwritten one.
+    await card('Two Loaves').click();
+    await expect(story.getByText(OPENING)).toBeVisible();
+    await expect(opening).toBeHidden();
+    await story.getByRole('button', { name: 'Not now' }).click();
+    await expectProse(opening, /^How does it start\?\s*$/);
+    await card('Two Loaves').click();
+    await story.getByRole('button', { name: 'Use this story' }).click();
     await expectProse(opening, OPENING);
     await expectProse(middle, MIDDLE);
     await expectProse(ending, endings[0]);
     await expect(page.getByLabel('Story title')).toHaveValue('Two Loaves');
     expect(await saved()).toHaveLength(1);
+    await expect(card('Two Loaves')).toContainText('In your stories');
 
     // Three columns, and the curve on the right side of them.
     const curve = page.getByTestId('story-curve');
@@ -69,19 +107,19 @@ for (const layout of ['above', 'under'] as const) {
       expect(second.y + second.height).toBeLessThan(first.y + first.height);
     }
 
-    // The ending can be changed, and clearing it brings the question back.
-    await story.getByRole('button', { name: 'Change ending' }).click();
-    await story.getByRole('button', { name: 'Suggest endings' }).click();
-    await story.getByRole('group', { name: 'Endings' }).getByRole('button', { name: endings[2] }).click();
+    // A written part offers alternatives, and one part of another story can be taken alone.
+    await story.getByRole('button', { name: 'Alternatives: Resolution' }).click();
+    await story.getByRole('button', { name: 'Previous suggestion' }).click();
+    await story.getByRole('button', { name: 'Use this', exact: true }).click();
     await expectProse(ending, endings[2]);
-    expect(asked[0].story).toContain('second loaf');
+    expect(asked.at(-1)).toMatchObject({ field: 'payoff', context: { story: { middle: MIDDLE } } });
+    await card('The Night Shift').click();
+    await story.getByRole('button', { name: 'Use only this part: Resolution' }).click();
+    await expectProse(ending, endings[1]);
+    await expectProse(opening, OPENING);
     await ending.fill('');
     await expect(ending).toBeFocused();
-    await opening.click();
-    await expect(story.getByRole('heading', { name: 'How does it end?' })).toBeVisible();
     await expect(curve).toHaveAttribute('aria-label', /No ending yet/);
-    await story.getByRole('button', { name: 'Write my own' }).click();
-    await expect(ending).toBeFocused();
     await page.keyboard.type('She lights the ovens.');
 
     // One empty line in the opening moves on to the middle, with the cursor.
@@ -100,6 +138,13 @@ for (const layout of ['above', 'under'] as const) {
     await story.getByRole('button', { name: 'Structure: three acts' }).click();
     await page.getByRole('menuitemradio', { name: 'viral hook' }).click();
     await expect(page.getByLabel('Opening: Hook')).toBeVisible();
+    // The stories stay as they are until the writer asks for ones that fit.
+    await expect(card('Two Loaves')).toBeVisible();
+    expect(requests).toHaveLength(2);
+    await list.getByRole('button', { name: 'Refresh for a viral hook' }).click();
+    await expect(card('Flour')).toBeVisible();
+    expect(requests[2].directive).toContain('Structure: Viral Hook: the most striking moment comes first');
+    await expect(list.getByRole('button', { name: 'More stories' })).toBeVisible();
     await expectProse(opening, `${OPENING} The ovens are cold.`);
     await expect.poll(async () => (await saved())[0].artifacts).toMatchObject({
       structure: 'viral_hook', payoff: 'She lights the ovens.', angle: 'Told by sound',
@@ -108,6 +153,8 @@ for (const layout of ['above', 'under'] as const) {
     await page.reload();
     await expectProse(opening, `${OPENING} The ovens are cold.`);
     await expectProse(middle, /^She waits\. /);
+    await expect(card('Flour')).toBeVisible();
+    expect(requests).toHaveLength(3);
 
     await page.setViewportSize({ width: 390, height: 844 });
     const [top, bottom] = await Promise.all([opening, middle].map(box));
@@ -124,7 +171,7 @@ test('a branch made from the middle edits the middle', async ({ page, request, p
   await page.getByLabel(/^Opening: /).fill(OPENING);
   await middle.fill('She waits.');
   await middle.press('ControlOrMeta+a');
-  await page.getByRole('button', { name: /alternatives/i }).first().click();
+  await page.getByRole('button', { name: /alternatives$/i }).first().click();
   await page.getByLabel('Alternative text').fill('She hides.');
   await page.getByRole('button', { name: 'Keep as branch' }).click();
   await page.getByLabel('New draft name').fill('Hiding');
@@ -134,4 +181,74 @@ test('a branch made from the middle edits the middle', async ({ page, request, p
   const texts = (Object.values(latest.nodes) as { stage: string; artifacts: { synopsis?: string } }[])
     .filter((node) => node.stage === 'story').map((node) => node.artifacts.synopsis);
   expect(texts.sort()).toEqual([`${OPENING}\n\nShe hides.`, `${OPENING}\n\nShe waits.`]);
+});
+
+test('a suggested story opens beside a started one', async ({ page, request, project }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+  await page.route('**/api/ai/story-directions', (route) => route.fulfill({ json: { success: true, directions } }));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
+  const opening = page.getByLabel(/^Opening: /);
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await opening.fill('Mara waits.');
+  await page.getByLabel(/^Middle: /).fill('');
+  await page.getByRole('region', { name: 'Suggested stories' }).getByRole('button', { name: 'Two Loaves' }).click();
+  await page.getByRole('button', { name: 'Open as new story' }).click();
+  await expectProse(opening, OPENING);
+  const latest = await (await request.get(`/api/projects/${project.id}`)).json();
+  const texts = (Object.values(latest.nodes) as { stage: string; artifacts: { synopsis?: string } }[])
+    .filter((node) => node.stage === 'story').map((node) => node.artifacts.synopsis?.trim());
+  expect(texts.sort()).toEqual([`${OPENING}\n\n${MIDDLE}`, 'Mara waits.']);
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await expectProse(opening, 'Mara waits.');
+});
+
+test('a changed idea is a quiet button on the story', async ({ page, project }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  const premise = page.getByLabel('Premise', { exact: true });
+  await premise.fill('A night baker finds one loaf still warm, though the ovens are cold.');
+  const opening = page.getByLabel(/^Opening: /);
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await opening.fill('Mara waits.');
+  const changed = page.locator('[data-writing-editor="story"]').getByRole('button', { name: 'Idea changed' });
+  await page.waitForTimeout(2500);
+  await premise.fill('A night baker finds one loaf still warm, and a child asleep by the oven.');
+  await changed.click();
+  await expect(page.getByRole('dialog')).toContainText('Changed since this story was written');
+  await page.getByRole('button', { name: 'Keep story' }).click();
+  await expect(changed).toHaveCount(0);
+});
+
+test('text put back while its last change is still being saved stays as the writer left it', async ({ page, request, project }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
+  const opening = page.getByLabel(/^Opening: /);
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await page.getByLabel(/^Middle: /).fill('');
+  await opening.fill('Mara waits.');
+  const stored = async () => {
+    const latest = await (await request.get(`/api/projects/${project.id}`)).json();
+    return (Object.values(latest.nodes) as { stage: string; artifacts: { synopsis?: string } }[]).find((node) => node.stage === 'story')?.artifacts.synopsis?.trim();
+  };
+  await expect.poll(stored).toBe('Mara waits.');
+  await page.waitForTimeout(1000);
+
+  // The server has the change, but the page has not heard back yet.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/projects/*/nodes/*', async (route) => {
+    if (!route.request().postData()?.includes('Mara runs.')) return route.continue();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await opening.fill('Mara runs.');
+  await expect.poll(stored).toBe('Mara runs.');
+  await opening.fill('Mara waits.');
+  release();
+  await page.waitForTimeout(500);
+  await expectProse(opening, 'Mara waits.');
+  await expect.poll(stored).toBe('Mara waits.');
 });

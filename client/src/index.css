@@ -321,6 +321,9 @@ input, textarea { caret-color: var(--accent-primary); }
 .story-curve-edge {
   color: color-mix(in srgb, hsl(var(--collection-art-hue) 70% var(--collection-art-lightness)) 75%, var(--text-primary));
 }
+.story-suggested {
+  color: color-mix(in srgb, hsl(var(--collection-art-hue) 70% var(--collection-art-lightness)) 50%, var(--text-primary));
+}
 .story-curve-line {
   border-color: hsl(var(--collection-art-hue) 40% var(--collection-art-lightness) / .45);
 }

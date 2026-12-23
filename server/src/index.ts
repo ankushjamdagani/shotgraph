@@ -46,7 +46,8 @@ import {
   resolveStoryCastProposals,
 } from './domain/assetReferences.js';
 import { ideaAnswers, ideaFieldsSchema, ideaInputSchema } from './domain/idea.js';
-import { ENDING_SPEC, storyStructureSchema, storyText, SYNOPSIS_SPEC } from './domain/story.js';
+import { storyStructureSchema, storyText } from './domain/story.js';
+import { currentStorySchema, storyDirectionsPrompt } from './domain/storySuggestions.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES } from './domain/creativePlan.js';
@@ -793,17 +794,12 @@ server.post('/api/ai/story-directions', async (req, reply) => {
     pacing: z.string().optional(),
     directive: z.string().optional(),
     idea: ideaInputSchema.optional(),
+    current: currentStorySchema.optional(),
     /** Titles already offered, so asking again gives other stories. */
     avoid: z.array(z.string().max(200)).max(30).optional(),
   }).parse(req.body);
 
-  const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
-This is ideation before scriptwriting. Write story as ${SYNOPSIS_SPEC}, in 50–80 words. Write payoff as ${ENDING_SPEC}. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, scene breakdown, or production instructions. The script stage handles those later.
-Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). Keep them consistent with the story.
-If avoid is given, do not repeat or closely follow any story with those titles.
-idea.answers are decisions the writer made: every concept must keep them. If an answer contradicts idea.pitch, follow the pitch.
-Return JSON with the exact structure:
-{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"the opening paragraph, an empty line, then the middle paragraph","subject":"central subject","tension":"main tension","payoff":"the ending","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
+  const prompt = storyDirectionsPrompt(input);
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;

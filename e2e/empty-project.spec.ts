@@ -86,7 +86,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   const synopsis = page.getByLabel(/^Opening: /);
   await expect(synopsis).toBeFocused();
   await expect(step('Story')).toHaveAccessibleDescription('');
-  await expect(page.getByRole('button', { name: 'Suggest endings' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Suggest: / })).toHaveCount(3);
 
   // The end of the page shows the next step, not an empty screen.
   await toEnd();

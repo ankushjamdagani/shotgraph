@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { BRIEF_LABELS, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
@@ -74,12 +74,18 @@ function visibleArea(element: HTMLElement) {
 const empty = { durationSec: 'any length', genre: 'any genre', mode: 'film', language: 'any language', rules: 'Add a rule' };
 type Change = { value: CreativeBrief[BriefField]; failed?: boolean };
 
-export function BriefSentence({ value, onSave, label, editing, onEditingChange }: {
+export function BriefSentence({ value, onSave, label, editing, onEditingChange, inherited, lead: before, onDone }: {
   value: CreativeBrief;
   onSave: SaveBrief;
   label: string;
   editing?: BriefField | null;
   onEditingChange?: (field: BriefField | null) => void;
+  /** What a cleared field goes back to. */
+  inherited?: CreativeBrief;
+  /** Starts the paragraph. */
+  lead?: ReactNode;
+  /** Ends the paragraph with a Done button. */
+  onDone?: () => void;
 }) {
   const [local, setLocal] = useState<BriefField | null>(null);
   const field = editing === undefined ? local : editing;
@@ -205,7 +211,7 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
 
   return (
     <div ref={group} role="group" aria-label={label} data-no-selection-toolbar="true"
-      className="relative text-[22px] leading-relaxed text-text-muted"
+      className="relative text-writing text-text-muted"
       onMouseDown={event => {
         // Some browsers blur the input without focusing the clicked button.
         if (field && event.target instanceof HTMLButtonElement) event.preventDefault();
@@ -217,12 +223,18 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
           close(true);
         }
       }}>
+      {before}
       {/* What is set describes the film; what is not follows it: "A mystery film of any length, in any language." */}
       {articleFor(words('durationSec') || words('genre') || words('mode') || empty.mode)}{' '}
       {set.map(key => <Fragment key={key}>{part(key)} </Fragment>)}
       {part('mode')}
       {unset.map((key, i) => <Fragment key={key}>{i ? ' and ' : ' of '}{part(key)}</Fragment>)}
       {unset.length ? ', in ' : ' in '}{part('language')}. {part('rules')}
+      {onDone && <>
+        {' '}
+        <button type="button" onClick={() => { if (commit()) onDone(); }}
+          className="ml-1 rounded text-sm text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-focus">Done</button>
+      </>}
       {field && (
         <div ref={menu}
           className="absolute z-30 w-60 max-w-full rounded-lg border border-subtle bg-surface p-1.5 text-sm text-text-primary shadow-dialog">
@@ -252,17 +264,17 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange }
               );
             })}
           </div>
-          {shown(field) !== undefined && (
+          {shown(field) !== undefined && shown(field) !== inherited?.[field] && (
             <div className="mt-1 border-t border-subtle pt-1">
               <button type="button"
                 className="w-full rounded-md px-2 py-1.5 text-left text-sm text-text-muted hover:bg-hover hover:text-text-primary"
-                onClick={() => commit('', true)}>Clear</button>
+                onClick={() => commit('', true)}>{inherited?.[field] === undefined ? 'Clear' : `Reset to ${briefWords(field, inherited[field])}`}</button>
             </div>
           )}
         </div>
       )}
       {Object.entries(changes).map(([key, change]) => change.failed && (
-        <div key={key} role="alert" className="text-base text-warning">
+        <div key={key} role="alert" className="text-sm text-warning">
           {BRIEF_LABELS[key as BriefField]} · Not saved <button type="button" className="underline"
             onClick={() => save(key as BriefField, change.value)}>Retry</button>
         </div>

@@ -18,9 +18,9 @@ export function StoryTone({
   const [paceFocused, setPaceFocused] = useState(false);
 
   return (
-    <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
-      <div className="relative space-y-1.5">
-        <label htmlFor="write-story-feel" className="block text-xs text-text-muted">
+    <div className="grid gap-y-4 [@container_(min-width:860px)]:grid-cols-[minmax(0,3fr)_minmax(0,4fr)]">
+      <div className="relative space-y-1.5 [@container_(min-width:860px)]:pr-9">
+        <label htmlFor="write-story-feel" className="block text-sm text-text-muted">
           Feel
         </label>
         <AutoGrowTextarea
@@ -32,7 +32,7 @@ export function StoryTone({
           onBlur={() => setFeelFocused(false)}
           onChange={(e) => onChangeFeel(e.target.value)}
           placeholder="How should the film feel?"
-          className="w-full bg-transparent text-[17px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted/50 focus:outline-none"
         />
         {feelFocused && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 rounded-lg border border-subtle bg-surface p-2 shadow-lg">
@@ -41,8 +41,8 @@ export function StoryTone({
         )}
       </div>
 
-      <div className="relative space-y-1.5">
-        <label htmlFor="write-story-pace" className="block text-xs text-text-muted">
+      <div className="relative space-y-1.5 [@container_(min-width:860px)]:pr-9">
+        <label htmlFor="write-story-pace" className="block text-sm text-text-muted">
           Pace
         </label>
         <AutoGrowTextarea
@@ -54,7 +54,7 @@ export function StoryTone({
           onBlur={() => setPaceFocused(false)}
           onChange={(e) => onChangePace(e.target.value)}
           placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
-          className="w-full bg-transparent text-[17px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted/50 focus:outline-none"
         />
         {paceFocused && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 rounded-lg border border-subtle bg-surface p-2 shadow-lg">

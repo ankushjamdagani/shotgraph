@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StoryStructure } from '../../../../server/src/domain/story';
 import { cn } from '../ui/cn';
-import { CURVE_ROW_PX, CURVE_ROWS, drawTension, STORY_SHAPES } from './storyShape';
+import { CURVE_ROW_PX, CURVE_ROWS, drawTension, STORY_SHAPES, type WrittenParts } from './storyShape';
 import type { StoryLayout } from './useStoryLayout';
 
 const layers = [
@@ -14,7 +14,7 @@ const layers = [
 export function StoryCurve({ structure, layout, written, label, className }: {
   structure: StoryStructure;
   layout: StoryLayout;
-  written: { story: boolean; ending: boolean };
+  written: WrittenParts;
   label: string;
   className?: string;
 }) {

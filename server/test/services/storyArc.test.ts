@@ -10,6 +10,7 @@ test('Story arc uses its own contract and structure, with provider budget', asyn
   expect(await skillStoryArc.execute(input, { projectRoot: '/tmp', modelEngine: 'antigravity-cli', timeoutMs: 300000 })).toEqual({ synopsis: 'Setup, obstacle, reunion.' });
   expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('A quiet reunion.');
   expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('Make Act II more suspenseful');
+  expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('one release at the very end');
   expect(vi.mocked(runModelJson).mock.calls[0][2]).toMatchObject({ timeoutMs: 300000 });
   expect(storyArcOutput.safeParse({ prompt: 'Wrong Shot contract' }).success).toBe(false);
   expect(

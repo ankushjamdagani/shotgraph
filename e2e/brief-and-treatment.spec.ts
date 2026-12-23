@@ -54,23 +54,29 @@ test("a Story follows the Idea's brief until it changes a field", async ({ page,
 
   await setBrief(idea, 'Runtime', '45');
   await expect(value(idea, 'Runtime')).toHaveText('45-second');
-  await expect(story).toContainText('Same brief as the idea, told in three acts.');
+  await expect(story).toContainText('Told in three acts. Same brief as the idea.');
 
   await story.getByRole('button', { name: 'Change for this story', exact: true }).click();
   await expect(value(storyBrief, 'Runtime')).toHaveText('45-second');
   await setBrief(storyBrief, 'Runtime', '1 min');
-  await expect(story).toContainText('Same brief as the idea, except it is 60-second');
-  await expect(story.getByRole('button', { name: 'Reset to 45-second', exact: true })).toBeVisible();
+  // Done ends the sentence, on its last line.
+  const done = story.getByRole('button', { name: 'Done', exact: true });
+  const [last, end] = await Promise.all([value(storyBrief, 'Rules').boundingBox(), done.boundingBox()]);
+  expect(end!.x).toBeGreaterThan(last!.x + last!.width);
+  await done.click();
+  await expect(story).toContainText('Same brief as the idea, except for 60-second.');
 
   await setBrief(idea, 'Runtime', '90');
-  await expect(story).toContainText('except it is 60-second');
+  await expect(story).toContainText('except for 60-second.');
+  await story.getByRole('button', { name: '60-second', exact: true }).click();
   await story.getByRole('button', { name: 'Reset to 90-second', exact: true }).click();
-  await expect(story).toContainText('Same brief as the idea, told in three acts.');
+  await done.click();
+  await expect(story).toContainText('Told in three acts. Same brief as the idea.');
   await expect.poll(async () => (await storyNode())?.creativeBrief ?? {}).not.toHaveProperty('durationSec');
 
   await page.reload();
   await expect(value(idea, 'Runtime')).toHaveText('90-second');
-  await expect(story).toContainText('Same brief as the idea, told in three acts.');
+  await expect(story).toContainText('Told in three acts. Same brief as the idea.');
 });
 
 test('a brief value can be cancelled, is checked, and is kept when a save fails', async ({ page }) => {
@@ -102,10 +108,10 @@ test('a brief value can be cancelled, is checked, and is kept when a save fails'
   await idea.getByRole('group', { name: 'Format', exact: true }).getByRole('button', { name: 'documentary', exact: true }).click();
   await expect(value(idea, 'Format')).toHaveText('documentary');
 
-  // Clicking elsewhere saves too.
+  // Clicking elsewhere saves too. The menu covers the middle of the premise, so click its start.
   await value(idea, 'Language').click();
   await idea.getByRole('textbox', { name: 'Language', exact: true }).fill('Hindi');
-  await page.getByLabel('Premise', { exact: true }).click();
+  await page.getByLabel('Premise', { exact: true }).click({ position: { x: 8, y: 12 } });
   await expect(value(idea, 'Language')).toHaveText('Hindi');
 
   let fail = true;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STORY_STRUCTURE_LABELS, type StoryStructure } from '../../../../server/src/domain/story';
-import { addToMiddle, clock, drawTension, joinSynopsis, splitSynopsis, STORY_SHAPES, standHeights, timeAt } from './storyShape';
+import { addToMiddle, drawTension, joinSynopsis, splitSynopsis, STORY_SHAPES, standHeights, timeAt } from './storyShape';
 
 const structures = Object.keys(STORY_STRUCTURE_LABELS) as StoryStructure[];
 
@@ -53,7 +53,7 @@ describe.each(structures)('the shape of %s', (structure) => {
   });
 
   it('leaves room for the curve under each text', () => {
-    const art = drawTension(shape, 100, 17, { story: true, ending: true });
+    const art = drawTension(shape, 100, 17, [true, true, true]);
     const rows = art.edge.split('\n');
     const highest = (from: number, to: number) => rows.length - rows.findIndex((row) => row.slice(from, to).includes('*'));
     const heights = standHeights(shape);
@@ -65,14 +65,14 @@ describe.each(structures)('the shape of %s', (structure) => {
 
 it('draws only an outline for what is not written', () => {
   const shape = STORY_SHAPES.three_act;
-  const nothing = drawTension(shape, 80, 13, { story: false, ending: false });
+  const nothing = drawTension(shape, 80, 13, [false, false, false]);
   expect(nothing.fill.trim() + nothing.edge.trim()).toBe('');
   expect(nothing.ghost).toContain('*');
-  const open = drawTension(shape, 80, 13, { story: true, ending: false });
+  const open = drawTension(shape, 80, 13, [true, true, false]);
   expect(open.edge.split('\n').every((row) => !row.slice(56).trim())).toBe(true);
   expect(open.ghost.split('\n').every((row) => !row.slice(0, 56).trim())).toBe(true);
+  const middleOnly = drawTension(shape, 80, 13, [false, true, false]);
+  expect(middleOnly.edge.split('\n').every((row) => !row.slice(0, 24).trim())).toBe(true);
+  expect(middleOnly.edge.split('\n').some((row) => row.slice(24, 56).includes('*'))).toBe(true);
 });
 
-it('writes times as minutes and seconds', () => {
-  expect([0, 7.5, 60, 138.6].map(clock)).toEqual(['0:00', '0:08', '1:00', '2:19']);
-});

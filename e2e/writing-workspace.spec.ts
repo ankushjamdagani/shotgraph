@@ -87,7 +87,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   // Suggestions use the latest draft and only change a field after explicit selection.
   const choices = ['The watch stops at midnight.', 'The watch runs backwards.', 'Time stands still.'];
-  await page.route('**/writing/idea-options', (route) => route.fulfill({ json: { options: choices } }));
+  await page.route('**/writing/story-part', (route) => route.fulfill({ json: { options: choices } }));
   const questions = [
     'What changes first?',
     'What does the watchmaker see?',
@@ -189,13 +189,10 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   // 3. Switch to Story, write a synopsis, and autosave
   await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Suggest endings' })).toHaveCount(0);
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
-  await page.getByRole('button', { name: 'Suggest endings' }).click();
-  await page
-    .getByRole('group', { name: 'Endings' })
-    .getByRole('button', { name: choices[2] })
-    .click();
+  await page.getByRole('button', { name: /^Suggest: / }).last().click();
+  await page.getByRole('button', { name: 'Previous suggestion' }).click();
+  await click('Use this');
   await expectProse(page.getByLabel(/^Ending: /), choices[2]);
 
   await page.waitForTimeout(1200);
@@ -378,18 +375,21 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(draftScript).toBeEnabled();
 
   const story = page.locator('[data-writing-editor="story"]');
-  await expect(story).toContainText('Same brief as the idea, told in three acts.');
+  await expect(story).toContainText('Told in three acts. Same brief as the idea.');
   await story.getByRole('button', { name: 'Structure: three acts' }).click();
   await page.getByRole('menuitemradio', { name: 'slow burn' }).click();
   await story.getByRole('button', { name: 'Change for this story', exact: true }).click();
   const storyBrief = page.getByRole('group', { name: 'Story brief', exact: true });
   await expect(storyBrief).toContainText('mystery');
   await setBrief(storyBrief, 'Genre', 'Comedy');
-  await expect(story).toContainText('Same brief as the idea, except the genre is comedy');
+  await story.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(story).toContainText('Same brief as the idea, except for comedy.');
   await expect(ideaBrief).toContainText('mystery');
   await setBrief(ideaBrief, 'Genre', 'Adventure');
   await expect(ideaBrief).toContainText('adventure');
+  await story.getByRole('button', { name: 'comedy', exact: true }).click();
   await expect(story.getByRole('button', { name: 'Reset to adventure', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(story.getByRole('button', { name: 'Structure: a slow burn' })).toBeVisible();
   await expectProse(page.getByLabel(/^Opening: /), SYNOPSIS);
 

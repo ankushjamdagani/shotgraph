@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ideaInput } from '../../../../server/src/domain/idea';
-import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
+import { describeStructure, type StoryStructure } from '../../../../server/src/domain/story';
+import type { CurrentStory } from '../../../../server/src/domain/storySuggestions';
 import { briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import type { FilmProject, ModelEngine } from '../../types';
 import { postSse, type SseStatusEvent } from '../../services/api';
@@ -29,8 +30,16 @@ export interface DirectionOption extends StoryDirectionChoice {
   tension?: string;
 }
 
+/** The story on the page, which can be ahead of the saved one. */
+export interface StoryOnPage {
+  structure: StoryStructure;
+  feel: string;
+  pace: string;
+  current?: CurrentStory;
+}
+
 /** Asks for three ways to tell the idea. The page and the New story dialog show them differently. */
-export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<StoryDirectionsProps, 'onChoose'>) {
+export function useStoryDirections({ project, storyId, ideaId, brief, story }: Omit<StoryDirectionsProps, 'onChoose'> & { story?: StoryOnPage }) {
   const storyAction = useAiAction(project, 'story.directions');
   const selectedEngine: ModelEngine =
     textModelEngine(storyAction.model?.id) ||
@@ -64,7 +73,8 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
     return () => window.clearInterval(timer);
   }, [isGenerating]);
 
-  const generate = async () => {
+  /** `avoid` replaces the titles this hook has seen, for a caller that keeps its own list. */
+  const generate = async (avoid: string[] = offered.current): Promise<DirectionOption[] | undefined> => {
     if (isGenerating) return;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -75,8 +85,9 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
     const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
 
     const storyNode = storyId ? project.nodes[storyId] : undefined;
-    const mood = storyNode?.artifacts?.feel?.trim() || undefined;
-    const pacing = storyNode?.artifacts?.pace?.trim() || undefined;
+    const mood = (story?.feel ?? storyNode?.artifacts?.feel)?.trim() || undefined;
+    const pacing = (story?.pace ?? storyNode?.artifacts?.pace)?.trim() || undefined;
+    const structure = story?.structure ?? storyNode?.artifacts?.structure ?? 'three_act';
 
     setIsGenerating(true);
     setError('');
@@ -98,11 +109,10 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
           mood,
           genre: brief.genre?.trim() || undefined,
           pacing,
-          directive: [briefContext(brief), 'Structure: ' + STORY_STRUCTURE_LABELS[
-            (storyId && project.nodes[storyId]?.artifacts?.structure) || 'three_act'
-          ]].filter(Boolean).join('\n'),
+          directive: [briefContext(brief), 'Structure: ' + describeStructure(structure)].filter(Boolean).join('\n'),
           idea,
-          avoid: offered.current.length ? offered.current : undefined,
+          current: story?.current,
+          avoid: avoid.length ? avoid.slice(-30) : undefined,
         },
         {
           signal: controller.signal,
@@ -137,6 +147,7 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
 
       offered.current = [...offered.current, ...mapped.map(({ title }) => title)].slice(-30);
       setDirections(mapped);
+      return mapped;
     } catch (err: any) {
       if (!controller.signal.aborted) {
         setError(err?.message || 'Could not generate story directions.');
@@ -164,6 +175,7 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
     ssePhase,
     sseStreamPreview,
     elapsed,
+    ready: storyAction.ready,
     generate,
     cancel,
     modelLabel: storyAction.model?.label ?? selectedEngine,

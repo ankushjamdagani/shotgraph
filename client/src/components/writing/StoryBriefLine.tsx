@@ -1,17 +1,11 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { BriefSentence, EDITABLE_WORD, type SaveBrief } from './BriefSentence';
-import { articleFor, briefWords, storyDifferences, type BriefField } from './briefWords';
+import { briefWords, storyDifferences, type BriefField } from './briefWords';
 
-const phrases = {
-  durationSec: 'it is',
-  genre: 'the genre is',
-  language: 'it is in',
-  rules: 'the rules are',
-};
-
+/** How the story is told and where its brief differs from the idea's. Opens into the whole brief, in the same place. */
 export function StoryBriefLine({ structure, idea, own, onSave }: {
-  /** Finishes the sentence: "told in …". */
+  /** Starts the paragraph: "Told in …". */
   structure: ReactNode;
   idea: CreativeBrief;
   own: CreativeBrief;
@@ -19,7 +13,6 @@ export function StoryBriefLine({ structure, idea, own, onSave }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState<BriefField | null>(null);
-  const [failed, setFailed] = useState<BriefField | null>(null);
   const differences = storyDifferences(idea, own);
   const root = useRef<HTMLDivElement>(null);
   const wasExpanded = useRef(false);
@@ -27,56 +20,51 @@ export function StoryBriefLine({ structure, idea, own, onSave }: {
   useLayoutEffect(() => {
     if (expanded === wasExpanded.current) return;
     wasExpanded.current = expanded;
+    if (editing) return;
     if (root.current?.contains(document.activeElement) || document.activeElement === document.body) {
-      root.current?.querySelector<HTMLElement>(expanded ? '[data-expanded] input, [data-expanded] textarea, [data-expanded] button' : '[data-change]')?.focus();
+      root.current?.querySelector<HTMLElement>(expanded ? '[data-field]' : '[data-change]')?.focus();
     }
-  }, [expanded]);
+  }, [expanded, editing]);
 
   const save: SaveBrief = async (field, value) => {
     const ok = await onSave(field, value);
     if (!ok) setExpanded(true);
-    else setFailed(previous => previous === field ? null : previous);
     return ok;
   };
-
-  async function reset(field: BriefField) {
-    setFailed(await onSave(field, undefined) ? null : field);
-  }
+  const lead = <>Told in {structure}. </>;
 
   return (
-    <div ref={root} data-no-selection-toolbar="true" className="text-[17px] leading-relaxed text-text-muted"
+    <div ref={root} data-no-selection-toolbar="true" className="text-writing text-text-muted"
       onKeyDown={event => {
         if (event.key === 'Escape' && !editing) setExpanded(false);
       }}>
-      Same brief as the idea{differences.length > 0 && ', except '}
-      {differences.map((field, index) => {
-        const words = briefWords(field, own[field]);
-        return (
-          <Fragment key={field}>
-            {index > 0 && (index === differences.length - 1 ? ' and ' : ', ')}
-            {field === 'mode' ? 'it is ' + articleFor(words).toLowerCase() : phrases[field]}{' '}
-            <button type="button" className={`max-w-full text-left [overflow-wrap:anywhere] ${EDITABLE_WORD} text-warning`}
-              onClick={() => { setExpanded(true); setEditing(field); }}>{words}</button>
-          </Fragment>
-        );
-      })}
-      {', told in '}{structure}.{' '}
-      {differences.map(field => (
-        <button type="button" key={field} onClick={() => void reset(field)}
-          className="mr-4 max-w-full text-left text-[15px] underline underline-offset-4 [overflow-wrap:anywhere]">
-          {idea[field] === undefined ? 'Remove ' + briefWords(field, own[field]) : 'Reset to ' + briefWords(field, idea[field])}
-        </button>
-      ))}
-      {failed && <span role="alert" className="text-warning">Not saved <button type="button" onClick={() => void reset(failed)}>Retry</button></span>}
       {!expanded && (
-        <button type="button" data-change className="text-[15px] text-text-primary hover:underline"
-          onClick={() => setExpanded(true)}>Change for this story</button>
+        <p>
+          {lead}
+          Same brief as the idea{differences.length > 0 && ', except for '}
+          {differences.map((field, index) => (
+            <Fragment key={field}>
+              {index > 0 && index === differences.length - 1 && 'and '}
+              {/* Keeps the punctuation on the line of its word. */}
+              <span className="whitespace-nowrap">
+                <button type="button" className={`max-w-full whitespace-normal text-left [overflow-wrap:anywhere] ${EDITABLE_WORD} text-text-primary`}
+                  onClick={() => { setExpanded(true); setEditing(field); }}>{briefWords(field, own[field])}</button>
+                {index < differences.length - 2 && ','}
+                {index === differences.length - 1 && '.'}
+              </span>{' '}
+            </Fragment>
+          ))}
+          {!differences.length && '. '}
+          <button type="button" data-change onClick={() => setExpanded(true)}
+            className="ml-1 rounded text-sm text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none">
+            Change for this story
+          </button>
+        </p>
       )}
-      <div data-expanded hidden={!expanded} className="mt-3">
-        <BriefSentence label="Story brief" value={{ ...idea, ...own }} onSave={save}
-          editing={editing} onEditingChange={setEditing} />
-        <button type="button" className="text-[15px] text-text-primary hover:underline"
-          onClick={() => { if (!editing) setExpanded(false); }}>Done</button>
+      <div hidden={!expanded}>
+        <BriefSentence label="Story brief" value={{ ...idea, ...own }} inherited={idea} onSave={save}
+          editing={editing} onEditingChange={setEditing}
+          lead={expanded && lead} onDone={() => setExpanded(false)} />
       </div>
     </div>
   );

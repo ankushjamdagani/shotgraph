@@ -50,6 +50,13 @@ export default {
         'indicator-life': 'indicator-life 6s ease-out both',
         'indicator-ring': 'indicator-ring 1.2s ease-out 3',
       },
+      // The writing sections' sizes, by what the text is (DESIGN.md). Interface text is `sm`, small text is `xs`.
+      fontSize: {
+        film: ['clamp(32px, 5cqi, 48px)', '1.08'],
+        section: ['28px', '1.25'],
+        heading: ['20px', '1.375'],
+        writing: ['17px', '1.6'],
+      },
       fontFamily: {
         sans: [
           '"Plus Jakarta Sans"',

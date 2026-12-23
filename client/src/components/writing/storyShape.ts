@@ -5,14 +5,19 @@ export interface StoryShape {
   told: string;
   /** Opening, middle and ending: what each is called, and the share of the runtime at which it starts. */
   parts: readonly [StoryPart, StoryPart, StoryPart];
+  /** What to ask in an empty part, where the usual questions do not fit. */
+  prompts?: readonly [string, string, string];
   /** Tension from 0 to 1 at a share of the runtime. */
   tension: (t: number) => number;
 }
 export type StoryPart = readonly [name: string, at: number];
 
+/** What to ask in each part while it is empty. */
+export const PART_PROMPTS = ['How does it start?', 'What gets harder?', 'How does it end?'] as const;
+
 const mix = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
 
-/** Page only: part names, times and curves are never sent to a model, which gets the structure's name. */
+/** Page only: a model gets these shapes in words, from `describeStructure` in domain/story.ts. Keep the two in step. */
 export const STORY_SHAPES: Record<StoryStructure, StoryShape> = {
   three_act: {
     told: 'three acts',
@@ -58,16 +63,21 @@ export const STORY_SHAPES: Record<StoryStructure, StoryShape> = {
   viral_hook: {
     told: 'a viral hook',
     parts: [['Hook', 0], ['Why', 0.16], ['Payoff', 0.8]],
+    prompts: ['What stops someone scrolling?', 'Why do they keep watching?', 'What do they get for staying?'],
     tension: (t) => (t < 0.16 ? mix(0.98, 0.4, t / 0.16) : t < 0.8 ? mix(0.4, 0.55, (t - 0.16) / 0.64) : mix(0.55, 0.95, (t - 0.8) / 0.2)),
   },
   rhythmic_pulse: {
     told: 'a rhythmic pulse',
     parts: [['Beat', 0], ['Break', 0.5], ['Beat', 0.67]],
+    prompts: ['What pattern do we fall into?', 'What breaks it?', 'How does it come back changed?'],
     tension: (t) => (t > 0.5 && t < 0.67 ? 0.16 : 0.3 + 0.62 * Math.abs(Math.sin(t * Math.PI * 6))),
   },
 };
 
 const BREAK = /\n[ \t]*\n/;
+
+/** Which parts have text: opening, middle and ending. */
+export type WrittenParts = readonly [boolean, boolean, boolean];
 
 export interface StoryText {
   opening: string;
@@ -136,9 +146,9 @@ export function standHeights(shape: StoryShape): number[] {
 const noise = (x: number, y: number) => Math.abs(Math.sin(x * 12.98 + y * 78.23) * 43758.5) % 1;
 
 /** The curve as text in three layers, one per colour. What is not written yet is only an outline. */
-export function drawTension(shape: StoryShape, columns: number, rows: number, written: { story: boolean; ending: boolean }) {
+export function drawTension(shape: StoryShape, columns: number, rows: number, written: WrittenParts) {
   const lines = { fill: [] as string[], edge: [] as string[], ghost: [] as string[] };
-  const endsAt = shape.parts[2][1];
+  const [, [, middleAt], [, endingAt]] = shape.parts;
   for (let row = rows - 1; row >= 0; row--) {
     let fill = '';
     let edge = '';
@@ -147,7 +157,7 @@ export function drawTension(shape: StoryShape, columns: number, rows: number, wr
       const t = timeAt(shape, column / columns);
       const top = Math.max(1, Math.round(shape.tension(t) * (rows - 1)));
       const grain = noise(column, row);
-      const outline = t >= endsAt ? !written.ending : !written.story;
+      const outline = !written[t >= endingAt ? 2 : t >= middleAt ? 1 : 0];
       const on = row === top;
       const under = row < top;
       edge += on && !outline ? '*' : ' ';
@@ -167,4 +177,3 @@ export function sparkline({ tension }: StoryShape, width = 60, height = 20) {
   return `M${points.join('L')}`;
 }
 
-export const clock = (seconds: number) => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
