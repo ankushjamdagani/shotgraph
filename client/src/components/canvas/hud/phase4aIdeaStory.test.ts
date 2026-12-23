@@ -98,6 +98,7 @@ describe('Phase 4a Idea and Story panels', () => {
       modelEngine: 'antigravity-cli',
       artifacts: {
         pitch: 'A lighthouse keeper hears a ghost signal.',
+        ideaTurns: [{ question: 'Who is signalling?', options: ['His brother.'], answer: 'His brother.' }],
       },
       metadata: { createdAt: '2026-12-01T00:00:00Z', status: 'ready' },
       position: { x: 0, y: 0 },
@@ -116,6 +117,8 @@ describe('Phase 4a Idea and Story panels', () => {
     );
     expect(hudHtml).toContain('A lighthouse keeper hears a ghost signal.');
     expect(hudHtml).toContain('Sharpen Idea');
+    expect(hudHtml).toContain('Who is signalling?');
+    expect(hudHtml).toContain('His brother.');
 
     const editorHtml = renderToStaticMarkup(
       createElement(IdeaFieldsEditor, {

@@ -124,40 +124,46 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expect(page.getByText(questions[0])).toBeVisible();
   await click('More options');
   await expect(page.getByText('The gears melt.', { exact: false })).toBeVisible();
+  const answers = page.getByRole('region', { name: 'Idea exploration' });
+  const row = (question: string) => answers.getByRole('listitem').filter({ hasText: question });
   await page.getByRole('button', { name: choices[1] }).click();
-  await expectProse(premise, original + '\n\n' + choices[1]);
+  await expect(row(questions[0])).toContainText(choices[1]);
+  await expectProse(premise, original);
   await expect(page.getByText(questions[1])).toBeVisible();
   await click('Write my own');
   await page.getByLabel('Your answer').fill('The hands disappear.');
-  await click('Add to premise');
+  await click('Add answer');
   await expect(page.getByText(questions[2])).toBeVisible();
   await click('Skip question');
   await expect(page.getByText(questions[3])).toBeVisible();
-  expect(requests.at(-1)?.premise).toContain('The hands disappear.');
+  expect(requests.at(-1)?.premise).toBe(original);
+  expect(requests.at(-1)?.history[1].answer).toBe('The hands disappear.');
   expect(requests.at(-1)?.history[2].skipped).toBe(true);
-  await expect(page.getByText(choices[0], { exact: true })).toBeVisible();
+
+  // Changing an earlier answer opens it in place and checks the later ones.
   const replacement = 'The gears fall silent.';
   await page.route('**/writing/review-answers', (route) =>
     route.fulfill({
-      json: {
-        reviews: [{ index: 1, status: 'revise', reason: 'The clock has stopped.', suggestion: replacement }],
-      },
+      json: { reviews: [{ index: 1, status: 'revise', reason: 'The clock has stopped.', suggestion: replacement }] },
     }),
   );
-  await page.getByRole('button', { name: choices[0] }).click();
-  await expectProse(premise, original + '\n\n' + choices[0] + '\n\nThe hands disappear.');
-  await expect(page.getByText(replacement)).toBeVisible();
+  await row(questions[0]).getByRole('button', { name: 'Change: ' + questions[0] }).click();
+  await row(questions[0]).getByRole('button', { name: choices[0] }).click();
+  await expect(row(questions[0])).toContainText(choices[0]);
+  await expect(row(questions[1])).toContainText(replacement);
   await click('Use revision');
-  await expectProse(premise, original + '\n\n' + choices[0] + '\n\n' + replacement);
-  await expect(page.getByRole('button', { name: /The hands disappear/ })).toBeVisible();
-  await click('Keep question');
-  await expect(page.getByRole('button', { name: 'Keep question' })).toHaveCount(0);
-  await premise.fill(original + '\n\nMy handwritten ending.');
-  await page.getByRole('button', { name: choices[1] }).click();
-  await expectProse(page.getByLabel('Review premise'), /My handwritten ending/);
-  await click('Cancel');
-  await expectProse(premise, original + '\n\nMy handwritten ending.');
-  await premise.fill(original + '\n\n' + choices[0] + '\n\n' + replacement);
+  await expect(row(questions[1])).toContainText(replacement);
+  await expect(row(questions[1])).not.toContainText('The clock has stopped.');
+
+  // Editing the premise asks about the answers, and undoing the edit takes the question back.
+  const notice = page.getByText('You changed the premise. Do these answers still fit?');
+  await premise.fill(original + ' It ticks louder at night.');
+  await expect(notice).toBeVisible();
+  await premise.fill(original);
+  await expect(notice).toHaveCount(0);
+  await premise.fill(original + ' It ticks louder at night.');
+  await click('Yes, keep them');
+  await expect(notice).toHaveCount(0);
   await page.getByRole('button', { name: 'Add context' }).click();
   await page.getByLabel('Additional context', { exact: true }).fill('Ticking motif; warm tungsten workshop.');
 
@@ -219,7 +225,6 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   );
 
   await expect(page.getByText(questions[0])).toBeVisible();
-  await expect(page.getByText('The gears melt.', { exact: true })).toBeVisible();
   await expect(page.getByText(questions[3])).toBeVisible();
   // 6. Assert persistence via server API after delay (catches late autosave overwrites)
   await page.waitForTimeout(1200);
@@ -242,7 +247,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(ideaNode?.artifacts?.ideaTurns[1].previousAnswers).toContain('The hands disappear.');
   expect(nodes.filter((n) => n.stage === 'story')).toHaveLength(1);
   expect(ideaNode?.artifacts?.ideaTurns[2].skipped).toBe(true);
-  expect(ideaNode?.artifacts?.pitch).toContain(replacement);
+  expect(ideaNode?.artifacts?.pitch).toBe(original + ' It ticks louder at night.');
   expect(ideaNode?.artifacts).not.toHaveProperty('logLine');
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');

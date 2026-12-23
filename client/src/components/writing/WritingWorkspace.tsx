@@ -6,6 +6,7 @@ import { briefChanges } from './briefChanges';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VariantCards } from './VariantCards';
 import { draftSections, writingHierarchy, type WritingDraft } from './writingBranches';
+import { answersText, ideaInput, withAnswers } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
 import {
   BookOpen,
@@ -705,7 +706,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         latestProject.nodes[ideaNodeId] ??
         (await ensureIdeaNode());
       if (!latestIdea) return;
-      if (!premiseReady(latestIdea.artifacts?.pitch)) {
+      if (!premiseReady(withAnswers(latestIdea.artifacts?.pitch, latestIdea.artifacts?.ideaTurns))) {
         toast.warning(STEP_NEEDS.story.todo);
         return;
       }
@@ -726,13 +727,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       if (!storyNode) return;
       setSelectedStoryId(storyNode.id);
 
-      const a = latestIdea.artifacts ?? {};
-      const pitch = (a.pitch ?? latestIdea.prompt ?? '').trim();
-      const dramaticQuestion = typeof a.dramaticQuestion === 'string' ? a.dramaticQuestion.trim() : '';
-      const payoff = typeof a.payoff === 'string' ? a.payoff.trim() : '';
       const brief = effectiveBrief(latestProject, storyNode);
-      const formatNotes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
-      const tags = Array.isArray(a.tags) ? a.tags : [];
 
       try {
         const gen = await apiJson<{
@@ -756,13 +751,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               creativeBrief: brief,
               durationSec: targetRuntimeSec(latestProject, storyNode),
               targetField: 'all',
-              idea: {
-                pitch,
-                dramaticQuestion,
-                payoff,
-                formatNotes,
-                tags,
-              },
+              idea: ideaInput(latestIdea),
             },
           }),
         });
@@ -816,6 +805,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         latestStory.artifacts?.angle ? `Creative angle: ${latestStory.artifacts.angle}` : '',
         (latestStory.artifacts?.payoff ?? latestChain.activeIdea?.artifacts.payoff)
           ? `Intended ending payoff: ${latestStory.artifacts.payoff ?? latestChain.activeIdea?.artifacts.payoff}`
+          : '',
+        answersText(latestChain.activeIdea?.artifacts.ideaTurns)
+          ? `Decisions from the idea:\n${answersText(latestChain.activeIdea?.artifacts.ideaTurns)}`
           : '',
         ...[latestChain.activeIdea?.artifacts.notes, latestChain.activeIdea?.artifacts.formatNotes]
           .filter(Boolean)
@@ -1150,6 +1142,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       return [
         direction,
         `Premise: ${a.pitch ?? chain.activeIdea?.prompt ?? ''}`,
+        answersText(a.ideaTurns) && `Answered questions:\n${answersText(a.ideaTurns)}`,
         a.dramaticQuestion ? `Dramatic question: ${a.dramaticQuestion}` : '',
         [a.notes, a.formatNotes].filter(Boolean).join('\n\n'),
       ]
@@ -1237,7 +1230,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       : ''
   }`;
 
-  const premise = chain.activeIdea?.artifacts.pitch;
+  const premise = withAnswers(chain.activeIdea?.artifacts.pitch, chain.activeIdea?.artifacts.ideaTurns);
   const synopsis = storySynopsis(chain.activeStory);
   const steps = openSteps({
     ...filmFacts(project, flowModel),

@@ -1,3 +1,4 @@
+import { ideaInput } from "../../../../server/src/domain/idea";
 import { briefContext, effectiveBrief, targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
@@ -2443,17 +2444,7 @@ function SpatialDirectorCanvasInner({
                     setStoryError("Edit the Idea first and add a pitch.");
                     return;
                   }
-                  const ideaArtifacts = sourceNode?.stage === "ideation" ? sourceNode.artifacts : undefined;
-                  const ideaPayload = ideaArtifacts && (ideaArtifacts.pitch || ideaArtifacts.logLine || ideaArtifacts.dramaticQuestion || ideaArtifacts.payoff)
-                    ? {
-                        ...(ideaArtifacts.pitch ? { pitch: ideaArtifacts.pitch } : {}),
-                        ...(ideaArtifacts.logLine ? { logLine: ideaArtifacts.logLine } : {}),
-                        ...(ideaArtifacts.dramaticQuestion ? { dramaticQuestion: ideaArtifacts.dramaticQuestion } : {}),
-                        ...(ideaArtifacts.payoff ? { payoff: ideaArtifacts.payoff } : {}),
-                        ...(ideaArtifacts.formatNotes ? { formatNotes: ideaArtifacts.formatNotes } : {}),
-                        ...(ideaArtifacts.tags?.length ? { tags: ideaArtifacts.tags } : {}),
-                      }
-                    : undefined;
+                  const ideaPayload = sourceNode?.stage === "ideation" ? ideaInput(sourceNode) : undefined;
                   const brief = effectiveBrief(project, sourceNode);
                   setGeneratingStory(true);
                   setStoryError("");

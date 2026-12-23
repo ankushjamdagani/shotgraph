@@ -1,3 +1,4 @@
+import { ideaInput } from '../../../../server/src/domain/idea';
 import { MarkdownText } from '../ui/markdown-text';
 import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
 import { briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
@@ -72,31 +73,8 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
     abortRef.current = controller;
 
     const { activeIdea, treatment } = resolveWritingChain(project, ideaId, storyId);
-    const ideaArtifacts = activeIdea?.artifacts;
-    const ideaFields = {
-      pitch: typeof ideaArtifacts?.pitch === 'string' ? ideaArtifacts.pitch : '',
-      dramaticQuestion:
-        typeof ideaArtifacts?.dramaticQuestion === 'string'
-          ? ideaArtifacts.dramaticQuestion
-          : '',
-      payoff: typeof ideaArtifacts?.payoff === 'string' ? ideaArtifacts.payoff : '',
-      formatNotes:
-        [ideaArtifacts?.notes,ideaArtifacts?.formatNotes].filter(Boolean).join('\n\n'),
-      tags: Array.isArray(ideaArtifacts?.tags) ? ideaArtifacts.tags : [],
-    };
-    const hasIdeaFields = Boolean(
-      ideaFields.pitch.trim() ||
-        ideaFields.dramaticQuestion.trim() ||
-        ideaFields.payoff.trim() ||
-        ideaFields.formatNotes.trim() ||
-        ideaFields.tags.length > 0,
-    );
-
-    const textBrief =
-      ideaFields.pitch.trim() ||
-      activeIdea?.prompt?.trim() ||
-      project.name?.trim() ||
-      'A cinematic film concept';
+    const idea = activeIdea && ideaInput(activeIdea);
+    const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
 
     const treatmentFields = treatment?.treatment;
     const mood = treatmentFields?.feel?.trim() || undefined;
@@ -125,7 +103,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           directive: [briefContext(brief), 'Structure: ' + STORY_STRUCTURE_LABELS[
             (storyId && project.nodes[storyId]?.artifacts?.structure) || 'three_act'
           ]].filter(Boolean).join('\n'),
-          idea: hasIdeaFields ? ideaFields : undefined,
+          idea,
         },
         {
           signal: controller.signal,

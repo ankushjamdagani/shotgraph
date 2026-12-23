@@ -145,3 +145,23 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('region', { name: 'Previs viewport' }).or(room.getByLabel('Previs viewport')).first()).toBeVisible();
 });
+
+test('an answer counts towards the words that open the story', async ({ page, request, scratch }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({
+    json: { defaultId: 'codex-cli', models: [{ id: 'codex-cli', available: true, label: 'Test', location: 'local' }] },
+  }));
+  const options = ['A boy who sleeps upstairs left it.', 'Her teacher left it.', 'Nobody knows.'];
+  await page.route('**/writing/next-question', (route) => route.fulfill({
+    json: { question: route.request().postDataJSON().history.length ? 'How does it end?' : 'Who left it?', options },
+  }));
+  const { click } = await openEmpty(page, request, scratch);
+  const premise = page.getByLabel('Premise', { exact: true });
+  await premise.fill('A warm loaf waits.');
+  await expect(page.getByText('4 of 8 words')).toBeVisible();
+  await click('Explore idea');
+  await click(options[0]);
+  await expect(page.getByText(/of 8 words/)).toHaveCount(0);
+  await click('Continue to story');
+  await expect(page.getByLabel('Synopsis', { exact: true })).toBeFocused();
+  expect(await written(premise)).toBe('A warm loaf waits.');
+});

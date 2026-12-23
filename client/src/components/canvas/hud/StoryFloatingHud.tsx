@@ -1,7 +1,7 @@
 import { MarkdownEditor } from '../../ui/markdown-editor';
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
-import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
+import { ideaInput, resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type {
   FilmProject as ResultProject,
@@ -47,20 +47,7 @@ const STRUCTURE_OPTIONS: Array<{ value: StoryStructure; label: string }> = [
 
 function readParentIdea(node: VersionNode, project: FilmProject) {
   const ideaNode = resolveAncestorIdea(project, node);
-  if (!ideaNode) return undefined;
-  const a = ideaNode.artifacts ?? {};
-  const pitch = a.pitch ?? ideaNode.prompt ?? '';
-  if (!pitch && !a.logLine && !a.dramaticQuestion && !a.payoff && !a.formatNotes && !a.tags?.length) {
-    return undefined;
-  }
-  return {
-    ...(pitch ? { pitch } : {}),
-    ...(a.logLine ? { logLine: a.logLine } : {}),
-    ...(a.dramaticQuestion ? { dramaticQuestion: a.dramaticQuestion } : {}),
-    ...(a.payoff ? { payoff: a.payoff } : {}),
-    ...(a.formatNotes ? { formatNotes: a.formatNotes } : {}),
-    ...(a.tags?.length ? { tags: a.tags } : {}),
-  };
+  return ideaNode && ideaInput(ideaNode);
 }
 
 const fieldLabelClass = 'block text-[10px] font-mono uppercase text-text-muted';
@@ -303,7 +290,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         angle: { stage: 'story', nodeId: node.id, path: 'draft.angle' },
         characters: { stage: 'story', nodeId: node.id, path: 'draft.characters' },
         assets: { stage: 'asset', path: 'resolveNodeAssets(story).active', assetIds: resolveClientNodeAssets(project, node.id).active.map(({ asset }) => asset.id) },
-        idea: { stage: 'ideation', nodeId: resolveAncestorIdea(project, node)?.id, path: 'artifacts (pitch, logLine, dramaticQuestion, payoff, formatNotes, tags)' },
+        idea: { stage: 'ideation', nodeId: resolveAncestorIdea(project, node)?.id, path: 'artifacts (pitch, logLine, dramaticQuestion, payoff, formatNotes, tags, answers)' },
         ...(trimmedDirection ? { direction: { stage: 'user', path: 'refine instruction' } } : {}),
       },
     });

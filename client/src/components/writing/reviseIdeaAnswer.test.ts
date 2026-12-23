@@ -1,34 +1,39 @@
-import { describe, it, expect } from 'vitest';
-import { reviseIdeaAnswer } from './reviseIdeaAnswer';
+import { describe, expect, it } from 'vitest';
+import { premiseMoved, reviseIdeaAnswer } from './reviseIdeaAnswer';
 
 const turns = [
   { question: 'Who?', answer: 'Arthur.', options: ['Arthur.', 'Rose.'] },
-  { question: 'Why?', answer: 'To escape.', options: ['To escape.'] },
+  { question: 'Why?', answer: 'To escape.', options: ['To hide.'] },
   { question: 'When?', skipped: true, options: ['Tomorrow.'] },
+  { question: 'Where?', options: ['Paris.'] },
 ];
-describe('earlier idea answers', () => {
-  it('replaces only the chosen paragraph and marks later answers for review', () => {
-    const result = reviseIdeaAnswer('My opening.\n\nArthur.\n\nTo escape.\n\nMy ending.', turns, 0, 'Rose.');
-    expect(result.pitch).toBe('My opening.\n\nRose.\n\nTo escape.\n\nMy ending.');
-    expect(result.needsConfirmation).toBe(false);
-    expect(result.history[1].review?.status).toBe('pending');
-    expect(result.history[2]).toEqual(turns[2]);
+
+describe('changing an answer', () => {
+  it('marks only later answers for another look', () => {
+    const next = reviseIdeaAnswer(turns, 0, 'Rose.');
+    expect(next[0]).toMatchObject({ answer: 'Rose.', skipped: false });
+    expect(next[1].review?.status).toBe('pending');
+    expect(next[2]).toBe(turns[2]);
+    expect(next[3]).toBe(turns[3]);
   });
-  it.each(['Arthur.\n\nArthur.', 'It was Arthur.', 'Arthur returns.'])(
-    'protects ambiguous or edited text: %s',
-    (text) => {
-      const result = reviseIdeaAnswer(text, turns, 0, 'Rose.');
-      expect(result.needsConfirmation).toBe(true);
-      expect(result.pitch).toContain(text);
-    },
-  );
-  it('removes only the original answer and keeps its options for reuse', () => {
-    const result = reviseIdeaAnswer('Opening.\n\nArthur.\n\nTo escape.', turns, 0);
-    expect(result.pitch).toBe('Opening.\n\nTo escape.');
-    expect(result.history[0].options).toEqual(turns[0].options);
-    expect(result.history[0].skipped).toBe(true);
-    expect(reviseIdeaAnswer(result.pitch, result.history, 0, 'Rose.').pitch).toBe(
-      'Opening.\n\nRose.\n\nTo escape.',
-    );
+  it('keeps a written answer so it can be chosen again', () => {
+    const next = reviseIdeaAnswer(turns, 1, 'To hide.');
+    expect(next[1].previousAnswers).toEqual(['To escape.']);
+    expect(reviseIdeaAnswer(next, 1, 'To escape.')[1].previousAnswers).toEqual([]);
+  });
+  it('skips a question when its answer is removed', () => {
+    expect(reviseIdeaAnswer(turns, 0)[0]).toMatchObject({ answer: undefined, skipped: true });
+  });
+});
+
+describe('noticing a changed premise', () => {
+  it('ignores spacing, and an edit that was undone', () => {
+    expect(premiseMoved('A last train.', 'A last train.', turns)).toBe(false);
+    expect(premiseMoved(' A last\n\ntrain. ', 'A last train.', turns)).toBe(false);
+    expect(premiseMoved('A first train.', 'A last train.', turns)).toBe(true);
+  });
+  it('stays quiet without answers or without anything to compare', () => {
+    expect(premiseMoved('A first train.', 'A last train.', [turns[2]])).toBe(false);
+    expect(premiseMoved('A first train.', '', turns)).toBe(false);
   });
 });

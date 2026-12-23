@@ -106,6 +106,16 @@ describe('writingUtils', () => {
 });
 
 describe('writing drafts', () => {
+  it('reads the answers as part of the Idea text', () => {
+    const ideaTurns = [{ question: 'Who boards?', options: ['Arthur.'], answer: 'Arthur.' }];
+    const project = makeProject([
+      makeNode({ id: 'root', stage: 'ideation', artifacts: { pitch: 'A last train.', ideaTurns } }),
+      makeNode({ id: 'a', stage: 'story', parentId: 'root' }),
+    ]);
+    const [draft] = writingHierarchy(project, resolveWritingChain(project).stories, new Map());
+    expect(draftSections(project, draft)[0]).toBe('A last train.\n\nWho boards?\nArthur.');
+  });
+
   it('includes each script and each unscripted story once and selects the production script', () => {
     const project = makeProject(
       [

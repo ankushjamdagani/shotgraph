@@ -1,8 +1,9 @@
-import { FIELD_LABEL, PAGE_FLUSH } from './pageGrid';
+import { FIELD_LABEL } from './pageGrid';
 import { MarkdownEditor, focusField } from '../ui/markdown-editor';
 import { BriefSentence, useBriefSave } from './BriefSentence';
+import { withAnswers } from '../../../../server/src/domain/idea';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
@@ -10,7 +11,10 @@ import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { useSyncedDraft } from './useSyncedDraft';
 import { mediaUrl } from '../timeline/productionAssembly';
-import { IdeaConversation } from './IdeaConversation';
+import { IdeaAnswers } from './IdeaAnswers';
+import { useIdeaQuestions } from './useIdeaQuestions';
+import { premiseMoved } from './reviseIdeaAnswer';
+import { useIdeaLayout } from './useIdeaLayout';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { IdeaCover } from './IdeaCover';
 
@@ -29,6 +33,7 @@ interface IdeaDraftState {
   title: string;
   pitch: string;
   ideaTurns: IdeaTurn[];
+  answersPremise: string;
   dramaticQuestion: string;
   notes: string;
   payoff: string;
@@ -40,6 +45,7 @@ function readIdeaDraft(project: FilmProject, node?: VersionNode): IdeaDraftState
   return {
     title: project.name || node?.title || '',
     ideaTurns: a.ideaTurns ?? [],
+    answersPremise: a.answersPremise ?? '',
     pitch: a.pitch ?? node?.prompt ?? '',
     dramaticQuestion: a.dramaticQuestion ?? '',
     notes: a.notes ?? '',
@@ -66,14 +72,17 @@ export const AutoGrowTextarea = forwardRef<HTMLTextAreaElement, React.TextareaHT
     }, [value]);
 
     useEffect(() => {
-      const handleResize = () => {
-        const el = localRef.current;
-        if (!el) return;
+      const el = localRef.current;
+      if (!el) return;
+      let width = el.clientWidth;
+      const observer = new ResizeObserver(() => {
+        if (el.clientWidth === width) return;
+        width = el.clientWidth;
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
-      };
-      window.addEventListener('resize', handleResize);
-      return () => window.removeEventListener('resize', handleResize);
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
     }, []);
 
     return (
@@ -87,6 +96,11 @@ export const AutoGrowTextarea = forwardRef<HTMLTextAreaElement, React.TextareaHT
     );
   },
 );
+
+// Vite drops this import from a build, and Leva with it.
+const IdeaLayoutPanel = import.meta.env.DEV && import.meta.env.VITE_IDEA_LAYOUT_PANEL !== 'off'
+  ? lazy(() => import('./IdeaLayoutPanel'))
+  : null;
 
 export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   project,
@@ -102,12 +116,13 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     readIdeaDraft(project, ideaNode),
     project.id,
   );
-  useEffect(() => onTyped?.(draft.pitch), [draft.pitch, onTyped]);
+  useEffect(() => onTyped?.(withAnswers(draft.pitch, draft.ideaTurns)), [draft.pitch, draft.ideaTurns, onTyped]);
   const projectRef = useRef(project);
   projectRef.current = project;
   const ideaNodeRef = useRef(ideaNode);
   ideaNodeRef.current = ideaNode;
 
+  const [layout, setLayout] = useIdeaLayout();
   const brief = effectiveBrief(project, ideaNode);
   const [showContext, setShowContext] = useState(false);
 
@@ -172,6 +187,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             artifacts: {
               pitch: snapshot.pitch,
               ideaTurns: snapshot.ideaTurns,
+              answersPremise: snapshot.answersPremise,
               dramaticQuestion: snapshot.dramaticQuestion,
               notes: snapshot.notes,
               payoff: snapshot.payoff,
@@ -239,41 +255,31 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   const coverRelative = ideaNode?.artifacts?.coverImageUrl;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* The cover is as wide as the page, so it sits outside the text's measure. */}
-      <IdeaCover
-        title={draft.title}
-        imageUrl={coverRelative ? mediaUrl(project.id, coverRelative) : undefined}
-        colorId={ideaNode?.artifacts?.coverColor}
-        busy={savingCover}
-        onUpload={(file) => void changeCover(() => uploadCover(file), 'Cover upload failed')}
-        onPickColor={(id) => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: id }), 'Could not change the cover')}
-        onRemove={() => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: null }), 'Could not remove the cover')}
+  const cover = {
+    layout,
+    title: draft.title,
+    imageUrl: coverRelative ? mediaUrl(project.id, coverRelative) : undefined,
+    colorId: ideaNode?.artifacts?.coverColor,
+    busy: savingCover,
+    onUpload: (file: File) => void changeCover(() => uploadCover(file), 'Cover upload failed'),
+    onPickColor: (id: string) => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: id }), 'Could not change the cover'),
+    onRemove: () => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: null }), 'Could not remove the cover'),
+  };
+  const heading = (
+    <div className="space-y-2">
+      <label htmlFor="write-idea-title" className="sr-only">Project title</label>
+      <AutoGrowTextarea
+        id="write-idea-title"
+        rows={1}
+        value={draft.title}
+        onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+        placeholder="Untitled Film"
+        className="block w-full rounded-lg bg-transparent text-[length:clamp(36px,6cqi,68px)] font-semibold leading-[1.06] tracking-[-0.035em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
       />
-      {/* Document Body */}
-      <div className={`${PAGE_FLUSH} title-on-cover pb-12`}>
-        <div
-          data-art-exclusion
-          data-writing-editor="idea"
-          className="relative w-full space-y-10"
-        >
-          {/* Project Title */}
-          <div>
-            <label htmlFor="write-idea-title" className="sr-only">
-              Project title
-            </label>
-            <AutoGrowTextarea
-              id="write-idea-title"
-              rows={1}
-              value={draft.title}
-              onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="Untitled Film"
-              className="block w-full rounded-lg bg-transparent py-1 text-4xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[50px] sm:leading-[54px]"
-            />
-          </div>
-
-          <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
+      <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
+    </div>
+  );
+  const premise = (
           <div>
             <span aria-hidden="true" onClick={focusField('write-idea-premise')} className={FIELD_LABEL}>Premise</span>
             <MarkdownEditor
@@ -283,27 +289,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               value={draft.pitch}
               onChange={(pitch) => setDraft((prev) => ({ ...prev, pitch }))}
               placeholder="A story, a scene, a character. What do you have in mind?"
-              className="text-[20px] leading-[1.6] text-text-primary sm:text-[22px]"
+              className="text-[22px] leading-normal tracking-[-0.01em] text-text-primary sm:text-2xl"
             />
           </div>
-
-          <div className="space-y-5 border-t border-subtle pt-6">
-            <IdeaConversation
-              key={privateStoryId ?? 'active'}
-              project={project}
-              onUpdateProject={onUpdateProject}
-              premise={draft.pitch}
-              turns={draft.ideaTurns}
-              context={JSON.stringify({
-                notes: draft.notes,
-                constraints: draft.formatNotes,
-                possibility: draft.dramaticQuestion,
-                creativeBrief: brief,
-              })}
-              onChange={(pitch, ideaTurns) => setDraft((prev) => ({ ...prev, pitch, ideaTurns }))}
-            />
-            <div className={draft.pitch.trim() || draft.ideaTurns?.length ? 'space-y-4 border-t border-subtle pt-4' : 'space-y-4'}>
-              {showContext || draft.notes || draft.formatNotes ? (
+  );
+  const extraContext = showContext || draft.notes || draft.formatNotes ? (
                 <div>
                   <span aria-hidden="true" onClick={focusField('write-idea-notes')} className={FIELD_LABEL}>Additional context</span>
                   <MarkdownEditor
@@ -327,12 +317,79 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                   <Plus size={15} />
                   Add context
                 </button>
-              )}
+              );
+  const questions = (
+            <IdeaQuestionsPanel
+              key={privateStoryId ?? 'active'}
+              layout={layout}
+              project={project}
+              onUpdateProject={onUpdateProject}
+              premise={draft.pitch}
+              turns={draft.ideaTurns}
+              context={JSON.stringify({
+                notes: draft.notes,
+                constraints: draft.formatNotes,
+                possibility: draft.dramaticQuestion,
+                creativeBrief: brief,
+              })}
+              onChange={(ideaTurns) => setDraft((prev) => ({
+                ...prev,
+                ideaTurns,
+                // The first answer is given to the premise as it stands. Later ones don't vouch for earlier ones.
+                answersPremise: prev.ideaTurns.some((turn) => turn.answer) ? prev.answersPremise : prev.pitch,
+              }))}
+              premiseChanged={premiseMoved(draft.pitch, draft.answersPremise, draft.ideaTurns)}
+              onKeepAll={() => setDraft((prev) => ({
+                ...prev,
+                answersPremise: prev.pitch,
+                ideaTurns: prev.ideaTurns.map((turn) => ({ ...turn, review: undefined })),
+              }))}
+            />
+  );
+  return (
+    <div data-writing-editor="idea" className="pb-12 text-text-primary">
+      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
+      {layout === 'card' ? (
+        <div data-art-exclusion className="space-y-8">
+          <IdeaCover {...cover}>
+            <div className="[@container_(min-width:860px)]:max-w-[62%]">{heading}</div>
+          </IdeaCover>
+          <div className="flex flex-col gap-8 [@container_(min-width:860px)]:flex-row [@container_(min-width:860px)]:items-start [@container_(min-width:860px)]:gap-14">
+            <div className="min-w-0 space-y-6 [@container_(min-width:860px)]:flex-[1.35]">
+              {premise}
+              <div className="border-t border-subtle pt-4">{extraContext}</div>
             </div>
+            <div className="min-w-0 [@container_(min-width:860px)]:flex-1">{questions}</div>
           </div>
-
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-8 [@container_(min-width:860px)]:flex-row [@container_(min-width:860px)]:gap-[clamp(28px,4.6cqi,52px)]">
+          <IdeaCover {...cover} />
+          <div data-art-exclusion className="min-w-0 max-w-[820px] flex-1 space-y-7">
+            {heading}
+            {premise}
+            {questions}
+            {extraContext}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+function IdeaQuestionsPanel({ layout, premiseChanged, onKeepAll, ...options }: Parameters<typeof useIdeaQuestions>[0] & {
+  layout: 'poster' | 'card';
+  premiseChanged: boolean;
+  onKeepAll: () => void;
+}) {
+  const questions = useIdeaQuestions(options);
+  return (
+    <IdeaAnswers
+      questions={questions}
+      layout={layout}
+      canAsk={Boolean(options.premise.trim())}
+      premiseChanged={premiseChanged}
+      onKeepAll={onKeepAll}
+    />
+  );
+}

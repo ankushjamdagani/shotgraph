@@ -1,4 +1,5 @@
 import type { FilmProject, VersionNode } from '../../types';
+import { answersText } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
 
 export interface WritingDraft {
@@ -91,7 +92,7 @@ export function draftSections(project: FilmProject, draft: WritingDraft) {
   const idea = story?.artifacts.writingIdea ?? (root && writingIdea(root));
   const a = story?.artifacts;
   return [
-    [idea?.pitch, idea?.dramaticQuestion, idea?.notes, idea?.formatNotes],
+    [idea?.pitch, answersText(idea?.ideaTurns), idea?.dramaticQuestion, idea?.notes, idea?.formatNotes],
     [
       story?.title,
       story?.creativeBrief && Object.entries(story.creativeBrief)

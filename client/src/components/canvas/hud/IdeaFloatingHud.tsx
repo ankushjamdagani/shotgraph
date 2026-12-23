@@ -1,3 +1,4 @@
+import { ideaAnswers } from '../../../../../server/src/domain/idea';
 import { MarkdownEditor, focusField } from '../../ui/markdown-editor';
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { useHudDraft } from '../graph/HudDraftContext';
@@ -60,6 +61,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   onUpdateProject,
 }) => {
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(() => readIdeaFields(node));
+  const answers = ideaAnswers(node.artifacts?.ideaTurns);
+  const knownIdea = ideaFields.logLine || answers ? { ...ideaFields, answers } : undefined;
   const sharpenAction = useAiAction(project, 'idea.sharpen', onUpdateProject);
   const activeEngine = textModelEngine(sharpenAction.model?.id);
   const hasDetails = Boolean(ideaFields.logLine || ideaFields.dramaticQuestion);
@@ -93,7 +96,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           artifacts: {
-            ...node.artifacts,
             pitch: ideaFields.pitch,
             logLine: ideaFields.logLine,
             dramaticQuestion: ideaFields.dramaticQuestion,
@@ -163,7 +165,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             rawIdea: ideaFields.pitch.trim(),
             genre: effectiveBrief(project, node).genre,
             targetDurationSec: targetRuntimeSec(project, node),
-            existingIdea: ideaFields.logLine ? ideaFields : undefined,
+            existingIdea: knownIdea,
             answers: [],
           },
         }),
@@ -216,7 +218,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             rawIdea: ideaFields.pitch.trim(),
             genre: effectiveBrief(project, node).genre,
             targetDurationSec: targetRuntimeSec(project, node),
-            existingIdea: ideaFields.logLine ? ideaFields : undefined,
+            existingIdea: knownIdea,
             answers: answersSoFar,
           },
         }),
@@ -266,7 +268,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             genre: effectiveBrief(project, node).genre,
             targetDurationSec: targetRuntimeSec(project, node),
             answers,
-            existingIdea: ideaFields.logLine ? ideaFields : undefined,
+            existingIdea: knownIdea,
           },
         }),
       });
@@ -356,7 +358,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             rawIdea: rawPitch,
             genre: effectiveBrief(project, node).genre,
             targetDurationSec: targetRuntimeSec(project, node),
-            existingIdea: ideaFields,
+            existingIdea: { ...ideaFields, answers },
             targetField,
             ...(trimmedDirection ? { direction: trimmedDirection } : {}),
           },
@@ -506,6 +508,20 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
                   Use Sharpen to answer conflict, stakes, and ending questions and review proposed updates.
                 </p>
               </div>
+
+              {answers && (
+                <div className="space-y-2 rounded-xl border border-subtle p-3">
+                  <dl aria-label="Answers" className="space-y-2 text-xs leading-relaxed">
+                    {answers.map(({ question, answer }) => (
+                      <div key={question}>
+                        <dt className="text-text-muted">{question}</dt>
+                        <dd className="text-text-primary">{answer}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="text-[11px] text-text-muted">Change these in Linear.</p>
+                </div>
+              )}
 
               {sharpenProposals.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-subtle bg-card/70 p-3">
