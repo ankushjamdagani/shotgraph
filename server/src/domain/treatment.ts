@@ -1,4 +1,4 @@
-import { resolveAncestorIdea } from './idea.js';
+import { ideaAnswers, resolveAncestorIdea } from './idea.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { z } from 'zod';
 
@@ -233,7 +233,10 @@ export function filmCameraApproach(
   targetNode?: VersionNode,
 ): string | undefined {
   const idea = resolveAncestorIdea(project, targetNode);
-  const pitch = idea?.artifacts?.pitch ?? idea?.prompt ?? '';
-  const sentences = pitch.split(/(?<=[.!?])\s+/).filter((sentence) => cameraLanguage.test(sentence));
+  const texts = [
+    idea?.artifacts?.pitch ?? idea?.prompt ?? '',
+    ...(ideaAnswers(idea?.artifacts?.ideaTurns) ?? []).map(({ answer }) => answer),
+  ];
+  const sentences = texts.flatMap((text) => text.split(/(?<=[.!?])\s+/)).filter((sentence) => cameraLanguage.test(sentence));
   return sentences.join(' ').trim().slice(0, 600) || undefined;
 }

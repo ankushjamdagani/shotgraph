@@ -15,7 +15,13 @@ export const ideaTurnSchema = z.object({
 });
 export type IdeaTurn = z.infer<typeof ideaTurnSchema>;
 
-export type WritingIdea = Omit<IdeaFields, 'logLine'> & { notes?: string; ideaTurns?: IdeaTurn[] };
+export type WritingIdea = Omit<IdeaFields, 'logLine'> & {
+  notes?: string;
+  ideaTurns?: IdeaTurn[];
+  /** The premise the answers were last checked against. Empty means never. */
+  answersPremise?: string;
+};
+
 
 /** Only narrative text branches. The title, cover and project settings stay shared. */
 export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): WritingIdea {
@@ -28,6 +34,8 @@ export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): 
     tags: a.tags ?? [],
     notes: a.notes ?? '',
     ideaTurns: a.ideaTurns ?? [],
+    // Empty rather than missing, so activating a draft replaces the shared Idea's value.
+    answersPremise: a.answersPremise ?? '',
   };
 }
 

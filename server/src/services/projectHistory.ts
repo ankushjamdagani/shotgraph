@@ -1,3 +1,4 @@
+import { answersText } from '../domain/idea.js';
 import { createHash } from 'node:crypto';
 import { currentTraceId } from '../observability/trace.js';
 import fs from 'node:fs/promises';
@@ -58,6 +59,7 @@ export function describeProjectChangeDetail(before: FilmProject, after: FilmProj
       previous.artifacts.textContent !== next.artifacts.textContent ||
       previous.artifacts.pitch !== next.artifacts.pitch ||
       previous.artifacts.logLine !== next.artifacts.logLine ||
+      answersText(previous.artifacts.ideaTurns) !== answersText(next.artifacts.ideaTurns) ||
       previous.artifacts.synopsis !== next.artifacts.synopsis ||
       previous.artifacts.angle !== next.artifacts.angle
     ) changes.push('text');

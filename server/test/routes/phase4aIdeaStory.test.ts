@@ -232,6 +232,30 @@ describe('Phase 4a: Idea, Story, and /ideas', () => {
     expect(afterAttach.nodes[storyId].staleReason).toContain('Pitch');
   });
 
+  it('marks Stories when an answer changes, not when a question is asked or skipped', async () => {
+    const project = await ProjectService.initProject(path.join(root, 'answers-flow'), 'Answers Flow', {
+      initGit: false,
+      basePresetId: 'naturalist_doc',
+      ideaPrompt: 'A baker finds a warm loaf.',
+      genesisConfig: { branches: [{ id: 1, title: 'A', aesthetic: 'Warm 35mm Film', story: 'Story text.' }] },
+    });
+    const ideaId = Object.values(project.nodes).find((n) => n.stage === 'ideation')!.id;
+    const storyId = Object.values(project.nodes).find((n) => n.stage === 'story')!.id;
+    const save = async (ideaTurns: unknown[]) => {
+      const res = await app.inject({
+        method: 'PATCH', url: `/api/projects/${project.id}/nodes/${ideaId}`, headers, payload: { artifacts: { ideaTurns } },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().project.nodes[storyId];
+    };
+    const turn = { question: 'Who left it?', options: ['A boy.', 'Her teacher.'] };
+    expect((await save([turn])).isStale).toBeFalsy();
+    expect((await save([{ ...turn, skipped: true }])).isStale).toBeFalsy();
+    const marked = await save([{ ...turn, answer: 'A boy.' }]);
+    expect(marked.isStale).toBe(true);
+    expect(marked.staleReason).toBe('Idea changed: Answers');
+  });
+
   it('resolveAncestorIdea and filmCameraApproach resolve from ancestry rather than first project Idea', () => {
     const project = {
       nodes: {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
-import { ideaFieldsSchema } from '../../domain/idea.js';
+import { ideaFieldsSchema, ideaInputSchema } from '../../domain/idea.js';
 
 export const IdeaQuestionOptionSchema = z.object({
   label: z.string().min(1),
@@ -38,7 +38,7 @@ export const IdeaSharpenInputSchema = z.object({
   rawIdea: z.string().trim().min(1),
   genre: z.string().trim().optional(),
   targetDurationSec: z.number().positive().optional(),
-  existingIdea: ideaFieldsSchema.optional(),
+  existingIdea: ideaInputSchema.optional(),
   answers: z.array(IdeaAnswerSchema).optional(),
   maxQuestions: z.number().int().min(1).max(6).default(4),
   targetField: IdeaRefineFieldSchema.default('all'),
@@ -240,6 +240,7 @@ Return JSON only with this exact structure:
         logLine: input.existingIdea?.logLine || input.rawIdea,
         dramaticQuestion: input.existingIdea?.dramaticQuestion ?? '',
         payoff: input.existingIdea?.payoff ?? '',
+        answers: input.existingIdea?.answers,
       };
       const target = input.targetField ?? 'all';
       if (target !== 'all') {
@@ -252,7 +253,7 @@ Return JSON only with this exact structure:
         const raw = await runModelJson<Record<string, any>>(
           `Refine ONLY the "${target}" field for this film Idea based on the creator's direction and existing Idea context.\n` +
             JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +
-            `\nReturn JSON only: ${fieldSpec[target]}.`,
+            `\nexistingIdea.answers are the creator's decisions, kept beside the pitch. Stay consistent with them and do not copy them into the pitch.\nReturn JSON only: ${fieldSpec[target]}.`,
           context.modelEngine,
           { ...context, cwd: context.projectRoot, model: context.modelName },
         );
@@ -268,6 +269,7 @@ Return JSON only with this exact structure:
       const raw = await runModelJson<unknown>(
         `Refine this structured film Idea as a whole based on the creator's direction. Keep unchanged parts faithful.\n` +
           JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +
+          "\nexistingIdea.answers are the creator's decisions, kept beside the pitch. Stay consistent with them and do not copy them into the pitch." +
           '\nReturn JSON only: {"idea":{"pitch":"...","logLine":"...","dramaticQuestion":"...","payoff":"..."}}.',
         context.modelEngine,
         { ...context, cwd: context.projectRoot, model: context.modelName },

@@ -70,3 +70,14 @@ test('visual subject resolves ancestors and never substitutes spoken dialogue', 
   shot.prompt = ''; shot.parentId = shot.id;
   expect(planningSubject(project, shot)).toBe('');
 });
+
+test('Story arc receives the Idea answers with their questions', async () => {
+  const answers = [{ question: 'Who left the loaf?', answer: 'A boy upstairs.' }];
+  const input = storyArcInput.parse({ synopsis: '', structure: 'three_act', durationSec: 30, idea: { pitch: 'A warm loaf.', answers } });
+  expect(input.idea?.answers).toEqual(answers);
+  vi.mocked(runModelJson).mockResolvedValueOnce({ synopsis: 'She waits.' });
+  await skillStoryArc.execute(input, { projectRoot: '/tmp', modelEngine: 'antigravity-cli', timeoutMs: 300000 });
+  const prompt = vi.mocked(runModelJson).mock.calls.at(-1)![0];
+  expect(prompt).toContain('Who left the loaf?');
+  expect(prompt).toContain('follow the pitch');
+});

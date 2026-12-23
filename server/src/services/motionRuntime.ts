@@ -1,3 +1,4 @@
+import { ideaAnswers } from '../domain/idea.js';
 import { shotLayout } from '../domain/shotSet.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { generationFailure } from './generationPolicy.js';
@@ -426,6 +427,7 @@ function planningSignature(project: FilmProject, nodeId: string) {
             pitch: current.artifacts.pitch,
             logLine: current.artifacts.logLine,
             dramaticQuestion: current.artifacts.dramaticQuestion,
+            answers: ideaAnswers(current.artifacts.ideaTurns),
             payoff: current.artifacts.payoff,
           }
         : {}),

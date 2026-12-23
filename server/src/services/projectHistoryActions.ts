@@ -1,3 +1,4 @@
+import { answersText } from '../domain/idea.js';
 import fs from 'node:fs/promises';
 import { ProjectService, type FilmProject } from './projectService.js';
 import { targetRuntimeSec } from '../domain/creativeBrief.js';
@@ -69,7 +70,7 @@ export async function previewProjectHistory(root: string, historyId: string) {
           title: node.title,
           text: (
             node.stage === 'ideation'
-              ? node.artifacts.pitch || node.artifacts.logLine || node.prompt || ''
+              ? [node.artifacts.pitch || node.artifacts.logLine || node.prompt, answersText(node.artifacts.ideaTurns)].filter(Boolean).join('\n\n')
               : node.stage === 'story'
                 ? node.artifacts.synopsis || node.artifacts.textContent || node.prompt || ''
                 : node.artifacts.textContent || node.prompt || ''

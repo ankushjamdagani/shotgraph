@@ -226,6 +226,7 @@ export interface VersionNode extends UniversalGraphNode {
   artifacts: {
     textContent?: string;
     ideaTurns?: IdeaTurn[];
+    answersPremise?: string;
     writingIdea?: import('../../server/src/domain/writing').WritingIdea;
     pitch?: string;
     logLine?: string;

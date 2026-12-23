@@ -2,7 +2,7 @@ import { creativeBriefSchema } from '../../domain/creativeBrief.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
-import { ideaFieldsSchema } from '../../domain/idea.js';
+import { ideaInputSchema } from '../../domain/idea.js';
 import {
   STORY_STRUCTURE_LABELS,
   storyCharacterSchema,
@@ -18,6 +18,9 @@ export const storyArcTargetFieldSchema = z.enum([
   'characters',
 ]);
 export type StoryArcTargetField = z.infer<typeof storyArcTargetFieldSchema>;
+
+const ANSWERS_RULE =
+  'idea.answers are decisions the writer made: keep every one of them true in the story. If an answer contradicts idea.pitch, follow the pitch.';
 
 export const storyArcInput = z.object({
   synopsis: z.string().max(24000).default(''),
@@ -37,7 +40,7 @@ export const storyArcInput = z.object({
       }),
     )
     .optional(),
-  idea: ideaFieldsSchema.optional(),
+  idea: ideaInputSchema.optional(),
   creativeBrief: creativeBriefSchema.optional(),
 });
 
@@ -88,7 +91,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
       return runModelJson(
         `Refine ONLY the "${target}" field for this Story based on the user direction and surrounding story/idea context. Respect runtime and structure (${structureLabel}).\n` +
           JSON.stringify({ ...input, structureLabel }) +
-          `\nReturn only JSON: ${fieldSpec[target]}.`,
+          `\n${ANSWERS_RULE}\nReturn only JSON: ${fieldSpec[target]}.`,
         context.modelEngine,
         { ...context, cwd: context.projectRoot, model: context.modelName },
       );
@@ -97,6 +100,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
     return runModelJson(
       `Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied characters, bound assets/props/environments, setting and intended ending unless the user direction or Idea changes ask to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole. Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime and structure (${structureLabel}).\n` +
         JSON.stringify({ ...input, structureLabel }) +
+        `\n${ANSWERS_RULE}` +
         '\nReturn only JSON: {"synopsis":"continuous prose describing the opening, key events, their consequences and the ending, without scene headings or lists","payoff":"concrete ending or emotional resolution (under 20 words)","angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
       context.modelEngine,
       { ...context, cwd: context.projectRoot, model: context.modelName },

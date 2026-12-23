@@ -2,7 +2,7 @@ import { conformTimelineOutput } from '../domain/timeline.js';
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
-import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
+import { ideaAnswers, IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { BRIEF_FIELDS, BRIEF_LABELS, creativeBriefSchema, type CreativeBrief } from '../domain/creativeBrief.js';
 import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
 import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
@@ -189,6 +189,7 @@ export interface VersionNode {
   artifacts: {
     textContent?: string;
     ideaTurns?: import('../domain/writing.js').IdeaTurn[];
+    answersPremise?: string;
     writingIdea?: import('../domain/writing.js').WritingIdea;
     pitch?: string;
     logLine?: string;
@@ -433,6 +434,8 @@ export function propagateIdeaStaleness(
   if (JSON.stringify(nextTags) !== JSON.stringify(prevTags)) {
     changedLabels.push(IDEA_FIELD_LABELS.tags);
   }
+  const answers = (artifacts?: VersionNode['artifacts']) => JSON.stringify(ideaAnswers(artifacts?.ideaTurns) ?? []);
+  if (answers(nextNode.artifacts) !== answers(prevArtifacts)) changedLabels.push('Answers');
   if (changedLabels.length === 0) return;
 
   flagStoriesOfIdea(project, ideaNodeId, (story) => (story.artifacts.writingIdea ? [] : changedLabels));

@@ -1,3 +1,4 @@
+import { ideaAnswers } from '../domain/idea.js';
 import { effectiveTreatment } from './directorSequence.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 export function motionIdentity(project: FilmProject, node: VersionNode): string {
@@ -13,7 +14,7 @@ export function motionIdentity(project: FilmProject, node: VersionNode): string 
             ancestor.extraDirection,
             ancestor.artifacts.textContent,
             ...(ancestor.stage === 'ideation'
-                ? [{ pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff }]
+                ? [{ pitch: ancestor.artifacts.pitch, answers: ideaAnswers(ancestor.artifacts.ideaTurns), logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff }]
                 : ancestor.stage === 'story'
                     ? [{ angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure }]
                     : []),

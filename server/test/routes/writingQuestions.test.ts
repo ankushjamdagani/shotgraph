@@ -90,3 +90,21 @@ it('limits screenplay continuity reviews to reports and revision previews to ind
   vi.mocked(runModelJson).mockResolvedValueOnce({ report, edits });
   expect((await generate('Improve pacing')).json()).toEqual({ edits });
 });
+
+it('asks for answers that stand beside the premise instead of extending it', async () => {
+  vi.mocked(runModelJson).mockResolvedValueOnce(next);
+  await ask([{ ...first, answer: first.options[0] }]);
+  const question = vi.mocked(runModelJson).mock.calls.at(-1)![0];
+  expect(question).not.toMatch(/append/i);
+  expect(question).toContain('the premise wins');
+
+  vi.mocked(runModelJson).mockResolvedValueOnce({ reviews: [{ index: 1, status: 'keep' }] });
+  await app.inject({
+    method: 'POST', url: '/api/projects/film/writing/review-answers',
+    payload: {
+      modelEngine: 'codex-cli', premise: 'A train leaves.', context: '',
+      history: [{ ...first, answer: 'Arthur.' }, { ...next, answer: 'A ticket.', review: { status: 'pending' } }],
+    },
+  });
+  expect(vi.mocked(runModelJson).mock.calls.at(-1)![0]).not.toContain('still contains the old');
+});
