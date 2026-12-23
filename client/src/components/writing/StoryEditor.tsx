@@ -12,6 +12,7 @@ import { useBriefSave } from './BriefSentence';
 import { StoryBriefLine } from './StoryBriefLine';
 import { StoryCurve } from './StoryCurve';
 import { StoryPartField } from './StoryPartField';
+import type { StoryParts } from './stepChecks';
 import { joinSynopsis, PART_PROMPTS, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
 import { quietButton, StorySuggestions } from './StorySuggestions';
 import { StoryTone } from './StoryTone';
@@ -31,7 +32,7 @@ interface StoryEditorProps {
   /** Fills an unwritten story with a suggested one, or opens it beside a written one. */
   onChooseDirection: (direction: StoryDirectionChoice) => Promise<void>;
   /** Follows the synopsis as it is written, before it is saved. */
-  onTyped?: (text: string) => void;
+  onTyped?: (parts: StoryParts) => void;
   /** Titles of the idea's stories. */
   storyTitles: string[];
   /** Says that the idea changed after this story was written. */
@@ -82,7 +83,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     readStoryDraft(storyNode, ideaNode?.artifacts.payoff),
     project.id,
   );
-  useEffect(() => onTyped?.(draft.synopsis), [draft.synopsis, onTyped]);
   const [layout, setLayout] = useStoryLayout();
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -96,6 +96,10 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   // What was typed is shown as typed. Any other text is read again.
   const [typed, setTyped] = useState<StoryText & { text: string }>();
   const parts = typed?.text === draft.synopsis ? typed : splitSynopsis(draft.synopsis, structure);
+  useEffect(
+    () => onTyped?.({ opening: parts.opening, middle: parts.middle, ending: draft.payoff }),
+    [parts.opening, parts.middle, draft.payoff, onTyped],
+  );
   const write = (opening: string, middle: string) => {
     const text = joinSynopsis(opening, middle);
     setTyped({ text, opening, middle, middleStart: opening.length + 2 });

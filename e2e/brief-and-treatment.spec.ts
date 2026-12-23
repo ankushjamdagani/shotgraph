@@ -1,6 +1,7 @@
 import type { Locator, Page, Request } from '@playwright/test';
 import { TONE_SUGGESTIONS } from '../client/src/components/canvas/hud/directionSuggestions';
 import { test, expect } from './fixtures';
+import { startStory, writeStory } from './steps';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -16,15 +17,13 @@ async function startFilm(page: Page, name: string): Promise<string> {
   const created = page.waitForResponse((res) => res.url().endsWith('/api/projects/create') && res.ok());
   await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   const { project } = await (await created).json();
-  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
-  await page.getByLabel(/^Opening: /).fill(
-    'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.',
-  );
+  await startStory(page);
+  await writeStory(page, 'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.');
   return project.id;
 }
 
 async function startTreatment(page: Page) {
-  await page.getByRole('button', { name: 'Start treatment', exact: true }).click();
+  await page.getByRole('button', { name: 'Set the treatment', exact: true }).click();
 }
 
 const value = (group: Locator, field: string) => group.getByRole('button', { name: new RegExp(`^${field}: `) });
@@ -178,7 +177,9 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
     await saved;
   };
 
-  await expect(grain).toHaveText('Not set');
+  // It starts from a look that suits the idea.
+  await expect(look.getByRole('button', { name: 'Warm 35mm Film', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(grain).toHaveText('Subtle, from the look');
   await pickGrain('Heavy');
   let saved = treatmentSaved(page);
   await blackAndWhite.click();
@@ -187,10 +188,7 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
   await expect(grain).toHaveText('Heavy');
   await expect(blackAndWhite).toHaveAttribute('aria-pressed', 'true');
 
-  await pickGrain('Not set');
-  saved = treatmentSaved(page);
-  await look.getByRole('button', { name: 'Warm 35mm Film', exact: true }).click();
-  await saved;
+  await pickGrain('Subtle, from the look');
   await expect(grain).toHaveText('Subtle, from the look');
   await expect(section.getByText('Example', { exact: true })).toBeVisible();
 
@@ -352,7 +350,6 @@ test('a look brings its colours along until the palette is chosen by hand', asyn
   };
   const palette = async () => (await stored()).palette;
 
-  await look.getByRole('button', { name: 'Warm 35mm Film', exact: true }).click();
   await expect.poll(palette).toHaveLength(3);
   const warm = await palette();
   await look.getByRole('button', { name: 'Atmospheric Neon & Haze', exact: true }).click();

@@ -18,13 +18,30 @@ export function countWords(text: string | undefined): number {
 }
 
 export const premiseReady = (premise: string | undefined) => countWords(premise) >= PREMISE_WORDS;
-export const synopsisReady = (synopsis: string | undefined) => countWords(synopsis) >= SYNOPSIS_WORDS;
+
+export interface StoryParts {
+  opening: string;
+  middle: string;
+  ending: string;
+}
+
+/** The first thing a story still needs before a script can be made from it, and the field to write it in. */
+export function storyGap({ opening, middle, ending }: StoryParts): { field: string; todo: string } | undefined {
+  if (!countWords(opening)) return { field: 'write-story-opening', todo: 'Write how the story starts.' };
+  if (!countWords(middle)) return { field: 'write-story-middle', todo: 'Write what gets harder in the middle.' };
+  if (!countWords(ending)) return { field: 'write-story-payoff', todo: 'Write how the story ends.' };
+  const words = storyWords({ opening, middle, ending });
+  if (words >= SYNOPSIS_WORDS) return undefined;
+  return { field: 'write-story-middle', todo: `Write a little more: ${words} of ${SYNOPSIS_WORDS} words so far.` };
+}
+
+export const storyWords = (parts: StoryParts) => countWords([parts.opening, parts.middle, parts.ending].join('\n'));
 
 /** What a closed step waits for: short for the navigation, and as a sentence that says what to do. */
 export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> = {
   story: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
   treatment: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
-  script: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
+  script: { short: 'Needs a story', todo: 'Write the story first: how it starts, what gets harder and how it ends.' },
   scene: { short: 'Needs a written scene', todo: 'Write one scene first, with a location and a line.' },
   previs: { short: 'Needs a described shot', todo: 'Plan a shot first and describe what it shows.' },
   takes: { short: 'Needs an approved camera', todo: 'Approve a camera in Previs first.' },
@@ -32,7 +49,6 @@ export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> =
 };
 
 export interface StepFacts {
-  premise?: string;
   hasStory: boolean;
   hasTreatment: boolean;
   hasScript: boolean;
@@ -46,13 +62,12 @@ export interface StepFacts {
 }
 
 /**
- * Which steps are open. Each needs the work before it, but a step that already holds work stays open, so
- * shortening a premise never hides a story.
+ * Which steps are open: those that hold work. Shortening a premise never hides a story.
  */
 export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
   return {
-    // Optional, so it opens beside the story instead of standing in its way.
-    treatment: premiseReady(facts.premise) || facts.hasTreatment || facts.hasStory,
+    // Optional, so nothing waits for it.
+    treatment: facts.hasTreatment,
     story: facts.hasStory,
     script: facts.hasScript,
     scene: facts.hasScript && facts.sceneCount > 0,
