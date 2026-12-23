@@ -9,7 +9,7 @@ export function stepDot(step: SceneRailStation, shot: SceneShotEntry | undefined
   if (step === 'plan') return plan?.shotType && plan.action.trim() ? 'done' : 'empty';
   if (step === 'previs') {
     if (shot?.rehearsalState === 'stale') return 'review';
-    return shot?.rehearsalState === 'approved' ? 'done' : 'empty';
+    return shot?.rehearsalState === 'approved' || plan?.noCamera ? 'done' : 'empty';
   }
   if (shot && (shot.status.state === 'failed' || needsLook(shot))) return 'review';
   return shot?.dots.take ? 'done' : 'empty';

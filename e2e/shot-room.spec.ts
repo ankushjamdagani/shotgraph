@@ -39,7 +39,7 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   const step = (name: string) => room.getByRole('tab', { name, exact: true });
   await expect(step('Plan')).toHaveAttribute('aria-selected', 'true');
   await expect(step('Plan')).toHaveAccessibleDescription('Done');
-  await expect(step('Previs')).toHaveAccessibleDescription('Not done');
+  await expect(step('Previs')).toHaveCount(0);
 
   // Covered script lines are shown as text, not ids.
   await expect(room.getByText('A courier pauses beneath a flickering streetlamp.')).toBeVisible();

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, writeScriptScenes } from './fixtures';
 
+test.use({ actionTimeout: 15_000 });
+
 test('Write navigates the whole film: script, film stage, shot room, film strip and cut', async ({
   page,
   request,
@@ -115,7 +117,8 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
-  await step('Previs').click();
+  await expect(step('Previs')).toHaveCount(0);
+  await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(

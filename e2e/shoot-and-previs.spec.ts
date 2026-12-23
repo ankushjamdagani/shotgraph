@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
 
+test.use({ actionTimeout: 15_000 });
+
 const box = (name: string, kind: string, x: number) => ({
   name, kind, shape: 'box', color: '#94a3b8', position: [x, 0.9, 0], size: [0.5, 1.8, 0.4],
 });
@@ -55,6 +57,11 @@ test('Previs: what you move decides its reach, and a set change flags approved s
   expect(Object.keys((await stored()).previsShots['p-wide'].changes.items)).toHaveLength(1);
 
   await open('Previs');
+  // It opens on a few choices; the tools are one click further in.
+  await expect(room.getByRole('tab', { name: 'Set and people', exact: true })).toBeHidden();
+  await room.getByRole('button', { name: 'Push in', exact: true }).click();
+  await expect.poll(async () => (await stored()).previsShots['p-wide'].camera?.cameraMovement).toBe('push_in');
+  await room.getByRole('button', { name: 'Fine-tune' }).click();
   for (const name of ['Camera', 'Set and people', 'Light']) await expect(room.getByRole('tab', { name, exact: true })).toBeVisible();
   await expect(room.getByTestId('previs-shots')).toHaveCount(0);
   await room.getByRole('button', { name: 'Approve camera' }).click();
@@ -202,6 +209,43 @@ test('Previs on the film page shows cameras nobody has approved, and what comes 
   await frame.click();
   await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(sections).toBeHidden();
+  await expect(sections.locator('ol button').filter({ visible: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(sections).toBeVisible();
+});
+
+test('A scene’s cameras are approved on the film page, and a shot can go without one', async ({ page, request, project }) => {
+  test.setTimeout(120_000);
+  const { alley, previs, read, ok, base, room } = await setUp(page, request, project);
+  await ok(await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: alley.id, planId: 'p-close' } }));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const card = page.locator('[data-scene-card="4"]');
+  await sections.getByRole('button', { name: 'Previs', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Go to scene 5/ }).click();
+
+  // One in its own frame.
+  await page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' }).click();
+  const approved = async (id: string) => (await read()).nodes[previs.id].previsShots[id]?.approvedRehearsal?.frames?.startUrl;
+  await expect.poll(() => approved('p-wide'), { timeout: 30_000 }).toBeTruthy();
+  await expect(page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' })).toHaveCount(0);
+
+  // The other turns out to need none, and shooting starts from its plan.
+  await page.getByRole('button', { name: /Open shot 2, Lantern close-up/ }).click();
+  await room.getByRole('button', { name: 'No camera needed' }).click();
+  await expect(room.getByRole('tab', { name: 'Shoot', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveCount(0);
+  expect((await read()).nodes[alley.id].shotList[1]).toMatchObject({ noCamera: true });
+
+  // Setting one up after all takes that back.
+  await room.getByRole('tab', { name: 'Plan', exact: true }).click();
+  await room.getByRole('button', { name: 'Set up the camera' }).click();
+  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
+  expect((await read()).nodes[alley.id].shotList[1].noCamera).toBeUndefined();
+  await page.keyboard.press('Escape');
+
+  await card.getByRole('button', { name: 'Approve all cameras of scene 5' }).click();
+  await expect.poll(() => approved('p-close'), { timeout: 30_000 }).toBeTruthy();
+  await expect(card.getByRole('button', { name: /Approve all/ })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('approved.png') });
 });

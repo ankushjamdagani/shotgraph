@@ -31,8 +31,6 @@ import { ShotPicture } from "./ShotFrame";
 
 interface ShotRoomProps {
   /** Whether the Previs and Takes steps are open yet. */
-  canSetCameras: boolean;
-  canShoot: boolean;
   sceneStrip?: React.ReactNode;
   onPlanScene?: (sceneIndex: number) => void;
   project: FilmProject;
@@ -116,8 +114,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onUpdateProject,
   onFlushSave,
   onMediaDrop,
-  canSetCameras,
-  canShoot,
 }) => {
   const { sceneIndex, step } = target;
   const activeScene = flowModel.scenes[sceneIndex];
@@ -305,9 +301,13 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     }
   };
 
+  const hasCamera = Boolean(
+    previsNode && selectedShot && selectedShot.rehearsalState !== "none" && !selectedPlan?.noCamera,
+  );
   const handleInitializePrevis = async () => {
     if (!selectedPlan) return;
-    if (!canSetCameras && !scenePlans.some((plan) => plan.action.trim())) {
+    if (hasCamera) return go({ step: "previs" });
+    if (!selectedPlan.action.trim()) {
       if (step !== "plan") await go({ step: "plan" });
       setFailure({ id: selectedPlan.id, error: NEEDS_ACTION });
       requestAnimationFrame(() =>
@@ -315,7 +315,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       );
       return;
     }
-    if (previsNode) return go({ step: "previs" });
+    // Asking for a camera after all.
+    if (selectedPlan.noCamera && !(await setNoCamera(false))) return;
     if (!(await onFlushSave())) return;
     setFailure(undefined);
     // Read the controller after React has applied the flushed project.
@@ -332,6 +333,21 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             editor?.clearFailure();
         },
       );
+  };
+
+  const setNoCamera = (noCamera: boolean) =>
+    draft.saveShotList({
+      shotList: scenePlans.map(({ noCamera: _, ...plan }) =>
+        plan.id === planId && noCamera ? { ...plan, noCamera } : plan.id === planId || !_ ? plan : { ...plan, noCamera: _ },
+      ),
+    });
+  /** Shoots from the plan alone. Setting up a camera later undoes it. */
+  const handleNoCamera = async () => {
+    if (!selectedPlan) return;
+    if (!selectedPlan.action.trim()) return handleInitializePrevis();
+    if (!(await onFlushSave()) || !(await setNoCamera(true))) return;
+    await handleCreateShotDirectly(selectedPlan.id);
+    onTargetChange({ sceneIndex, planId, step: "shots" });
   };
 
   const handleCreateShotDirectly = async (planId: string) => {
@@ -418,6 +434,15 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     .filter(Boolean)
     .join(" · ");
 
+  // A step the shot has not reached is not offered: the step before it ends with the action that opens it.
+  const steps = STEPS.filter(
+    ({ id }) =>
+      id === step ||
+      id === "plan" ||
+      (id === "previs"
+        ? hasCamera
+        : selectedShotNode || selectedPlan?.noCamera || selectedShot?.dots.take),
+  );
   const busy = creatingShotPlanId !== null && creatingShotPlanId === planId;
 
   return (
@@ -461,7 +486,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             aria-label="Shot steps"
             className="flex rounded-lg bg-white/[0.05] p-0.5"
           >
-            {STEPS.map((item) => {
+            {steps.map((item) => {
               const dot = stepDot(item.id, selectedShot, selectedPlan);
               return (
                 <button
@@ -477,11 +502,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                   }
                   disabled={changing}
                   aria-selected={step === item.id}
-                  onClick={() =>
-                    void (item.id === "previs" && previsNode && selectedPlan
-                      ? handleInitializePrevis()
-                      : go({ step: item.id }))
-                  }
+                  onClick={() => void go({ step: item.id })}
                   className={cn(
                     "inline-flex items-center gap-1.5 h-7 rounded-md px-2 text-xs font-medium transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
                     step === item.id
@@ -563,6 +584,9 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             controller={controller}
             plan={selectedPlan}
             camera={handleInitializePrevis}
+            hasCamera={hasCamera}
+            noCamera={selectedShot?.rehearsalState === "approved" ? undefined : () => void handleNoCamera()}
+            busy={busy || creatingPrevis}
             flush={onFlushSave}
             buildError={buildError}
             onOwnScene={handleOwnScene}
@@ -580,6 +604,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             initialTab={previsTab.tab}
             tabRequestId={previsTab.seq}
             onGoToShoot={() => void go({ step: "shots" })}
+            onNoCamera={() => void handleNoCamera()}
           />
         ) : step === "shots" && selectedShotNode && selectedPlan ? (
           <RoomShoot
@@ -617,57 +642,35 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                   Plan the shots
                 </button>
               </>
-            ) : step === "previs" ? (
-              <>
-                <p className="max-w-md text-sm leading-relaxed text-text-secondary">
-                  {buildError ||
-                    "Build a 3D set for this scene, with a camera for each planned shot."}
-                </p>
-                <button
-                  type="button"
-                  disabled={creatingPrevis}
-                  onClick={() => void handleInitializePrevis()}
-                  className={primaryButton}
-                >
-                  {creatingPrevis ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Box className="size-3.5" />
-                  )}
-                  {creatingPrevis ? "Building the set…" : "Build the 3D set"}
-                </button>
-              </>
             ) : (
               <>
                 <p className="max-w-md text-sm leading-relaxed text-text-secondary">
-                  {canShoot
-                    ? "Approve this shot’s camera in Previs to lock its framing, or shoot it straight from the plan."
-                    : "Approve this shot’s camera in Previs first. That locks its framing for the takes."}
+                  {buildError ||
+                    (selectedPlan.noCamera
+                      ? "This shot needs no camera. Its frame comes straight from the plan."
+                      : "Set up this shot’s camera first. That decides its framing for the takes.")}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
+                  {selectedPlan.noCamera && step === "shots" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCreateShotDirectly(selectedPlan.id)}
+                      className={primaryButton}
+                    >
+                      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
+                      {busy ? "Opening the shot…" : "Make its frame"}
+                    </button>
+                  )}
                   <button
                     type="button"
+                    disabled={creatingPrevis}
                     onClick={() => void handleInitializePrevis()}
-                    className={primaryButton}
+                    className={selectedPlan.noCamera ? quietButton : primaryButton}
                   >
-                    <Box className="size-3.5" aria-hidden="true" />
-                    Set up the camera
+                    {creatingPrevis ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
+                    {creatingPrevis ? "Building the set…" : "Set up the camera"}
                   </button>
-                  {canShoot && <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      planId && void handleCreateShotDirectly(planId)
-                    }
-                    className={quietButton}
-                  >
-                    {busy ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="size-3.5" />
-                    )}
-                    {busy ? "Creating the shot…" : "Shoot without previs"}
-                  </button>}
                 </div>
               </>
             )}

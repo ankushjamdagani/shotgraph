@@ -23,6 +23,7 @@ describe('shotStatus', () => {
     ['No camera', 'plan', { cameraJob: { state: 'failed', error: 'No answer.' } }],
     ['Check camera', 'previs', { rehearsalState: 'draft' }],
     ['Make a frame', 'shots', { rehearsalState: 'approved' }],
+    ['Make a frame', 'shots', { plan: { id: 'a', action: 'Ring', noCamera: true } }],
     ['Pick a frame', 'shots', { rehearsalState: 'approved', hasFrames: true }],
     ['Make a take', 'shots', { rehearsalState: 'approved', hasFrames: true, dots: { keyframe: true } }],
     ['Pick a take', 'shots', { hasFrames: true, dots: { keyframe: true, take: true } }],

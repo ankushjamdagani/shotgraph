@@ -1536,13 +1536,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const ideaGap = gapIn('idea');
   const scriptGap = gapIn('story');
   const scriptReady =
-    activeScriptScenes.length > 0 && !scriptDraftNotice && !hasLocalScriptDraft && collectScriptDraftIssues(activeScriptScenes).length === 0;
+    activeScriptScenes.length > 0 && !scriptDraftNotice && collectScriptDraftIssues(activeScriptScenes).length === 0;
   const beginShots = async (how: 'plan' | 'write') => {
     if (showScriptGap()) return;
     if (await flushBeforeSwitch()) setStartShots(how);
   };
   useEffect(() => {
-    if (!startShots || !scriptReady || !flowModel.scenes[0]?.sceneNode) return;
+    // What is saved is what gets planned, so this waits for the scenes and not for a draft kept in the browser.
+    if (!startShots || !flowModel.scenes.length || flowModel.scenes.some((scene) => !scene.sceneNode)) return;
     setStartShots(null);
     if (startShots === 'plan') void stageActions.planShots(flowModel.scenes);
     else void stageActions.addShot(flowModel.scenes[0]);
@@ -2179,8 +2180,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
-          canSetCameras={flowModel.scenes.some((scene) => scene.shots.some((shot) => shot.plan?.action?.trim() || shot.rehearsalState !== 'none'))}
-          canShoot={flowModel.scenes.some((scene) => scene.shots.some((shot) => shot.dots.previs || shot.shotNode || shot.dots.take))}
           onMediaDrop={onMediaDrop}
           onPlanScene={planScene}
           sceneStrip={
@@ -2437,7 +2436,7 @@ function WritingLeftPanel({
         const body = bodies[k];
         if (!body) return;
         body.style.maxHeight = `${room.toFixed(1)}px`;
-        body.style.visibility = room > 8 ? 'visible' : 'hidden';
+        body.style.visibility = room > 8 ? '' : 'hidden';
         // Menus inside may hang out of a section that has all the space it needs.
         body.style.overflowY = needs[k] <= room + 1 ? 'visible' : 'auto';
       });

@@ -191,11 +191,8 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('alert')).toContainText('Describe what this shot shows first.');
   await expect(room.getByLabel('What we see')).toBeFocused();
-  await room.getByRole('tab', { name: 'Previs' }).click();
-  await expect(room.getByLabel('What we see')).toBeVisible();
-  await room.getByRole('tab', { name: 'Shoot' }).click();
-  await expect(room.getByRole('button', { name: 'Shoot without previs' })).toHaveCount(0);
-  await room.getByRole('tab', { name: 'Plan' }).click();
+  // Steps the shot has not reached are not offered.
+  await expect(room.getByRole('tab')).toHaveText(['Plan']);
   await room.getByLabel('What we see').fill('The keeper leans into the glass.');
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('region', { name: 'Previs viewport' }).or(room.getByLabel('Previs viewport')).first()).toBeVisible();

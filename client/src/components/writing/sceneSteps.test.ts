@@ -17,6 +17,8 @@ describe('sceneReach', () => {
     ['shots', scene([shot('a')])],
     ['previs', scene([shot('a', { cameraJob: { state: 'working' } })])],
     ['previs', scene([shot('a'), shot('b', { rehearsalState: 'draft' })])],
+    ['shots', scene([shot('a', { cameraJob: { state: 'failed' } })])],
+    ['previs', scene([shot('a', { plan: { id: 'a', action: 'Ring', noCamera: true } })])],
     ['takes', scene([shot('a'), shot('b', { hasFrames: true })])],
     ['takes', scene([shot('a', { dots: { take: true } })])],
   ])('is %s', (reach, entry) => {
@@ -38,6 +40,7 @@ describe('sceneGap', () => {
   it('has nothing left in a finished step', () => {
     expect(sceneGap(scene([shot('a')]), 'shots')).toBeUndefined();
     expect(sceneGap(scene([shot('a', { rehearsalState: 'approved' })]), 'previs')).toBeUndefined();
+    expect(sceneGap(scene([shot('a', { plan: { id: 'a', action: 'Ring', noCamera: true } })]), 'previs')).toBeUndefined();
     expect(sceneGap(scene([shot('a', { bestLayer: 'take' })]), 'takes')).toBeUndefined();
   });
 });

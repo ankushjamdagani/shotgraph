@@ -1,7 +1,10 @@
-import type { SceneFlowEntry } from './pipelineFlowModel';
+import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
 
 /** The steps a scene goes through on the film stage, in order. */
 export type SceneStep = 'shots' | 'previs' | 'takes';
+
+/** Its camera is approved, or it was decided that it needs none. */
+export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === 'approved' || Boolean(shot.plan?.noCamera);
 
 /**
  * The furthest step a scene has work in, or is having it made for. `null` while it has no shots.
@@ -10,7 +13,7 @@ export type SceneStep = 'shots' | 'previs' | 'takes';
 export function sceneReach(scene: SceneFlowEntry): SceneStep | null {
   const { shots } = scene;
   if (shots.some((shot) => shot.hasFrames || shot.dots.keyframe || shot.dots.take)) return 'takes';
-  if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.cameraJob)) return 'previs';
+  if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.plan?.noCamera || shot.cameraJob?.state === 'working')) return 'previs';
   return shots.length > 0 || scene.planning?.state === 'working' ? 'shots' : null;
 }
 
@@ -35,6 +38,6 @@ export function sceneGap(scene: SceneFlowEntry, step: SceneStep): SceneGap | und
       (lines > 0 ? { todo: `${name}: ${lines} script ${lines === 1 ? 'line has' : 'lines have'} no shot.` } : undefined)
     );
   }
-  if (step === 'previs') return first((shot) => shot.rehearsalState !== 'approved', (shot) => `Approve the camera of ${shot}.`);
+  if (step === 'previs') return first((shot) => !cameraSettled(shot), (shot) => `Approve the camera of ${shot}.`);
   return first((shot) => shot.bestLayer !== 'take', (shot) => `Pick a take for ${shot}.`);
 }

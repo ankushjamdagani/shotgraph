@@ -632,9 +632,11 @@ async function runPrevisBatchJob(
                     return false;
                   }
                   // A static Insert or ECU needs no rehearsal: its keyframe comes straight from the spec and assets.
-                  if (canSkipPrevis(shotSpecFromPanel(freshPanel))) {
+                  if (freshPanel.noCamera || canSkipPrevis(shotSpecFromPanel(freshPanel))) {
                     skipReason = 'spec.skips_previs';
-                    return false;
+                    if (freshPanel.noCamera) return false;
+                    freshPanel.noCamera = true;
+                    return;
                   }
                   const previs = ensureScenePrevis(fresh, freshBoard).node;
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });

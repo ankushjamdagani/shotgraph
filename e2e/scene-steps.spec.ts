@@ -74,7 +74,7 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   await expect(page.getByRole('button', { name: 'Watch the film' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Plan the shots', exact: true }).click();
-  expect(asked).toHaveLength(3);
+  await expect.poll(() => asked.length).toBe(3);
   await expect(film.step('Scenes')).toHaveAccessibleDescription('');
   await expect(film.step('Previs')).toHaveAccessibleDescription('Needs a planned scene');
   // One finished scene is enough to watch the film.

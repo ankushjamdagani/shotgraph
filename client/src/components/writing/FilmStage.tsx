@@ -14,6 +14,7 @@ import { prefersReducedMotion } from './roomMorph';
 import { RAIL_FROM, railWidth } from './pageGrid';
 import { DescribeShot } from './DescribeShot';
 import { CardTool, SceneActions } from './scene/SceneActions';
+import { shotTools } from './scene/ShotActions';
 import { sceneReach, type SceneStep } from './sceneSteps';
 import type { StageActions } from './useStageActions';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
@@ -308,6 +309,7 @@ interface FrameParts {
   best?: HTMLElement | null;
   caption?: HTMLElement | null;
   describe?: HTMLElement | null;
+  tools?: HTMLElement | null;
 }
 
 /**
@@ -604,6 +606,9 @@ export function FilmStage({
         // A portrait frame is narrow, so its field is taller.
         const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
         place(parts.describe, { x: rect.x + 6, y: rect.y + rect.h - field - 6, w: rect.w - 12, h: field });
+        place(parts.tools, { x: rect.x + 6, y: rect.y + rect.h - 6, w: rect.w - 12, h: 0 });
+        parts.tools?.toggleAttribute('data-narrow', rect.w < 96);
+        show(parts.tools, rect.w < 40 || rect.h < 70 || cut > 0 ? 0 : shown * presence[i]);
         show(parts.describe, rect.w < 96 || rect.h < 90 || progress.previs > 0 || cut > 0 ? 0 : shown);
         const wipe = (el: HTMLElement | null | undefined, t: number) => {
           if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
@@ -834,7 +839,7 @@ export function FilmStage({
           settingsOpen={openSceneState?.index === i && openSceneState.panel === 'settings'}
           wide={boxWidth >= 380}
           actions={
-            step === 'shots' ? <SceneActions scene={scenes[i]} step={step} wide={boxWidth >= 380} actions={actions} /> : undefined
+            step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} wide={boxWidth >= 380} actions={actions} /> : undefined
           }
           previs={
             step === 'previs' && versions.length > 1
@@ -915,6 +920,11 @@ export function FilmStage({
                         stacked={step === 'previs' && versions.length > 1}
                         parts={(frames.current[k] ??= {})}
                         describing={step === 'shots'}
+                        tools={
+                          clip.shot && step !== 'cut' && (step === 'shots' || plan.scenes[step].includes(i))
+                            ? shotTools({ scene, shot: clip.shot, order: clip.order, step, actions, onOpen: () => open(clip, null) })
+                            : null
+                        }
                         onDescribe={(planId, text) => actions.describe(scene, planId, text)}
                         onOpen={(from) => open(clip, from)}
                       />
@@ -1087,6 +1097,7 @@ function ClipFrame({
   stacked,
   parts,
   describing,
+  tools,
   onDescribe,
   onOpen,
 }: {
@@ -1099,6 +1110,8 @@ function ClipFrame({
   parts: FrameParts;
   /** A shot without a description can be described right here. */
   describing: boolean;
+  /** What can be done to the shot in this step, over the foot of its frame. */
+  tools: React.ReactNode;
   onDescribe: (planId: string, text: string) => Promise<boolean>;
   onOpen: (from: HTMLElement | null) => void;
 }) {
@@ -1208,6 +1221,17 @@ function ClipFrame({
           <span className="absolute inset-0 rounded-md ring-1 ring-inset ring-white/15 transition-shadow duration-normal group-hover:ring-white/50" />
         </span>
       </button>
+      {tools && (
+        <div
+          ref={(el) => {
+            parts.tools = el;
+          }}
+          className="group/tools pointer-events-auto absolute left-0 top-0"
+        >
+          {/* Grows up from the foot of the frame. */}
+          <div className="absolute inset-x-0 bottom-0 flex justify-start">{tools}</div>
+        </div>
+      )}
       {shot.plan && (editing || (describing && !shot.plan.action.trim())) && (
         <div
           ref={(el) => {

@@ -164,6 +164,8 @@ export const shotPlanSchema = z
     frameError: z.string().max(2000).optional(),
     endFrame: z.enum(['none', 'wanted']).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
+    /** Shot straight from the plan: nobody has to set up or approve a camera. Setting one up clears it. */
+    noCamera: z.literal(true).optional(),
   })
   .strict();
 

@@ -6,8 +6,8 @@ Spec: `docs/superpowers/specs/2026-12-23-linear-steps-design.md`. One commit per
 |---|---|---|
 | 1. Honest page | `shotStatus.ts`, `draftRehearsal.ts`, `useDraftStills.ts`, faded navigation | Done, `feef1c6` |
 | 2. Writing steps | `StepEnd.tsx`, `suggestedLook.ts`, content-based steps in `WritingWorkspace.tsx` | Done, `7fdd080` |
-| 3. Scenes and Edit | See below | Done |
-| 4. Previs | See below | |
+| 3. Scenes and Edit | See below | Done, `f172784` |
+| 4. Previs | See below | Done; **Make the frames** lands with slice 5 |
 | 5. Takes | See below | |
 
 ## Slice 3: Scenes and Edit

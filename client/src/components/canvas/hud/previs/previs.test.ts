@@ -80,6 +80,7 @@ it('renders the room without the Nodes picker and exposes all three tools', () =
         planId: 'a',
         initialTab,
         onGoToShoot: vi.fn(),
+        onNoCamera: vi.fn(),
         onPlanChange: vi.fn(),
         onUpdateProject: vi.fn(),
       }),
@@ -89,9 +90,11 @@ it('renders the room without the Nodes picker and exposes all three tools', () =
     'Previs viewport',
     'Approve camera',
     'More camera',
-    'Movement',
+    'Push in',
+    'Eye level',
+    'No camera needed',
+    'Fine-tune',
     'Restore from plan',
-    'Playback scope',
   ])
     expect(camera).toContain(text);
   expect(camera).not.toContain('Hide inspector');
