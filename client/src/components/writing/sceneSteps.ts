@@ -12,7 +12,7 @@ export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === '
  */
 export function sceneReach(scene: SceneFlowEntry): SceneStep | null {
   const { shots } = scene;
-  if (shots.some((shot) => shot.hasFrames || shot.dots.keyframe || shot.dots.take)) return 'takes';
+  if (shots.some((shot) => shot.hasFrames || shot.frameJob || shot.dots.keyframe || shot.dots.take)) return 'takes';
   if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.plan?.noCamera || shot.cameraJob?.state === 'working')) return 'previs';
   return shots.length > 0 || scene.planning?.state === 'working' ? 'shots' : null;
 }
@@ -39,5 +39,8 @@ export function sceneGap(scene: SceneFlowEntry, step: SceneStep): SceneGap | und
     );
   }
   if (step === 'previs') return first((shot) => !cameraSettled(shot), (shot) => `Approve the camera of ${shot}.`);
-  return first((shot) => shot.bestLayer !== 'take', (shot) => `Pick a take for ${shot}.`);
+  const missing = (shot: (typeof shots)[number]) =>
+    shot.dots.take ? 'Pick a take for' : shot.dots.keyframe ? 'Make a take for' : shot.hasFrames ? 'Approve the frame of' : 'Make a frame for';
+  const at = shots.findIndex((shot) => shot.bestLayer !== 'take');
+  return at < 0 ? undefined : first((shot) => shot === shots[at], (shot) => `${missing(shots[at])} ${shot}.`);
 }

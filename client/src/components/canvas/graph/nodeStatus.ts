@@ -2,6 +2,7 @@ import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
 import { describeJob, isActiveProjectJob, type ProjectJob } from '../../activity/projectJobs';
+import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
 
 export type NodeState = 'empty' | 'draft' | 'approved' | 'stale' | 'running' | 'failed';
 
@@ -55,16 +56,7 @@ function hasAuthoredContent(node: VersionNode): boolean {
     || Boolean(node.soundItems?.length);
 }
 
-/** Non-archived video take nodes belonging to a Shot that have rendered media. */
-export function usableShotTakes(project: FilmProject, shotNodeId: string): VersionNode[] {
-  return Object.values(project.nodes ?? {}).filter(
-    (take) =>
-      take.parentId === shotNodeId &&
-      take.stage === 'footage' &&
-      !take.videoTakeArchived &&
-      Boolean(take.artifacts?.mediaUrl),
-  );
-}
+export { usableShotTakes };
 
 /** Usable takes of every Shot in one pass over the project. */
 export function indexShotTakes(project: FilmProject): Map<string, VersionNode[]> {

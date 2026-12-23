@@ -5,13 +5,13 @@ import { lineLengthSec } from '../../../../server/src/domain/beatTiming';
 import { apiFetch, apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
 import type { FilmProject } from '../../types';
-import { textModelEngine, useAiAction } from '../ai/useAiAction';
+import { parseImageModelId, parseVideoWorkflowId, textModelEngine, useAiAction } from '../ai/useAiAction';
 import { normalizePlanPayload } from '../canvas/hud/shotList/useShotListDraft';
 import type { FilmStageHandle } from './FilmStage';
-import type { PipelineFlowModel, SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
+import { workingFrame, type PipelineFlowModel, type SceneFlowEntry, type SceneShotEntry } from './pipelineFlowModel';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/rehearsalApproval';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
-import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
+import { cameraSettled, sceneGap, sceneReach, type SceneStep } from './sceneSteps';
 
 const post = (body: unknown): RequestInit => ({
   method: 'POST',
@@ -21,14 +21,21 @@ const post = (body: unknown): RequestInit => ({
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
 /** Everything the film stage can do to a scene or a shot without opening it. */
-export function useStageActions({ project, latest, flowModel, stage, onUpdateProject, onFlush }: {
+export function useStageActions({ project, latest, flowModel, stage, onUpdateProject, onFlush, onOpenShot, onEdit }: {
   project: FilmProject;
   latest: RefObject<FilmProject>;
   flowModel: PipelineFlowModel;
   stage: RefObject<FilmStageHandle | null>;
   onUpdateProject: (project: FilmProject) => void;
   onFlush: () => Promise<boolean>;
+  /** Opens a shot where its frames and takes are made. */
+  onOpenShot: (scene: SceneFlowEntry, planId: string) => void;
+  onEdit: () => void;
 }) {
+  const pictures = useAiAction(project, 'keyframe.generate', onUpdateProject, {
+    requireReference: flowModel.scenes.some((scene) => scene.approvedPrevisCount > 0),
+  });
+  const videos = useAiAction(project, 'take.generate', onUpdateProject);
   const planning = useAiAction(project, 'shotList.breakdown', onUpdateProject);
   /** Scenes whose work was asked for, until the page hears about it. */
   const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
@@ -221,6 +228,118 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     if (refused && wanted.length > 1) toast.info(`${refused} of ${wanted.length} cameras still need a look.`);
   };
 
+  /** Shots whose camera is settled and that have no frame yet. */
+  const frameless = (scene: SceneFlowEntry) =>
+    scene.shots.filter((shot) => shot.plan && cameraSettled(shot) && !shot.hasFrames && !shot.dots.keyframe && !shot.dots.take && shot.frameJob?.state !== 'working');
+
+  /** Without a model there is still a way on: a picture or video of one's own. */
+  const offerImport = (scene: SceneFlowEntry, planId: string, reason: string) =>
+    toast.show(reason, 'error', undefined, 8000, { label: 'Import instead', onClick: () => onOpenShot(scene, planId) });
+
+  /** Draws a frame for each given shot, or for every one that has none, and brings the scene into Takes. */
+  const makeFrames = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
+    const wanted = planIds ?? frameless(scene).map((shot) => shot.plan!.id);
+    if (!scene.sceneNode || !wanted.length) return;
+    const model = parseImageModelId(pictures.model?.id);
+    if (!pictures.ready || !model) return void offerImport(scene, wanted[0], pictures.unavailableReason || 'Choose a model for the frames.');
+    if (!(await onFlush())) return;
+    await during([scene], async () => {
+      try {
+        await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/keyframes/batch`, {
+          ...post({ scope: 'selected', planIds: wanted, onlyMissing: true, ...model }),
+          errorToast: false,
+        });
+        next.current = { scene: scene.scriptScene.id, step: 'takes' };
+      } catch (error) {
+        toast.error(reasonOf(error, 'Could not make the frames.'));
+      }
+    });
+  };
+
+  /** Why a frame was not approved, until another one is picked. */
+  const [frameErrors, setFrameErrors] = useState<Record<string, string>>({});
+  const frameError = (shot: SceneShotEntry): string | undefined => frameErrors[workingFrame(shot.shotNode)?.id ?? ''];
+  const [approvingFrames, setApprovingFrames] = useState<ReadonlySet<string>>(new Set());
+
+  /** Approves the frame each shot is working with, or `frameId` for a single shot. */
+  const approveFrames = async (scene: SceneFlowEntry, planIds?: readonly string[], frameId?: string) => {
+    const shots = scene.shots.filter((shot) =>
+      planIds ? shot.plan && planIds.includes(shot.plan.id) : shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
+    if (approvingFrames.size || !shots.length || !(await onFlush())) return;
+    setApprovingFrames(new Set(shots.map((shot) => shot.plan!.id)));
+    try {
+      for (const { shotNode } of shots) {
+        const { current } = latest;
+        const node = shotNode && current.nodes[shotNode.id];
+        const start = frameId ?? workingFrame(node)?.id;
+        if (!node || !start) continue;
+        const url = `/api/projects/${current.id}/nodes/${node.id}`;
+        setFrameErrors(({ [start]: _, ...rest }) => rest);
+        try {
+          if (frameId) {
+            onUpdateProject((await apiJson<{ project: FilmProject }>(`${url}/keyframes/select`, {
+              ...post({ which: 'start', frameId }), errorToast: false,
+            })).project);
+          }
+          const end = node.keyframes?.endFrame === 'wanted' ? workingFrame(node, 'end')?.id : undefined;
+          onUpdateProject((await apiJson<{ project: FilmProject }>(`${url}/keyframe-approval`, {
+            ...post({ approved: true, startFrameId: start, ...(end ? { endFrameId: end } : {}) }), errorToast: false,
+          })).project);
+        } catch (error) {
+          setFrameErrors((prev) => ({ ...prev, [start]: reasonOf(error, 'Could not approve this frame.') }));
+        }
+      }
+    } finally {
+      setApprovingFrames(new Set());
+    }
+  };
+
+  /** Makes and saves takes in the background. The caller has shown what it involves. */
+  const makeTakes = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
+    const modelId = parseVideoWorkflowId(videos.model?.id);
+    const first = planIds?.[0] ?? scene.shots.find((shot) => shot.plan && !shot.dots.take)?.plan?.id;
+    if (!scene.sceneNode || !first) return;
+    if (!videos.ready || !modelId) return void offerImport(scene, first, videos.unavailableReason || 'Choose a model for the takes.');
+    if (!(await onFlush())) return;
+    await during([scene], async () => {
+      try {
+        await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/take-batch`, {
+          ...post({ modelId, ...(planIds ? { planIds } : {}) }),
+          errorToast: false,
+        });
+      } catch (error) {
+        toast.error(reasonOf(error, 'Could not make the takes.'));
+      }
+    });
+  };
+
+  const pickTake = async (shot: SceneShotEntry, takeId: string) => {
+    if (!shot.shotNode || !(await onFlush())) return;
+    try {
+      onUpdateProject((await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${shot.shotNode.id}/prefer-video-take`, post({ takeId }))).project);
+    } catch {
+      // The request already said why.
+    }
+  };
+
+  const stopJob = async (jobId: string) => {
+    try {
+      await apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' });
+    } catch {
+      // The request already said why.
+    }
+  };
+
+  /** Goes on to Edit, or to the first thing the film still needs before it is finished. */
+  const reviewCut = () => {
+    const behind = flowModel.scenes.find((scene) => sceneGap(scene, 'takes'));
+    if (!behind) return onEdit();
+    const step = sceneReach(behind) ?? 'shots';
+    const gap = sceneGap(behind, step) ?? sceneGap(behind, 'takes')!;
+    toast.info(gap.todo);
+    stage.current?.showShot(behind.index, step, gap.planId);
+  };
+
   /** Says what a scene still needs in a step, and goes to it. */
   const showGap = (scene: SceneFlowEntry, step: SceneStep) => {
     const gap = sceneGap(scene, step);
@@ -242,6 +361,19 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     stopApproving: () => {
       stopped.current = true;
     },
+    pictures,
+    videos,
+    frameless,
+    makeFrames,
+    approvingFrames,
+    frameError,
+    approveFrames,
+    makeTakes,
+    pickTake,
+    stopJob,
+    reviewCut,
+    filmFinished: flowModel.scenes.length > 0 && !flowModel.scenes.some((scene) => sceneGap(scene, 'takes')),
+    project,
     showGap,
     showScene: (scene: SceneFlowEntry, step: SceneStep) => stage.current?.showShot(scene.index, step),
     openShots: (scene: SceneFlowEntry) => stage.current?.openScene(scene.index, { panel: 'shots', focusDirection: true }),

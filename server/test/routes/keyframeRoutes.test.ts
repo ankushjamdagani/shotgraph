@@ -311,6 +311,7 @@ describe('keyframes', () => {
     ]);
     const result = await generate({ providerId: 'fake', scope: 'all', which: 'both', onlyMissing: false }, true);
     expect(result.json().job.counts).toEqual({ completed: 1, skipped: 2, failed: 1, stale: 0 });
+    expect(result.json().job.items).toEqual([{ nodeId: 'board_1', planId: 'p2', status: 'failed', error: expect.stringMatching(/end keyframe/) }]);
     const id = project.nodes.board_1.shotList![1].linkedShotId!;
     expect(project.nodes[id]).toMatchObject({ stage: 'shot', parentId: 'board_1', keyframes: { errors: { end: expect.stringMatching(/end keyframe/) } } });
     const again = await generate({ providerId: 'fake', scope: 'all' }, true);

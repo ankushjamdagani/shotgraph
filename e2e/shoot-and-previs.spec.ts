@@ -249,3 +249,109 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   await expect(card.getByRole('button', { name: /Approve all/ })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('approved.png') });
 });
+
+test('A scene goes from cameras to frames to takes on the film page, and says what making takes involves', async ({ page, request, project, scratch, ports }) => {
+  test.setTimeout(150_000);
+  const mp4 = join(scratch, 'take.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=90x160:r=30:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4]);
+  const video = await readFile(mp4);
+  const made: string[] = [];
+  const jobs = new Map<string, { video: boolean; broken: boolean }>();
+  const provider = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const json = (value: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
+    if (url.pathname === '/object_info') return json({ Prompt: {}, LoadImage: {}, SaveVideo: {}, SaveImage: {} });
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    if (url.pathname === '/upload/image') return json({ name: 'reference.png', subfolder: '', type: 'input' });
+    if (url.pathname === '/prompt') {
+      const isVideo = JSON.parse(Buffer.concat(chunks).toString()).prompt.save.class_type === 'SaveVideo';
+      const id = randomUUID();
+      made.push(isVideo ? 'video' : 'image');
+      // The second frame fails the first time.
+      jobs.set(id, { video: isVideo, broken: !isVideo && made.length === 2 });
+      return json({ prompt_id: id });
+    }
+    if (url.pathname === '/queue') return json({ queue_running: [], queue_pending: [] });
+    if (url.pathname.startsWith('/history/')) {
+      const id = url.pathname.split('/').at(-1)!;
+      const job = jobs.get(id);
+      if (!job) return json({});
+      if (job.broken) return json({ [id]: { status: { status_str: 'error', completed: false }, outputs: {} } });
+      return json({ [id]: { status: { status_str: 'success', completed: true },
+        outputs: { save: { [job.video ? 'gifs' : 'images']: [{ filename: job.video ? 'take.mp4' : 'frame.png', subfolder: '', type: 'output' }] } } } });
+    }
+    if (url.pathname === '/view') return res.end(url.searchParams.get('filename') === 'take.mp4' ? video : Buffer.from(PNG_1X1, 'base64'));
+    res.statusCode = 404;
+    return json({ error: 'Unexpected provider request' });
+  });
+  await new Promise<void>((resolve, reject) => { provider.once('error', reject); provider.listen(ports.comfy, '127.0.0.1', resolve); });
+  try {
+    const { base, alley, read, ok } = await setUp(page, request, project);
+    await ok(await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: alley.id, planId: 'p-close' } }));
+    const text = { class_type: 'Prompt', inputs: { text: '', seed: 0 } };
+    const load = { class_type: 'LoadImage', inputs: { image: '' } };
+    const shared = { outputNodeId: 'save', prompt: { nodeId: 'text', input: 'text' }, reference: { nodeId: 'load', input: 'image' } };
+    for (const [kind, action, saver] of [['image', 'keyframe.generate', 'SaveImage'], ['video', 'take.generate', 'SaveVideo']]) {
+      const { workflow } = await ok(await request.post(`${base}/comfy/workflows`, { data: {
+        name: `Test ${kind}`, kind, ...shared, workflow: { text, load, save: { class_type: saver, inputs: {} } },
+      } }));
+      await ok(await request.patch(`${base}/ai/action-models`, {
+        data: { revision: (await read()).revision, action, modelId: `workflow:${workflow.id}` },
+      }));
+    }
+
+    await page.goto(`/?projectId=${project.id}&workspace=linear`);
+    const sections = page.getByRole('complementary', { name: 'Writing sections' });
+    const card = page.locator('[data-scene-card="4"]');
+    const stage = page.locator('[data-film-stage]');
+    await sections.getByRole('button', { name: 'Previs', exact: true }).click();
+
+    // The step ends with the action that starts the next one, which first says what is missing.
+    await card.getByRole('button', { name: 'Make the frames' }).click();
+    await expect(page.getByText('Approve the camera of shot 1 of scene 5.')).toBeVisible();
+    await card.getByRole('button', { name: 'Approve all cameras of scene 5' }).click();
+    await expect(card.getByRole('button', { name: /Approve all/ })).toHaveCount(0, { timeout: 40_000 });
+    await expect(card.getByRole('button', { name: /^Approving/ })).toHaveCount(0, { timeout: 40_000 });
+    await card.getByRole('button', { name: 'Make the frames' }).click();
+
+    // Takes opens by itself. One frame failed, and it can be made again where it is.
+    await expect(stage).toHaveAttribute('data-film-stage', 'takes', { timeout: 20_000 });
+    const again = page.getByRole('button', { name: /Make the frame of shot 2 of scene 5 again|Open shot 2 of scene 5\./ });
+    await expect(again.filter({ visible: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Approve the frame of shot 1 of scene 5' })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('frames.png') });
+    await card.getByRole('button', { name: 'Make the missing frames of scene 5' }).click();
+    await expect(page.getByRole('button', { name: 'Approve the frame of shot 2 of scene 5' })).toBeVisible({ timeout: 20_000 });
+    await card.getByRole('button', { name: 'Approve the frames of scene 5' }).click();
+
+    // Nothing runs until the button that says how much it is.
+    await card.getByRole('button', { name: 'Make takes for scene 5' }).click();
+    const summary = page.getByRole('dialog', { name: 'Takes for scene 5' });
+    await expect(summary).toContainText('Test video');
+    await expect(summary).toContainText('Shots2');
+    await expect(summary).toContainText('No charge');
+    await page.screenshot({ path: test.info().outputPath('summary.png') });
+    expect(made.filter((kind) => kind === 'video')).toHaveLength(0);
+    await summary.getByRole('button', { name: 'Make 2 takes' }).click();
+
+    // Takes are saved without opening a shot, and picked on the stage.
+    for (const n of [1, 2]) {
+      await page.getByRole('button', { name: `Pick a take for shot ${n} of scene 5` }).click({ timeout: 30_000 });
+      const picker = page.getByRole('dialog', { name: `Pick a take for shot ${n} of scene 5` });
+      if (n === 1) await page.screenshot({ path: test.info().outputPath('pick.png') });
+      await picker.getByRole('button', { name: 'Take 1' }).click();
+      await expect(page.getByRole('button', { name: `Pick a take for shot ${n} of scene 5` })).toHaveCount(0);
+    }
+    const { nodes } = await read();
+    for (const plan of nodes[alley.id].shotList) expect(nodes[nodes[plan.linkedShotId].preferredVideoTakeId].stage).toBe('footage');
+    expect(made.filter((kind) => kind === 'video')).toHaveLength(2);
+
+    // The other scenes are not finished, so the last action says where to go on.
+    await card.getByRole('button', { name: 'Review the cut' }).click();
+    await expect(page.getByText('Make a frame for shot 1 of scene 1.')).toBeVisible();
+    await expect(stage).toHaveAttribute('data-film-stage', 'previs');
+  } finally {
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  }
+});

@@ -394,6 +394,18 @@ function App() {
         if (ws?.readyState === WebSocket.OPEN) update({ state: 'connected' });
       } catch { if (!disposed && ws?.readyState === WebSocket.OPEN) update({ state: 'sync-failed' }); }
     };
+    // The server is only told about changes once, so one that arrives while this page is saving waits its turn.
+    const saveState = projectSaveState(project.id);
+    let held: FilmProject | undefined;
+    const applyHeld = () => {
+      if (disposed || !held || historyTransition.current || saveState.hasUnsavedChanges()) return;
+      const next = held;
+      held = undefined;
+      if ((projectRef.current?.revision ?? 0) > (next.revision ?? 0)) return;
+      rememberProjectRevision(next);
+      setProject(prev => prev?.id === next.id && (prev?.revision ?? 0) <= (next.revision ?? 0) ? next : prev);
+    };
+    const unsubscribe = saveState.subscribe(() => { if (held) queueMicrotask(applyHeld); });
     const connect = async () => {
       update(attempts === 0 ? { state: 'connecting' } : { state: 'reconnecting', attempt: attempts });
       opening = true;
@@ -410,9 +422,9 @@ function App() {
           let msg; try {msg=JSON.parse(event.data);}catch{return;}
           if (historyTransition.current && msg.event === 'project:updated') return;
           if (msg.event === 'project:file_changed' || msg.event === 'project:updated') notifyProjectFilesChanged(project.id);
-          if (msg.event === 'project:updated' && msg.data.id === project.id && !projectSaveState(project.id).hasUnsavedChanges()) {
-            rememberProjectRevision(msg.data);
-            setProject(prev => prev?.id === msg.data.id && (prev?.revision ?? 0) <= (msg.data.revision ?? 0) ? msg.data : prev);
+          if (msg.event === 'project:updated' && msg.data.id === project.id) {
+            held = msg.data;
+            applyHeld();
           }
         };
         ws.onclose = (event) => {
@@ -439,7 +451,7 @@ function App() {
     };
     setBackend({ state: 'connecting', attempt: 0 });
     connect();
-    return () => { disposed=true;clearTimeout(timer);ws?.close();retryBackend.current = () => {}; };
+    return () => { disposed=true;unsubscribe();clearTimeout(timer);ws?.close();retryBackend.current = () => {}; };
   }, [project?.id]);
 
   useEffect(() => {

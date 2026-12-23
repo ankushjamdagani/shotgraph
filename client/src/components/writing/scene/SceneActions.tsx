@@ -1,10 +1,11 @@
-import { Box, ListPlus, Square, WandSparkles } from 'lucide-react';
+import { Box, Image, ListPlus, Square, WandSparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/button';
 import { CARD_ACTION } from '../sceneCard';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
 import { sceneGap, sceneReach, type SceneStep } from '../sceneSteps';
 import type { StageActions } from '../useStageActions';
+import { MakeTakes } from './MakeTakes';
 
 /** One of a card's smaller actions: named in full where the card is wide, otherwise an icon. */
 export function CardTool({ icon, label, name, wide, onClick }: {
@@ -31,7 +32,7 @@ export function SceneActions({ scene, step, wide, actions }: {
 }) {
   const n = scene.index + 1;
   if (step === 'previs') return <PrevisActions scene={scene} wide={wide} actions={actions} />;
-  if (step !== 'shots') return null;
+  if (step === 'takes') return <TakesActions scene={scene} wide={wide} actions={actions} />;
   const add = (
     <CardTool wide={wide} icon={<ListPlus className="size-4" aria-hidden="true" />} label="Add a shot"
       name={`Add a shot to scene ${n}`} onClick={() => void actions.addShot(scene)} />
@@ -78,6 +79,9 @@ function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: 
   const drafts = scene.shots.filter((shot) => shot.rehearsalState === 'draft' && shot.plan?.action.trim() && !shot.plan.noCamera);
   const bare = scene.shots.filter((shot) => shot.rehearsalState === 'none' && !shot.plan?.noCamera && shot.cameraJob?.state !== 'working');
   const { approving } = actions;
+  const gap = sceneGap(scene, 'previs');
+  const frameless = actions.frameless(scene);
+  const making = actions.busy.has(scene.index) && !gap;
   if (approving?.scene === scene.index) {
     return (
       <>
@@ -101,6 +105,62 @@ function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: 
         <CardTool wide={wide} icon={<Box className="size-4" aria-hidden="true" />}
           label={`Set up ${bare.length} ${bare.length === 1 ? 'camera' : 'cameras'}`}
           name={`Set up the missing cameras of scene ${n}`} onClick={() => void actions.setUpCameras(scene)} />
+      )}
+      <Button
+        size="sm"
+        className="mr-1"
+        variant={gap || !frameless.length ? 'secondary' : 'primary'}
+        loading={making}
+        onClick={() => {
+          if (gap) return actions.showGap(scene, 'previs');
+          if (frameless.length) return void actions.makeFrames(scene);
+          actions.showScene(scene, 'takes');
+        }}
+      >
+        {frameless.length || sceneReach(scene) !== 'takes' ? 'Make the frames' : 'Go to Takes'}
+      </Button>
+    </>
+  );
+}
+
+function TakesActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: boolean; actions: StageActions }) {
+  const n = scene.index + 1;
+  const { shots } = scene;
+  const frames = shots.find((shot) => shot.frameJob?.state === 'working')?.frameJob;
+  const takes = shots.find((shot) => shot.takeJob?.state === 'working')?.takeJob;
+  const job = frames ?? takes;
+  if (job) {
+    return (
+      <>
+        <Button size="sm" className="mr-1" loading>{frames ? 'Making the frames…' : 'Making the takes…'}</Button>
+        {job.jobId && (
+          <CardTool wide={wide} icon={<Square className="size-4" aria-hidden="true" />} label="Stop"
+            name={`Stop making the ${frames ? 'frames' : 'takes'} of scene ${n}`} onClick={() => void actions.stopJob(job.jobId!)} />
+        )}
+      </>
+    );
+  }
+  const unapproved = shots.filter((shot) => shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
+  const ready = shots.filter((shot) => shot.dots.keyframe && !shot.dots.take);
+  const missing = actions.frameless(scene).length;
+  const idle = !unapproved.length && !ready.length;
+  return (
+    <>
+      {unapproved.length > 0 && (
+        <Button size="sm" className="mr-1" loading={actions.approvingFrames.size > 0} aria-label={`Approve the frames of scene ${n}`}
+          onClick={() => void actions.approveFrames(scene)}>
+          Approve {unapproved.length === 1 ? 'frame' : 'frames'}
+        </Button>
+      )}
+      {ready.length > 0 && <MakeTakes scene={scene} primary={!unapproved.length} actions={actions} />}
+      {missing > 0 && (
+        <CardTool wide={wide} icon={<Image className="size-4" aria-hidden="true" />} label={`Make ${missing} ${missing === 1 ? 'frame' : 'frames'}`}
+          name={`Make the missing frames of scene ${n}`} onClick={() => void actions.makeFrames(scene)} />
+      )}
+      {idle && (
+        <Button size="sm" className="mr-1" variant={actions.filmFinished ? 'primary' : 'secondary'} onClick={actions.reviewCut}>
+          Review the cut
+        </Button>
       )}
     </>
   );

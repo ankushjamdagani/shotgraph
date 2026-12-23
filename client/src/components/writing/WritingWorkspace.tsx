@@ -62,7 +62,7 @@ import {
   type StoryParts,
 } from './stepChecks';
 import { collectScriptDraftIssues } from './scriptDraftValidation';
-import { sceneGap, sceneReach } from './sceneSteps';
+import { cameraSettled, sceneGap, sceneReach } from './sceneSteps';
 import { useStageActions } from './useStageActions';
 import { SceneShotTools } from './scene/SceneShotTools';
 import { SceneStrip } from './scene/SceneStrip';
@@ -1394,6 +1394,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     stage,
     onUpdateProject: commitProjectUpdate,
     onFlush: flushBeforeSwitch,
+    onOpenShot: (scene, planId) => void openRoom({ sceneIndex: scene.index, planId, step: 'shots' }),
+    onEdit: () => void jumpToSection('edit'),
   });
 
   const activeSceneSpeakers = useMemo(() => {
@@ -1827,10 +1829,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                           <span className="min-w-0 flex-1 truncate">{scene.scriptScene.slugline}</span>
                           <span
                             className="shrink-0 font-mono tabular-nums"
-                            title={{ scene: 'Shots', previs: 'Shots with an approved camera', takes: 'Shots with a keyframe or take' }[id]}
+                            title={{ scene: 'Shots', previs: 'Shots with their camera settled', takes: 'Shots with a take in the film' }[id]}
                           >
-                            {id === 'previs' && `${scene.shots.filter((shot) => shot.layers.previs).length}/`}
-                            {id === 'takes' && `${scene.shots.filter((shot) => shot.layers.take).length}/`}
+                            {id === 'previs' && `${scene.shots.filter(cameraSettled).length}/`}
+                            {id === 'takes' && `${scene.readyTakeCount}/`}
                             {scene.shots.length}
                           </span>
                         </button>

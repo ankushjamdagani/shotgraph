@@ -3,7 +3,7 @@ import type { FilmProject } from '../../types';
 export interface ProjectJob {
   id: string;
   jobId?: string;
-  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'voice';
+  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice';
   nodeId: string;
   assetId?: string;
   planId?: string;

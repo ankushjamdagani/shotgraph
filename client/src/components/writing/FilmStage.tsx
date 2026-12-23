@@ -1204,7 +1204,7 @@ function ClipFrame({
             {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>{progress.label}</NoPicture>}
             {take && !shot.dots.take && (
               <span className={BADGE}>
-                Keyframe
+                {shot.dots.keyframe ? 'Keyframe' : 'Not approved'}
               </span>
             )}
           </span>

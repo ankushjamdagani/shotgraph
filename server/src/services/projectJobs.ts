@@ -4,10 +4,11 @@ import { getMediaJob, listMediaJobs, requestJobCancellation, type MediaJob } fro
 import { cancelMotionJobById, listMotionJobs } from './motionRuntime.js';
 import { cancelPrevisBatchJob, listPrevisBatchJobs, type PrevisBatchJob } from './previsBatch.js';
 import { cancelShotPlanBatch, listShotPlanBatches, type ShotPlanBatchJob } from './shotPlanBatch.js';
+import { cancelTakeBatch, listTakeBatches, type TakeBatchJob } from './takeBatch.js';
 import { cancelVoiceJob, listVoiceJobs } from './voiceGenerationService.js';
 import type { FilmProject } from './projectService.js';
 
-export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'voice';
+export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice';
 
 export interface NormalizedProjectJob {
   id: string;
@@ -27,7 +28,7 @@ export interface NormalizedProjectJob {
   title?: string;
   kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images';
   counts?: import('../routes/storyboardRoutes.js').KeyframeJob['counts'];
-  /** Where each part of a batch stands: a scene being planned, or a shot whose camera is being set up. */
+  /** Where each part of a batch stands: a scene being planned, or a shot whose camera, frame or take is being made. */
   items?: ProjectJobItem[];
 }
 
@@ -100,6 +101,25 @@ function normalizePrevisBatch(job: PrevisBatchJob, now: number): NormalizedProje
   };
 }
 
+function normalizeTakeBatch(job: TakeBatchJob, now: number): NormalizedProjectJob {
+  const startedAt = parseTs(job.createdAt, now);
+  return {
+    id: job.id,
+    jobId: job.id,
+    registry: 'take-batch',
+    nodeId: job.nodeId,
+    ...mapQueueStatus(job.status),
+    startedAt,
+    updatedAt: parseTs(job.updatedAt, startedAt),
+    ...(job.error ? { error: job.error } : {}),
+    ...(job.traceId ? { traceId: job.traceId } : {}),
+    title: `Takes (${job.shots.length})`,
+    items: job.shots.map(({ planId, status, reason }) => ({
+      nodeId: job.nodeId, planId, status, ...(status === 'failed' ? { error: reason } : {}),
+    })),
+  };
+}
+
 function normalizeComfyJob(job: MediaJob): NormalizedProjectJob {
   return {
     id: job.id,
@@ -136,7 +156,7 @@ export async function listProjectJobs(
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
       ...(job.error ? { error: job.error } : {}),
       ...(job.traceId ? { traceId: job.traceId } : {}),
-      ...('counts' in job ? { kind: job.kind, counts: job.counts } : {}),
+      ...('counts' in job ? { kind: job.kind, counts: job.counts, ...('items' in job && job.items ? { items: job.items } : {}) } : {}),
       title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.planIds.length})`
         : job.kind === 'treatment-images' ? 'Treatment images'
         : job.kind === 'keyframe' ? 'Shot keyframe' : 'Shot keyframe batch',
@@ -164,6 +184,7 @@ export async function listProjectJobs(
   normalized.push(
     ...listShotPlanBatches(project.id).map((job) => normalizeShotPlanBatch(job, now)),
     ...listPrevisBatchJobs(project.id).map((job) => normalizePrevisBatch(job, now)),
+    ...listTakeBatches(project.id).map((job) => normalizeTakeBatch(job, now)),
   );
 
   const motionJobs = await listMotionJobs(project.id, project.projectRoot);
@@ -291,6 +312,9 @@ export async function cancelProjectJob(
 
   const previs = cancelPrevisBatchJob(project.id, jobId);
   if (previs) return normalizePrevisBatch(previs, Date.now());
+
+  const takes = cancelTakeBatch(project.id, jobId);
+  if (takes) return normalizeTakeBatch(takes, Date.now());
 
   const voice = cancelVoiceJob(project.id, jobId);
   if (voice) {
