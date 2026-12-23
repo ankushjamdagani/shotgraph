@@ -19,6 +19,7 @@ import {
 import { apiJson, projectRevision } from '../../services/api';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from '../../services/toastService';
+import type { AssetSettings, CastResult } from '../cast/castApi';
 import type {
   AssetVoiceVariant,
   FilmProject,
@@ -38,6 +39,7 @@ interface CharacterVoiceSectionProps {
   projectRev?: number;
   asset: ProjectAsset;
   onUpdateProject: (project: FilmProject) => void;
+  onSave: (patch: AssetSettings) => Promise<CastResult>;
 }
 
 interface VoiceActorEntry {
@@ -114,6 +116,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
   projectRev,
   asset,
   onUpdateProject,
+  onSave,
 }) => {
   const [voices, setVoices] = useState<VoiceActorEntry[]>([]);
   const [openMenu, setOpenMenu] = useState<'actor' | 'emotion' | null>(null);
@@ -275,13 +278,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
     setBusy('save');
     try {
       const def = nextVariants.find((v) => v.id === nextDefaultId) ?? nextVariants[0];
-      const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${projectId}/assets/${asset.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(projectId) || projectRev || 0,
+      const result = await onSave({
             voiceVariants: nextVariants,
             defaultVoiceVariantId: def.id,
             voiceProfile: {
@@ -290,10 +287,8 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
               sampleAudioUrl: def.sampleAudioUrl,
               updatedAt: def.updatedAt,
             },
-          }),
-        },
-      );
-      onUpdateProject(res.project);
+      });
+      if (!result.ok) throw new Error(result.message);
       if (toastMsg) toast.success(toastMsg);
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to save character voice');

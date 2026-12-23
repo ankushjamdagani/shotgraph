@@ -2368,6 +2368,7 @@ function SpatialDirectorCanvasInner({
               setActiveAssetId(assetId);
               if (assetId === null) setAssetDrawerOpen(true);
             }}
+            onSelectNode={onSelectNode}
             onHoverAsset={setHoveredAssetId}
             onClose={() => {
               setActiveAssetId(null);

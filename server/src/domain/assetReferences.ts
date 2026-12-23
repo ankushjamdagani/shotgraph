@@ -212,7 +212,6 @@ export function bindScreenplayAssets(
   project.assets = project.assets ?? {};
   const storyNode = findStoryAncestor(project, scriptNode);
   const storyId = storyNode?.id;
-  const storyFolder = storyNode ? (storyNode.title || 'Story').trim() || 'Story' : undefined;
   const storyCastByName = new Map<string, ProjectAsset>();
   for (const proposal of ((storyNode as any)?.artifacts?.characters ?? []) as Array<{ name?: string; assetId?: string }>) {
     if (!proposal?.assetId || !proposal?.name) continue;
@@ -260,7 +259,6 @@ export function bindScreenplayAssets(
           locationAsset = buildProjectAsset({
             name: locationName,
             category: 'environment',
-            folder: 'Locations',
           });
           project.assets![locationAsset.id] = locationAsset;
           locationCache.set(locKey, locationAsset);
@@ -294,7 +292,6 @@ export function bindScreenplayAssets(
               name: speakerName,
               category: 'character',
               ...(storyId ? { storyId } : {}),
-              ...(storyFolder ? { folder: storyFolder } : {}),
             });
             project.assets![characterAsset.id] = characterAsset;
             characterCache.set(charKey, characterAsset);
@@ -395,7 +392,6 @@ export function resolveStoryCastProposals(
   }
 
   project.assets = project.assets ?? {};
-  const folder = (storyNode.title || 'Story').trim() || 'Story';
   const characterAssets = asAssetList(project.assets).filter((a) => a.category === 'character');
   const castMatches: StoryCastMatch[] = [];
   const seenProposals = new Set<string>();
@@ -427,7 +423,6 @@ export function resolveStoryCastProposals(
       category: 'character',
       coreDescription: formatProposalDescription(proposal.role, proposal.description),
       storyId: storyNode.id,
-      folder,
     });
     project.assets[created.id] = created;
     characterAssets.push(created);
@@ -445,7 +440,6 @@ export function applyStoryCastChoices(
 ): { createdCount: number; linkedCount: number } {
   project.assets = project.assets ?? {};
   const proposals = Array.isArray(storyNode.artifacts?.characters) ? storyNode.artifacts!.characters : [];
-  const folder = (storyNode.title || 'Story').trim() || 'Story';
   const characterAssets = asAssetList(project.assets).filter((a) => a.category === 'character');
 
   // Collect unresolved proposals grouped by normalized name
@@ -519,7 +513,6 @@ export function applyStoryCastChoices(
         category: 'character',
         coreDescription: formatProposalDescription(sample?.role, sample?.description),
         storyId: storyNode.id,
-        folder,
       });
       project.assets[created.id] = created;
       for (const proposal of action.matching) {

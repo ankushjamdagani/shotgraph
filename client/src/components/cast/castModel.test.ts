@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { buildProjectAsset } from '../../../../server/src/domain/assets';
 import type { FilmProject } from '../../types';
 import { buildPipelineFlowModel } from '../writing/pipelineFlowModel';
-import { assetUses, castFor, plansWithout } from './castModel';
+import { allTags, assetUses, castFor, lookChanges, plansWithout, searchCast } from './castModel';
 
 let project: FilmProject;
 const flow = () => buildPipelineFlowModel(project, project.nodes.script);
@@ -76,4 +76,57 @@ describe('assetUses', () => {
 
 it('names the shots without an asset, telling scenes with the same plan ids apart', () => {
   expect([...plansWithout(project, flow(), 'mara')]).toEqual(['two:p1']);
+});
+
+describe('lookChanges', () => {
+  const use = (sceneIndex: number, variantId: string, fixed = false, inScene = true) =>
+    ({ sceneIndex, sceneNodeId: `n${sceneIndex}`, inScene, variantId, fixed, planIds: [] });
+  // Scene 4 is missing: not in it. Scene 5 only has a shot that visits the place.
+  const uses = [use(0, 'dry'), use(1, 'dry'), use(2, 'wet', true), use(4, 'dry'), use(5, 'dry', false, false)];
+  const scenes = (...args: [string | null, 'scene' | 'onward' | 'film', number]) =>
+    lookChanges(uses, 'mara', ...args).map((change) => change.sceneNodeId);
+
+  it('covers one scene, the scenes from one on, or all of them', () => {
+    expect(scenes('wet', 'scene', 1)).toEqual(['n1']);
+    expect(scenes('wet', 'onward', 1)).toEqual(['n1', 'n4']);
+    expect(scenes('wet', 'film', 0)).toEqual(['n0', 'n1', 'n4']);
+  });
+
+  it('fixes a look that was only shown by default', () => {
+    expect(lookChanges(uses, 'mara', 'dry', 'scene', 0)).toEqual([
+      { kind: 'scene', sceneNodeId: 'n0', assetId: 'mara', present: true, variantId: 'dry' },
+    ]);
+  });
+
+  it('lets only fixed scenes follow the default again', () => {
+    expect(scenes(null, 'film', 0)).toEqual(['n2']);
+  });
+});
+
+describe('searchCast', () => {
+  const query = { text: '', kind: 'all', tags: [], sort: 'name' } as const;
+  const find = (changes: object, shots: Record<string, number> = {}) =>
+    searchCast(Object.values(project.assets!), { ...query, ...changes } as never, (id) => shots[id] ?? 0).map((asset) => asset.id);
+  beforeEach(() => {
+    project.assets!.zoe.aliases = ['Tomcat'];
+    project.assets!.pier.tags = ['tomb', 'Storm'];
+    project.assets!.mara.tags = ['Family', 'storm'];
+  });
+
+  it('finds names first, then other names, then tags', () => {
+    expect(find({ text: 'tom' })).toEqual(['tom', 'zoe', 'pier']);
+  });
+
+  it('combines kind with any of the tags', () => {
+    expect(find({ tags: ['Storm', 'Family'] })).toEqual(['mara', 'pier']);
+    expect(find({ tags: ['Storm'], kind: 'places' })).toEqual(['pier']);
+  });
+
+  it('sorts by use', () => {
+    expect(find({ kind: 'people', sort: 'used' }, { zoe: 3, tom: 1 })).toEqual(['zoe', 'tom', 'idle', 'mara']);
+  });
+
+  it('counts a tag once however it is spelled', () => {
+    expect(allTags(Object.values(project.assets!))).toEqual([{ tag: 'Family', count: 1 }, { tag: 'Storm', count: 2 }, { tag: 'tomb', count: 1 }]);
+  });
 });

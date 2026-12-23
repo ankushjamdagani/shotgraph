@@ -866,7 +866,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 projectId={project.id}
                 assets={Object.values(project.assets ?? {})}
                 preferStoryId={resolveStoryParent()?.id}
-                storyFolder={resolveStoryParent()?.title}
                 onAssetCreated={(_asset, updatedProject) => {
                   if (updatedProject) onUpdateProject(updatedProject);
                 }}

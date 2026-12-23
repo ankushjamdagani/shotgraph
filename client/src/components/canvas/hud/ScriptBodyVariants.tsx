@@ -37,7 +37,6 @@ interface BeatEditorProps {
   projectId: string;
   assets: ProjectAsset[];
   preferStoryId?: string;
-  storyFolder?: string;
   onAssetCreated: (asset: ProjectAsset, updatedProject?: FilmProject) => void;
   onAssetCreatePendingChange?: (delta: number) => void;
   onUpdateBeat: (sceneIdx: number, beatIdx: number, updater: (b: ScriptBeat) => ScriptBeat) => void;
@@ -81,7 +80,6 @@ const InlineBeatEditor: React.FC<BeatEditorProps> = ({
   projectId,
   assets,
   preferStoryId,
-  storyFolder,
   onAssetCreated,
   onAssetCreatePendingChange,
   onUpdateBeat,
@@ -220,7 +218,6 @@ const InlineBeatEditor: React.FC<BeatEditorProps> = ({
               assets={assets}
               projectId={projectId}
               preferStoryId={preferStoryId}
-              storyFolder={storyFolder}
               onFocus={() => setFocusedField('SPEAKER')}
               onBlur={() => setFocusedField(null)}
               onSelect={(asset) =>
@@ -376,7 +373,6 @@ export interface ScriptPaperProps {
   projectId: string;
   assets: ProjectAsset[];
   preferStoryId?: string;
-  storyFolder?: string;
   onAssetCreated: (asset: ProjectAsset, updatedProject?: FilmProject) => void;
   onAssetCreatePendingChange?: (delta: number) => void;
   onSceneIdxChange: (idx: number) => void;
@@ -572,7 +568,6 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
   projectId,
   assets,
   preferStoryId,
-  storyFolder,
   onAssetCreated,
   onAssetCreatePendingChange,
   onSceneIdxChange,
@@ -839,7 +834,6 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
                       projectId={projectId}
                       assets={assets}
                       preferStoryId={preferStoryId}
-                      storyFolder={storyFolder}
                       onAssetCreated={onAssetCreated}
                       onAssetCreatePendingChange={onAssetCreatePendingChange}
                       onUpdateBeat={onUpdateBeat}

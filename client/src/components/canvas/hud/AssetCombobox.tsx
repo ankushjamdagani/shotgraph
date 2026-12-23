@@ -12,7 +12,6 @@ export interface AssetComboboxProps {
   category: 'character' | 'environment';
   projectId: string;
   preferStoryId?: string;
-  storyFolder?: string;
   placeholder?: string;
   ariaLabel?: string;
   className?: string;
@@ -30,7 +29,6 @@ export const AssetCombobox: React.FC<AssetComboboxProps> = ({
   category,
   projectId,
   preferStoryId,
-  storyFolder,
   placeholder,
   ariaLabel,
   className = '',
@@ -131,9 +129,6 @@ export const AssetCombobox: React.FC<AssetComboboxProps> = ({
       };
       if (category === 'character' && preferStoryId) {
         payload.storyId = preferStoryId;
-        payload.folder = storyFolder || 'Story';
-      } else if (category === 'environment') {
-        payload.folder = 'Locations';
       }
       const res = await apiJson<{ success: boolean; asset: ProjectAsset; project?: FilmProject }>(
         `/api/projects/${projectId}/assets`,

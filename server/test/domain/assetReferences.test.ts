@@ -128,7 +128,6 @@ describe('assetReferences', () => {
     expect(project.assets[scene.locationId]).toMatchObject({
       name: 'HARBOR WALL',
       category: 'environment',
-      folder: 'Locations',
     });
 
     const d1 = scene.elements[0] as any;
@@ -140,7 +139,6 @@ describe('assetReferences', () => {
       name: 'Eli',
       category: 'character',
       storyId: 'story_1',
-      folder: 'The Beacon',
     });
   });
 

@@ -94,7 +94,6 @@ export const projectAssetSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   name: z.string().trim().min(1).max(80),
   category: assetCategorySchema.default('character'),
-  folder: z.string().trim().max(120).optional(),
   coreDescription: z.string().default(''),
   negativeGuards: z.string().optional(),
   /** Other names the script uses for this asset. The only list used to match text. */
@@ -216,7 +215,6 @@ export interface BuildProjectAssetInput {
   id?: string;
   name: string;
   category?: AssetCategory;
-  folder?: string;
   coreDescription?: string;
   negativeGuards?: string;
   aliases?: string[];
@@ -241,7 +239,6 @@ export function buildProjectAsset(input: BuildProjectAssetInput): ProjectAsset {
     schemaVersion: 1,
     name: input.name,
     category,
-    ...(input.folder ? { folder: input.folder } : {}),
     coreDescription: input.coreDescription ?? '',
     ...(input.negativeGuards ? { negativeGuards: input.negativeGuards } : {}),
     ...(input.aliases ? { aliases: input.aliases } : {}),

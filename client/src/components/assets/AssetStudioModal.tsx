@@ -4,28 +4,22 @@ import {
   isAssetStudioFormDirty,
   type AssetStudioFormState,
 } from './assetStudioForm';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   AudioLines,
-  Box,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Image as ImageIcon,
-  Link2,
-  MapPin,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Star,
   Trash2,
   Upload,
-  User,
   Wand2,
   X,
   ZoomIn,
@@ -33,8 +27,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../../services/api';
-import type { AssetAngle, AssetCategory, FilmProject, ProjectAsset } from '../../types';
-import { resolveNodeAssets } from '../../../../server/src/domain/assets';
+import type { AssetAngle, FilmProject, ProjectAsset } from '../../types';
 import { mediaUrl } from '../timeline/productionAssembly';
 import {
   DropdownMenu,
@@ -43,12 +36,16 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import type { CastActions } from '../cast/castApi';
+import { useAssetGeneration } from '../cast/useAssetGeneration';
 import { CharacterVoiceSection } from './CharacterVoiceSection';
 
 interface AssetStudioModalProps {
   project: FilmProject;
   asset: ProjectAsset;
   onUpdateProject: (updated: FilmProject) => void;
+  initialTab?: StudioTab;
+  actions: CastActions;
   onBack?: () => void;
   onClose: () => void;
 }
@@ -73,14 +70,7 @@ interface ComfyWorkflowOption {
   reference?: boolean;
 }
 
-type StudioTab = 'visuals' | 'voice' | 'usage';
-
-const CATEGORIES: Array<{ id: AssetCategory; label: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'character', label: 'Character', icon: User },
-  { id: 'environment', label: 'Environment', icon: MapPin },
-  { id: 'prop', label: 'Prop', icon: Box },
-  { id: 'product', label: 'Product', icon: Sparkles },
-];
+type StudioTab = 'visuals' | 'voice';
 
 const ANGLES: Array<{ id: AssetAngle; label: string }> = [
   { id: 'portrait', label: 'Portrait' },
@@ -96,11 +86,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   project,
   asset,
   onUpdateProject,
+  initialTab,
+  actions,
   onBack,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<StudioTab>('visuals');
-  const [selectedUsageGroupId, setSelectedUsageGroupId] = useState<string>('all');
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialTab ?? 'visuals');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [panDrag, setPanDrag] = useState<{
@@ -109,7 +100,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     origX: number;
     origY: number;
   } | null>(null);
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [openMenu, setOpenMenu] = useState<
     'category' | 'angle' | 'ratio' | 'provider' | 'count' | null
   >(null);
@@ -126,8 +116,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     [asset, selectedVariant],
   );
 
-  const [name, setName] = useState(baseline.name);
-  const [category, setCategory] = useState<AssetCategory>(baseline.category);
+  const { name, category } = baseline;
   const [coreDescription, setCoreDescription] = useState(baseline.coreDescription);
   const [negativeGuards, setNegativeGuards] = useState(baseline.negativeGuards);
 
@@ -150,13 +139,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   const [providers, setProviders] = useState<ImageProviderDescriptor[]>([]);
   const [saving, setSaving] = useState(false);
   const [drafting, setDrafting] = useState(false);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [jobStatus, setJobStatus] = useState<string>('');
-  const [jobError, setJobError] = useState<string | null>(null);
+  const generation = useAssetGeneration(project.id, asset.id, onUpdateProject);
+  const generating = generation.running;
+  const [startError, setStartError] = useState<string | null>(null);
+  const jobError = startError ?? generation.error;
 
   const applyFormState = (next: AssetStudioFormState) => {
-    setName(next.name);
-    setCategory(next.category);
     setCoreDescription(next.coreDescription);
     setNegativeGuards(next.negativeGuards);
     setVarLabel(next.varLabel);
@@ -218,43 +206,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     }
   }, [comfyWorkflowId, comfyWorkflows, providerId]);
 
-  useEffect(() => {
-    if (!jobId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations/${jobId}`, {
-          errorToast: false,
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-        });
-        const data = await res.json();
-        if (controller.signal.aborted) return;
-        if (!data.job?.status) throw new Error('Could not check generation status.');
-        setJobStatus(data.job.status);
-        if (data.job.status === 'complete') {
-          setJobId(null);
-          if (data.project) onUpdateProject(data.project);
-        } else if (data.job.status === 'failed') {
-          throw new Error(data.job.error || 'Generation failed');
-        } else {
-          timer = setTimeout(poll, 1500);
-        }
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : 'Could not check generation status.';
-        setJobId(null);
-        setJobError(message);
-        toast.error(message);
-      }
-    };
-    void poll();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [jobId, project.id, asset.id, onUpdateProject]);
-
   const activeProvider = useMemo(
     () => providers.find((p) => p.id === providerId),
     [providers, providerId],
@@ -277,55 +228,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         .map((variant) => ({ id: variant.id, label: variant.label })),
     [asset.variants],
   );
-
-  const usedInNodes = useMemo(() => {
-    return Object.values(project.nodes)
-      .map((n) => {
-        const resolved = resolveNodeAssets(project, n.id);
-        const match = resolved.find((r) => r.asset.id === asset.id);
-        return match ? { node: n, source: match.source, variant: match.variant } : null;
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [project, asset.id]);
-
-  const usageGroups = useMemo(() => {
-    const groups = new Map<
-      string,
-      { id: string; title: string; stage: string; items: typeof usedInNodes }
-    >();
-    for (const entry of usedInNodes) {
-      const n = entry.node;
-      let anchor = n.sceneId ? project.nodes[n.sceneId] : undefined;
-      if (!anchor) {
-        let cur: typeof n | undefined = n;
-        while (cur) {
-          if (cur.stage === 'scene' || cur.stage === 'story') {
-            anchor = cur;
-            break;
-          }
-          cur = cur.parentId ? project.nodes[cur.parentId] : undefined;
-        }
-      }
-      const groupNode = anchor ?? n;
-      const existing = groups.get(groupNode.id);
-      if (existing) {
-        existing.items.push(entry);
-      } else {
-        groups.set(groupNode.id, {
-          id: groupNode.id,
-          title: groupNode.title,
-          stage: groupNode.stage,
-          items: [entry],
-        });
-      }
-    }
-    return Array.from(groups.values());
-  }, [usedInNodes, project.nodes]);
-
-  const visibleUsageItems = useMemo(() => {
-    if (selectedUsageGroupId === 'all') return usedInNodes;
-    return usageGroups.find((g) => g.id === selectedUsageGroupId)?.items ?? usedInNodes;
-  }, [selectedUsageGroupId, selectedVariantId, usageGroups, usedInNodes]);
 
   const isDirty = useMemo(
     () =>
@@ -377,8 +279,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           revision: project.revision ?? 0,
-          name: name.trim() || baseline.name,
-          category,
           coreDescription,
           negativeGuards,
           ...(selectedVariant
@@ -526,12 +426,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
   const handleGenerate = async (mode: 'generate' | 'refine') => {
     if (generateBlockedReason) {
-      setJobError(generateBlockedReason);
+      setStartError(generateBlockedReason);
       toast.warning(generateBlockedReason);
       return;
     }
     if (!selectedVariant) return;
-    setJobError(null);
+    setStartError(null);
     const rev = project.revision ?? 0;
     try {
       const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations`, {
@@ -556,12 +456,11 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Generation failed');
       if (data?.job?.id) {
-        setJobId(data.job.id);
-        setJobStatus(data.job.status || 'queued');
+        generation.follow(data.job.id);
       }
       if (mode === 'refine') setRefineText('');
     } catch (err: any) {
-      setJobError(err?.message ?? 'Generation failed');
+      setStartError(err?.message ?? 'Generation failed');
     }
   };
 
@@ -600,19 +499,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     if (data.project) onUpdateProject(data.project);
   };
 
-  const handleDeleteAsset = async () => {
-    try {
-      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
-      if (data.project) onUpdateProject(data.project);
-      onClose();
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Failed to delete asset');
-    }
-  };
-
   const previewUrl = selectedVariant?.media?.mediaUrl
     ? mediaUrl(project.id, selectedVariant.media.mediaUrl)
     : undefined;
@@ -639,36 +525,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               type="button"
               onClick={onBack}
               className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-card shrink-0"
-              title="Back to library"
+              aria-label="Back"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <div className="inline-grid items-center max-w-[200px] min-w-0">
-            <span
-              aria-hidden="true"
-              className="invisible whitespace-pre col-start-1 row-start-1 px-1 py-0.5 text-sm font-semibold"
-            >
-              {name || ' '}
-            </span>
-            <input
-              ref={nameInputRef}
-              size={1}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-label="Asset name"
-              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-sm font-semibold text-text-primary border-b border-transparent focus:border-text-primary focus:outline-none px-1 py-0.5"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => nameInputRef.current?.focus()}
-            title="Rename asset"
-            aria-label="Rename asset"
-            className="p-1 rounded text-text-muted hover:text-text-primary transition-colors shrink-0"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
+          <h2 className="max-w-[260px] truncate text-sm font-semibold">{asset.name}</h2>
         </div>
 
         {/* 3-C Header-Integrated Center Tabs */}
@@ -704,49 +566,9 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               </span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('usage')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              activeTab === 'usage'
-                ? 'bg-text-primary text-surface font-semibold shadow-sm'
-                : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>Usage</span>
-            <span className="text-xs opacity-75">{usedInNodes.length}</span>
-          </button>
         </div>
 
-        {/* 4-A Segmented Icon Type Switcher + Close */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center rounded-lg border border-subtle bg-card/70 p-0.5 gap-0.5">
-            {CATEGORIES.map(({ id: cid, label, icon: CIcon }) => {
-              const active = category === cid;
-              return (
-                <button
-                  key={cid}
-                  type="button"
-                  title={label}
-                  onClick={() => {
-                    setCategory(cid);
-                    if (cid !== 'character' && activeTab === 'voice') setActiveTab('visuals');
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs transition ${
-                    active
-                      ? 'bg-surface text-text-primary font-medium shadow-sm'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
-                >
-                  <CIcon className="w-3.5 h-3.5" />
-                  {active && <span>{label}</span>}
-                </button>
-              );
-            })}
-          </div>
-
           <button
             type="button"
             onClick={onClose}
@@ -909,7 +731,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <button
                     type="button"
                     disabled={
-                      Boolean(jobId) ||
+                      generating ||
                       Boolean(generateBlockedReason) ||
                       !refineText.trim() ||
                       activeProvider?.capabilities.imageToImage === false
@@ -1198,7 +1020,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          disabled={Boolean(jobId)}
+                          disabled={generating}
                           title="Select ComfyUI image workflow"
                           className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
                         >
@@ -1242,7 +1064,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
-                              disabled={Boolean(jobId)}
+                              disabled={generating}
                               className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
                             >
                               <span className="truncate">
@@ -1288,7 +1110,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      disabled={Boolean(jobId)}
+                      disabled={generating}
                       title="Select AI model"
                       className="flex-1 min-w-0 flex items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
                     >
@@ -1350,7 +1172,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        disabled={Boolean(jobId)}
+                        disabled={generating}
                         title="Number of variations"
                         className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs font-medium text-text-primary hover:border-text-muted disabled:opacity-50 transition"
                       >
@@ -1397,20 +1219,20 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleGenerate('generate')}
-                    disabled={Boolean(jobId) || Boolean(generateBlockedReason)}
+                    disabled={generating || Boolean(generateBlockedReason)}
                     title={
                       generateBlockedReason ??
-                      (jobId ? `Generating (${jobStatus})...` : 'Generate image')
+                      (generating ? 'Generating…' : 'Generate image')
                     }
                     className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${jobId ? 'animate-spin' : ''}`} />
-                    {jobId ? `Generating (${jobStatus})...` : 'Generate'}
+                    <RefreshCw className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`} />
+                    {generating ? 'Generating…' : 'Generate'}
                   </button>
                 )}
               </div>
 
-              {providerId !== 'external' && generateBlockedReason && !jobId && (
+              {providerId !== 'external' && generateBlockedReason && !generating && (
                 <p role="status" className="text-xs text-amber-400">
                   {generateBlockedReason}
                 </p>
@@ -1439,125 +1261,15 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               projectId={project.id}
               projectRev={project.revision}
               asset={asset}
+              onSave={(patch) => actions.patchAsset(asset.id, patch)}
               onUpdateProject={onUpdateProject}
             />
-          </div>
-        )}
-
-        {activeTab === 'usage' && (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 min-h-0">
-            {/* Left Pane: Stories & Scenes Filter */}
-            <div className="md:col-span-6 flex flex-col gap-1.5 min-h-0 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5">
-              <div className="px-2 py-1 text-xs font-medium text-text-muted">
-                Stories & Scenes
-              </div>
-              {usedInNodes.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center p-4 text-center text-xs text-text-muted">
-                  No bound nodes yet.
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedUsageGroupId('all')}
-                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
-                      selectedUsageGroupId === 'all'
-                        ? 'bg-surface border border-text-primary text-text-primary font-medium'
-                        : 'border border-transparent text-text-secondary hover:bg-surface/60'
-                    }`}
-                  >
-                    <span>All Usages</span>
-                    <span className="rounded bg-card px-1.5 py-0.5 text-xs font-mono text-text-muted">
-                      {usedInNodes.length}
-                    </span>
-                  </button>
-                  {usageGroups.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setSelectedUsageGroupId(g.id)}
-                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                        selectedUsageGroupId === g.id
-                          ? 'bg-surface border border-text-primary text-text-primary font-medium'
-                          : 'border border-transparent text-text-secondary hover:bg-surface/60'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate">{g.title}</div>
-                        <div className="text-xs text-text-muted capitalize">{g.stage}</div>
-                      </div>
-                      <span className="rounded bg-card px-1.5 py-0.5 text-xs font-mono text-text-muted shrink-0">
-                        {g.items.length}
-                      </span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-
-            {/* Right Pane: Shots / Nodes Using Asset */}
-            <div className="md:col-span-6 flex flex-col gap-2 min-h-0 overflow-y-auto">
-              {visibleUsageItems.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-subtle bg-card/40 p-6 text-center text-xs text-text-muted">
-                  Bind this asset from a Story, Script, Scene, or Shot to track where it appears.
-                </div>
-              ) : (
-                visibleUsageItems.map(({ node, source, variant }) => (
-                  <div
-                    key={node.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-card px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {variant?.media?.mediaUrl ? (
-                        <img
-                          src={mediaUrl(project.id, variant.media.mediaUrl)}
-                          alt={variant.label}
-                          className="w-9 h-9 rounded-md object-cover border border-subtle shrink-0 bg-surface"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-md border border-subtle bg-surface flex items-center justify-center text-text-muted shrink-0">
-                          <ImageIcon className="w-4 h-4 opacity-50" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="font-medium text-text-primary truncate">{node.title}</p>
-                        <p className="text-xs text-text-muted capitalize">
-                          {node.stage} · {source === 'direct' ? 'Direct' : 'Inherited'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-xs text-text-muted shrink-0">
-                      {variant?.label ?? 'Default'}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         )}
       </div>
 
       {/* Shared Footer */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-t border-subtle bg-card/40">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => void handleDeleteAsset()}
-            title="Delete asset"
-            aria-label="Delete asset"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-text-muted hover:text-red-400 hover:border-red-400/50 transition-colors shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
-          </button>
-
-          <span className="text-xs text-text-muted truncate">
-            {usedInNodes.length > 0
-              ? `Bound in ${usedInNodes.length} ${usedInNodes.length === 1 ? 'node' : 'nodes'}`
-              : 'Not bound to any scene yet'}
-          </span>
-        </div>
-
+      <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-2.5 border-t border-subtle bg-card/40">
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"

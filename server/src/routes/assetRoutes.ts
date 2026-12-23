@@ -77,7 +77,6 @@ const createAssetBodySchema = z
     revision: z.number().int().nonnegative().optional(),
     name: z.string().trim().min(1).max(80).default('New Asset'),
     category: assetCategorySchema.default('character'),
-    folder: z.string().trim().max(120).optional(),
     angle: assetAngleSchema.optional(),
     coreDescription: z.string().max(4000).default(''),
     negativeGuards: z.string().max(2000).optional(),
@@ -100,7 +99,6 @@ const patchAssetBodySchema = z
     /** With `name`: also change it in script and shot text. */
     updateText: z.boolean().default(false),
     category: assetCategorySchema.optional(),
-    folder: z.string().trim().max(120).nullable().optional(),
     coreDescription: z.string().max(4000).optional(),
     negativeGuards: z.string().max(2000).optional(),
     aliases: z.array(z.string().trim().min(1).max(80)).optional(),
@@ -242,7 +240,6 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const asset = buildProjectAsset({
       name: body.name,
       category: body.category,
-      folder: body.folder,
       coreDescription: body.coreDescription,
       negativeGuards: body.negativeGuards,
       aliases: body.aliases && uniqueNames(body.aliases),
@@ -330,19 +327,11 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       return reply.code(400).send({ success: false, error: 'Default variant does not exist on this asset.' });
     }
 
-    const nextFolder =
-      body.folder === null || body.folder === ''
-        ? undefined
-        : body.folder !== undefined
-          ? body.folder
-          : asset.folder;
     if (aliases) asset.aliases = aliases;
     if (body.name !== undefined && body.name !== asset.name) {
       markScriptScenesChanged(project, renameAsset(project, assetId, body.name, { updateText: body.updateText }));
     }
     const baseAsset = { ...asset };
-    if (nextFolder === undefined) delete baseAsset.folder;
-    else baseAsset.folder = nextFolder;
     if (body.voiceVariants !== undefined) {
       baseAsset.voiceVariants = body.voiceVariants;
     }
@@ -465,7 +454,6 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       .object({
         revision: z.number().int().nonnegative().optional(),
         name: z.string().trim().min(1).max(80).optional(),
-        folder: z.string().trim().max(120).nullable().optional(),
       })
       .strict()
       .parse(req.body ?? {});
@@ -491,20 +479,16 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     });
     const nextDefaultVariantId =
       variantIdMap.get(source.defaultVariantId) ?? clonedVariants[0].id;
-    const nextFolder =
-      body.folder === null ? undefined : body.folder !== undefined ? body.folder : source.folder;
 
     const cloned = projectAssetSchema.parse({
       ...structuredClone(source),
       id: newAssetId,
       name: body.name ?? `${source.name} (Copy)`,
-      ...(nextFolder ? { folder: nextFolder } : {}),
       defaultVariantId: nextDefaultVariantId,
       variants: clonedVariants,
       createdAt: now,
       updatedAt: now,
     });
-    if (!nextFolder) delete cloned.folder;
     // Other names belong to the original; two assets answering to one would link neither.
     delete cloned.aliases;
 
@@ -513,95 +497,6 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     syncDownstreamAssetStaleness(project);
     await ProjectService.saveProject(project);
     return { success: true, asset: cloned, project };
-  });
-
-  server.post('/api/projects/:id/asset-folders/duplicate', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const body = z
-      .object({
-        revision: z.number().int().nonnegative().optional(),
-        folderPath: z.string().trim().min(1).max(120),
-      })
-      .strict()
-      .parse(req.body ?? {});
-
-    const { project } = await deps.resolveProjectRoot(id);
-    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
-    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
-      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
-    }
-
-    const normSource = body.folderPath
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join('/');
-    if (!normSource) {
-      return reply.code(400).send({ success: false, error: 'Invalid folder path.' });
-    }
-
-    const existingFolders = new Set(
-      Object.values(project.assets ?? {})
-        .map((a) =>
-          (a.folder ?? '')
-            .split('/')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .join('/'),
-        )
-        .filter(Boolean),
-    );
-    let targetRoot = `${normSource} (Copy)`;
-    let counter = 2;
-    while (existingFolders.has(targetRoot)) {
-      targetRoot = `${normSource} (Copy ${counter})`;
-      counter += 1;
-    }
-
-    const now = new Date().toISOString();
-    const prefix = `${normSource}/`;
-    const matching = Object.values(project.assets ?? {}).filter((a) => {
-      const norm = (a.folder ?? '')
-        .split('/')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join('/');
-      return norm === normSource || norm.startsWith(prefix);
-    });
-
-    project.assets = project.assets ?? {};
-    for (const source of matching) {
-      const norm = (source.folder ?? '')
-        .split('/')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join('/');
-      const suffix = norm === normSource ? '' : norm.slice(normSource.length);
-      const newAssetId = `asset_${nanoid(6)}`;
-      const variantIdMap = new Map<string, string>();
-      const clonedVariants: AssetVariant[] = source.variants.map((v) => {
-        const nextVarId = `var_${nanoid(6)}`;
-        variantIdMap.set(v.id, nextVarId);
-        return {
-          ...structuredClone(v),
-          id: nextVarId,
-          createdAt: now,
-        };
-      });
-      const cloned = projectAssetSchema.parse({
-        ...structuredClone(source),
-        id: newAssetId,
-        folder: `${targetRoot}${suffix}`,
-        defaultVariantId: variantIdMap.get(source.defaultVariantId) ?? clonedVariants[0].id,
-        variants: clonedVariants,
-        createdAt: now,
-        updatedAt: now,
-      });
-      project.assets[newAssetId] = cloned;
-    }
-
-    await ProjectService.saveProject(project);
-    return { success: true, targetFolder: targetRoot, createdCount: matching.length, project };
   });
 
   server.post('/api/projects/:id/assets/:assetId/variants', async (req, reply) => {

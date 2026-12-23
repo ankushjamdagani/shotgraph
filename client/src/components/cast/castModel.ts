@@ -7,6 +7,7 @@ import {
   type ProjectAsset,
   type ResolvedAssetEntry,
 } from '../../../../server/src/domain/assets';
+import type { CastChange } from '../../../../server/src/domain/castChanges';
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from '../writing/pipelineFlowModel';
 
@@ -140,4 +141,80 @@ export function castFor(project: FilmProject, flow: PipelineFlowModel, scope: Ca
 export function plansWithout(project: FilmProject, flow: PipelineFlowModel, assetId: string): Set<string> {
   return new Set(sceneCasts(project, flow).flatMap(({ nodeId, plans }) =>
     plans.filter((plan) => !plan.entries.some((entry) => entry.asset.id === assetId)).map((plan) => planKey(nodeId, plan.id))));
+}
+
+export type LookSpan = 'scene' | 'onward' | 'film';
+
+/** The scenes a span covers; a place only some shots visit has no look of its own to change. */
+export function usesIn(uses: AssetUse[], span: LookSpan, sceneIndex: number): AssetUse[] {
+  return uses.filter((use) => use.inScene && (span === 'film' || (span === 'scene' ? use.sceneIndex === sceneIndex : use.sceneIndex >= sceneIndex)));
+}
+
+/**
+ * Fixes a look, or with null lets scenes follow the default again. A scene that only happens to show the look by
+ * default is fixed too, so a later change of default does not move it.
+ */
+export function lookChanges(
+  uses: AssetUse[], assetId: string, variantId: string | null, span: LookSpan, sceneIndex: number,
+): CastChange[] {
+  return usesIn(uses, span, sceneIndex)
+    .filter((use) => (variantId === null ? use.fixed : !use.fixed || use.variantId !== variantId))
+    .map((use) => ({ kind: 'scene', sceneNodeId: use.sceneNodeId, assetId, present: true, variantId }));
+}
+
+/** `assetUses` with the scene's heading. */
+export function lookRows(project: FilmProject, flow: PipelineFlowModel, assetId: string): Array<AssetUse & { title: string }> {
+  return assetUses(project, flow, assetId).map((use) => ({
+    ...use,
+    title: flow.scenes.find((scene) => scene.index === use.sceneIndex)?.scriptScene.slugline || 'Untitled',
+  }));
+}
+
+/** "Scene 2", "Scenes 1, 3", "In all 4 scenes". */
+export function whereUsed(uses: AssetUse[], sceneCount: number): string {
+  const scenes = uses.map((use) => use.sceneIndex + 1);
+  if (!scenes.length) return 'Not used yet';
+  if (scenes.length === 1) return `Scene ${scenes[0]}`;
+  if (scenes.length === sceneCount) return `In all ${sceneCount} scenes`;
+  return scenes.length <= 4 ? `Scenes ${scenes.join(', ')}` : `${scenes.length} scenes`;
+}
+
+export type KindFilter = 'all' | 'people' | 'places' | 'props';
+export interface CastQuery {
+  text: string;
+  kind: KindFilter;
+  /** Any of them. */
+  tags: string[];
+  sort: 'name' | 'used';
+}
+
+const sameWord = (word: string) => word.trim().toLocaleLowerCase();
+const kindOf = (asset: ProjectAsset): KindFilter => (['people', 'places', 'props'] as const)[kindRank(asset)];
+
+/** Matches names first, then other names, then tags. */
+export function searchCast(assets: ProjectAsset[], query: CastQuery, shotCount: (id: string) => number): ProjectAsset[] {
+  const text = sameWord(query.text);
+  const tags = new Set(query.tags.map(sameWord));
+  const rank = (asset: ProjectAsset) => {
+    const has = (words: string[] | undefined) => (words ?? []).some((word) => sameWord(word).includes(text));
+    return has([asset.name]) ? 0 : has(asset.aliases) ? 1 : has(asset.tags) ? 2 : -1;
+  };
+  return assets
+    .filter((asset) => query.kind === 'all' || kindOf(asset) === query.kind)
+    .filter((asset) => !tags.size || (asset.tags ?? []).some((tag) => tags.has(sameWord(tag))))
+    .map((asset) => ({ asset, rank: rank(asset), shots: query.sort === 'used' ? shotCount(asset.id) : 0 }))
+    .filter((entry) => entry.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || b.shots - a.shots || a.asset.name.localeCompare(b.asset.name))
+    .map((entry) => entry.asset);
+}
+
+/** Every tag in use, in its first spelling. */
+export function allTags(assets: ProjectAsset[]): Array<{ tag: string; count: number }> {
+  const tags = new Map<string, { tag: string; count: number }>();
+  for (const tag of assets.flatMap((asset) => asset.tags ?? [])) {
+    const known = tags.get(sameWord(tag));
+    if (known) known.count += 1;
+    else tags.set(sameWord(tag), { tag, count: 1 });
+  }
+  return [...tags.values()].sort((a, b) => a.tag.localeCompare(b.tag));
 }

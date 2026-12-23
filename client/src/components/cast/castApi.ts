@@ -30,6 +30,8 @@ export interface GenerateLook {
   variantId: string;
   mode: 'generate' | 'refine';
   instruction?: string;
+  /** The name of a new look. */
+  label?: string;
   count?: number;
   outputTarget?: 'variant' | 'replace';
 }
@@ -44,6 +46,11 @@ export interface CastActions {
   createAsset(input: { name: string; category: AssetCategory; bindToNodeId?: string }): Promise<CastResult<string>>;
   deleteAsset(assetId: string, removeFromShots: boolean): Promise<CastResult | { ok: false; reason: 'inUse'; block: DeleteBlock }>;
   generateLook(assetId: string, input: GenerateLook): Promise<CastResult<{ jobId: string }>>;
+  /** Answers the new look's id. */
+  addLook(assetId: string, input: { label: string; sourceVariantId: string }): Promise<CastResult<string>>;
+  deleteLook(assetId: string, variantId: string): Promise<CastResult>;
+  /** Answers the copy's id. */
+  duplicateAsset(assetId: string): Promise<CastResult<string>>;
   importPicture(assetId: string, variantId: string, base64: string): Promise<CastResult>;
   /** Saves open edits, checks the script draft and returns the revision the counts belong to. */
   prepareRename(assetId: string): Promise<CastResult<{ revision: number; uses: ReturnType<typeof assetNameUses> }>>;
@@ -57,6 +64,9 @@ export interface CastDeps {
   flush: () => Promise<boolean>;
   scriptDraftState: () => ScriptDraftState;
 }
+
+/** The server said no before changing anything; 503 is a picture provider that is not ready. */
+const refused = (error: ApiError) => error.status < 500 || error.status === 503;
 
 /** Every cast write goes through one queue: save open edits, read the latest project, send, show the answer. */
 export function createCastActions(deps: CastDeps): CastActions {
@@ -92,7 +102,7 @@ export function createCastActions(deps: CastDeps): CastActions {
       return data;
     } catch (error) {
       // Nothing was saved and the user is told here, so other editors may go on saving.
-      if (error instanceof ApiError && error.status < 500 && before !== 'conflict' && before !== 'error') {
+      if (error instanceof ApiError && refused(error) && before !== 'conflict' && before !== 'error') {
         if (error.status !== 409) state.clearFailure();
         else if (!decisionRequired(error) && state.getSnapshot().dirty === 0) {
           const latest = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, { errorToast: false }).then((res) => res.json()).catch(() => null);
@@ -110,7 +120,7 @@ export function createCastActions(deps: CastDeps): CastActions {
     const message = error instanceof Error ? error.message : 'The change could not be saved.';
     if (!(error instanceof ApiError)) return { ok: false, reason: 'failed', message };
     if (error.status === 409) return { ok: false, reason: 'conflict', message: 'The project changed elsewhere. Try again.' };
-    return { ok: false, reason: error.status < 500 ? 'refused' : 'failed', message };
+    return { ok: false, reason: refused(error) ? 'refused' : 'failed', message };
   };
 
   const run = <T>(needsScript: boolean, work: (revision: number) => Promise<T>): Promise<CastResult<T>> =>
@@ -148,16 +158,24 @@ export function createCastActions(deps: CastDeps): CastActions {
           return { ok: false, reason: 'inUse', block: { uses, canRemoveFromShots } };
         }
       }),
-    generateLook: (assetId, { instruction, ...input }) =>
+    generateLook: (assetId, { instruction, label, ...input }) =>
       run(false, async (revision) => {
+        const from = deps.getProject().assets?.[assetId]?.variants.find((variant) => variant.id === input.variantId);
         const data = await send(`${asset(assetId)}/generations`, 'POST', {
           revision,
           requestId: crypto.randomUUID(),
           ...input,
+          ...(label ? { variantDeltas: [{ label, promptDelta: from?.promptDelta ?? '' }] } : {}),
           ...(instruction ? { [input.mode === 'refine' ? 'refinementInstruction' : 'additionalPrompt']: instruction } : {}),
         });
         return { jobId: (data.job?.id ?? data.jobId) as string };
       }),
+    addLook: (assetId, input) =>
+      run(false, async (revision) => (await send(`${asset(assetId)}/variants`, 'POST', { revision, ...input })).variant.id as string),
+    deleteLook: (assetId, variantId) =>
+      run(false, async () => void (await send(`${asset(assetId)}/variants/${encodeURIComponent(variantId)}`, 'DELETE'))),
+    duplicateAsset: (assetId) =>
+      run(false, async (revision) => (await send(`${asset(assetId)}/duplicate`, 'POST', { revision })).asset.id as string),
     importPicture: (assetId, variantId, base64) =>
       run(false, async () =>
         void (await send(`${asset(assetId)}/variants/${encodeURIComponent(variantId)}/import`, 'POST', { base64 }))),

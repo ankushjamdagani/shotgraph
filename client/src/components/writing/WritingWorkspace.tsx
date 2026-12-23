@@ -40,7 +40,7 @@ import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { TreatmentSection } from './TreatmentSection';
 import { TreatmentVariants } from './TreatmentVariants';
-import { ScriptEditor } from './ScriptEditor';
+import { ScriptEditor, type ScriptDraftState } from './ScriptEditor';
 import { ShotRoom } from './ShotRoom';
 import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
@@ -67,8 +67,9 @@ import type { ProjectJob } from '../activity/projectJobs';
 import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
-import { CastPanel, castPanelSpace, type CastView } from '../cast/CastPanel';
+import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
+import { useCastActions } from '../cast/useCastActions';
 import {
   listStageNodes,
   makeWritingId,
@@ -164,12 +165,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [timelineActivated, setTimelineActivated] = useState(false);
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
   const castWidth = useCastWidth();
-  const [castView, setCastView] = useState<CastView>(null);
+  const { view: castView, goTo: setCastView, guard: castGuard, kept: castKept } = useCastView();
   /** The scene or film picked in the column, and where on the page that was. */
   const [castChoice, setCastChoice] = useState<{ at: string; scope: CastScope } | null>(null);
   const openAssetPanel = useCallback((assetId: string | null = null) => {
     setCastView(assetId ? { kind: 'card', assetId } : { kind: 'list' });
-  }, []);
+  }, [setCastView]);
 
   const [developingStory, setDevelopingStory] = useState(false);
   const [draftingScript, setDraftingScript] = useState(false);
@@ -187,6 +188,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (!state.hasUnsavedChanges()) return true;
     return await state.save(async () => {});
   }, []);
+
+  // Before a script exists there is nothing in it to finish.
+  const readScriptDraft = useRef<(() => ScriptDraftState) | undefined>(undefined);
+  const registerScriptDraftState = useCallback((read: (() => ScriptDraftState) | undefined) => {
+    readScriptDraft.current = read;
+  }, []);
+  const castActions = useCastActions({
+    getProject: () => projectRef.current,
+    onUpdate: commitProjectUpdate,
+    flush: flushBeforeSwitch,
+    scriptDraftState: () => readScriptDraft.current?.() ?? 'saved',
+  });
 
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [opened, setOpened] = useState({ story: false, script: false, treatment: false });
@@ -1929,6 +1942,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onSelectSceneIndex={setScriptSceneIdx}
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
                     onDraftNoticeChange={setScriptDraftNotice}
+                    onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
                     onStarted={() => setStartScript(false)}
                   />
@@ -2111,17 +2125,20 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           bottom={stripSpace}
         />
       )}
-      {castView && (
-        <CastPanel
-          project={project}
-          view={castView}
-          onView={setCastView}
-          selectedNodeId={activeNodeId}
-          onUpdateProject={commitProjectUpdate}
-          right={castWidth}
-          bottom={stripSpace}
-        />
-      )}
+      <CastPanel
+        project={project}
+        flow={flowModel}
+        scope={castScope}
+        view={castView}
+        onView={setCastView}
+        guard={castGuard}
+        kept={castKept}
+        actions={castActions}
+        onUpdateProject={commitProjectUpdate}
+        onOpenShot={(sceneIndex, planId) => void openRoom({ sceneIndex, planId, step: 'plan' })}
+        right={castWidth}
+        bottom={stripSpace}
+      />
       {showStrip && (
         <FilmStrip
           project={project}
