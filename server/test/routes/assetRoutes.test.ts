@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { findCharacterByName } from '../../src/domain/assetReferences.js';
 import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
 import * as fileSafety from '../../src/services/fileSafety.js';
 import {
@@ -454,5 +455,28 @@ describe('assetRoutes Phase 4', () => {
     const explicitAsset = explicitRes.json().asset;
     expect(explicitAsset.variants[0].angle).toBe('elevation');
     expect(explicitAsset.variants[0].generation.aspectRatio).toBe('4:3');
+  });
+
+  it('keeps "Also called" names apart from tags, drops repeats and refuses a name another asset answers to', async () => {
+    const server = buildServer();
+    const create = (payload: object) => server.inject({ method: 'POST', url: '/api/projects/proj_1/assets', payload });
+    const patch = (id: string, payload: object) =>
+      server.inject({ method: 'PATCH', url: `/api/projects/proj_1/assets/${id}`, payload: { revision: 0, ...payload } });
+
+    const tom = (await create({ name: 'Tom', aliases: ['The keeper', 'the KEEPER'], tags: ['Family', 'family', 'Night'] })).json().asset;
+    expect(tom.aliases).toEqual(['The keeper']);
+    expect(tom.tags).toEqual(['Family', 'Night']);
+    expect(findCharacterByName(project.assets, 'THE KEEPER')?.id).toBe(tom.id);
+    expect(findCharacterByName(project.assets, 'family')).toBeUndefined();
+
+    const refused = await patch('asset_1', { aliases: ['Tom'] });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toBe('"Tom" already means Tom.');
+    expect((await patch('asset_1', { name: 'The Keeper' })).statusCode).toBe(400);
+    expect((await create({ name: 'Boat', category: 'prop', aliases: ['Tom'] })).statusCode).toBe(200);
+
+    const copy = (await server.inject({ method: 'POST', url: `/api/projects/proj_1/assets/${tom.id}/duplicate`, payload: {} })).json();
+    expect(copy.asset.aliases).toBeUndefined();
+    expect(copy.asset.tags).toEqual(['Family', 'Night']);
   });
 });

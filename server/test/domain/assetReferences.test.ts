@@ -52,13 +52,13 @@ describe('assetReferences', () => {
     ).toBe('INT. LOCATION');
   });
 
-  it('finds characters and locations by case-insensitive exact name, then tag alias, returning undefined when ambiguous', () => {
+  it('finds characters and locations by case-insensitive exact name, then other name, returning undefined when ambiguous', () => {
     const mara1 = buildProjectAsset({
       id: 'c1',
       name: 'Mara',
       category: 'character',
       storyId: 'story_1',
-      tags: ['keeper'],
+      aliases: ['keeper'],
     });
     const mara2 = buildProjectAsset({
       id: 'c2',
@@ -70,13 +70,13 @@ describe('assetReferences', () => {
       id: 'c3',
       name: 'Eli',
       category: 'character',
-      tags: ['sailor'],
+      aliases: ['sailor'],
     });
     const pier = buildProjectAsset({
       id: 'e1',
       name: 'Old Pier',
       category: 'environment',
-      tags: ['dock'],
+      aliases: ['dock'],
     });
     const assets = { c1: mara1, c2: mara2, c3: eli, e1: pier };
 

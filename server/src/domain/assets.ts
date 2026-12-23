@@ -95,7 +95,10 @@ export const projectAssetSchema = z.object({
   folder: z.string().trim().max(120).optional(),
   coreDescription: z.string().default(''),
   negativeGuards: z.string().optional(),
-  tags: z.array(z.string()).optional(),
+  /** Other names the script uses for this asset. The only list used to match text. */
+  aliases: z.array(z.string().trim().min(1).max(80)).optional(),
+  /** The user's own groups. Never used to match text. */
+  tags: z.array(z.string().trim().min(1).max(60)).optional(),
   storyId: z.string().min(1).nullable().optional(),
   modelEngine: z
     .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])
@@ -209,6 +212,7 @@ export interface BuildProjectAssetInput {
   folder?: string;
   coreDescription?: string;
   negativeGuards?: string;
+  aliases?: string[];
   tags?: string[];
   storyId?: string | null;
   modelEngine?: ProjectAsset['modelEngine'];
@@ -233,6 +237,7 @@ export function buildProjectAsset(input: BuildProjectAssetInput): ProjectAsset {
     ...(input.folder ? { folder: input.folder } : {}),
     coreDescription: input.coreDescription ?? '',
     ...(input.negativeGuards ? { negativeGuards: input.negativeGuards } : {}),
+    ...(input.aliases ? { aliases: input.aliases } : {}),
     ...(input.tags ? { tags: input.tags } : {}),
     ...(input.storyId !== undefined ? { storyId: input.storyId } : {}),
     modelEngine: input.modelEngine ?? 'antigravity-cli',

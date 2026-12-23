@@ -76,7 +76,7 @@ function resolveAssetByName(
   }
 
   const aliases = candidates.filter((asset) =>
-    asset.tags?.some((tag) => tag.trim().toLowerCase() === clean),
+    asset.aliases?.some((alias) => alias.trim().toLowerCase() === clean),
   );
   if (aliases.length === 1) return { status: 'found', asset: aliases[0] };
   if (aliases.length > 1) {

@@ -1,3 +1,4 @@
+import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -76,7 +77,8 @@ const createAssetBodySchema = z
     angle: assetAngleSchema.optional(),
     coreDescription: z.string().max(4000).default(''),
     negativeGuards: z.string().max(2000).optional(),
-    tags: z.array(z.string().max(60)).optional(),
+    aliases: z.array(z.string().trim().min(1).max(80)).optional(),
+    tags: z.array(z.string().trim().min(1).max(60)).optional(),
     storyId: z.string().min(1).nullable().optional(),
     modelEngine: z
       .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])
@@ -95,7 +97,8 @@ const patchAssetBodySchema = z
     folder: z.string().trim().max(120).nullable().optional(),
     coreDescription: z.string().max(4000).optional(),
     negativeGuards: z.string().max(2000).optional(),
-    tags: z.array(z.string().max(60)).optional(),
+    aliases: z.array(z.string().trim().min(1).max(80)).optional(),
+    tags: z.array(z.string().trim().min(1).max(60)).optional(),
     storyId: z.string().min(1).nullable().optional(),
     modelEngine: z
       .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])
@@ -207,6 +210,12 @@ export function resolveAssetStyleStoryNode(project: FilmProject, assetId: string
   return Object.values(project.nodes).find((n) => n.stage === 'story');
 }
 
+/** An alias must point to one asset of its kind. Answers what to tell the user, or nothing when all is well. */
+function nameConflictMessage(project: FilmProject, candidate: NamedAsset): string | undefined {
+  const conflict = nameConflict(project.assets ?? {}, candidate);
+  return conflict && `"${conflict.alias}" already means ${conflict.name}.`;
+}
+
 export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDeps): void {
   server.get('/api/assets/providers', async () => {
     const providers = await deps.imageRegistry.listDescriptors();
@@ -229,7 +238,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       folder: body.folder,
       coreDescription: body.coreDescription,
       negativeGuards: body.negativeGuards,
-      tags: body.tags,
+      aliases: body.aliases && uniqueNames(body.aliases),
+      tags: body.tags && uniqueNames(body.tags),
       storyId: body.storyId,
       modelEngine: body.modelEngine,
       modelName: body.modelName,
@@ -237,6 +247,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       generation: body.generation,
     });
     const assetId = asset.id;
+    const taken = nameConflictMessage(project, asset);
+    if (taken) return reply.code(400).send({ success: false, error: taken });
 
     project.assets = project.assets ?? {};
     project.assets[assetId] = asset;
@@ -265,6 +277,17 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
     if (body.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const aliases = body.aliases && uniqueNames(body.aliases);
+    if (body.name !== undefined || aliases || body.category !== undefined) {
+      const taken = nameConflictMessage(project, {
+        id: assetId,
+        name: body.name ?? asset.name,
+        category: body.category ?? asset.category,
+        aliases: aliases ?? asset.aliases,
+      });
+      if (taken) return reply.code(400).send({ success: false, error: taken });
     }
 
     const nextVariants = [...asset.variants];
@@ -337,7 +360,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       ...(body.category !== undefined ? { category: body.category } : {}),
       ...(body.coreDescription !== undefined ? { coreDescription: body.coreDescription } : {}),
       ...(body.negativeGuards !== undefined ? { negativeGuards: body.negativeGuards } : {}),
-      ...(body.tags !== undefined ? { tags: body.tags } : {}),
+      ...(body.tags !== undefined ? { tags: uniqueNames(body.tags) } : {}),
+      ...(aliases ? { aliases } : {}),
       ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
       ...(body.modelEngine !== undefined ? { modelEngine: body.modelEngine } : {}),
       ...(body.modelName !== undefined ? { modelName: body.modelName } : {}),
@@ -454,6 +478,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       updatedAt: now,
     });
     if (!nextFolder) delete cloned.folder;
+    // Other names belong to the original; two assets answering to one would link neither.
+    delete cloned.aliases;
 
     project.assets = project.assets ?? {};
     project.assets[newAssetId] = cloned;
@@ -639,12 +665,12 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       `Draft a concise, production-ready visual identity for a ${asset.category} asset named "${asset.name}".`,
       `Brief: ${body.brief}`,
       project.styleMarkdown ? `Project Style Guide:\n${project.styleMarkdown.slice(0, 1500)}` : '',
-      'Return JSON: { "coreDescription": string, "negativeGuards": string, "tags": string[] }',
+      'Return JSON: { "coreDescription": string, "negativeGuards": string }',
     ]
       .filter(Boolean)
       .join('\n\n');
 
-    const drafted = await runModelJson<{ coreDescription: string; negativeGuards?: string; tags?: string[] }>(
+    const drafted = await runModelJson<{ coreDescription: string; negativeGuards?: string }>(
       prompt,
       asset.modelEngine,
       { model: asset.modelName },

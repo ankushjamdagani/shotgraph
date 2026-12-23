@@ -82,7 +82,7 @@ export const AssetCombobox: React.FC<AssetComboboxProps> = ({
     return sortedAssets.filter(
       (asset) =>
         asset.name.toLowerCase().includes(needle) ||
-        asset.tags?.some((tag) => tag.toLowerCase().includes(needle)),
+        asset.aliases?.some((alias) => alias.toLowerCase().includes(needle)),
     );
   }, [sortedAssets, trimmedQuery]);
 
