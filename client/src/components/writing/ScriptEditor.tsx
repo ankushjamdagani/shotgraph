@@ -1,6 +1,13 @@
 import { PAGE_COLUMN, RAIL_FROM } from './pageGrid';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { cn } from '../ui/cn';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
 import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
@@ -9,6 +16,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -74,6 +82,9 @@ const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
   { value: 'cue', label: 'Cue' },
 ];
 
+/** Leaving an unfinished line shows a warning in it, which would move a button away from under the click. */
+const keepFocus = (event: React.MouseEvent) => event.preventDefault();
+
 /** The field an issue is about, as `fresh` names it. */
 function issueKey(issue: ScriptValidationIssue, scenes: ScreenplayScene[]): string {
   return issue.elementId ?? `slugline-${scenes[issue.sceneIndex ?? 0]?.id}`;
@@ -122,7 +133,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [removalCandidates, setRemovalCandidates] = useState<SceneRemovalCandidate[] | null>(null);
   const [savingRemoval, setSavingRemoval] = useState(false);
   const decisionRevision = useRef<number | undefined>(undefined);
-  const preRemovalScenesRef = useRef<ScreenplayScene[]>(initialScenes);
+  const preRemovalScenesRef = useRef<ScreenplayScene[]>([]);
   const saving = useRef(false);
   const lastOwnSaveSignatureRef = useRef<string | null>(null);
   const prevScopeRef = useRef<{ projectId: string; scriptId?: string; savedSignature: string }>({
@@ -221,7 +232,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       setRemovalCandidates(null);
       decisionRevision.current = undefined;
 
-      preRemovalScenesRef.current = initialScenes;
+      preRemovalScenesRef.current = [];
       const resolution = resolveScriptDraftRecovery(project.id, storageId, savedSignature);
       setRecoveryState(resolution);
       if (resolution.status === 'recovered' && resolution.draft) {
@@ -459,6 +470,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           setConfirmedAssetKeys(new Set());
         }
         decisionRevision.current = undefined;
+        if (!hadConcurrentEdits) preRemovalScenesRef.current = [];
         onUpdateProject(data.project);
         return true;
       }
@@ -504,6 +516,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       );
       setScenes(restored);
     }
+    preRemovalScenesRef.current = [];
     decisionRevision.current = undefined;
     setRemovalCandidates(null);
   };
@@ -511,6 +524,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const handleDiscardLocalDraft = () => {
     clearScriptDraft(project.id, storageId);
     setScenes(initialScenes);
+    preRemovalScenesRef.current = [];
     setRecoveryState({ status: 'none', draft: null });
     setServerChangedDuringEdit(false);
     setConfirmedAssetKeys(new Set());
@@ -569,7 +583,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   const deleteScene = (index: number) => {
-    preRemovalScenesRef.current = scenesRef.current;
+    // Kept from the first of several deletions until they are saved, so cancelling can bring all of them back.
+    if (preRemovalScenesRef.current.length === 0) preRemovalScenesRef.current = scenesRef.current;
     setScenes((prev) => prev.filter((_, i) => i !== index));
     goToScene(Math.max(0, index - 1));
   };
@@ -652,17 +667,17 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           >
             <ArrowDown className="size-3.5" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            aria-label={`Delete scene ${index + 1}`}
-            title="Delete scene"
-            onClick={() => deleteScene(index)}
-            className={CARD_ACTION}
-          >
-            <Trash2 className="size-3.5" aria-hidden="true" />
-          </button>
         </>
       )}
+      <button
+        type="button"
+        aria-label={`Delete scene ${index + 1}`}
+        title="Delete scene"
+        onClick={() => deleteScene(index)}
+        className={cn(CARD_ACTION, scenes.length === 1 && 'ml-auto')}
+      >
+        <Trash2 className="size-3.5" aria-hidden="true" />
+      </button>
     </>
   );
 
@@ -705,9 +720,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     () => {},
   );
 
-  const changeElementType = (elementId: string, newKind: ScriptBeat['kind']) => {
-    if (!activeScene) return;
-    updateScene(safeIdx, (sc) => ({
+  const changeElementType = (elementId: string, newKind: ScriptBeat['kind'], sceneIdx = safeIdx) => {
+    if (!scenes[sceneIdx]) return;
+    updateScene(sceneIdx, (sc) => ({
       ...sc,
       elements: sc.elements.map((el) => {
         if (el.id !== elementId || el.kind === newKind) return el;
@@ -737,6 +752,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   changeElementTypeRef.current = changeElementType;
+
+  // Set while a type is being picked, so closing the menu goes on to the line instead of back to its label.
+  const retypedRef = useRef<{ id: string; kind: ScriptBeat['kind'] } | null>(null);
 
   useEffect(() => {
     if (!onRegisterElementTypeHandler) return;
@@ -946,8 +964,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* Beside the cards the page starts as close to them as the shots do. */}
-      <div className={`${PAGE_COLUMN} pb-28 [@container_(min-width:620px)]:pl-0`}>
+      <div className={`${PAGE_COLUMN} pb-28`}>
         <div className="relative w-full">
           <div
             data-writing-editor="script"
@@ -979,14 +996,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 issue && 'underline decoration-amber-400 decoration-wavy',
                               ),
                               style: {
-                                fontSize: 'var(--title, 15px)',
+                                fontSize: 'var(--title, 14px)',
                               },
                             })}
                             {headField(scene, i, 'objective', {
                               className: cn(
                                 CARD_NOTE,
                                 // On a card with no line to spare it takes the heading's second one while pointed at or edited.
-                                'mt-2 block max-h-[calc(var(--note-lines,2)*1.45em)] w-full shrink-0 resize-none overflow-hidden bg-transparent p-0 group-data-[tight]/card:hidden group-hover/card:group-data-[tight]/card:block group-data-[tight]/card:focus:!block placeholder:text-transparent focus:outline-none focus:placeholder:text-text-muted/60 focus-visible:bg-white/[0.04] group-hover/card:placeholder:text-text-muted/60',
+                                'mt-2 block max-h-[calc(var(--note-lines,2)*1.4em)] w-full shrink-0 resize-none overflow-hidden bg-transparent p-0 group-data-[tight]/card:hidden group-hover/card:group-data-[tight]/card:block group-data-[tight]/card:focus:!block placeholder:text-transparent focus:outline-none focus:placeholder:text-text-muted/60 focus-visible:bg-white/[0.04] group-hover/card:placeholder:text-text-muted/60',
                               ),
                             })}
                           </div>
@@ -1008,11 +1025,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           {!activeScene ? (
             <div
               data-art-exclusion
-              className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-xl border border-subtle bg-surface/95 px-12 py-24 text-center text-text-primary shadow-xl"
+              // With no cards beside it, it takes their column too.
+              className="flex min-h-[var(--scene-height,70svh)] flex-col items-center justify-center rounded-xl border border-subtle bg-surface/95 px-6 py-24 text-center text-text-primary shadow-xl [@container_(min-width:620px)]:-ml-[calc(var(--rail)+16px)]"
             >
               <p
                 style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                className="mb-5 text-[17px] text-text-secondary"
+                className="mb-5 text-writing text-text-secondary"
               >
                 Where does the first scene take place?
               </p>
@@ -1050,7 +1068,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
                   className="group/scene relative w-full scroll-mt-6 text-text-primary [&_textarea]:scroll-mt-32 [@container_(min-width:620px)]:[&_textarea]:scroll-mt-10"
                 >
-                  <div className="relative border-b border-subtle px-5 pb-9 group-last/scene:border-b-0 group-last/scene:pb-12 sm:pl-4 sm:pr-12 group-[:not(:last-child)]/scene:min-h-[var(--scene-height,0px)] [@container_(min-width:620px)]:pl-[calc(var(--script-edge)+28px)] [@container_(min-width:620px)]:pr-[var(--script-edge)] [@container_(min-width:620px)]:pt-4">
+                  <div className="relative border-b border-subtle px-5 pb-9 group-last/scene:border-b-0 group-last/scene:pb-12 sm:pl-4 sm:pr-12 min-h-[var(--scene-height,0px)] group-only/scene:min-h-[var(--scene-height,70svh)] [@container_(min-width:620px)]:pl-[var(--script-edge)] [@container_(min-width:620px)]:pr-[var(--script-edge)] [@container_(min-width:620px)]:pt-4">
                   {/* The heading lives on the scene's card. Without cards it stays in view here while its scene is read. */}
                   {!rail && (
                     <div
@@ -1063,7 +1081,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           {headField(activeScene, sceneIndex, 'slugline', {
                             'aria-invalid': sceneHasInvalidSlugline || undefined,
                             className: cn(
-                              'min-w-0 flex-1 resize-none rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                              'min-w-0 flex-1 resize-none rounded bg-transparent px-1 text-writing font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
                               sceneHasInvalidSlugline && 'underline decoration-amber-400 decoration-wavy',
                             ),
                           })}
@@ -1072,7 +1090,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         {sluglineIssue && sluglineProblem(sluglineIssue.reason)}
                         {headField(activeScene, sceneIndex, 'objective', {
                           className:
-                            'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-xs italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                            'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-sm italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
                         })}
                       </div>
                     </div>
@@ -1099,20 +1117,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       )}
 
                   {/* Screenplay Elements with Industry Indents (17px Courier) */}
-                  <div className="space-y-1 text-[17px] leading-[1.55]">
+                  <div className="text-writing leading-[1.55]">
                     {(() => {
+                      // As tall as its buttons, so they open under the line being written without moving the page.
                       const renderInsertGap = (insertAtIndex: number) => (
                         <div
                           key={`gap-${activeScene.id}-${insertAtIndex}`}
-                          className="group/gap relative z-10 flex h-4 items-center justify-center"
+                          className="group/gap relative z-10 flex h-6 items-center justify-center"
                         >
-                          <div className="h-px w-full bg-border-subtle opacity-0 transition-opacity group-hover/gap:opacity-100 group-focus-within/gap:opacity-100" />
-                          <div className="pointer-events-none absolute flex items-center gap-0.5 rounded-full border border-subtle bg-card/95 px-2 py-0.5 font-sans text-[10px] font-medium text-text-secondary opacity-0 shadow-sm transition-opacity group-hover/gap:pointer-events-auto group-hover/gap:opacity-100 group-focus-within/gap:pointer-events-auto group-focus-within/gap:opacity-100">
+                          <div className="w-full border-t border-dashed border-subtle opacity-60 transition-opacity group-hover/gap:opacity-100 group-focus-within/gap:opacity-100" />
+                          <div className="pointer-events-none absolute flex items-center gap-0.5 rounded-full border border-subtle bg-card px-2 font-sans text-xs font-medium text-text-secondary opacity-0 shadow-sm transition-opacity group-hover/gap:pointer-events-auto group-hover/gap:opacity-100 group-focus-within/gap:pointer-events-auto group-focus-within/gap:opacity-100 [[data-beat]:focus-within+*>&]:pointer-events-auto [[data-beat]:focus-within+*>&]:opacity-100">
                             {ELEMENT_TYPES.map((t) => (
                               <button
                                 key={t.value}
                                 type="button"
                                 aria-label={`Insert ${t.label.toLowerCase()} at position ${insertAtIndex + 1}`}
+                                onMouseDown={keepFocus}
                                 onClick={() => insertElementAt(sceneIndex, insertAtIndex, t.value)}
                                 className="rounded-full px-1.5 py-0.5 transition hover:bg-text-primary hover:text-surface focus-visible:outline-2 focus-visible:outline-focus"
                               >
@@ -1161,7 +1181,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Action description…"
-                              className={`w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] ${
+                              className={`block w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none ${
                                 elIssue?.field === 'description'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1215,7 +1235,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="CHARACTER"
-                              className={`ml-[22%] w-[70%] rounded bg-transparent px-1 text-[17px] font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[37%] sm:w-[45%] ${
+                              className={`ml-[22%] block w-[70%] rounded bg-transparent px-1 text-writing font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:ml-[37%] sm:w-[45%] ${
                                 elIssue?.field === 'speaker'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1251,7 +1271,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   }))
                                 }
                                 placeholder="(beat / delivery)"
-                                className="ml-[16%] w-[72%] rounded bg-transparent px-1 text-[15px] italic leading-[1.4] text-text-secondary placeholder:text-text-muted/50 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[27%] sm:w-[42%]"
+                                className="ml-[16%] block w-[72%] rounded bg-transparent px-1 text-writing italic leading-[1.4] text-text-secondary placeholder:text-text-muted/50 focus:outline-none sm:ml-[27%] sm:w-[42%]"
                               />
                             )}
                             {/* Dialogue Block: Industry Indent (~17% left, ~58% width) */}
@@ -1280,7 +1300,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Dialogue…"
-                              className={`ml-[10%] w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04] sm:ml-[17%] sm:w-[58%] ${
+                              className={`ml-[10%] block w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:ml-[17%] sm:w-[58%] ${
                                 elIssue?.field === 'line'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1318,7 +1338,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="(Silence / pause…)"
-                              className="w-full resize-none rounded bg-transparent px-1 italic text-text-secondary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
+                              className="block w-full resize-none rounded bg-transparent px-1 italic text-text-secondary placeholder:text-text-muted/60 focus:outline-none"
                             />
                           </div>
                         );
@@ -1352,7 +1372,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="SFX / CUE:"
-                              className="w-full resize-none rounded bg-transparent px-1 text-right text-[14px] font-semibold uppercase tracking-wider text-text-secondary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
+                              className="block w-full resize-none rounded bg-transparent px-1 text-right text-writing font-semibold uppercase tracking-wider text-text-secondary placeholder:text-text-muted/60 focus:outline-none"
                             />
                           </div>
                         );
@@ -1361,31 +1381,88 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             return (
                               <React.Fragment key={el.id}>
                                 <div
+                                  data-beat={el.kind}
                                   className={`group/block relative rounded-md transition-colors ${
                                     isInvalidEl
                                       ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
-                                      : 'py-0.5 pr-7 hover:bg-row-hover'
+                                      : 'py-0.5 pr-7 hover:bg-row-hover focus-within:bg-row-hover'
                                   }`}
                                 >
-                                  <div className={isInvalidEl ? 'relative px-2 py-1 pr-7' : ''}>
+                                  <div
+                                    className={cn(
+                                      '[@container_(min-width:860px)]:pl-[76px]',
+                                      isInvalidEl && 'relative px-2 py-1 pr-7 [@container_(min-width:860px)]:pl-[84px]',
+                                    )}
+                                  >
+                                    {/* Beside the line where there is room, above it where there is not. */}
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger
+                                        aria-label={`Type of beat ${idx + 1}: ${ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}`}
+                                        className={cn(
+                                          'flex select-none items-center gap-0.5 rounded px-1 font-sans text-xs text-text-muted transition-colors hover:text-text-primary data-[state=open]:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:top-0.5 [@container_(min-width:860px)]:h-[26px]',
+                                          isInvalidEl
+                                            ? '[@container_(min-width:860px)]:left-3 [@container_(min-width:860px)]:top-1'
+                                            : '[@container_(min-width:860px)]:left-1',
+                                        )}
+                                      >
+                                        {ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}
+                                        <ChevronDown
+                                          aria-hidden="true"
+                                          className="size-3 opacity-0 transition-opacity group-hover/block:opacity-100 group-focus-within/block:opacity-100 [[data-state=open]>&]:opacity-100"
+                                        />
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent
+                                        align="start"
+                                        onCloseAutoFocus={(event) => {
+                                          const picked = retypedRef.current;
+                                          retypedRef.current = null;
+                                          if (!picked) return;
+                                          event.preventDefault();
+                                          const refs = picked.kind === 'dialogue' ? speakerRefs : elementRefs;
+                                          refs.current[picked.id]?.focus();
+                                        }}
+                                      >
+                                        <DropdownMenuRadioGroup
+                                          value={el.kind}
+                                          onValueChange={(value) => {
+                                            const kind = value as ScriptBeat['kind'];
+                                            if (kind === el.kind) return;
+                                            // A name the new type needs is not pointed out until the line is left.
+                                            markFresh(el.id);
+                                            changeElementType(el.id, kind, sceneIndex);
+                                            retypedRef.current = { id: el.id, kind };
+                                          }}
+                                        >
+                                          {ELEMENT_TYPES.map((type) => (
+                                            <DropdownMenuRadioItem key={type.value} value={type.value}>
+                                              {type.label}
+                                            </DropdownMenuRadioItem>
+                                          ))}
+                                        </DropdownMenuRadioGroup>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
                                     {beatContent}
-                                    {activeScene.elements.length > 1 && (
+                                    {(activeScene.elements.length > 1 || el.kind !== 'action' || el.description) && (
                                       <button
                                         type="button"
                                         aria-label={`Delete beat ${idx + 1}`}
+                                        onMouseDown={keepFocus}
                                         onClick={() => {
                                           const fallback =
                                             activeScene.elements[idx - 1] ??
                                             activeScene.elements[idx + 1];
+                                          // A scene keeps at least one line, so deleting its only one leaves a blank.
+                                          const blank = createScreenplayElement('action');
+                                          if (!fallback) markFresh(blank.id);
                                           updateScene(sceneIndex, (sc) => ({
                                             ...sc,
-                                            elements: sc.elements.filter((item) => item.id !== el.id),
+                                            elements: fallback ? sc.elements.filter((item) => item.id !== el.id) : [blank],
                                           }));
                                           if (focusedElementId === el.id) {
                                             setFocusedElementId(fallback?.id ?? null);
                                           }
                                         }}
-                                        className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted opacity-0 transition hover:bg-hover hover:text-text-primary group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
+                                        className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted opacity-0 transition hover:bg-hover hover:text-text-primary group-hover/block:opacity-100 group-focus-within/block:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
                                       >
                                         <Trash2 className="size-3.5" aria-hidden="true" />
                                       </button>
@@ -1413,8 +1490,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   <div className="group/scene-gap absolute inset-x-0 -bottom-3 z-30 flex h-6 items-center justify-center">
                     <button
                       type="button"
+                      onMouseDown={keepFocus}
                       onClick={() => insertSceneAt(sceneIndex + 1)}
-                      className="inline-flex items-center gap-1 rounded-full border border-subtle bg-card px-3 py-0.5 font-sans text-[11px] font-medium text-text-secondary opacity-0 shadow-sm transition-opacity hover:border-control hover:bg-text-primary hover:text-surface group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
+                      className="inline-flex items-center gap-1 rounded-full border border-subtle bg-card px-3 py-0.5 font-sans text-xs font-medium text-text-secondary opacity-0 shadow-sm transition-opacity group-last/scene:opacity-100 hover:border-control hover:bg-text-primary hover:text-surface group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       <Plus size={11} aria-hidden="true" />
                       <span>Add scene</span>
