@@ -7,19 +7,19 @@ import type { FilmProject, VersionNode } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
 import type { ProjectJob } from '../activity/projectJobs';
 import { LIGHTING_SUGGESTIONS, NEGATIVE_GUARD_SUGGESTIONS } from '../canvas/hud/directionSuggestions';
-import { avoidText, parseAvoid, toggleAvoid } from '../treatment/avoidText';
 import { guideName, guideOrder } from '../treatment/guideOrder';
 import { paletteFromPixels } from '../treatment/imagePalette';
 import { GrainSelect, HazeSelect } from '../treatment/TreatmentFieldInputs';
+import { OptionMenu } from '../treatment/OptionMenu';
 import { TreatmentImageWall } from '../treatment/TreatmentImageWall';
 import { useTreatmentEditor } from '../treatment/useTreatmentEditor';
 import { cn } from '../ui/cn';
 import { lookImage } from '../ui/mood-visuals';
-import { FocusSuggestions } from './FocusSuggestions';
 import { AutoGrowTextarea } from './IdeaEditor';
 import { TreatmentPicture } from './TreatmentPicture';
 
 const MAX_COLOURS = 3;
+const MAX_AVOID = 30;
 const FIELD =
   'block w-full resize-none bg-transparent py-2 text-[13px] font-medium leading-5 text-text-primary placeholder:font-normal placeholder:text-text-muted focus:outline-none';
 const SELECT = 'h-9 w-full min-w-0 border-0 bg-transparent px-0 text-[13px] font-medium';
@@ -59,15 +59,6 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
-/** Suggestions float over the rows below, so opening them moves nothing. */
-function Floating({ children }: { children: ReactNode }) {
-  return (
-    <div className="absolute inset-x-2 top-full z-20 mt-1 rounded-lg border border-subtle bg-surface px-2 pb-2 shadow-lg">
-      {children}
-    </div>
-  );
-}
-
 export function TreatmentSection({
   project,
   storyNode,
@@ -90,8 +81,6 @@ export function TreatmentSection({
     onBeforeSave: onEnsureLinked,
   });
 
-  const [focused, setFocused] = useState<'light' | 'avoid' | null>(null);
-  const [typedAvoid, setTypedAvoid] = useState('');
   const [sampleError, setSampleError] = useState<string | null>(null);
   const [sampling, setSampling] = useState(false);
   const [showImages, setShowImages] = useState(false);
@@ -210,26 +199,14 @@ export function TreatmentSection({
             </Row>
 
             <Row label="Light" htmlFor={id('light')}>
-              <AutoGrowTextarea
+              <OptionMenu
                 id={id('light')}
-                rows={1}
+                label="Light"
+                options={LIGHTING_SUGGESTIONS}
+                selected={draft.lighting ? [draft.lighting] : []}
                 maxLength={500}
-                value={draft.lighting ?? ''}
-                onFocus={() => setFocused('light')}
-                onBlur={() => setFocused(null)}
-                onChange={(e) => change({ lighting: e.target.value })}
-                placeholder="Such as warm tungsten"
-                className={FIELD}
+                onChange={([lighting]) => change({ lighting })}
               />
-              {focused === 'light' && (
-                <Floating>
-                  <FocusSuggestions
-                    items={LIGHTING_SUGGESTIONS}
-                    activeValue={draft.lighting}
-                    onPick={(lighting) => change({ lighting })}
-                  />
-                </Floating>
-              )}
             </Row>
 
             <Row label="Grain" htmlFor={id('grain')}>
@@ -253,32 +230,15 @@ export function TreatmentSection({
             </Row>
 
             <Row label="Avoid" htmlFor={id('avoid')}>
-              <AutoGrowTextarea
+              <OptionMenu
                 id={id('avoid')}
-                rows={1}
-                value={avoidText(typedAvoid, draft.avoid)}
-                onFocus={() => setFocused('avoid')}
-                onBlur={() => setFocused(null)}
-                onChange={(e) => {
-                  setTypedAvoid(e.target.value);
-                  const avoid = parseAvoid(e.target.value);
-                  change({ avoid: avoid.length ? avoid : undefined });
-                }}
-                placeholder="Separate with commas"
-                className={FIELD}
+                label="Avoid"
+                multiple
+                options={NEGATIVE_GUARD_SUGGESTIONS}
+                selected={draft.avoid ?? []}
+                maxLength={300}
+                onChange={(avoid) => change({ avoid: avoid.length ? avoid.slice(0, MAX_AVOID) : undefined })}
               />
-              {focused === 'avoid' && (
-                <Floating>
-                  <FocusSuggestions
-                    items={NEGATIVE_GUARD_SUGGESTIONS}
-                    activeValues={draft.avoid}
-                    onPick={(item) => {
-                      const avoid = toggleAvoid(draft.avoid, item);
-                      change({ avoid: avoid.length ? avoid : undefined });
-                    }}
-                  />
-                </Floating>
-              )}
             </Row>
 
             <Row label="Palette">
@@ -416,7 +376,7 @@ export function TreatmentSection({
         </div>
 
         {/* Stays mounted while hidden, so an upload or a generation in progress keeps its state. */}
-        <div id={id('images')} hidden={!showImages} className="mt-4">
+        <div id={id('images')} hidden={!showImages} className="mt-3">
           <TreatmentImageWall
             node={treatmentNode}
             project={project}

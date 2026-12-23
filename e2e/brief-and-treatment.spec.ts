@@ -268,6 +268,7 @@ test('the first guide image is the main one, and a third asks which to replace',
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const guide = (name: string) => section.getByRole('button', { name, exact: true });
+  const slot = (name: string) => section.getByRole('group', { name, exact: true });
   await expect(section.locator('input[type="file"]')).toHaveCount(1);
   await section.getByRole('button', { name: 'Add images', exact: true }).click();
   await section.locator('input[type="file"]').setInputFiles(
@@ -276,16 +277,16 @@ test('the first guide image is the main one, and a third asks which to replace',
   await expect(guide('Use as guide')).toHaveCount(3);
 
   await guide('Use as guide').first().click();
-  await expect(guide('Main guide')).toBeVisible();
+  await expect(slot('Main guide').getByRole('img')).toHaveCount(1);
+  await expect(slot('Second guide').getByRole('img')).toHaveCount(0);
   await guide('Use as guide').first().click();
-  await expect(guide('Second guide')).toBeVisible();
-  await expect(section).toContainText('The second goes to video only');
+  await expect(slot('Second guide').getByRole('img')).toHaveCount(1);
 
   await guide('Use as guide').click();
   await expect(page.getByText('Replace which image?')).toBeVisible();
   await page.getByRole('menuitem', { name: /Second guide/ }).click();
   await expect(guide('Use as guide')).toHaveCount(1);
-  await expect(guide('Second guide')).toHaveCount(1);
+  await expect(slot('Second guide').getByRole('img')).toHaveCount(1);
 
   // The guides in use stay in view when the images are put away.
   await guide('Hide images').click();
@@ -294,18 +295,18 @@ test('the first guide image is the main one, and a third asks which to replace',
   await expect(section.getByRole('img', { name: 'Second guide', exact: true })).toBeVisible();
   await guide('Images (3)').click();
 
-  await guide('Main guide').click();
-  await expect(guide('Main guide')).toHaveCount(1);
-  await expect(guide('Second guide')).toHaveCount(0);
+  // The second guide moves up when the main one is removed.
+  await slot('Main guide').getByRole('button', { name: 'Remove guide', exact: true }).click();
+  await expect(slot('Main guide').getByRole('img')).toHaveCount(1);
+  await expect(slot('Second guide').getByRole('img')).toHaveCount(0);
   await expect(guide('Use as guide')).toHaveCount(2);
 });
 
-test('a look brings its colours along until the palette is chosen by hand, and Avoid is one field', async ({ page, request }) => {
+test('a look brings its colours along until the palette is chosen by hand', async ({ page, request }) => {
   const id = await startFilm(page, 'Look colours');
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const look = section.getByRole('group', { name: 'Look', exact: true });
-  const avoid = section.getByRole('textbox', { name: 'Avoid', exact: true });
   const stored = async () => {
     const project = await (await request.get(`/api/projects/${id}`)).json();
     return (Object.values(project.nodes) as Array<{ stage: string; treatment?: Record<string, unknown> }>)
@@ -328,12 +329,47 @@ test('a look brings its colours along until the palette is chosen by hand, and A
   await expect.poll(async () => (await stored()).lookPresetId).toBe('gritty-16mm');
   await page.waitForTimeout(2000); // a late change of colours would be saved by now
   expect(await palette()).toEqual(own);
+});
 
-  await avoid.fill('lens flare, ');
-  await expect(avoid).toHaveValue('lens flare, ');
-  await section.getByRole('button', { name: 'no rim light', exact: true }).click();
-  await expect(avoid).toHaveValue('lens flare, no rim light');
-  await expect.poll(async () => (await stored()).avoid).toEqual(['lens flare', 'no rim light']);
+test('Light and Avoid are dropdowns that also take the user\'s own words', async ({ page, request }) => {
+  const id = await startFilm(page, 'Treatment dropdowns');
+  await startTreatment(page);
+  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  const light = section.getByRole('combobox', { name: 'Light', exact: true });
+  const avoid = section.getByRole('combobox', { name: 'Avoid', exact: true });
+  const option = (name: string) => page.getByRole('option', { name, exact: true });
+  const stored = async (field: string) => {
+    const project = await (await request.get(`/api/projects/${id}`)).json();
+    return (Object.values(project.nodes) as Array<{ stage: string; treatment?: Record<string, unknown> }>)
+      .find((node) => node.stage === 'treatment')?.treatment?.[field];
+  };
+
+  await expect(light).toHaveText('Not set');
+  await light.click();
+  await option('Soft diffused key').click();
+  await expect(option('Soft diffused key')).toHaveCount(0);
+  await expect(light).toHaveText('Soft diffused key');
+  await light.click();
+  await page.getByRole('textbox', { name: 'Write your own', exact: true }).fill('Candlelight');
+  await page.keyboard.press('Enter');
+  await expect(light).toHaveText('Candlelight');
+  await expect.poll(() => stored('lighting')).toBe('Candlelight');
+
+  // Avoid stays open while several are chosen, and closing it keeps what was typed.
+  await avoid.click();
+  await option('no rim light').click();
+  await option('no plastic skin').click();
+  await expect(option('no rim light')).toHaveAttribute('aria-selected', 'true');
+  await option('no plastic skin').click();
+  await page.getByRole('textbox', { name: 'Add your own', exact: true }).fill('lens flare');
+  await section.getByRole('heading', { level: 3 }).first().click();
+  await expect(avoid).toHaveText('no rim light, lens flare');
+  await expect.poll(() => stored('avoid')).toEqual(['no rim light', 'lens flare']);
+
+  await light.click();
+  await option('Not set').click();
+  await expect.poll(() => stored('lighting')).toBeUndefined();
   await page.reload();
-  await expect(avoid).toHaveValue('lens flare, no rim light');
+  await expect(light).toHaveText('Not set');
+  await expect(avoid).toHaveText('no rim light, lens flare');
 });
