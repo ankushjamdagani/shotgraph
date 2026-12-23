@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { shotPlannerInput, withFreshPlanIds } from '../domain/shotPlannerInput.js';
@@ -68,7 +69,8 @@ async function planScene(job: ShotPlanBatchJob, item: ShotPlanBatchScene, projec
       const scene = project.nodes[item.nodeId];
       if (scene?.stage !== 'scene') return skip('scene.removed');
       if (scene.shotList?.length) return skip('already.planned');
-      const drafted = await plan({ project, scene, input: scenePlannerInput(project, scene), signal });
+      const input = scenePlannerInput(project, scene);
+      const drafted = await plan({ project, scene, input, signal });
       if (signal.aborted) return skip('cancelled');
       const panels = withFreshPlanIds(drafted.panels, nanoid(6));
       await ProjectService.mutateProject(projectRoot, (fresh) => {
@@ -76,6 +78,7 @@ async function planScene(job: ShotPlanBatchJob, item: ShotPlanBatchScene, projec
         // Whoever planned the scene meanwhile keeps their shots.
         if (target?.stage !== 'scene') { skip('scene.removed'); return false; }
         if (target.shotList?.length) { skip('already.planned'); return false; }
+        if (!isDeepStrictEqual(scenePlannerInput(fresh, target), input)) throw new Error('The scene changed while its shots were being planned. Plan them again.');
         target.shotList = normalizeShotPlaces(fresh, target, mergeAndNormalizePlans([], panels));
         const traceId = currentTraceId();
         applyNodeSaveAttribution(target, {

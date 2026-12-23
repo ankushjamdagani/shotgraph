@@ -152,7 +152,14 @@ function TakesActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: b
           Approve {unapproved.length === 1 ? 'frame' : 'frames'}
         </Button>
       )}
-      {ready.length > 0 && <MakeTakes scene={scene} primary={!unapproved.length} actions={actions} />}
+      {ready.length > 0 && (
+        <MakeTakes scene={scene} actions={actions}>
+          <Button size="sm" className="mr-1" variant={unapproved.length ? 'secondary' : 'primary'} loading={actions.busy.has(scene.index)}
+            aria-label={`Make takes for scene ${n}`}>
+            Make takes
+          </Button>
+        </MakeTakes>
+      )}
       {missing > 0 && (
         <CardTool wide={wide} icon={<Image className="size-4" aria-hidden="true" />} label={`Make ${missing} ${missing === 1 ? 'frame' : 'frames'}`}
           name={`Make the missing frames of scene ${n}`} onClick={() => void actions.makeFrames(scene)} />

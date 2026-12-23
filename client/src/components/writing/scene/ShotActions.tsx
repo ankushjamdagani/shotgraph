@@ -1,3 +1,5 @@
+import { isValidElement, type ReactElement } from 'react';
+import { MakeTakes } from './MakeTakes';
 import { Check, Image, PenLine, TriangleAlert } from 'lucide-react';
 import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
 import { Button } from '../../ui/button';
@@ -81,13 +83,16 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
   const adjust = { label: 'Open', name: `Open ${name}`, onClick: onOpen };
   if (shot.takeJob) {
     return <ShotProblem reason={shot.takeJob.error || 'The take could not be made.'} open={adjust}
-      again={{ name: `Make the take of ${name} again`, onClick: () => void actions.makeTakes(scene, [planId]) }} />;
+      again={<MakeTakes scene={scene} planId={planId} actions={actions}>
+        <Button size="sm" variant="secondary" aria-label={`Make the take of ${name} again`}>Try again</Button>
+      </MakeTakes>} />;
   }
   if (shot.dots.keyframe) return null;
   const refused = actions.frameError(shot);
   if (refused) {
-    return <ShotProblem reason={refused} open={adjust}
-      again={{ name: `Approve the frame of ${name} again`, onClick: () => void actions.approveFrames(scene, [planId]) }} />;
+    return <ShotProblem reason={refused.reason} open={adjust}
+      again={{ name: `Approve the frame of ${name} ${refused.style ? 'anyway' : 'again'}`, label: refused.style ? 'Approve anyway' : undefined,
+        onClick: () => void actions.approveFrames(scene, [planId], { anyway: refused.style }) }} />;
   }
   if (shot.frameJob) {
     return <ShotProblem reason={shot.frameJob.error || 'The frame could not be made.'} open={adjust}
@@ -99,7 +104,7 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
       return (
         <PickMenu projectId={project.id} label="Pick a frame" name={`Pick a frame for ${name}`} className={NARROW}
           options={frames.map((frame, i) => ({ id: frame.id, label: `Frame ${i + 1}`, mediaUrl: frame.mediaUrl, video: false }))}
-          onPick={(id) => void actions.approveFrames(scene, [planId], id)} />
+          onPick={(id) => void actions.approveFrames(scene, [planId], { frameId: id })} />
       );
     }
     const working = actions.approvingFrames.has(planId);
@@ -121,12 +126,11 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
   );
 }
 
-function ShotProblem({ reason, again, open }: {
-  reason: string;
-  again: { name: string; onClick: () => void };
-  open?: { label: string; name: string; onClick: () => void };
-}) {
-  const main = open ?? again;
+type Way = { label?: string; name: string; onClick: () => void };
+
+/** `again` is a button of its own when trying again needs a look first; then `open` is the way on in a small frame. */
+function ShotProblem({ reason, again, open }: { reason: string } & ({ again: Way; open?: Way } | { again: ReactElement; open: Way })) {
+  const main = open ?? (again as Way);
   return (
     <>
     <Button size="sm" variant="secondary" className={cn(NARROW, 'hidden text-warning group-data-[narrow]/tools:inline-flex')}
@@ -136,7 +140,11 @@ function ShotProblem({ reason, again, open }: {
     <div role="alert" className="flex w-full flex-col gap-1.5 rounded-md bg-surface/95 p-2 text-xs group-data-[narrow]/tools:hidden">
       <p className="line-clamp-3 text-warning" title={reason}>{reason}</p>
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant="secondary" aria-label={again.name} onClick={again.onClick}>Try again</Button>
+        {isValidElement(again) ? again : (
+          <Button size="sm" variant="secondary" aria-label={(again as Way).name} onClick={(again as Way).onClick}>
+            {(again as Way).label ?? 'Try again'}
+          </Button>
+        )}
         {open && <Button size="sm" variant="ghost" aria-label={open.name} onClick={open.onClick}>{open.label}</Button>}
       </div>
     </div>

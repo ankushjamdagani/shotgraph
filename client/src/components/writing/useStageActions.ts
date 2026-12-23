@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import type { ShotPlan } from '../../../../server/src/domain/storyboard';
+import type { StyleConflict } from '../../../../server/src/domain/styleConflicts';
 import { lineLengthSec } from '../../../../server/src/domain/beatTiming';
-import { apiFetch, apiJson, projectRevision } from '../../services/api';
+import { ApiError, apiFetch, apiJson, decisionRequired, projectRevision } from '../../services/api';
+import { projectSaveState } from '../../services/projectSaveState';
 import { toast } from '../../services/toastService';
 import type { FilmProject } from '../../types';
 import { parseImageModelId, parseVideoWorkflowId, textModelEngine, useAiAction } from '../ai/useAiAction';
@@ -67,22 +69,45 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     }
   };
 
-  const savePlans = async (scene: SceneFlowEntry, change: (plans: ShotPlan[]) => ShotPlan[]): Promise<boolean> => {
-    const { current } = latest;
-    const node = scene.sceneNode && current.nodes[scene.sceneNode.id];
-    if (!node) return false;
-    try {
-      const result = await apiJson<{ project: FilmProject }>(`/api/projects/${current.id}/nodes/${node.id}`, {
-        ...post({ shotList: change(node.shotList ?? []).map(normalizePlanPayload) }),
-        method: 'PATCH',
-      });
-      onUpdateProject(result.project);
-      return true;
-    } catch {
-      // The request already said why.
-      return false;
-    }
+  /** Saves of shot lists, one after another: each changes the list the one before it left. */
+  const planSaves = useRef<Promise<unknown>>(Promise.resolve());
+  const savePlans = (scene: SceneFlowEntry, change: (plans: ShotPlan[]) => ShotPlan[]): Promise<boolean> => {
+    const save = async () => {
+      const url = `/api/projects/${latest.current.id}`;
+      let current = latest.current;
+      // The page may not have drawn the last save yet.
+      if (saved.current?.id === current.id && (saved.current.revision ?? 0) > (current.revision ?? 0)) current = saved.current;
+      for (let attempt = 0; ; attempt += 1) {
+        const node = scene.sceneNode && current.nodes[scene.sceneNode.id];
+        if (!node) return false;
+        const rebases = attempt < 3 && projectSaveState(current.id).canRebase();
+        try {
+          const result = await apiJson<{ project: FilmProject }>(`${url}/nodes/${node.id}`, {
+            ...post({ shotList: change(node.shotList ?? []).map(normalizePlanPayload) }),
+            method: 'PATCH',
+            rebases,
+          });
+          saved.current = result.project;
+          onUpdateProject(result.project);
+          return true;
+        } catch (error) {
+          // The request already said why.
+          if (!rebases || !(error instanceof ApiError) || error.status !== 409) return false;
+          // Background work saved something first. Make the same change to what is there now.
+          try {
+            current = await apiJson<FilmProject>(url);
+          } catch {
+            return false;
+          }
+          onUpdateProject(current);
+        }
+      }
+    };
+    const result = planSaves.current.then(save);
+    planSaves.current = result;
+    return result;
   };
+  const saved = useRef<FilmProject | null>(null);
 
   /** Adds a shot for these script lines, after the shot that covers the line before them. Without any, at the end. */
   const addShot = async (scene: SceneFlowEntry, beats: readonly ScriptBeat[] = []) => {
@@ -257,12 +282,16 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   };
 
   /** Why a frame was not approved, until another one is picked. */
-  const [frameErrors, setFrameErrors] = useState<Record<string, string>>({});
-  const frameError = (shot: SceneShotEntry): string | undefined => frameErrors[workingFrame(shot.shotNode)?.id ?? ''];
+  const [frameErrors, setFrameErrors] = useState<Record<string, { reason: string; style?: boolean }>>({});
+  const frameError = (shot: SceneShotEntry) => frameErrors[workingFrame(shot.shotNode)?.id ?? ''];
   const [approvingFrames, setApprovingFrames] = useState<ReadonlySet<string>>(new Set());
 
-  /** Approves the frame each shot is working with, or `frameId` for a single shot. */
-  const approveFrames = async (scene: SceneFlowEntry, planIds?: readonly string[], frameId?: string) => {
+  /** Approves the frame each shot is working with, or `frameId` for a single shot. `anyway` accepts a style that contradicts itself. */
+  const approveFrames = async (
+    scene: SceneFlowEntry,
+    planIds?: readonly string[],
+    { frameId, anyway }: { frameId?: string; anyway?: boolean } = {},
+  ) => {
     const shots = scene.shots.filter((shot) =>
       planIds ? shot.plan && planIds.includes(shot.plan.id) : shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
     if (approvingFrames.size || !shots.length || !(await onFlush())) return;
@@ -283,10 +312,17 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           }
           const end = node.keyframes?.endFrame === 'wanted' ? workingFrame(node, 'end')?.id : undefined;
           onUpdateProject((await apiJson<{ project: FilmProject }>(`${url}/keyframe-approval`, {
-            ...post({ approved: true, startFrameId: start, ...(end ? { endFrameId: end } : {}) }), errorToast: false,
+            ...post({
+              approved: true, startFrameId: start, ...(end ? { endFrameId: end } : {}), ...(anyway ? { acknowledgeStyleConflict: true } : {}),
+            }),
+            errorToast: false,
           })).project);
         } catch (error) {
-          setFrameErrors((prev) => ({ ...prev, [start]: reasonOf(error, 'Could not approve this frame.') }));
+          const conflicts = decisionRequired<StyleConflict>(error);
+          const failed = conflicts
+            ? { reason: `The project style contradicts itself: ${conflicts.map((item) => item.negative).join(', ')}.`, style: true }
+            : { reason: reasonOf(error, 'Could not approve this frame.') };
+          setFrameErrors((prev) => ({ ...prev, [start]: failed }));
         }
       }
     } finally {

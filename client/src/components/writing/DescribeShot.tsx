@@ -12,7 +12,7 @@ export function DescribeShot({ label, action, onSave, onEditing }: {
   const [text, setText] = useState(action);
   const save = () => onSave(text.trim());
   const dirty = text.trim() !== action.trim();
-  useHudDraft(dirty, save, { signature: text });
+  useHudDraft(dirty, save, { signature: text, rebases: true });
   return (
     <textarea
       aria-label={label}

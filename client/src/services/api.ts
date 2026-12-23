@@ -20,7 +20,12 @@ export function sessionToken(): Promise<string> {
     }).catch(error => { tokenPromise = null; throw error; });
 }
 /** `action` names the UI action (e.g. `storyboard.plan`) in the server trace; it defaults from the route. */
-export type ApiRequestInit = RequestInit & { errorToast?: boolean; action?: string };
+export type ApiRequestInit = RequestInit & {
+    errorToast?: boolean;
+    action?: string;
+    /** The caller answers a revision conflict itself by rebuilding its change, so the project is not marked as in conflict. */
+    rebases?: boolean;
+};
 export class ApiError extends Error {
     constructor(
         message: string,
@@ -85,7 +90,7 @@ function isAuthoringWrite(url: string, method: string) {
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
-    const { errorToast = true, action, ...requestInit } = init;
+    const { errorToast = true, action, rebases = false, ...requestInit } = init;
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
@@ -162,6 +167,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             // Nothing was saved and the caller asks the user; the project is not in conflict.
             if (decisionRequired(error)) throw error;
+            if (rebases && error instanceof ApiError && error.status === 409 && !state?.getSnapshot().error) throw error;
             if (state) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null

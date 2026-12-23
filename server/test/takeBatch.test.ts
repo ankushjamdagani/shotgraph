@@ -88,11 +88,48 @@ describe('take batch', () => {
     ] });
   });
 
-  it('makes another take when a shot is named, and refuses when no frame is approved', async () => {
+  it('never makes a second take, even for a named shot, and refuses when no frame is approved', async () => {
     const project = await film();
-    expect(shotsForTakes(project, 'scene', ['c', 'd']).map((shot) => shot.planId)).toEqual(['c']);
+    expect(shotsForTakes(project, 'scene', ['b', 'c', 'd']).map((shot) => shot.planId)).toEqual(['b']);
     expect(() => startTakeBatch({ project, projectRoot: project.projectRoot, sceneId: 'scene', provider: provider().value, modelId: 'wf', planIds: ['d'], save: async () => undefined }))
       .toThrow('Approve its frame first');
+  });
+
+  it('leaves a shot alone that left the cut while it waited', async () => {
+    const project = await film();
+    const saved: string[] = [];
+    const job = startTakeBatch({
+      project, projectRoot: project.projectRoot, sceneId: 'scene', provider: provider().value, modelId: 'wf', pollMs: 1,
+      save: async (id) => {
+        saved.push(id);
+        await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+          const [a, b] = fresh.nodes.scene.shotList!;
+          Object.assign(a, { coverageGroupId: 'a', coverageDefault: true });
+          b.coverageGroupId = 'a';
+        });
+      },
+    });
+    await waitForTakeBatch(job.id);
+    expect(saved).toEqual(['job-shot-a']);
+    expect(job.shots[1]).toMatchObject({ planId: 'b', status: 'skipped' });
+  });
+
+  it('starts nothing when it is stopped while a take is being checked', async () => {
+    const project = await film();
+    const { value } = provider();
+    let release = () => {};
+    const review = vi.fn(() => new Promise<{ reviewId: string }>((resolve) => { release = () => resolve({ reviewId: 'r' }); }));
+    const start = vi.fn();
+    const job = startTakeBatch({
+      project, projectRoot: project.projectRoot, sceneId: 'scene', provider: { ...value, review, start } as unknown as ShotVideoProvider,
+      modelId: 'wf', pollMs: 1, save: async () => undefined,
+    });
+    await vi.waitFor(() => expect(review).toHaveBeenCalled());
+    const done = waitForTakeBatch(job.id);
+    await cancelProjectJob(project, job.id);
+    release();
+    await done;
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('stops: the running shot is cancelled and the rest are not started', async () => {

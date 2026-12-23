@@ -248,6 +248,7 @@ describe('keyframes', () => {
     project.styleTokens!.negativeConstraints = ['Lisbon: azulejo blues, tram yellow'];
     const conflict = await approve({ endFrameId });
     expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().needsDecision).toEqual(conflict.json().conflicts);
     expect(conflict.json()).toMatchObject({ code: 'style_conflict', source: { direction: 'shot', nodeId: 'shot_1' }, fingerprint: expect.any(String) });
     expect((await approve({ endFrameId, acknowledgeStyleConflict: true })).statusCode).toBe(200);
     expect((await app.inject({ url: shotUrl + '/keyframes/status' })).json()).toMatchObject({
@@ -295,6 +296,22 @@ describe('keyframes', () => {
     const id = project.nodes.board_1.shotList![0].linkedShotId!;
     expect(project.nodes[id]).toMatchObject({ parentId: 'previs_1', sourceRehearsal: { id: 'rehearsal_1' } });
     expect(project.nodes[id].keyframes!.takes.map(t => t.compositionSource?.which)).toEqual(['start', 'end']);
+  });
+
+  it('leaves a frame to the batch that is already making it', async () => {
+    const plan = project.nodes.board_1.shotList![0].id;
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const draw = provider.generate;
+    provider.generate = async (...args) => { await held; return draw(...args); };
+    const batchUrl = '/api/projects/project_1/nodes/board_1/keyframes/batch';
+    const ask = (scope: object) => app.inject({ method: 'POST', url: batchUrl, payload: { providerId: 'fake', which: 'start', ...scope } });
+    const first = (await ask({ scope: 'all' })).json().job;
+    const second = (await ask({ scope: 'selected', planIds: [plan] })).json().job;
+    expect(first.items.map((item: { planId: string }) => item.planId)).toContain(plan);
+    expect(second.items).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(provider.calls).toHaveLength(first.items.length));
   });
 
   it('previews, creates and reuses Shots in one batch, skipping fresh approvals and imports', async () => {

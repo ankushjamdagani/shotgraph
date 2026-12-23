@@ -273,7 +273,7 @@ export function buildPipelineFlowModel(
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
             layers: resolveLayers(project, sceneNode, plan, previsNode),
-            hasFrames: Boolean(shotNode?.keyframes?.takes?.some((frame) => frame.kind === 'keyframe')),
+            hasFrames: Boolean(workingFrame(shotNode)),
             beats: beatsForPanel(plan, scriptScene.elements ?? []),
             dots: {
               sketch: hasSketch,

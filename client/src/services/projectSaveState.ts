@@ -3,6 +3,8 @@ export interface ProjectDraft {
   dirty(): boolean;
   valid(): boolean;
   save(): Promise<boolean>;
+  /** Its save writes only its own change onto the newest project. */
+  rebases?: boolean;
   focus?(): void;
 }
 export interface ProjectSaveSnapshot {
@@ -51,6 +53,11 @@ export class ProjectSaveState {
   /** Recovery is explicit; unrelated successful requests must not erase a failure. */
   clearFailure() { this.failure = undefined; this.refresh(); }
   hasUnsavedChanges() { return this.snapshot.status !== 'saved'; }
+
+  /** Whether a newer project can be taken in without an open draft then overwriting it. */
+  canRebase() {
+    return !this.failure && [...this.drafts.values()].every(draft => draft.rebases || !draft.dirty());
+  }
 
   enqueue<T>(action: () => Promise<T>): Promise<T> {
     const next = this.tail.catch(() => {}).then(action);

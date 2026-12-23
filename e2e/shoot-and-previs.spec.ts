@@ -268,8 +268,8 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
       const isVideo = JSON.parse(Buffer.concat(chunks).toString()).prompt.save.class_type === 'SaveVideo';
       const id = randomUUID();
       made.push(isVideo ? 'video' : 'image');
-      // The second frame fails the first time.
-      jobs.set(id, { video: isVideo, broken: !isVideo && made.length === 2 });
+      // The second frame and the second take fail the first time.
+      jobs.set(id, { video: isVideo, broken: isVideo ? made.filter((kind) => kind === 'video').length === 2 : made.length === 2 });
       return json({ prompt_id: id });
     }
     if (url.pathname === '/queue') return json({ queue_running: [], queue_pending: [] });
@@ -337,6 +337,13 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
 
     // Takes are saved without opening a shot, and picked on the stage.
     for (const n of [1, 2]) {
+      if (n === 2) {
+        // Trying a failed take again says what it involves first.
+        await page.getByRole('button', { name: 'Make the take of shot 2 of scene 5 again' }).click({ timeout: 30_000 });
+        await expect(summary).toContainText('Shots1');
+        expect(made.filter((kind) => kind === 'video')).toHaveLength(2);
+        await summary.getByRole('button', { name: 'Make 1 take' }).click();
+      }
       await page.getByRole('button', { name: `Pick a take for shot ${n} of scene 5` }).click({ timeout: 30_000 });
       const picker = page.getByRole('dialog', { name: `Pick a take for shot ${n} of scene 5` });
       if (n === 1) await page.screenshot({ path: test.info().outputPath('pick.png') });
@@ -345,7 +352,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     }
     const { nodes } = await read();
     for (const plan of nodes[alley.id].shotList) expect(nodes[nodes[plan.linkedShotId].preferredVideoTakeId].stage).toBe('footage');
-    expect(made.filter((kind) => kind === 'video')).toHaveLength(2);
+    expect(made.filter((kind) => kind === 'video')).toHaveLength(3);
 
     // The other scenes are not finished, so the last action says where to go on.
     await card.getByRole('button', { name: 'Review the cut' }).click();

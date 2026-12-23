@@ -43,7 +43,8 @@ async function film(planned: Record<string, ShotPlan[]> = {}): Promise<FilmProje
     },
   } as unknown as FilmProject;
   await fs.writeFile(path.join(root, '.studio', 'project.json'), JSON.stringify(project));
-  return ProjectService.loadProject(root);
+  // As the app leaves it: every save settles the scenes' names.
+  return ProjectService.mutateProject(root, () => undefined);
 }
 
 const read = (project: FilmProject) => ProjectService.loadProject(project.projectRoot);
@@ -58,7 +59,7 @@ describe('shot plan batch', () => {
       return { panels: [shot('pnl-1', { coverageGroupId: 'pnl-1', coverage: 'master', coverageDefault: true }), shot('pnl-2', { coverageGroupId: 'pnl-1', coverage: 'reaction' })] };
     } });
     expect((await waitForShotPlanBatch(job.id))?.status).toBe('complete');
-    expect(inputs.map((input) => input.scene.slugline)).toEqual(['INT. ROOM 1 - NIGHT', 'INT. ROOM 3 - NIGHT']);
+    expect(inputs.map((input) => input.scene.objective)).toEqual(['Goal 1', 'Goal 3']);
     expect(inputs[0].scene).toMatchObject({ objective: 'Goal 1', notes: 'Stay close.', targetDurationSec: 10, scriptDialogue: expect.stringContaining('Line 1') });
     const { nodes } = await read(project);
     expect(nodes.n2.shotList?.map((plan) => plan.id)).toEqual(['mine']);
@@ -109,5 +110,16 @@ describe('shot plan batch', () => {
     expect((await listProjectJobs(await read(project)))[0]).toMatchObject({ status: 'cancelled', canCancel: false });
     expect(everyScene.some((id) => project.nodes[id].shotList?.length)).toBe(false);
     expect((await read(project)).nodes.n1.shotList ?? []).toEqual([]);
+  });
+
+  it('does not save shots planned from a scene that changed meanwhile', async () => {
+    const project = await film();
+    const job = startShotPlanBatch({ project, projectRoot: project.projectRoot, nodeIds: ['n1'], plan: async () => {
+      await ProjectService.mutateProject(project.projectRoot, (fresh) => { fresh.nodes.n1.artifacts.sceneNotes = 'Keep far away.'; });
+      return { panels: [shot('pnl-1')] };
+    } });
+    await waitForShotPlanBatch(job.id);
+    expect((await read(project)).nodes.n1.shotList ?? []).toEqual([]);
+    expect((await listProjectJobs(await read(project)))[0].status).toBe('failed');
   });
 });

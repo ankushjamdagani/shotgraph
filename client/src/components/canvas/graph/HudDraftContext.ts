@@ -11,6 +11,8 @@ export interface HudDraftOptions {
   signature?: string;
   valid?: boolean;
   reviewOnClose?: boolean;
+  /** Saving writes only this change onto the newest project, so a newer project may arrive first. */
+  rebases?: boolean;
 }
 export const HudDraftContext = createContext<((key: string, draft: HudDraft | undefined) => void) | undefined>(undefined);
 
@@ -45,11 +47,12 @@ export function useHudDraft(dirty: boolean, save: () => Promise<boolean>, option
     editor?.register(key, {
       dirty: () => current.current.dirty,
       valid: () => current.current.valid,
+      rebases: options.rebases,
       save: () => commitRef.current(),
       focus: () => document.querySelector<HTMLElement>('input:invalid, textarea:invalid, [aria-invalid="true"]')?.focus(),
     });
     return () => { register?.(key, undefined); editor?.register(key, undefined); };
-  }, [key, register, editor, options.reviewOnClose]);
+  }, [key, register, editor, options.reviewOnClose, options.rebases]);
   useEffect(() => {
     editor?.refresh();
     // Drafts with a signature opt into automatic saving. Standalone stories retain explicit controls.
