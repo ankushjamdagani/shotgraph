@@ -57,6 +57,20 @@ describe('changing who is in a scene', () => {
     applyCastChanges(project, [sceneChange('tom', false)]);
     expect(shows(0)).toEqual(['mara', 'pier']);
   });
+
+  it('also takes out someone added to a Shot itself', () => {
+    project.nodes.previs = { id: 'previs', stage: 'previs', parentId: 'scene', title: '', artifacts: {} } as never;
+    project.nodes.shot = { id: 'shot', stage: 'shot', parentId: 'previs', title: '', artifacts: {}, assetBindings: [{ assetId: 'tom' }] } as never;
+    scene().shotList![0].linkedShotId = 'shot';
+    expect(shows(0)).toContain('tom');
+    applyCastChanges(project, [sceneChange('tom', false)]);
+    expect(shows(0)).toEqual(['mara', 'pier']);
+  });
+
+  it('follows the Previs for a plan that has no Shot yet', () => {
+    project.nodes.previs = { id: 'previs', stage: 'previs', parentId: 'scene', title: '', artifacts: {}, excludedAssetIds: ['mara'] } as never;
+    expect(shows(0)).toEqual(['pier']);
+  });
 });
 
 describe('changing who is in a shot', () => {

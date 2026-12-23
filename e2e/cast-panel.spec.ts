@@ -164,6 +164,51 @@ test('Adding someone to one shot leaves the other shots of the scene as they wer
   expect((await load()).nodes[one.id].shotList[0].subjectAssetIds).toContain(mara.id);
 });
 
+test('Typing or duplicating a shot while a cast change is being saved keeps both', async ({ page, request, project }) => {
+  const { load, base, one, mara, face } = await film(page, request, project);
+  const plans = (await load()).nodes[one.id].shotList;
+  const listed = await request.patch(`${base}/nodes/${one.id}`, { data: { shotList: plans.map((plan: any) => ({ ...plan, subjectAssetIds: [mara.id] })) } });
+  expect(listed.ok(), await listed.text()).toBeTruthy();
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 1/ }).click();
+  const room = page.getByRole('region', { name: 'Shot room' });
+  await expect(room.getByRole('textbox', { name: 'What we see' })).toBeVisible();
+  let slow = true;
+  await page.route('**/cast', async (route) => {
+    if (slow) await new Promise((resolve) => setTimeout(resolve, 2500));
+    slow = false;
+    await route.continue();
+  });
+  const subjects = async () => (await load()).nodes[one.id].shotList.map((plan: any) => plan.subjectAssetIds);
+
+  await face('Mara').click();
+  await page.getByRole('region', { name: 'Mara' }).getByRole('button', { name: 'Not seen in scene 1' }).click();
+  await room.getByRole('textbox', { name: 'What we see' }).fill('Only the sea.');
+  await expect.poll(async () => (await load()).nodes[one.id].shotList[0].action).toBe('Only the sea.');
+  expect(await subjects()).toEqual([[], [], []]);
+  await page.waitForTimeout(AUTOSAVE);
+  expect(await subjects()).toEqual([[], [], []]);
+  await expect(page.getByText('also changed elsewhere')).toHaveCount(0);
+
+  await room.getByRole('button', { name: /shot menu$/ }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect.poll(subjects).toEqual([[], [], [], []]);
+});
+
+test('Leaving Image settings or Voice saves what was changed there', async ({ page, request, project }) => {
+  const { edit, load, mara } = await film(page, request, project);
+  await edit('Mara');
+  const panel = page.getByRole('region', { name: 'Mara' });
+  await panel.getByRole('button', { name: 'Image settings' }).click();
+  await panel.getByPlaceholder('Describe appearance').fill('Wiry, thirty, salt in her hair');
+  await panel.getByRole('button', { name: 'Voice' }).click();
+  await panel.getByPlaceholder(/Custom prompt/).fill('Dry and slow');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(async () => JSON.stringify((await load()).assets[mara.id])).toContain('Wiry, thirty, salt in her hair');
+  expect(JSON.stringify((await load()).assets[mara.id].voiceVariants)).toContain('Dry and slow');
+});
+
 test('Deleting someone in a shot asks first, cleans the shot, and later edits still save', async ({ page, request, project }) => {
   const { edit, base, load, one, finn } = await film(page, request, project);
   const plans = (await load()).nodes[one.id].shotList;

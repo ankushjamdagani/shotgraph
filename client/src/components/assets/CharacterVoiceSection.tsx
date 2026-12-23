@@ -40,6 +40,8 @@ interface CharacterVoiceSectionProps {
   asset: ProjectAsset;
   onUpdateProject: (project: FilmProject) => void;
   onSave: (patch: AssetSettings) => Promise<CastResult>;
+  /** Asked before this goes away: false when a change here could not be saved. */
+  guard: { current: (() => Promise<boolean>) | null };
 }
 
 interface VoiceActorEntry {
@@ -117,6 +119,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
   asset,
   onUpdateProject,
   onSave,
+  guard,
 }) => {
   const [voices, setVoices] = useState<VoiceActorEntry[]>([]);
   const [openMenu, setOpenMenu] = useState<'actor' | 'emotion' | null>(null);
@@ -290,15 +293,25 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
       });
       if (!result.ok) throw new Error(result.message);
       if (toastMsg) toast.success(toastMsg);
+      return true;
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to save character voice');
+      return false;
     } finally {
       setBusy(null);
     }
   };
 
-  const handleSave = async () => {
-    if (!settings.voiceId) return;
+  const leave = useRef(async () => true);
+  // Without a voice there is nothing to save yet.
+  leave.current = async () => !isDirty || !settings.voiceId || handleSave();
+  useEffect(() => {
+    guard.current = () => leave.current();
+    return () => { guard.current = null; };
+  }, [guard]);
+
+  const handleSave = async (): Promise<boolean> => {
+    if (!settings.voiceId) return false;
     const now = new Date().toISOString();
     const nextVariants = variants.map((v) =>
       v.id === selectedVariant.id
@@ -312,7 +325,10 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
         : v,
     );
     setVariants(nextVariants);
-    await persistVariants(nextVariants, defaultVariantId, `Saved voice cast for ${asset.name}`);
+    const saved = await persistVariants(nextVariants, defaultVariantId, `Saved voice cast for ${asset.name}`);
+    // Still counts as a change, so leaving asks again.
+    if (!saved) setVariants(variants);
+    return saved;
   };
 
   const handleAddVoiceVariant = async (sourceId?: string) => {

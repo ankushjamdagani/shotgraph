@@ -115,6 +115,7 @@ export function CastBody({ project, flow, scope, view, onView, guard, kept, acti
           asset={asset}
           initialTab={view.tab}
           actions={actions}
+          guard={guard}
           onUpdateProject={onUpdateProject}
           onBack={() => onView({ kind: 'editor', assetId: asset.id })}
           onClose={close}

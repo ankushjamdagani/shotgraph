@@ -55,8 +55,11 @@ export function applyCastChanges(project: AssetProjectLike, changes: readonly Ca
     if (change.kind === 'scene') {
       if (!change.present) {
         if (asset.id === sceneLocationId(next, scene)) refuse('Change where the scene happens instead.');
-        for (const node of [scene, ...previs.filter((entry) => entry.assetBindings?.some((binding) => binding.assetId === asset.id)).map(edit)]) {
-          unbind(node, asset.id);
+        const under = new Set([scene.id, ...previs.map((node) => node.id)]);
+        const shots = Object.values(next.nodes).filter((node) => node.stage === 'shot' && under.has(node.parentId ?? ''));
+        unbind(scene, asset.id);
+        for (const node of [...previs, ...shots]) {
+          if (node.assetBindings?.some((binding) => binding.assetId === asset.id)) unbind(edit(node), asset.id);
         }
         scene.excludedAssetIds = [...new Set([...(scene.excludedAssetIds ?? []), asset.id])];
         for (const plan of scene.shotList ?? []) {

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { canonicalAspectRatio } from '../../../../../../server/src/domain/aspectRatio';
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
-import { ApiError, apiFetch } from '../../../../services/api';
+import { ApiError, apiFetch, latestProject } from '../../../../services/api';
 import { projectSaveState } from '../../../../services/projectSaveState';
 import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
 import { storyboardAspectRatio } from '../../../../utils/storyboardPreview';
@@ -113,22 +113,34 @@ export function useShotListDraft({
         method: 'PATCH',
         errorToast: false,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          shotList: nextShotList,
-          ...(Object.keys(sketchSelections).length > 0 ? { sketchSelections } : {}),
-          ...(ratioChanged
-            ? {
-                artifacts: {
-                  ...scene.artifacts,
-                  metadata: {
-                    ...(scene.artifacts?.metadata || {}),
-                    aspectRatio: canonicalAspectRatio(aspectRatio) ?? aspectRatio,
-                  },
-                },
-              }
-            : {}),
-          ...(appliedDrafts.length ? { appliedDrafts } : {}),
-        }),
+        prepare: () => {
+          // A cast change saved just before this one is not in the draft yet, and must not be undone by it.
+          const newest = latestProject(project.id);
+          const now = newest && (newest.revision ?? 0) >= (project.revision ?? 0) ? newest : project;
+          const saved = now.nodes[scene.id];
+          const result = mergePlans(base.plans, nextShotList, saved?.shotList ?? base.plans);
+          const artifacts = (saved ?? scene).artifacts;
+          return {
+            // Where both changed the same thing, the older revision makes the server refuse, and the user is asked.
+            revision: (result.conflicts.length ? project : now).revision ?? 0,
+            body: JSON.stringify({
+              shotList: result.plans.map(normalizePlanPayload),
+              ...(Object.keys(sketchSelections).length > 0 ? { sketchSelections } : {}),
+              ...(ratioChanged
+                ? {
+                    artifacts: {
+                      ...artifacts,
+                      metadata: {
+                        ...(artifacts?.metadata || {}),
+                        aspectRatio: canonicalAspectRatio(aspectRatio) ?? aspectRatio,
+                      },
+                    },
+                  }
+                : {}),
+              ...(appliedDrafts.length ? { appliedDrafts } : {}),
+            }),
+          };
+        },
       });
       const result = await response.json();
       if (!response.ok || !result.project) {

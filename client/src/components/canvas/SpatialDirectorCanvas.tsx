@@ -2358,7 +2358,7 @@ function SpatialDirectorCanvasInner({
       </div>
 
       {(assetDrawerOpen || Boolean(activeAssetId && project.assets?.[activeAssetId])) && (
-        <div className="pointer-events-auto absolute top-14 left-[60px] z-50">
+        <div className="pointer-events-none absolute bottom-3 left-[60px] top-14 z-50 [&>*]:pointer-events-auto">
           <AssetPanel
             project={project}
             activeAssetId={activeAssetId}

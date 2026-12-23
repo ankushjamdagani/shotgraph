@@ -67,8 +67,8 @@ export function AssetPanel({ project, activeAssetId, selectedNodeId, onUpdatePro
 
   return (
     <div
-      className="flex h-[min(640px,calc(100vh-5.5rem))] max-w-[calc(100vw-5rem)] flex-col overflow-hidden rounded-2xl text-text-primary shadow-dialog"
-      style={{ width: WIDTH[view.kind] }}
+      className="flex max-h-full max-w-[calc(100vw-5rem)] flex-col overflow-hidden rounded-2xl text-text-primary shadow-dialog"
+      style={{ width: WIDTH[view.kind], height: 640 }}
     >
       <CastBody
         project={project}

@@ -2,9 +2,14 @@ import { invalidatePreflight } from './preflightCache';
 import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
 import { captureApiFailure, isFullPayloadsEnabled } from '../monitoring';
+import type { FilmProject } from '../types';
 const revisions = new Map<string, number>();
 export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
+const latest = new Map<string, FilmProject>();
+/** The newest version the server sent, which may not be on screen yet. */
+export function latestProject(projectId: string) { return latest.get(projectId); }
 export function rememberProjectRevision(project: { id: string; revision?: number }) {
+    if ('nodes' in project && (project.revision ?? 0) >= projectRevision(project.id)) latest.set(project.id, project as FilmProject);
     revisions.set(project.id, Math.max(projectRevision(project.id), project.revision ?? 0));
 }
 let tokenPromise: Promise<string> | null = null;
@@ -20,7 +25,15 @@ export function sessionToken(): Promise<string> {
     }).catch(error => { tokenPromise = null; throw error; });
 }
 /** `action` names the UI action (e.g. `storyboard.plan`) in the server trace; it defaults from the route. */
-export type ApiRequestInit = RequestInit & { errorToast?: boolean; action?: string };
+export type ApiRequestInit = RequestInit & {
+    errorToast?: boolean;
+    action?: string;
+    /**
+     * Makes the body when the write's turn comes, for one that replaces a whole list: writes queued before it may have
+     * changed that list. `revision` is the version the body was made from.
+     */
+    prepare?: () => { body: string; revision: number };
+};
 export class ApiError extends Error {
     constructor(
         message: string,
@@ -86,7 +99,7 @@ function isAuthoringWrite(url: string, method: string) {
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
-    const { errorToast = true, action, ...requestInit } = init;
+    const { errorToast = true, action, prepare, ...requestInit } = init;
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
@@ -107,12 +120,14 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
             headers.set('x-studio-token', await sessionToken());
+            const prepared = prepare?.();
+            if (prepared) headers.set('x-project-revision', String(prepared.revision));
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
             if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
             // Rebase only the revision of a request queued behind our own writes.
-            const requestBody = tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
+            const requestBody = prepared ? prepared.body : tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
                 ? JSON.stringify({ ...body, revision }) : requestInit.body;
             sentBody = requestBody;
             let response = await fetch(url, { ...requestInit, body: requestBody, headers });
@@ -169,7 +184,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
                     ? async () => {
                         const headers = new Headers(init.headers);
                         headers.set('x-project-revision', sentRevision!);
-                        await apiFetch(input, { ...init, headers, body: sentBody, errorToast: false });
+                        await apiFetch(input, { ...init, prepare: undefined, headers, body: sentBody, errorToast: false });
                     } : undefined;
                 state.fail(message, error instanceof ApiError && error.status === 409, retry);
             }

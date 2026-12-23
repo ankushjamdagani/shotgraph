@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import type { ShotPlan } from './storyboard.js';
 import { findAssetMentions } from './assetMentions.js';
-import { resolvePlan } from './shotPlan.js';
+import { resolvePlan, scenePrevis } from './shotPlan.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -351,7 +351,7 @@ export function planCast(
   project: AssetProjectLike, scene: AssetNodeLike, plan: ShotPlan, previs?: AssetNodeLike,
 ): ResolvedAssetEntry[] {
   const shot = linkedShot(project, scene, plan);
-  const source = previs ?? (shot && shotSource(project, shot)) ?? scene;
+  const source = previs ?? (shot && shotSource(project, shot)) ?? scenePrevis(project.nodes, scene.id) ?? scene;
   const cast = shotCast(project, scene, plan, resolveNodeAssets(project, source.id));
   return shot ? withOwnBindings(project, shot, cast) : cast;
 }

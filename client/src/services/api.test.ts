@@ -49,6 +49,25 @@ describe('project mutation transport', () => {
     ]);
     expect(seen).toEqual([{ revision: '10', bodyRevision: 10 }, { revision: '11', bodyRevision: 11 }]);
   });
+  it('makes a prepared body when its turn comes, from what the write before it saved', async () => {
+    const seen: [string | null, unknown][] = [];
+    let revision = 1;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (init?.method) seen.push([new Headers(init.headers).get('x-project-revision'), JSON.parse(init.body as string)]);
+      return json({ project: { id: 'prepared', name: `v${init?.method ? ++revision : revision}`, nodes: {}, revision } });
+    }));
+    const { apiFetch, latestProject } = await import('./api');
+    await apiFetch('/api/projects/prepared');
+    await Promise.all([
+      apiFetch('/api/projects/prepared/cast', { method: 'POST', body: '{}' }),
+      apiFetch('/api/projects/prepared/nodes/a', {
+        method: 'PATCH',
+        prepare: () => ({ body: JSON.stringify({ from: latestProject('prepared')!.name }), revision: latestProject('prepared')!.revision! }),
+      }),
+    ]);
+    expect(seen).toEqual([['1', {}], ['2', { from: 'v2' }]]);
+  });
   it('does not reload or emit a saved event after a failed mutation', async () => {
     const fetch = vi.fn(async (url: string) => url === '/api/session' ? json({ token: 'test-token' }) : json({ error: 'Changed elsewhere' }, 409));
     const dispatchEvent = vi.fn();

@@ -39,6 +39,7 @@ test('moving to Trash from inside a project returns to Projects and says so', as
 
 test('removing from the list keeps the files, can be undone, and closes other windows on the project', async ({ page, context, project }) => {
   await page.goto('/?projectId=' + project.id);
+  await context.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
   const other = await context.newPage();
   await other.goto('/?projectId=' + project.id);
   await expect(other.getByRole('contentinfo', { name: 'Project status' }).getByText('Connected')).toBeVisible();

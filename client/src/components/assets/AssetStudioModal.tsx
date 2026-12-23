@@ -4,7 +4,7 @@ import {
   isAssetStudioFormDirty,
   type AssetStudioFormState,
 } from './assetStudioForm';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   AudioLines,
@@ -26,7 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiFetch } from '../../services/api';
+import { apiFetch, projectRevision } from '../../services/api';
 import type { AssetAngle, FilmProject, ProjectAsset } from '../../types';
 import { mediaUrl } from '../timeline/productionAssembly';
 import {
@@ -46,6 +46,8 @@ interface AssetStudioModalProps {
   onUpdateProject: (updated: FilmProject) => void;
   initialTab?: StudioTab;
   actions: CastActions;
+  /** Asked before the studio goes away: false while something changed here cannot be saved. */
+  guard: { current: (() => Promise<boolean>) | null };
   onBack?: () => void;
   onClose: () => void;
 }
@@ -88,9 +90,11 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   onUpdateProject,
   initialTab,
   actions,
+  guard,
   onBack,
   onClose,
 }) => {
+  const saveVoice = useRef<(() => Promise<boolean>) | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab ?? 'visuals');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -278,7 +282,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          revision: project.revision ?? 0,
+          revision: projectRevision(project.id), // The voice may have been saved just before.
           coreDescription,
           negativeGuards,
           ...(selectedVariant
@@ -319,6 +323,16 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       setSaving(false);
     }
   };
+
+  const leave = useRef(async () => true);
+  leave.current = async () => {
+    if (saveVoice.current && !(await saveVoice.current())) return false;
+    return !isDirty || Boolean(await saveAll());
+  };
+  useEffect(() => {
+    guard.current = () => leave.current();
+    return () => { guard.current = null; };
+  }, [guard]);
 
   const handleDraftVisuals = async () => {
     const brief = coreDescription.trim() || name.trim();
@@ -537,7 +551,9 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         <div className="inline-flex items-center rounded-lg border border-subtle bg-card/70 p-0.5 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveTab('visuals')}
+            onClick={async () => {
+              if (!saveVoice.current || (await saveVoice.current())) setActiveTab('visuals');
+            }}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               activeTab === 'visuals'
                 ? 'bg-text-primary text-surface font-semibold shadow-sm'
@@ -1261,6 +1277,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               projectId={project.id}
               projectRev={project.revision}
               asset={asset}
+              guard={saveVoice}
               onSave={(patch) => actions.patchAsset(asset.id, patch)}
               onUpdateProject={onUpdateProject}
             />
@@ -1268,8 +1285,8 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         )}
       </div>
 
-      {/* Shared Footer */}
-      <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-2.5 border-t border-subtle bg-card/40">
+      {/* The voice tab saves with its own buttons. */}
+      <div className={`${activeTab === 'voice' ? 'hidden' : 'flex'} shrink-0 items-center justify-end gap-2 px-4 py-2.5 border-t border-subtle bg-card/40`}>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"

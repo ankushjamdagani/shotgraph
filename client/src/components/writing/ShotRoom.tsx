@@ -21,6 +21,7 @@ import type { RoomTarget } from "./FilmStage";
 import type { PipelineFlowModel, SceneRailStation } from "./pipelineFlowModel";
 import { ROOM_MORPH_NAME } from "./roomMorph";
 import { useHudDraft } from "../canvas/graph/HudDraftContext";
+import { mergePlans } from "../canvas/hud/shotList/mergePlans";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
 import { filmStops, shotAngles, stepDot } from "./shotRoomModel";
 import { RoomPlan } from "./room/RoomPlan";
@@ -192,12 +193,18 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   }, [onFlushSave]);
   const latest = useRef({ controller, planId, go });
   latest.current = { controller, planId, go };
-  const commit = async (plans: ShotPlan[], next: string) => {
+  /** `plans` was made from `from`; what was saved since then is kept. */
+  const commit = async (plans: ShotPlan[], next: string, from = scenePlans) => {
     if (!(await onFlushSave())) return;
     setChanging(true);
     setRetry(undefined);
-    const saved = await latest.current.controller.draft.saveShotList({
-      shotList: plans,
+    // Read the draft after React has applied the flushed project.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+    const { draft: now } = latest.current.controller;
+    const saved = await now.saveShotList({
+      shotList: mergePlans(from, plans, now.plans).plans,
     });
     setChanging(false);
     if (saved) onTargetChange({ sceneIndex, step, planId: next });
@@ -207,7 +214,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         const state = editor?.getSnapshot();
         if (state?.status === "error" && state.error === error)
           editor?.clearFailure();
-        void commit(plans, next);
+        void commit(plans, next, from);
       });
     }
   };

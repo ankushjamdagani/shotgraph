@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { resolveAssetVariant, sceneLocationId, type ProjectAsset } from '../../../../server/src/domain/assets';
 import type { FilmProject } from '../../types';
@@ -82,6 +82,8 @@ export function CastCard({
   const speaks = scene?.scriptScene.elements.some((element) => element.kind === 'dialogue' && element.speakerId === asset.id);
   const isPlaceOfScene = scene?.sceneNode ? sceneLocationId(project, scene.sceneNode) === asset.id : false;
 
+  const latestTyped = useRef(typed);
+  latestTyped.current = typed;
   const make = async () => {
     setProblem(null);
     const instruction = typed.trim();
@@ -92,7 +94,8 @@ export function CastCard({
       ...(pictured ? { label: lookName(instruction) } : {}),
     });
     if (!result.ok) return setProblem({ message: result.message, settings: result.reason === 'refused' });
-    onTyped('');
+    // Something typed while it was being sent is the next request.
+    if (latestTyped.current === typed) onTyped('');
     onPick(undefined);
     generation.follow(result.value.jobId);
   };
