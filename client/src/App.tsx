@@ -1,6 +1,7 @@
 import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel, type LayoutHistory } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
+import { DeleteProjectDialog } from './components/project/DeleteProjectDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ChecksChip } from './components/project/ChecksChip';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
@@ -17,7 +18,6 @@ import type { TimelineRequest } from './components/canvas/workingCuts';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
 import { Button } from './components/ui/button';
 import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
-import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
 import { ApiError, apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
@@ -56,8 +56,10 @@ const ProjectSettingsModal = lazy(() =>
 );
 import {
   Video,
-  Trash2,
 } from 'lucide-react';
+
+/** Sent by the server when the open project was deleted or taken off the list. */
+const PROJECT_REMOVED_CLOSE_CODE = 4004;
 
 function App() {
   const [project, setProject] = useState<FilmProject | null>(null);
@@ -67,6 +69,7 @@ function App() {
   const saveState = useProjectSaveState(project?.id ?? '');
   const navigationBypass = useRef(false);
   const historyTransition = useRef(false);
+  const removingProject = useRef(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyEpoch, setHistoryEpoch] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -178,7 +181,6 @@ function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeletingActiveProject, setIsDeletingActiveProject] = useState(false);
   const [trimmerData, setTrimmerData] = useState<{
     isOpen: boolean;
     file: File;
@@ -186,7 +188,6 @@ function App() {
     nodeId: string;
   } | null>(null);
 
-  const deleteDialog = useDialog(isDeleteModalOpen,()=>{if(!isDeletingActiveProject)setIsDeleteModalOpen(false);});
   // Meta UI/UX (Only 'film-lab-mono' dark and 'paper-ink' light)
   const [theme, setTheme] = useState<StudioTheme>(() => {
     try {
@@ -416,6 +417,11 @@ function App() {
         };
         ws.onclose = (event) => {
           if (disposed) return;
+          if (event.code === PROJECT_REMOVED_CLOSE_CODE && !removingProject.current) {
+            handleExitToProjects();
+            toast.info(project.name, 'Project deleted in another window', 6500);
+            return;
+          }
           if (event.code === 1008) forgetSessionToken(); // stale token after a server restart
           opening = false; ws = undefined; attempts++;
           update({ state: 'reconnecting', attempt: attempts });
@@ -526,27 +532,6 @@ function App() {
       </div>
     );
   }
-
-  const handleConfirmDeleteActiveProject = async (moveToTrash: boolean) => {
-    if (!project) return;
-    setIsDeletingActiveProject(true);
-    try {
-      const res = await apiFetch(`/api/projects/${project.id}/remove`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ moveToTrash }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        handleExitToProjects();
-        setIsDeleteModalOpen(false);
-      }
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setIsDeletingActiveProject(false);
-    }
-  };
 
   // Root view: When on root (no project loaded), show Projects Page or Genesis Wizard directly!
   if (!project) {
@@ -794,69 +779,18 @@ function App() {
         </DialogContent>
       </Dialog>
 
-      {/* Active Project Delete / Remove Confirmation Modal */}
-      {isDeleteModalOpen && (
-        <div ref={deleteDialog} aria-label="Remove project" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150 select-none">
-          <div className="relative w-full max-w-sm bg-surface border border-subtle rounded-lg shadow-2xl p-5 text-text-primary space-y-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded bg-red-500/10 text-red-400 border border-red-500/20">
-                <Trash2 className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-xs font-bold text-text-primary">Delete Project</h3>
-                <p className="text-[11px] text-text-muted truncate max-w-[240px]">{project.name}</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-text-muted leading-relaxed">
-              Permanently delete project files from disk or only remove from the studio project list?
-            </p>
-
-            <div className="space-y-2 pt-1">
-              <button
-                onClick={() => handleConfirmDeleteActiveProject(true)}
-                disabled={isDeletingActiveProject}
-                className="w-full p-2.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-left transition flex items-center justify-between group disabled:opacity-50 active:scale-[0.99]"
-              >
-                <div>
-                  <div className="text-xs font-bold text-red-400 flex items-center gap-1.5">
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Move to Trash</span>
-                  </div>
-                  <div className="text-[10px] text-text-muted mt-0.5">
-                    Deletes project directory and files from disk.
-                  </div>
-                </div>
-              </button>
-
-              <button
-                onClick={() => handleConfirmDeleteActiveProject(false)}
-                disabled={isDeletingActiveProject}
-                className="w-full p-2.5 rounded bg-card hover:bg-subtle border border-subtle text-left transition flex items-center justify-between group disabled:opacity-50 active:scale-[0.99]"
-              >
-                <div>
-                  <div className="text-xs font-bold text-text-primary">
-                    Remove from List
-                  </div>
-                  <div className="text-[10px] text-text-muted mt-0.5">
-                    Keeps files on disk, removes from studio recents.
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            <div className="flex justify-end pt-2 border-t border-subtle">
-              <button
-                onClick={() => setIsDeleteModalOpen(false)}
-                disabled={isDeletingActiveProject}
-                className="px-3 py-1.5 rounded text-xs font-semibold text-text-muted hover:text-text-primary transition active:scale-[0.98]"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteProjectDialog
+        project={isDeleteModalOpen ? { id: project.id, name: project.name, path: project.projectRoot } : null}
+        onClose={() => setIsDeleteModalOpen(false)}
+        onPendingChange={pending => { removingProject.current = pending; }}
+        beforeRemove={async removal => {
+          if (!projectSaveState(project.id).hasUnsavedChanges()) return;
+          const saved = await saveProject() && !projectSaveState(project.id).hasUnsavedChanges();
+          // The files stay when only leaving the list, so edits that cannot be saved must not vanish with it.
+          if (!saved && removal === 'list') throw new Error('Some edits could not be saved, so the project was kept in the list. Review them, then try again.');
+        }}
+        onRemoved={handleExitToProjects}
+      />
     </ProjectEditingContext.Provider>
   );
 }

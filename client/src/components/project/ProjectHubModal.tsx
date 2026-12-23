@@ -21,16 +21,10 @@ import {
   TableRow,
   InlineRename,
   SegmentedControl,
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
   cn,
 } from '../ui';
 import { toast } from '../../services/toastService';
+import { DeleteProjectDialog, PROJECT_RESTORED_EVENT, type DeletableProject } from './DeleteProjectDialog';
 import { apiFetch } from '../../services/api';
 import React, {
   useState,
@@ -404,7 +398,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedProjectId, setCopiedProjectId] = useState<string | null>(null);
   const copiedCard = useRef<HTMLElement | null>(null);
-  const trashTrigger = useRef<HTMLButtonElement | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
   const previousLayout = useRef<{
     view: ViewMode;
@@ -469,6 +462,13 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     if (isOpen) {
       loadProjects();
     }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const reload = () => { void loadProjects(); };
+    window.addEventListener(PROJECT_RESTORED_EVENT, reload);
+    return () => window.removeEventListener(PROJECT_RESTORED_EVENT, reload);
   }, [isOpen]);
 
   const hubDialog = useDialog(isOpen && !isStandalonePage, () => onClose?.());
@@ -613,72 +613,27 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     project: ProjectRegistryEntry,
   ) => {
     e.stopPropagation();
-    trashTrigger.current = e.currentTarget;
     setErrorMsg('');
     setProjectToDelete(project);
   };
 
-  const handleConfirmDelete = async (
-    moveToTrash: boolean,
-    target = projectToDelete,
-  ) => {
-    if (!target) return;
-    setIsDeleting(true);
-    setErrorMsg('');
-
-    try {
-      const res = await apiFetch(`/api/projects/${target.id}/remove`, {
-        method: 'POST', errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ moveToTrash }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to remove project');
-      }
-      const removed = target;
-      setProjectToDelete(null);
-      const card = document.getElementById(`project-card-${removed.id}`);
-      if (
-        card &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ) {
-        await card
-          .animate([{ opacity: 1 }, { opacity: 0 }], {
-            duration: 200,
-            easing: 'ease-in',
-            fill: 'forwards',
-          })
-          .finished.catch(() => {});
-      }
-      setProjects((prev) => prev.filter((p) => p.id !== removed.id));
-      toast.success(
-        removed.name,
-        moveToTrash ? 'Moved to Trash' : 'Project removed',
-        6500,
-        moveToTrash
-          ? undefined
-          : {
-              label: 'Undo',
-              onClick: async () => {
-                await apiFetch('/api/projects/open', {
-                  method: 'POST', errorToast: false,
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ path: removed.path }),
-                });
-                const entries: ProjectRegistryEntry[] = await (
-                  await apiFetch('/api/projects')
-                ).json();
-                setProjects(entries);
-                toast.success(removed.name, 'Project restored');
-              },
-            },
-      );
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Deletion failed');
-    } finally {
-      setIsDeleting(false);
+  const handleProjectRemoved = async (removed: DeletableProject) => {
+    const card = document.getElementById(`project-card-${removed.id}`);
+    const cards = [...(resultsRef.current?.querySelectorAll<HTMLElement>('[data-project-id]') ?? [])];
+    const index = cards.findIndex((el) => el.dataset.projectId === removed.id);
+    const neighbour = cards[index + 1] ?? cards[index - 1];
+    if (card && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await card
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
+        .finished.catch(() => {});
+    } else {
+      await new Promise((resolve) => window.setTimeout(resolve)); // let the dialog close and hand focus back
     }
+    // The focused delete button leaves with its card; keep keyboard users in the list.
+    if (!card || card.contains(document.activeElement) || document.activeElement === document.body) {
+      neighbour?.querySelector<HTMLElement>('button')?.focus();
+    }
+    setProjects((prev) => prev.filter((p) => p.id !== removed.id));
   };
 
   const filteredProjects = projects.filter((p) => {
@@ -802,7 +757,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           <Pencil />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Move to Trash">
+      <Tooltip label="Delete project">
         <IconButton
           label={`Delete ${p.name}`}
           size="icon-sm"
@@ -1156,45 +1111,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
         </div>
       )}
 
-      <AlertDialog
-        open={!!projectToDelete}
-        onOpenChange={(open) => {
-          if (!open && !isDeleting) setProjectToDelete(null);
-        }}
-      >
-        <AlertDialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (trashTrigger.current?.isConnected) trashTrigger.current.focus();
-          }}
-        >
-          <div className="p-7">
-            <div className="mb-5 flex size-11 items-center justify-center rounded-thumbnail bg-danger/10 text-danger">
-              <Trash2 className="size-5" />
-            </div>
-            <AlertDialogTitle>
-              Move “{projectToDelete?.name}” to Trash?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              The project folder, footage, and assets will move to Finder Trash.
-              You can restore them until Trash is emptied.
-            </AlertDialogDescription>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isDeleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmDelete(true);
-              }}
-            >
-              {isDeleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
-              {isDeleting ? 'Moving to Trash…' : 'Move to Trash'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteProjectDialog
+        project={projectToDelete}
+        onClose={() => setProjectToDelete(null)}
+        onPendingChange={setIsDeleting}
+        onRemoved={(removed) => { void handleProjectRemoved(removed); }}
+      />
     </>
   );
 };

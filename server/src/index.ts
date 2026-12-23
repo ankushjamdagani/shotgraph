@@ -227,7 +227,8 @@ server.addHook('preHandler', async (req, reply) => {
  // previs-layout and frame starts only read the project (a frame job carries its own panel snapshot for staleness),
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/ratings','/api/projects/:id/generations'].includes(req.routeOptions.url??''))return;
+ // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove'].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -2227,13 +2228,19 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', attachGeneratedMedia);
 server.post('/api/projects/:id/shot-video/:providerId/jobs/:jobId/attach', attachGeneratedMedia);
 
 // Remove project from recent list (and optionally move to trash)
-server.post('/api/projects/:id/remove', async (req) => {
+const removeProjectSchema = z.object({ moveToTrash: z.boolean().default(false) });
+server.post('/api/projects/:id/remove', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const { moveToTrash = false } = (req.body as any) || {};
-  const entry=await ProjectRegistry.getProjectEntry(id);
-  const removed = await ProjectRegistry.removeProject(id, moveToTrash);
-  if(removed && entry){await activeWatchers.get(entry.path)?.close();activeWatchers.delete(entry.path);for(const client of projectRooms.get(id)||[])client.close(1000,'Project removed');projectRooms.delete(id);}
-  return { success: removed };
+  const { moveToTrash } = removeProjectSchema.parse(req.body ?? {});
+  const entry = await ProjectRegistry.getProjectEntry(id);
+  if (!entry) return reply.code(404).send({ success: false, error: 'This project is no longer in the list.' });
+  await ProjectRegistry.removeProject(id, moveToTrash);
+  await activeWatchers.get(entry.path)?.close();
+  activeWatchers.delete(entry.path);
+  // 4004 tells other windows on this project to leave it instead of reconnecting.
+  for (const client of projectRooms.get(entry.id) || []) client.close(4004, 'Project removed');
+  projectRooms.delete(entry.id);
+  return { success: true };
 });
 
 

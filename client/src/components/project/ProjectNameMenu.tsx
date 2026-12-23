@@ -428,13 +428,13 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           {/* Action 6: Delete Project */}
           <button
             onClick={() => leaveMenu(onDeleteProject)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors group text-left"
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-danger hover:bg-danger/10 transition-colors text-left"
           >
             <div className="flex items-center gap-2">
-              <Trash2 className="w-3.5 h-3.5 text-rose-400 group-hover:text-rose-300 transition-colors" />
-              <span>Delete Project</span>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Project…</span>
             </div>
-            <span className="text-[10px] font-mono text-rose-400/70">⌘⌫</span>
+            <span className="text-xs font-mono text-danger">⌘⌫</span>
           </button>
         </div>
       )}

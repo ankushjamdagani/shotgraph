@@ -12,6 +12,7 @@ export function AlertDialogContent({
     <Primitive.Portal>
       <Primitive.Overlay className={cn("fixed inset-0 z-50 data-[state=open]:animate-enter motion-reduce:animate-none", '[background-color:color-mix(in_srgb,var(--bg-app)_85%,transparent)] backdrop-blur-[2px]')} />
       <Primitive.Content
+        aria-modal="true" // the global shortcuts stay off while an element says so
         className={cn(
           'fixed left-1/2 top-1/2 z-50 w-[calc(100%-40px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog bg-surface text-text-primary shadow-dialog outline-none',
           className,

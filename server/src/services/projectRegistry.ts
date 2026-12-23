@@ -635,7 +635,13 @@ export class ProjectRegistry {
       const resolvedPath = path.resolve(idOrPath);
       const target = list.find(p => p.id === idOrPath || path.resolve(p.path) === resolvedPath);
       if (!target) return false;
-      if (moveToTrash) await trashProject(target.path);
+      if (moveToTrash) {
+        // Missing can also mean an unplugged drive, so do not claim the files were trashed.
+        await fs.access(target.path).catch(() => {
+          throw Object.assign(new Error('The project folder could not be found. It may have been moved, or its drive is not connected. You can still remove the project from the list.'), { statusCode: 409 });
+        });
+        await trashProject(target.path);
+      }
       await atomicWrite(this.getIndexFilePath(), JSON.stringify(list.filter(p => p.id !== target.id), null, 2));
       return true;
     });

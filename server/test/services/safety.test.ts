@@ -55,6 +55,15 @@ describe('Project integrity', () => {
             await fs.rm(root, { recursive: true, force: true });
         }
     });
+    it('keeps a project listed when its folder is missing, and still lets it leave the list', async () => {
+        const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-missing-'));
+        const project = await ProjectService.initProject(root, 'Unplugged', { initGit: false, basePresetId: 'naturalist_doc' });
+        await fs.rm(root, { recursive: true, force: true });
+        await expect(ProjectRegistry.removeProject(project.id, true)).rejects.toThrow('could not be found');
+        expect(await ProjectRegistry.getProjectEntry(project.id)).not.toBeNull();
+        expect(await ProjectRegistry.removeProject(project.id, false)).toBe(true);
+        expect(await ProjectRegistry.getProjectEntry(project.id)).toBeNull();
+    });
     it('rejects sibling prefix and traversal paths', () => {
         expect(() => containedPath('/tmp/studio', '../studio-other/private')).toThrow();
         expect(() => containedPath('/tmp/studio', '../../private')).toThrow();
