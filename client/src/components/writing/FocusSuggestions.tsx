@@ -3,16 +3,19 @@ import { cn } from '../ui/cn';
 export function FocusSuggestions({
   items,
   activeValue,
+  activeValues,
   onPick,
 }: {
   items: readonly string[];
   activeValue?: string;
+  /** For a field that holds several of the items at once. */
+  activeValues?: readonly string[];
   onPick: (item: string) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-1.5 pt-2">
       {items.map((item) => {
-        const active = activeValue?.toLowerCase() === item.toLowerCase();
+        const active = (activeValues ?? [activeValue]).some((value) => value?.toLowerCase() === item.toLowerCase());
         return (
           <button
             key={item}

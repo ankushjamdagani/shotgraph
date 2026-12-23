@@ -255,6 +255,7 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
     sentRevision = route.request().postDataJSON().revision;
     await route.fulfill({ status: 202, json: { success: true } });
   });
+  await section.getByRole('button', { name: 'Add images', exact: true }).click();
   await section.getByRole('button', { name: 'Black and white', exact: true }).click();
   await section.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect.poll(() => sentRevision).toBeDefined();
@@ -267,6 +268,8 @@ test('the first guide image is the main one, and a third asks which to replace',
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const guide = (name: string) => section.getByRole('button', { name, exact: true });
+  await expect(section.locator('input[type="file"]')).toHaveCount(1);
+  await section.getByRole('button', { name: 'Add images', exact: true }).click();
   await section.locator('input[type="file"]').setInputFiles(
     ['one', 'two', 'three'].map((name) => ({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG })),
   );
@@ -284,8 +287,53 @@ test('the first guide image is the main one, and a third asks which to replace',
   await expect(guide('Use as guide')).toHaveCount(1);
   await expect(guide('Second guide')).toHaveCount(1);
 
+  // The guides in use stay in view when the images are put away.
+  await guide('Hide images').click();
+  await expect(guide('Use as guide')).toHaveCount(0);
+  await expect(section.getByRole('img', { name: 'Main guide', exact: true })).toBeVisible();
+  await expect(section.getByRole('img', { name: 'Second guide', exact: true })).toBeVisible();
+  await guide('Images (3)').click();
+
   await guide('Main guide').click();
   await expect(guide('Main guide')).toHaveCount(1);
   await expect(guide('Second guide')).toHaveCount(0);
   await expect(guide('Use as guide')).toHaveCount(2);
+});
+
+test('a look brings its colours along until the palette is chosen by hand, and Avoid is one field', async ({ page, request }) => {
+  const id = await startFilm(page, 'Look colours');
+  await startTreatment(page);
+  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  const look = section.getByRole('group', { name: 'Look', exact: true });
+  const avoid = section.getByRole('textbox', { name: 'Avoid', exact: true });
+  const stored = async () => {
+    const project = await (await request.get(`/api/projects/${id}`)).json();
+    return (Object.values(project.nodes) as Array<{ stage: string; treatment?: Record<string, unknown> }>)
+      .find((node) => node.stage === 'treatment')?.treatment ?? {};
+  };
+  const palette = async () => (await stored()).palette;
+
+  await look.getByRole('button', { name: 'Warm 35mm Film', exact: true }).click();
+  await expect.poll(palette).toHaveLength(3);
+  const warm = await palette();
+  await look.getByRole('button', { name: 'Atmospheric Neon & Haze', exact: true }).click();
+  await expect(section.getByRole('heading', { name: 'Atmospheric Neon & Haze', exact: true })).toBeVisible();
+  await expect.poll(async () => JSON.stringify(await palette())).not.toBe(JSON.stringify(warm));
+  await expect.poll(palette).toHaveLength(3);
+
+  await section.getByLabel('Colour 1', { exact: true }).fill('#123456');
+  await expect.poll(async () => ((await palette()) as string[])[0]).toBe('#123456');
+  const own = await palette();
+  await look.getByRole('button', { name: 'Gritty 16mm', exact: true }).click();
+  await expect.poll(async () => (await stored()).lookPresetId).toBe('gritty-16mm');
+  await page.waitForTimeout(2000); // a late change of colours would be saved by now
+  expect(await palette()).toEqual(own);
+
+  await avoid.fill('lens flare, ');
+  await expect(avoid).toHaveValue('lens flare, ');
+  await section.getByRole('button', { name: 'no rim light', exact: true }).click();
+  await expect(avoid).toHaveValue('lens flare, no rim light');
+  await expect.poll(async () => (await stored()).avoid).toEqual(['lens flare', 'no rim light']);
+  await page.reload();
+  await expect(avoid).toHaveValue('lens flare, no rim light');
 });

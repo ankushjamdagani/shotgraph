@@ -5,6 +5,7 @@ import {
   type TreatmentFields,
 } from '../../../../server/src/domain/treatment';
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
+import { cn } from '../ui/cn';
 
 const NOT_SET = '__not_set__';
 const label = (value: string) => value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ');
@@ -14,12 +15,14 @@ function LevelSelect<T extends string>({
   value,
   levels,
   unsetLabel = 'Not set',
+  className,
   onChange,
 }: {
   id: string;
   value: T | undefined;
   levels: readonly T[];
   unsetLabel?: string;
+  className?: string;
   onChange: (next: T | undefined) => void;
 }) {
   return (
@@ -27,7 +30,7 @@ function LevelSelect<T extends string>({
       value={value ?? NOT_SET}
       onValueChange={(next) => onChange(next === NOT_SET ? undefined : (next as T))}
     >
-      <SelectTrigger id={id} className="h-8 text-xs">
+      <SelectTrigger id={id} className={cn('h-8 text-xs', className)}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -48,11 +51,11 @@ type FieldProps<K extends keyof TreatmentFields> = {
   onChange: (next: TreatmentFields[K]) => void;
 };
 
-export const GrainSelect = (props: FieldProps<'grain'> & { unsetLabel?: string }) => (
+export const GrainSelect = (props: FieldProps<'grain'> & { unsetLabel?: string; className?: string }) => (
   <LevelSelect {...props} levels={GRAIN_LEVELS} />
 );
 
-export const HazeSelect = (props: FieldProps<'haze'> & { unsetLabel?: string }) => (
+export const HazeSelect = (props: FieldProps<'haze'> & { unsetLabel?: string; className?: string }) => (
   <LevelSelect {...props} levels={HAZE_LEVELS} />
 );
 
