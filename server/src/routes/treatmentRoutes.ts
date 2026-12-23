@@ -16,6 +16,7 @@ import { getDefaultPortsForType } from '../services/graphEngine.js';
 import { ImagePipelineError, deleteTreatmentImageIfUnreferenced, persistTreatmentImage } from '../services/imageMediaPipeline.js';
 import { resolveModelForProvider, type ImageProviderRegistry } from '../services/imageProviders.js';
 import { emitJobChange } from '../services/jobEvents.js';
+import { fetchRemoteImage } from '../services/remoteImage.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { capReferenceImages } from '../services/storyboardFramePrompt.js';
 import { findStoryboardJob, registerKeyframeJob, type StyleFramesJob } from './storyboardRoutes.js';
@@ -23,6 +24,7 @@ import { findStoryboardJob, registerKeyframeJob, type StyleFramesJob } from './s
 export interface TreatmentRouteDeps {
   resolveProjectRoot: (id: string) => Promise<{ projectRoot: string; project?: FilmProject }>;
   imageRegistry?: ImageProviderRegistry;
+  fetchImage?: typeof fetchRemoteImage;
 }
 
 const MAX_TREATMENT_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -182,11 +184,13 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       const { id, nodeId } = req.params as { id: string; nodeId: string };
       const body = z
         .object({
-          base64: z.string().min(1),
+          base64: z.string().min(1).optional(),
+          url: z.string().trim().min(1).max(4000).optional(),
           name: z.string().max(200).optional(),
           revision: z.number().int().nonnegative(),
         })
         .strict()
+        .refine((value) => Boolean(value.base64) !== Boolean(value.url), 'Send an image or a link to one.')
         .parse(req.body);
 
       const { project, projectRoot } = await deps.resolveProjectRoot(id);
@@ -201,7 +205,12 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
         return reply.code(400).send({ success: false, error: `At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.` });
       }
 
-      const bytes = Buffer.from(body.base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
+      const remote = body.url
+        ? await (deps.fetchImage ?? fetchRemoteImage)(body.url, MAX_TREATMENT_IMAGE_BYTES)
+        : undefined;
+      const bytes = remote?.bytes
+        ?? Buffer.from(body.base64!.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
+      const name = body.name ?? remote?.name;
       if (bytes.length > MAX_TREATMENT_IMAGE_BYTES) {
         return reply.code(413).send({ success: false, error: 'Treatment image exceeds 12 MB.' });
       }
@@ -225,7 +234,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       const image: TreatmentImage = {
         id: 'img_' + nanoid(8),
         path: persisted.relPath,
-        ...(body.name ? { name: body.name } : {}),
+        ...(name ? { name } : {}),
         source: 'uploaded',
         createdAt: persisted.createdAt,
       };

@@ -302,6 +302,39 @@ test('the first guide image is the main one, and a third asks which to replace',
   await expect(guide('Use as guide')).toHaveCount(2);
 });
 
+test('an empty image card adds by upload, link or generation, and a guide slot keeps what it adds', async ({ page }) => {
+  await startFilm(page, 'Image cards');
+  await startTreatment(page);
+  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  const card = (name: string) => section.getByRole('button', { name, exact: true });
+  const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await card('Add images').click();
+  await expect(card('Add second guide')).toBeDisabled();
+  const widths = await Promise.all(
+    ['Add main guide', 'Add second guide', 'Add image'].map(async (name) => (await card(name).boundingBox())!.width),
+  );
+  for (const width of widths) expect(Math.abs(width - widths[0])).toBeLessThan(1);
+
+  await card('Add main guide').click();
+  await expect(item('Generate 4 images')).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await item('Upload').click();
+  await (await chooser).setFiles({ name: 'one.png', mimeType: 'image/png', buffer: PNG });
+  await expect(section.getByRole('group', { name: 'Main guide', exact: true }).getByRole('img')).toHaveCount(1);
+
+  // The server refuses links into this computer's own network, and the link stays there to correct.
+  await card('Add image').click();
+  await item('From a link').click();
+  const link = page.getByRole('textbox', { name: 'Image link', exact: true });
+  await link.fill('http://127.0.0.1:1/look.png');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('That link points to a private address.', { exact: false }).first()).toBeVisible();
+  await expect(link).toHaveValue('http://127.0.0.1:1/look.png');
+  await page.keyboard.press('Escape');
+  await expect(link).toHaveCount(0);
+  await expect(card('Use as guide')).toHaveCount(0);
+});
+
 test('a look brings its colours along until the palette is chosen by hand', async ({ page, request }) => {
   const id = await startFilm(page, 'Look colours');
   await startTreatment(page);

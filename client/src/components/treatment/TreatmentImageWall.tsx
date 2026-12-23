@@ -5,7 +5,7 @@ import {
   MAX_TREATMENT_IMAGES,
   type TreatmentImage,
 } from '../../../../server/src/domain/treatment';
-import { apiFetch, apiJson, isGuideLimitError } from '../../services/api';
+import { apiJson, isGuideLimitError } from '../../services/api';
 import { toast } from '../../services/toastService.js';
 import type { FilmProject, VersionNode } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '../ui';
 import { cn } from '../ui/cn';
+import { AddImageCard } from './AddImageCard';
 import { guideName, guideOrder } from './guideOrder';
 
 const sectionHeadingClass = 'text-[11px] font-semibold uppercase tracking-wider text-text-muted';
@@ -39,6 +40,9 @@ const GUIDE_SLOTS = [
   { name: 'Main guide', use: 'Assets, keyframes and video' },
   { name: 'Second guide', use: 'Video only, if there is room' },
 ] as const;
+
+/** Every card on the page is this wide, filled or empty: two to a row on a phone, fixed beside each other otherwise. */
+const PAGE_CARD = 'w-[calc(50%-4px)] shrink-0 [@container_(min-width:620px)]:w-[176px]';
 
 export function TreatmentImageWall({
   node,
@@ -65,6 +69,7 @@ export function TreatmentImageWall({
   const [previewImage, setPreviewImage] = useState<TreatmentImage | null>(null);
   const [replacePrompt, setReplacePrompt] = useState<{ imageId: string; guideIds: string[] } | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAsGuideRef = useRef(false);
 
   const ownProjectRef = useRef(project);
   ownProjectRef.current = project;
@@ -83,37 +88,61 @@ export function TreatmentImageWall({
     [nodeImages],
   );
 
-  const uploadImageFiles = async (files: FileList | File[]) => {
+  /** Adds images one after another. With `asGuide`, the first one also becomes a guide. */
+  const addImages = async (
+    bodies: Array<(revision: number) => { body: BodyInit; headers?: HeadersInit }>,
+    asGuide = false,
+  ): Promise<boolean> => {
+    setUploadingImages(true);
+    let first: TreatmentImage | undefined;
+    try {
+      if (!(await flushDraft())) return false;
+      let currentRevision = latestRevision();
+      for (const makeBody of bodies) {
+        const data = await apiJson<{ image?: TreatmentImage; project?: FilmProject }>(
+          `/api/projects/${project.id}/treatment/${node.id}/images`,
+          { method: 'POST', errorToast: false, ...makeBody(currentRevision) },
+        );
+        first ??= data.image;
+        if (data.project) {
+          currentRevision = data.project.revision ?? currentRevision;
+          if (projectRef) projectRef.current = data.project;
+          else ownProjectRef.current = data.project;
+          onUpdateProject(data.project);
+        }
+      }
+      if (asGuide && first) await handleSetGuide(first, true);
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to add image.');
+      return false;
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
+  const uploadImageFiles = async (files: FileList | File[], asGuide = false) => {
     const list = Array.from(files).filter((file) => file.type.startsWith('image/'));
     if (list.length === 0) {
       toast.error('Choose an image file.');
       return;
     }
-    setUploadingImages(true);
-    try {
-      if (!(await flushDraft())) return;
-      let currentRevision = latestRevision();
-      for (const file of list) {
+    await addImages(
+      list.map((file) => (revision) => {
         const form = new FormData();
         form.append('file', file);
-        form.append('revision', String(currentRevision));
-        const res = await apiFetch(
-          `/api/projects/${project.id}/treatment/${node.id}/images`,
-          { method: 'POST', body: form },
-        );
-        const data = (await res.json()) as { project?: FilmProject };
-        if (data.project) {
-          currentRevision = data.project.revision ?? currentRevision;
-          if (projectRef) projectRef.current = data.project;
-          onUpdateProject(data.project);
-        }
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to upload image.');
-    } finally {
-      setUploadingImages(false);
-    }
+        form.append('revision', String(revision));
+        return { body: form };
+      }),
+      asGuide,
+    );
   };
+
+  const addImageFromUrl = (url: string, asGuide: boolean) =>
+    addImages(
+      [(revision) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, revision }) })],
+      asGuide,
+    );
 
   const handleImagesDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -229,7 +258,7 @@ export function TreatmentImageWall({
         key={image.id}
         className={cn(
           'overflow-hidden rounded-md border bg-card transition',
-          columns === 'page' && !isGuide && 'w-[176px] shrink-0',
+          columns === 'page' && PAGE_CARD,
           isGuide ? 'border-text-primary' : 'border-subtle',
         )}
       >
@@ -320,16 +349,18 @@ export function TreatmentImageWall({
 
   const controls = (
     <>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        disabled={uploadingImages || nodeImages.length >= MAX_TREATMENT_IMAGES}
-        onClick={() => imageInputRef.current?.click()}
-      >
-        <ImagePlus className="size-3.5" />
-        Add
-      </Button>
+      {columns === 'panel' && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={uploadingImages || nodeImages.length >= MAX_TREATMENT_IMAGES}
+          onClick={() => imageInputRef.current?.click()}
+        >
+          <ImagePlus className="size-3.5" />
+          Add
+        </Button>
+      )}
       <input
         ref={imageInputRef}
         type="file"
@@ -337,7 +368,8 @@ export function TreatmentImageWall({
         multiple
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.length) void uploadImageFiles(e.target.files);
+          if (e.target.files?.length) void uploadImageFiles(e.target.files, uploadAsGuideRef.current);
+          uploadAsGuideRef.current = false;
           e.target.value = '';
         }}
       />
@@ -370,7 +402,7 @@ export function TreatmentImageWall({
         key={`pending-${idx}`}
         className={cn(
           'flex aspect-video items-center justify-center rounded-md border border-subtle bg-card text-text-muted',
-          columns === 'page' && 'w-[176px] shrink-0 self-start',
+          columns === 'page' && cn(PAGE_CARD, 'self-start'),
         )}
       >
         <Loader2 className="size-4 animate-spin" />
@@ -425,6 +457,24 @@ export function TreatmentImageWall({
   if (columns === 'page') {
     const guides = guideOrder(nodeImages);
     const others = images.filter((image) => !image.guideAt);
+    const full = nodeImages.length >= MAX_TREATMENT_IMAGES;
+    const addCard = (label: string, asGuide: boolean, hint?: string, disabled = false) => (
+      <AddImageCard
+        label={label}
+        hint={hint}
+        busy={uploadingImages}
+        disabled={disabled || full}
+        generateLabel={generateCount === '1' ? 'Generate 1 image' : `Generate ${generateCount} images`}
+        canGenerate={imagesAction.ready && !isGeneratingImages}
+        onUpload={() => {
+          uploadAsGuideRef.current = asGuide;
+          imageInputRef.current?.click();
+        }}
+        onUrl={(url) => addImageFromUrl(url, asGuide)}
+        onGenerate={() => void handleGenerateImages()}
+        className={PAGE_CARD}
+      />
+    );
     return (
       <section
         aria-label="Images"
@@ -434,44 +484,42 @@ export function TreatmentImageWall({
           dragOverImages ? 'border-focus' : 'border-subtle',
         )}
       >
-        <div className="grid w-full grid-cols-2 gap-2 [@container_(min-width:620px)]:w-[360px]">
+        <div className="grid w-full grid-cols-[repeat(2,calc(50%-4px))] gap-2 [@container_(min-width:620px)]:w-[360px]">
           {GUIDE_SLOTS.map((slot, index) => (
-            <div key={slot.name} role="group" aria-label={slot.name} className="flex min-w-0 flex-col">
+            <div key={slot.name} role="group" aria-label={slot.name} className="flex min-w-0 flex-col [&>:last-child]:w-full">
               <h3 className="text-xs font-medium leading-4 text-text-primary">{slot.name}</h3>
-              <p className="mb-2 truncate text-[11px] leading-4 text-text-muted">{slot.use}</p>
-              {guides[index] ? (
-                renderImage(guides[index])
-              ) : (
-                <div className="grid min-h-[128px] flex-1 place-items-center rounded-md border border-dashed border-control px-3 text-center text-xs text-text-muted">
-                  {others.length ? 'Choose “Use as guide” on an image' : 'No image yet'}
-                </div>
-              )}
+              <p className="mb-2 truncate text-[11px] leading-4 text-text-muted" title={slot.use}>
+                {slot.use}
+              </p>
+              {guides[index]
+                ? renderImage(guides[index])
+                : addCard(
+                    `Add ${slot.name.toLowerCase()}`,
+                    true,
+                    index > guides.length ? 'Add the main guide first' : undefined,
+                    index > guides.length,
+                  )}
             </div>
           ))}
         </div>
 
-        <div className="flex min-w-0 flex-1 basis-[280px] flex-col">
+        <div className="flex w-full min-w-0 flex-col [@container_(min-width:620px)]:w-auto [@container_(min-width:620px)]:flex-1">
           <div className="mb-2 flex min-h-8 flex-wrap items-center gap-2">
             <h3 className="mr-auto whitespace-nowrap text-xs font-medium text-text-primary">
-              {others.length ? `Other images (${others.length})` : 'Images'}
+              Other images{others.length > 0 && ` (${others.length})`}
             </h3>
             {controls}
           </div>
-          {others.length || isGeneratingImages ? (
-            <div
-              tabIndex={0}
-              role="group"
-              aria-label="Other images"
-              className="flex flex-1 gap-2 overflow-x-auto [scrollbar-width:thin]"
-            >
-              {pendingTiles}
-              {others.map(renderImage)}
-            </div>
-          ) : (
-            <div className="grid min-h-[128px] flex-1 place-items-center rounded-md border border-dashed border-control px-4 text-center text-xs text-text-muted">
-              {guides.length ? 'Drop more images here' : 'Drop images here, or use Add or Generate'}
-            </div>
-          )}
+          <div
+            tabIndex={0}
+            role="group"
+            aria-label="Other images"
+            className="flex flex-1 gap-2 overflow-x-auto [scrollbar-width:thin]"
+          >
+            {addCard('Add image', false)}
+            {pendingTiles}
+            {others.map(renderImage)}
+          </div>
         </div>
         {previewDialog}
       </section>

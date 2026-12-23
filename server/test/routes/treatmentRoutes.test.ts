@@ -51,6 +51,9 @@ function makeProject(id = 'proj_1', revision = 1): FilmProject {
   };
 }
 
+const REMOTE_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 describe('treatment routes (production handlers)', () => {
   let projects: Record<string, FilmProject>;
   let app: FastifyInstance;
@@ -314,6 +317,10 @@ describe('treatment image routes', () => {
         return { projectRoot: tmpDir, project: loaded };
       },
       imageRegistry,
+      fetchImage: async (url) => {
+        if (!url.startsWith('https://images.example/')) throw Object.assign(new Error('No such image.'), { statusCode: 502 });
+        return { bytes: Buffer.from(REMOTE_PNG, 'base64'), name: 'look.png' };
+      },
     });
     await app.ready();
   });
@@ -322,6 +329,20 @@ describe('treatment image routes', () => {
     await app.close();
     vi.restoreAllMocks();
     await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it('adds an image from a link, and takes either a link or a file', async () => {
+    const add = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: `/api/projects/${project.id}/treatment/node_treatment_a/images`, payload });
+    const { revision = 0 } = await ProjectService.loadProject(tmpDir);
+
+    expect((await add({ revision })).statusCode).toBe(400);
+    expect((await add({ revision, url: 'https://images.example/look.png', base64: REMOTE_PNG })).statusCode).toBe(400);
+    expect((await add({ revision, url: 'https://elsewhere.example/look.png' })).statusCode).toBe(502);
+
+    const added = await add({ revision, url: 'https://images.example/look.png' });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().image).toMatchObject({ name: 'look.png', source: 'uploaded' });
   });
 
   async function patchImage(imageId: string, change: { guide: boolean; replaceId?: string }) {
