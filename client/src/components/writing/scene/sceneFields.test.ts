@@ -10,6 +10,7 @@ function shot(rehearsalState: SceneShotEntry['rehearsalState']): SceneShotEntry 
     status: { state: 'empty', label: '' },
     durationSec: 3,
     rehearsalState,
+    hasFrames: false,
     bestLayer: 'slate',
     layers: { shot: undefined, previs: undefined, take: undefined },
     beats: [],

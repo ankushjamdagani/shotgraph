@@ -3,7 +3,7 @@ import { MapPin } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from './pipelineFlowModel';
-import { shotProgress } from './pipelineFlowModel';
+import { shotStatus } from './shotStatus';
 import { ShotPicture, ShotTicks } from './ShotFrame';
 import type { RoomTarget } from './FilmStage';
 
@@ -90,9 +90,9 @@ export const FilmStrip: React.FC<{
                       type="button"
                       aria-label={`Scene ${scene.index + 1}, shot ${i + 1}, ${shot.label}${place ? `, at ${place}` : ''}`}
                       aria-current={current ? 'true' : undefined}
-                      title={`${shot.label}${place ? ` · At ${place}` : ''} · ${shot.durationSec.toFixed(1)}s · ${shotProgress(shot).label}`}
+                      title={`${shot.label}${place ? ` · At ${place}` : ''} · ${shot.durationSec.toFixed(1)}s · ${shotStatus(shot).label}`}
                       onClick={(e) =>
-                        onOpenRoom({ sceneIndex: scene.index, planId: id, step: shotProgress(shot).step }, e.currentTarget)
+                        onOpenRoom({ sceneIndex: scene.index, planId: id, step: shotStatus(shot).step }, e.currentTarget)
                       }
                       style={{ flexGrow: Math.max(0.5, shot.durationSec), flexBasis: 0 }}
                       className={cn(

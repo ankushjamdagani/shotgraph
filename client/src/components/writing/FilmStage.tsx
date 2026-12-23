@@ -5,7 +5,6 @@ import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRa
 import type { FilmProject } from '../../types';
 import { cn } from '../ui/cn';
 import {
-  shotProgress,
   type PipelineFlowModel,
   type SceneFlowEntry,
   type SceneRailStation,
@@ -15,6 +14,8 @@ import { prefersReducedMotion } from './roomMorph';
 import { RAIL_FROM, railWidth } from './pageGrid';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { ShotPicture } from './ShotFrame';
+import { shotStatus } from './shotStatus';
+import { useDraftStills } from './useDraftStills';
 import {
   STAGE,
   captionHeight,
@@ -54,6 +55,8 @@ interface FilmStageProps {
   flowModel: PipelineFlowModel;
   /** Nothing is planned yet, so the scroll ends at the scenes. */
   shotsOnly?: boolean;
+  /** The stage is what is being looked at, so it may draw cameras that are still drafts. */
+  active?: boolean;
   scrollRef: React.RefObject<HTMLElement | null>;
   /** Zero-height element at the top of the script. The script puts its scene cards there; the stage places them. */
   railHost: HTMLElement | null;
@@ -292,6 +295,7 @@ export function FilmStage({
   project,
   flowModel,
   shotsOnly = false,
+  active = true,
   scrollRef,
   railHost,
   ref,
@@ -344,7 +348,8 @@ export function FilmStage({
     );
   }, [scenes, combinedCut]);
 
-  const madePrevis = scenes.some((scene) => scene.shots.some((shot) => shot.dots.previs));
+  const drafts = useDraftStills(project, flowModel, active);
+  const madePrevis = scenes.some((scene) => scene.shots.some((shot) => shot.rehearsalState !== 'none'));
   const madeTakes = scenes.some((scene) => scene.shots.some((shot) => shot.dots.take || shot.dots.keyframe));
   const { width, height, beside } = size;
   // The stage pins under the last screen of the script, so shots fill the space as it leaves.
@@ -720,8 +725,15 @@ export function FilmStage({
       void openScene(clip.scene.index, { focusDirection: true });
       return;
     }
+    // A frame opens on the step it shows. With nothing made there yet, it opens where the next work is.
+    const { layers, rehearsalState } = clip.shot;
+    const empty = (step === 'previs' && !layers.previs && rehearsalState === 'none') || (step === 'takes' && !layers.take);
     onOpenRoom(
-      { sceneIndex: clip.scene.index, planId: clip.shot.plan?.id ?? null, step: ROOM_STEP[step] },
+      {
+        sceneIndex: clip.scene.index,
+        planId: clip.shot.plan?.id ?? null,
+        step: empty ? shotStatus(clip.shot).step : ROOM_STEP[step],
+      },
       from,
     );
   };
@@ -822,6 +834,7 @@ export function FilmStage({
                         key={clip.id}
                         project={project}
                         clip={clip}
+                        draftStill={drafts[clip.shot?.plan?.id ?? '']}
                         stacked={step === 'previs' && versions.length > 1}
                         parts={(frames.current[k] ??= {})}
                         onOpen={(from) => open(clip, from)}
@@ -952,6 +965,8 @@ export function FilmStage({
   );
 }
 
+const BADGE = 'absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white';
+
 function NoPicture({ children }: { children: React.ReactNode }) {
   return (
     <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-xs leading-[1.35] text-text-muted">
@@ -963,12 +978,15 @@ function NoPicture({ children }: { children: React.ReactNode }) {
 function ClipFrame({
   project,
   clip,
+  draftStill,
   stacked,
   parts,
   onOpen,
 }: {
   project: FilmProject;
   clip: Clip;
+  /** Its camera as it is set up now, while nobody has approved it. */
+  draftStill?: string;
   /** Other previs versions lie behind this one. */
   stacked: boolean;
   parts: FrameParts;
@@ -996,7 +1014,7 @@ function ClipFrame({
       </button>
     );
   }
-  const progress = shotProgress(shot);
+  const progress = shotStatus(shot);
   const heard = shot.beats.filter(isHeard);
   const { previs, take } = shot.layers;
   const layer = 'absolute inset-0 size-full bg-black object-cover';
@@ -1021,7 +1039,7 @@ function ClipFrame({
           className="absolute inset-0 block overflow-hidden rounded-md bg-black"
         >
           <ShotPicture project={project} shot={shot.layers.shot ?? shot} className={layer} />
-          {/* Each step covers the one before with its own work, or says there is none yet. */}
+          {/* Each step covers the one before with its own work, or says what comes next. */}
           <span
             ref={(el) => {
               parts.previs = el;
@@ -1029,7 +1047,16 @@ function ClipFrame({
             data-layer="previs"
             className="absolute inset-0 block"
           >
-            {previs ? <ShotPicture project={project} shot={previs} className={layer} /> : <NoPicture>No previs yet</NoPicture>}
+            {previs ? (
+              <ShotPicture project={project} shot={previs} className={layer} />
+            ) : draftStill ? (
+              <>
+                <ShotPicture project={project} shot={{ schematicUrl: draftStill }} className={layer} />
+                <span className={BADGE}>Draft</span>
+              </>
+            ) : (
+              <NoPicture>{progress.label}</NoPicture>
+            )}
           </span>
           <span
             ref={(el) => {
@@ -1038,9 +1065,9 @@ function ClipFrame({
             data-layer="take"
             className="absolute inset-0 block"
           >
-            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>No take yet</NoPicture>}
+            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>{progress.label}</NoPicture>}
             {take && !shot.dots.take && (
-              <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white">
+              <span className={BADGE}>
                 Keyframe
               </span>
             )}

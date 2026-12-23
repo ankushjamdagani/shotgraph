@@ -1,5 +1,6 @@
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { coverageStacks, inCut, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
+import { needsLook } from './shotStatus';
 import type { SceneFlowEntry, SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 
 export type StepDot = 'empty' | 'done' | 'review';
@@ -10,7 +11,7 @@ export function stepDot(step: SceneRailStation, shot: SceneShotEntry | undefined
     if (shot?.rehearsalState === 'stale') return 'review';
     return shot?.rehearsalState === 'approved' ? 'done' : 'empty';
   }
-  if (shot?.status.state === 'failed' || shot?.status.state === 'stale') return 'review';
+  if (shot && (shot.status.state === 'failed' || needsLook(shot))) return 'review';
   return shot?.dots.take ? 'done' : 'empty';
 }
 

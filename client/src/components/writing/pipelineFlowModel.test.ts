@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
-import { buildPipelineFlowModel, shotProgress } from './pipelineFlowModel';
+import { buildPipelineFlowModel } from './pipelineFlowModel';
+import { shotStatus } from './shotStatus';
 
 function makeNode(
   partial: Partial<VersionNode> & Pick<VersionNode, 'id' | 'stage' | 'title'>,
@@ -198,6 +199,6 @@ describe('buildPipelineFlowModel', () => {
     expect(entry.shots[0].beats.map((beat) => beat.id)).toEqual(['b1']);
     expect(entry.uncoveredBeats.map((beat) => beat.id)).toEqual(['b2']);
     expect(entry.shots[0].schematicUrl).toMatch(/^data:image\/svg/);
-    expect(shotProgress(entry.shots[0])).toMatchObject({ label: 'Planned', step: 'plan' });
+    expect(shotStatus(entry.shots[0])).toMatchObject({ label: 'Set up camera', step: 'plan' });
   });
 });

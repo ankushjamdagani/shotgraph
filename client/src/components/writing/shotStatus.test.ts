@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import type { SceneShotEntry } from './pipelineFlowModel';
+import { shotStatus } from './shotStatus';
+
+const shot = (over: Record<string, unknown> = {}) =>
+  ({
+    plan: { id: 'a', action: 'Door opens', notes: '' },
+    status: { state: 'draft', label: 'Draft' },
+    rehearsalState: 'none',
+    bestLayer: 'slate',
+    hasFrames: false,
+    ...over,
+    dots: { sketch: false, previs: false, keyframe: false, take: false, ...(over.dots as object) },
+  }) as unknown as SceneShotEntry;
+const undescribed = { id: 'a', action: ' ', notes: '' };
+
+describe('shotStatus', () => {
+  it.each([
+    ['Describe', 'plan', { plan: undescribed }],
+    ['Describe', 'plan', { plan: undescribed, rehearsalState: 'draft' }],
+    ['Set up camera', 'plan', {}],
+    ['Check camera', 'previs', { rehearsalState: 'draft' }],
+    ['Make a frame', 'shots', { rehearsalState: 'approved' }],
+    ['Pick a frame', 'shots', { rehearsalState: 'approved', hasFrames: true }],
+    ['Make a take', 'shots', { rehearsalState: 'approved', hasFrames: true, dots: { keyframe: true } }],
+    ['Pick a take', 'shots', { hasFrames: true, dots: { keyframe: true, take: true } }],
+    ['Done', 'shots', { bestLayer: 'take', dots: { take: true } }],
+    ['Needs a look', 'previs', { rehearsalState: 'stale', bestLayer: 'take', dots: { take: true } }],
+    ['Needs a look', 'shots', { status: { state: 'stale' }, shotNode: { sourceRehearsal: { id: 'r' } } }],
+    ['Working', 'shots', { status: { state: 'running' } }],
+    ['Failed', 'shots', { status: { state: 'failed' } }],
+  ])('%s, on the %s step', (label, step, over) => {
+    expect(shotStatus(shot(over))).toMatchObject({ label, step });
+  });
+
+  it('says nothing about progress just because a Shot exists', () => {
+    const made = shot({ plan: undescribed, shotNode: { id: 's', isStale: true }, status: { state: 'stale', label: 'Stale' } });
+    expect(shotStatus(made).label).toBe('Describe');
+  });
+});

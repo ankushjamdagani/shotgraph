@@ -36,6 +36,8 @@ export interface SceneShotEntry {
   schematicUrl?: string;
   /** What each production step shows in this shot's frame; a missing step has no picture. */
   layers: Record<'shot' | 'previs' | 'take', { previewPath?: string; schematicUrl?: string } | undefined>;
+  /** At least one start or end frame has been made, approved or not. */
+  hasFrames: boolean;
   /** The script lines, sounds and actions this shot covers. */
   beats: ScriptBeat[];
   dots: {
@@ -146,24 +148,6 @@ function resolveRehearsalState(
   return record?.changes || record?.camera ? 'draft' : 'none';
 }
 
-/** Where a shot stands, in words, and the room step where its next piece of work happens. */
-export function shotProgress(shot: SceneShotEntry): {
-  label: string;
-  step: SceneRailStation;
-  tone: 'idle' | 'active' | 'warning' | 'done';
-} {
-  const failed = shot.status.state === 'failed';
-  if (shot.status.state === 'running') return { label: shot.status.label, step: 'shots', tone: 'active' };
-  if (failed) return { label: shot.status.label, step: 'shots', tone: 'warning' };
-  if (shot.dots.take) return { label: 'Take ready', step: 'shots', tone: 'done' };
-  if (shot.rehearsalState === 'stale') return { label: 'Camera needs review', step: 'previs', tone: 'warning' };
-  if (shot.dots.keyframe) return { label: 'Keyframe ready', step: 'shots', tone: 'active' };
-  if (shot.rehearsalState === 'approved') return { label: 'Camera approved', step: 'shots', tone: 'active' };
-  if (shot.shotNode) return { label: 'Ready to shoot', step: 'shots', tone: 'active' };
-  if (shot.rehearsalState === 'draft') return { label: 'Camera in draft', step: 'previs', tone: 'active' };
-  return { label: shot.dots.sketch ? 'Sketched' : 'Planned', step: 'plan', tone: 'idle' };
-}
-
 /**
  * Builds the end-to-end production state for the active Script across
  * Script scenes -> Scene/Shot plans -> Previs -> Shots -> Combined Edit cut.
@@ -209,7 +193,7 @@ export function buildPipelineFlowModel(
 
           const hasSketch = Boolean(layerPicture(project.nodes, sceneNode, plan, 'sketch'));
           const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
-          const hasPrevis = rehearsalState === 'approved' || Boolean(previsNode?.previsShots?.[plan.id]?.camera);
+          const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
           const hasKeyframe = Boolean(layerPicture(project.nodes, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
             ? (takesByShot.get(shotNode.id) ?? usableShotTakes(project, shotNode.id))
@@ -240,6 +224,7 @@ export function buildPipelineFlowModel(
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
             layers: resolveLayers(project, sceneNode, plan, previsNode),
+            hasFrames: Boolean(shotNode?.keyframes?.takes?.some((frame) => frame.kind === 'keyframe')),
             beats: beatsForPanel(plan, scriptScene.elements ?? []),
             dots: {
               sketch: hasSketch,

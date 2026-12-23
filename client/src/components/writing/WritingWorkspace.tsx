@@ -15,7 +15,6 @@ import {
   Clapperboard,
   LayoutGrid,
   Lightbulb,
-  Lock,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -1536,6 +1535,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         >
           <WritingLeftPanel
             scrollRef={scroll}
+            hidden={Boolean(room)}
             collapsed={navCollapsed}
             onCollapse={collapseNav}
             activeSection={
@@ -1551,6 +1551,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'treatment',
                 title: 'Treatment',
                 need: need('treatment'),
+                closed: !steps.treatment,
                 variantControl: steps.treatment && (
                   <TreatmentVariants
                     treatments={allTreatments}
@@ -1565,6 +1566,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'story',
                 title: 'Story',
                 need: need('story'),
+                closed: !steps.story,
                 variantControl: (storyCard || opened.story) && (
                   <VariantCards
                     stage="story"
@@ -1595,6 +1597,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'script',
                 title: 'Script',
                 need: need('script'),
+                closed: !steps.script,
                 variantControl: storyCard && scriptCard && (
                   <VariantCards
                     stage="script"
@@ -1660,6 +1663,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id,
                 title: { scene: 'Scenes', previs: 'Previs', takes: 'Takes' }[id],
                 need: need(id),
+                closed: !steps[id],
                 variantControl: steps[id] && flowModel.scenes.length > 0 && (
                   <ol
                     className="relative -mx-2"
@@ -1675,7 +1679,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                           <span className="min-w-0 flex-1 truncate">{scene.scriptScene.slugline}</span>
                           <span
                             className="shrink-0 font-mono tabular-nums"
-                            title={{ scene: 'Shots', previs: 'Shots with a previs', takes: 'Shots with a keyframe or take' }[id]}
+                            title={{ scene: 'Shots', previs: 'Shots with an approved camera', takes: 'Shots with a keyframe or take' }[id]}
                           >
                             {id === 'previs' && `${scene.shots.filter((shot) => shot.layers.previs).length}/`}
                             {id === 'takes' && `${scene.shots.filter((shot) => shot.layers.take).length}/`}
@@ -1691,6 +1695,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'edit',
                 title: 'Edit',
                 need: need('edit'),
+                closed: !steps.edit,
                 variantControl: flowModel.combinedCut.length > 0 && (
                   <div className="flex items-center justify-between text-xs text-text-muted">
                     <span>{flowModel.combinedCut.length} clips</span>
@@ -1922,6 +1927,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   ref={stage}
                   project={project}
                   shotsOnly={!steps.edit}
+                  active={!room}
                   flowModel={flowModel}
                   scrollRef={scroll}
                   railHost={railHost}
@@ -2154,6 +2160,8 @@ interface WritingPanelSection {
   title: string;
   /** Set while the step is closed: what it waits for. */
   need?: string;
+  /** Not reached yet: listed, but faded. */
+  closed?: boolean;
   variantControl?: React.ReactNode;
   alerts?: React.ReactNode;
 }
@@ -2220,6 +2228,7 @@ const NAV_ROW = 42;
  */
 function WritingLeftPanel({
   scrollRef,
+  hidden,
   collapsed,
   onCollapse,
   activeSection,
@@ -2227,6 +2236,8 @@ function WritingLeftPanel({
   sections,
 }: {
   scrollRef: React.RefObject<HTMLElement | null>;
+  /** Keeps its place under the shot room, which covers the page but not this panel's layer. */
+  hidden: boolean;
   /** Down to a strip of icons. */
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
@@ -2307,7 +2318,7 @@ function WritingLeftPanel({
 
   return (
     // Above the page beside it, because its menus open over the text.
-    <aside data-art-exclusion aria-label="Writing sections" className="relative lg:sticky lg:top-6 lg:z-20 lg:self-start">
+    <aside data-art-exclusion aria-label="Writing sections" className={`relative lg:sticky lg:top-6 lg:z-20 lg:self-start ${hidden ? 'invisible' : ''}`}>
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -2332,12 +2343,9 @@ function WritingLeftPanel({
                 aria-description={section.need}
                 title={section.need ? `${section.title}: ${section.need.toLowerCase()}` : section.title}
                 onClick={() => onSelectSection(section.id)}
-                className={`relative flex size-9 items-center justify-center ${ICON_BUTTON} ${active ? 'bg-white/[0.07] !text-text-primary' : ''}`}
+                className={`relative flex size-9 items-center justify-center ${ICON_BUTTON} ${active ? 'bg-white/[0.07]' : ''} ${section.closed ? '' : '!text-text-primary'}`}
               >
                 <Icon className="size-4" aria-hidden="true" />
-                {section.need && (
-                  <Lock className="absolute bottom-1 right-1 size-2.5" aria-hidden="true" />
-                )}
                 {section.alerts && (
                   <span role="img" className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" aria-label="Alert" />
                 )}
@@ -2363,17 +2371,12 @@ function WritingLeftPanel({
                     aria-current={active ? 'location' : undefined}
                     aria-description={section.need}
                     onClick={() => onSelectSection(section.id)}
-                    className="w-full rounded-md text-left text-sm font-medium text-text-muted transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:font-semibold group-data-[open]/nav:text-text-primary"
+                    title={section.need}
+                    className={`w-full rounded-md text-left text-sm font-medium ${section.closed ? 'text-text-muted' : 'text-text-primary'} transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:font-semibold`}
                   >
                     {section.title}
                   </button>
                 </h2>
-                {section.need && (
-                  <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted">
-                    {section.need}
-                    <Lock className="size-3" />
-                  </span>
-                )}
                 {section.alerts && (
                   <>
                     <span

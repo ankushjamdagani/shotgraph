@@ -183,3 +183,25 @@ test('Shoot: one button walks from frame to take, and a new camera asks to keep 
     await new Promise<void>((resolve) => provider.close(() => resolve()));
   }
 });
+
+test('Previs on the film page shows cameras nobody has approved, and what comes next for the rest', async ({ page, request, project }) => {
+  test.setTimeout(90_000);
+  const { room } = await setUp(page, request, project);
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  await expect(sections.locator('.lucide-lock')).toHaveCount(0);
+  await sections.getByRole('button', { name: 'Previs', exact: true }).click();
+  await expect(page.locator('[data-film-stage]')).toHaveAttribute('data-film-stage', 'previs');
+
+  const frame = page.getByRole('button', { name: /Open shot 1, Alley entrance. Check camera/ });
+  await expect(frame.getByText('Draft', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /Open shot 2, Lantern close-up. Set up camera/ })).toBeVisible();
+  await expect(page.getByText('No previs yet')).toHaveCount(0);
+
+  // The navigation is under the room, so it must not show through or look pressable.
+  await frame.click();
+  await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sections).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(sections).toBeVisible();
+});

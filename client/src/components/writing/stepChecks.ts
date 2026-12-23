@@ -85,7 +85,7 @@ export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
     shotCount: shots.length,
     hasDescribedShot: shots.some((shot) => Boolean(shot.plan?.action?.trim())),
     // Every scene comes with an empty previs, so only a camera someone worked on counts.
-    hasPrevis: shots.some((shot) => shot.dots.previs || shot.rehearsalState !== 'none'),
+    hasPrevis: shots.some((shot) => shot.rehearsalState !== 'none'),
     hasApprovedCamera: shots.some((shot) => shot.rehearsalState === 'approved' || shot.rehearsalState === 'stale'),
     hasShoot: shots.some((shot) => Boolean(shot.shotNode || shot.layers.take)),
     hasCut: Boolean(cut && (cut.sequence.length || cut.layers.length)),

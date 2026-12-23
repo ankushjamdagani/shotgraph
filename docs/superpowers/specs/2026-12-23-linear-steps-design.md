@@ -1,6 +1,6 @@
 # Linear: steps that finish and hand over
 
-Status: **draft for review**, 2026-12-23. Extends `docs/linear-direction-and-shot-room.md` and `docs/flow-redesign.md`. Where they differ, this document wins (see [What this replaces](#what-this-replaces)).
+Status: **approved** 2026-12-23. Extends `docs/linear-direction-and-shot-room.md` and `docs/flow-redesign.md`. Where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
 ## Problem
 
@@ -84,7 +84,7 @@ One function gives each shot its status and the action that follows. The stage, 
 | Status and button | When |
 |---|---|
 | Describe | No action text |
-| Set up camera | Described, no camera |
+| Set up camera | Described, no camera. Opens on Plan, whose main button is Set up the camera |
 | Check camera | Draft camera |
 | Make a frame | Camera approved, or "No camera needed" |
 | Pick a frame | Frames exist, none approved |
@@ -96,7 +96,7 @@ One function gives each shot its status and the action that follows. The stage, 
 
 "Ready to shoot" is removed. Having a Shot node says nothing about progress.
 
-**Draft cameras get a picture.** Setting up or saving a camera captures one still, stored apart from the approved capture. The Previs step and Edit show it marked "Draft". It is never sent to a model.
+**Draft cameras get a picture.** The browser draws a still of each saved camera that is not approved, from the same scene the shot room shows. The Previs step shows it marked "Draft". It is never stored or sent to a model, so it cannot go out of date. Edit keeps showing the shot's sketch or schematic until the camera is approved.
 
 ## Shot room
 
@@ -107,7 +107,7 @@ One function gives each shot its status and the action that follows. The stage, 
 ## Storage
 
 - No stored "step opened" flags. Every closing action creates content, and a step is open when its content exists or a job is creating it.
-- New per shot: `noCamera` on the shot plan, and the draft still on the Previs shot record.
+- New per shot: `noCamera` on the shot plan.
 - `openSteps` keeps the film-wide gates. A new pure function gives each scene its furthest step. The stage draws from it, so the page and the navigation cannot disagree.
 
 ## Failure cases

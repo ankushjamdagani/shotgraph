@@ -143,7 +143,7 @@ function BoundSceneShotTools({
                 variant="secondary"
                 disabled={shotList.draft.isSaving || shotList.draft.isDirty || previsRunning}
                 onClick={() => {
-                  if (!scene.shots.some((shot) => shot.dots.previs) && !shotList.draft.plans.some((plan) => plan.action.trim())) {
+                  if (!scene.shots.some((shot) => shot.rehearsalState !== 'none') && !shotList.draft.plans.some((plan) => plan.action.trim())) {
                     toast.info(STEP_NEEDS.previs.todo);
                     return;
                   }
