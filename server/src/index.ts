@@ -113,6 +113,7 @@ import {
   getPrevisBatchJob,
   startPrevisBatchJob,
 } from './services/previsBatch.js';
+import { sceneFactsForPlanner, startShotPlanBatch } from './services/shotPlanBatch.js';
 import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
 import { workingCutSchema } from './services/workingCutSequence.js';
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
@@ -125,7 +126,6 @@ import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/
 import { HAZE_LEVELS, lookFieldsSchema, treatmentFieldsSchema } from './domain/treatment.js';
 import { keepCamera, sceneChangeReach, rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
-import { sceneSettingFacts } from './domain/sceneSetting.js';
 import { lightRigSchema, sceneNodeArtifactsSchema } from './domain/scene.js';
 import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
@@ -1750,6 +1750,39 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   }
 });
 
+/** Drafts the shots of every given scene that has none, in the background. */
+server.post('/api/projects/:id/shot-plan-batch', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const input = z.object({
+    nodeIds: z.array(z.string().min(1)).min(1).max(200),
+    modelEngine: languageEngine.optional(),
+    modelName: z.string().trim().min(1).max(200).optional(),
+  }).strict().parse(req.body ?? {});
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ error: 'Project not found.' });
+  const modelEngine = input.modelEngine ?? await defaultLanguageEngine();
+  const modelName = modelEngine === 'ollama' ? await resolveOllamaModel(input.modelName) : input.modelName;
+  const job = startShotPlanBatch({
+    project,
+    projectRoot,
+    nodeIds: input.nodeIds,
+    plan: async ({ project: fresh, scene, input: scenePlan, signal }) => {
+      const drafted = await generateDraftWithLineage(generationCache, {
+        scope: undefined,
+        task: 'skill-v1',
+        inputs: ['shotListPlanner', scenePlan, modelEngine, modelName],
+        projectRoot, project: fresh, nodeId: scene.id,
+        generate: () => SkillRegistry.execute<unknown, { panels: import('./domain/storyboard.js').ShotPlan[] }>('shotListPlanner', scenePlan, {
+          signal, timeoutMs: generationBudget(skillGenerationTask('shotListPlanner'), modelEngine), projectRoot, modelEngine, modelName,
+          styleGuideMd: fresh.styleMarkdown, styleTokensJson: fresh.styleTokens,
+        }),
+      });
+      return { panels: drafted.value.panels, lineage: drafted.lineage };
+    },
+  });
+  return { success: true, job };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const input = z.object({
@@ -2376,10 +2409,8 @@ server.post('/api/skills/execute', async (req, reply) => {
   if (skillId === 'shotListPlanner' && target?.stage !== 'scene') return reply.code(400).send({ error: 'Choose a scene to plan shots.' });
   if (skillId === 'shotListPlanner' && target && input && typeof input === 'object') {
     // The Setting is read from the project, not the client: location and time from the Script, the rest from the Scene.
-    const { lightRig: _rig, ...setting } = sceneSettingFacts(project, target.id);
     const sceneInput = (input as { scene?: Record<string, unknown> }).scene ?? {};
-    const notes = target.artifacts?.sceneNotes?.trim();
-    input = { ...input, scene: { ...sceneInput, setting, ...(notes ? { notes } : {}) } };
+    input = { ...input, scene: { ...sceneInput, ...sceneFactsForPlanner(project, target) } };
   }
   const nodeEngine = languageEngine.safeParse(target?.modelEngine);
   const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : await defaultLanguageEngine());

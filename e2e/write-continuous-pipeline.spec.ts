@@ -156,10 +156,10 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
   await expect(stage).toHaveAttribute('data-film-stage', 'previs');
+  // An approved camera is not a frame, so Takes is still closed and says what comes first.
   await sections.getByRole('button', { name: 'Takes', exact: true }).click();
-  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
-  // Each step shows only its own work: an approved camera is not a take, so the frame names what comes next.
-  await expect(card.getByText('Make a frame')).toBeVisible();
+  await expect(page.getByText(/^Approve the camera of shot \d+ of scene \d+\.$/)).toBeVisible();
+  await expect(stage).toHaveAttribute('data-film-stage', 'previs');
 
   // A card opens onto its scene's script, and leads back to it.
   await expect(lane.getByRole('region', { name: 'Script of scene 5' })).toHaveCount(0);

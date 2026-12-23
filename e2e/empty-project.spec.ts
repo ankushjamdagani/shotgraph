@@ -140,12 +140,18 @@ test('each step opens only once the one before it is written', async ({ page, re
   // Coming back to it takes the warning away until it is left again.
   await heading.click();
   await expect(page.getByText(/Replace the placeholder location/)).toHaveCount(0);
-  await expect(step('Scenes')).toHaveAccessibleDescription('Needs a written scene');
+  await expect(step('Scenes')).toHaveAccessibleDescription('Needs a written script');
+  // Too early to plan it: the script says what it still needs.
+  await click('Plan the shots');
+  await expect(page.locator('[data-section="script"]').getByRole('alert').last()).toBeVisible();
   await heading.fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns. Far out, a light answers.');
+  await expect.poll(async () => (await stages()).includes('scene')).toBe(true);
+  // Scenes needs nothing more than the button, but stays off the page until it has a shot.
   await expect(step('Scenes')).toHaveAccessibleDescription('');
-  await expect(step('Previs')).toHaveAccessibleDescription('Needs a described shot');
-  await expect(step('Edit')).toHaveAccessibleDescription('Needs a shot');
+  await expect(page.locator('[data-film-stage]')).toBeHidden();
+  await expect(step('Previs')).toHaveAccessibleDescription('Needs a planned scene');
+  await expect(step('Edit')).toHaveAccessibleDescription('Needs a planned scene');
 
   // Reaching the end of the page doesn't open an editor or save a cut for it.
   await toEnd();
@@ -158,7 +164,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect.poll(() => written(synopsis)).toBe(SYNOPSIS);
   await page.reload();
   await expect.poll(() => written(synopsis)).toBe(SYNOPSIS);
-  await expect(step('Scenes')).toHaveAccessibleDescription('');
+  await expect(step('Script')).toHaveAccessibleDescription('');
 });
 
 test('a shot is described before its camera is set up', async ({ page, request, scratch }) => {
@@ -170,18 +176,16 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns.');
   const step = (name: string) => nav.getByRole('button', { name, exact: true });
-  await expect(step('Scenes')).toHaveAccessibleDescription('');
 
-  // Asking for a later step explains the first thing missing.
+  // Asking for a later step goes to the action that opens the next one.
   await step('Takes').click();
-  await expect(page.getByText('Plan a shot first and describe what it shows.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Plan the shots', exact: true })).toBeInViewport();
 
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button').last().click();
-  await click('Add a blank shot');
-  await expect(step('Edit')).toHaveAccessibleDescription('');
-  await expect(step('Previs')).toHaveAccessibleDescription('Needs a described shot');
-  await page.getByRole('group', { name: 'Scene 1 settings' }).getByRole('button', { name: 'Close' }).click();
-  await page.locator('[data-shot-shelf="0"] button').first().click();
+  // Written by hand, the first shot is described in its own frame.
+  await click('Write it myself');
+  await expect(step('Edit')).toHaveAccessibleDescription('Needs a planned scene');
+  await expect(page.getByRole('textbox', { name: 'Describe shot 1 of scene 1' })).toBeFocused();
+  await page.locator('[data-shot-shelf="0"] button').first().press('Enter');
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Plan' }).click();
   await room.getByRole('button', { name: 'Set up the camera' }).click();

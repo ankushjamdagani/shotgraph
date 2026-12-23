@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { STAGE, captionHeight, cardsBesideScript, foldIntoStrip, frameRect, frameView, headerRect, planStage, shotArrival, stageAt, stageRows, stripRects, sweepAt } from './stageLayout';
 
 const H = 700;
-const made = { previs: true, takes: true };
+const every = (count: number) => Array.from({ length: count }, (_, i) => i);
+const made = { previs: every(20), takes: every(20), cut: true };
 
 describe('stageRows', () => {
   it.each([1, 4, 8, 20, 60])('keeps %i scenes on the stage at every focus', (count) => {
@@ -51,8 +52,28 @@ describe('stageAt', () => {
     expect(stageAt(plan, plan.length)).toMatchObject({ step: 'cut', progress: { cut: 1 } });
   });
 
-  it('spends less scroll on a step with nothing in it', () => {
-    expect(planStage(20, { previs: false, takes: false }, H).length).toBeLessThan(plan.length);
+  it('takes no scroll for a step the film has not reached', () => {
+    const early = planStage(3, { previs: [], takes: [], cut: true }, H);
+    expect(early.spans.cut.from - early.spans.shots.to).toBe(2 * STAGE.hold);
+    for (let scroll = -H; scroll <= early.length; scroll += 20) {
+      expect(['shots', 'cut']).toContain(stageAt(early, scroll).step);
+      expect(stageAt(early, scroll).progress).toMatchObject({ previs: 0, takes: 0 });
+    }
+    const only = planStage(3, { previs: [], takes: [], cut: false }, H);
+    expect(stageAt(only, only.length)).toMatchObject({ step: 'shots', progress: { shots: 1, cut: 0 } });
+  });
+
+  it('leaves scenes that have not come this far out of a step, and brings them back for the timeline', () => {
+    const some = planStage(4, { previs: [1, 3], takes: [3], cut: true }, H);
+    const { spans } = some;
+    expect(stageAt(some, spans.shots.to).presence).toEqual([1, 1, 1, 1]);
+    expect(stageAt(some, spans.previs.to).presence).toEqual([0, 1, 0, 1]);
+    expect(stageAt(some, spans.takes.to).presence).toEqual([0, 0, 0, 1]);
+    expect(stageAt(some, some.length).presence).toEqual([1, 1, 1, 1]);
+    expect(stageAt(some, spans.previs.from + 1).focus).toBe(1);
+    expect(stageAt(some, spans.previs.to - 1).focus).toBe(3);
+    const rows = stageRows(4, H, 1, [], [0, 1, 0, 1]);
+    expect(rows.map((row) => Math.round(row.h))).toEqual([0, 332, 0, 332]);
   });
 });
 

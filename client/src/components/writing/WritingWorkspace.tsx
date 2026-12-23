@@ -61,6 +61,9 @@ import {
   type LockableStep,
   type StoryParts,
 } from './stepChecks';
+import { collectScriptDraftIssues } from './scriptDraftValidation';
+import { sceneGap, sceneReach } from './sceneSteps';
+import { useStageActions } from './useStageActions';
 import { SceneShotTools } from './scene/SceneShotTools';
 import { SceneStrip } from './scene/SceneStrip';
 import { morphRoom } from './roomMorph';
@@ -194,6 +197,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [treatmentSkipped, setTreatmentSkipped] = useState(false);
   /** The step someone tried to leave before it was finished. */
   const [leftEarly, setLeftEarly] = useState<'idea' | 'story' | null>(null);
+  /** What the script still needed when someone tried to plan its shots. */
+  const [scriptTodo, setScriptTodo] = useState<string>();
+  /** Asks the timeline to play the film from the start. */
+  const [watch, setWatch] = useState<{ play: true }>();
+  /** How to start the shots, once a script still being saved has reached the page. */
+  const [startShots, setStartShots] = useState<'plan' | 'write' | null>(null);
   /** Why the last try to make the next step's content failed. */
   const [stepFailed, setStepFailed] = useState<{ step: 'story' | 'script'; reason: string } | null>(null);
   /** The premise and story as they are typed. */
@@ -260,6 +269,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [navCollapsed]);
   const jumpToScene = (index: number) => {
+    // Until its shots are planned, a scene is only in the script.
+    if (!steps.scene) return jumpToScript(index);
     setScriptSceneIdx(index);
     void jump('scene', () => stage.current?.showScene(index));
   };
@@ -269,7 +280,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   };
   const planScene = (index: number) => {
     setScriptSceneIdx(index);
-    void jump('scene', () => stage.current?.openScene(index, { focusDirection: true }));
+    if (!steps.scene) return void jump('script', () => showEnd('scene'));
+    void jump('scene', () => stage.current?.openScene(index, { panel: 'shots', focusDirection: true }));
   };
   /** The step just opened or filled, until the page has shown it. */
   const arriving = useRef<'story' | 'story-written' | 'story-suggestions' | 'script' | 'script-written' | null>(null);
@@ -305,6 +317,22 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     field?.focus({ preventScroll: true });
     return true;
   };
+  /** Goes to what the script still needs before its shots can be planned. Returns whether there was anything. */
+  const showScriptGap = () => {
+    // Read as typed: a scene that is not finished is kept in the browser, not in the project.
+    const typedScenes = loadScriptDraft(projectRef.current.id, scriptDraftKey)?.scenes ?? activeScriptScenes;
+    const issue = typedScenes.length ? collectScriptDraftIssues(typedScenes)[0] : { reason: STEP_NEEDS.scene.todo, sceneIndex: 0 };
+    setScriptTodo(issue?.reason);
+    if (!issue) return false;
+    const scene = scroll.current?.querySelector<HTMLElement>(`article[data-scene-index="${issue.sceneIndex}"], [data-section="script"] [data-scene-index="${issue.sceneIndex}"]`);
+    const element = 'elementId' in issue && issue.elementId
+      ? scene?.querySelector<HTMLElement>(`[data-script-element-id="${CSS.escape(issue.elementId)}"][aria-invalid="true"], [data-script-element-id="${CSS.escape(issue.elementId)}"]`)
+      : undefined;
+    const field = element ?? scene?.querySelector<HTMLElement>('input, textarea, button') ?? undefined;
+    (field ?? scene)?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+    return true;
+  };
   /** Opens the story or script to be written by hand. */
   const writeStep = async (step: 'story' | 'script', arrival: 'story' | 'story-suggestions' | 'script' = step) => {
     // A second story or script can be started from any idea, so only the first waits for the step before it.
@@ -324,8 +352,19 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         if (showGap(first === 'script' ? 'story' : 'idea')) return;
         return void jump(activeSection, () => showEnd(first));
       }
-      toast.info(STEP_NEEDS[first].todo);
-      return void jump(first === 'scene' ? 'script' : 'scene');
+      if (first === 'scene') {
+        return void jump('script', () => {
+          if (!showScriptGap()) showEnd('scene');
+        });
+      }
+      // The first scene that could move on says what it still needs, or offers its next step.
+      const step = first === 'takes' ? 'previs' : 'shots';
+      const behind = flowModel.scenes.filter((scene) => step === 'shots' || sceneReach(scene) !== 'shots');
+      const scene = behind.find((entry) => sceneGap(entry, step)) ?? behind[0];
+      return void jump('scene', () => {
+        if (scene && sceneGap(scene, step)) stageActions.showGap(scene, step);
+        else if (scene) stageActions.showScene(scene, step);
+      });
     }
     // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its strip lands.
     const step = PANEL_STEPS[id];
@@ -1348,6 +1387,15 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [project, chain.activeScript, projectJobs],
   );
 
+  const stageActions = useStageActions({
+    project,
+    latest: projectRef,
+    flowModel,
+    stage,
+    onUpdateProject: commitProjectUpdate,
+    onFlush: flushBeforeSwitch,
+  });
+
   const activeSceneSpeakers = useMemo(() => {
     if (!activeScriptScene) return [];
     const seen = new Map<string, { id: string; name: string }>();
@@ -1487,11 +1535,27 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   };
   const ideaGap = gapIn('idea');
   const scriptGap = gapIn('story');
+  const scriptReady =
+    activeScriptScenes.length > 0 && !scriptDraftNotice && !hasLocalScriptDraft && collectScriptDraftIssues(activeScriptScenes).length === 0;
+  const beginShots = async (how: 'plan' | 'write') => {
+    if (showScriptGap()) return;
+    if (await flushBeforeSwitch()) setStartShots(how);
+  };
+  useEffect(() => {
+    if (!startShots || !scriptReady || !flowModel.scenes[0]?.sceneNode) return;
+    setStartShots(null);
+    if (startShots === 'plan') void stageActions.planShots(flowModel.scenes);
+    else void stageActions.addShot(flowModel.scenes[0]);
+  });
+  const planningFilm = startShots === 'plan' || stageActions.busy.size > 0;
+  /** Planning failed for every scene, so there is still no Scenes step to say so in. */
+  const planFailed = stageActions.planError ?? flowModel.scenes.find((scene) => scene.planning?.state === 'failed')?.planning?.error;
   /** Why a closed step is closed. One that only waits for its button needs nothing. */
   const need = (step: LockableStep) => {
     if (steps[step]) return undefined;
     if ((step === 'story' || step === 'treatment') && !ideaGap) return undefined;
     if (step === 'script' && steps.story && !scriptGap) return undefined;
+    if (step === 'scene' && steps.script && scriptReady) return undefined;
     return STEP_NEEDS[step].short;
   };
   const setTreatment = {
@@ -1746,11 +1810,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   <ol
                     className="relative -mx-2"
                   >
-                    {flowModel.scenes.map((scene) => (
+                    {flowModel.scenes.filter((scene) => {
+                      const reach = sceneReach(scene);
+                      return id === 'scene' || reach === 'takes' || (id === 'previs' && reach === 'previs');
+                    }).map((scene) => (
                       <li key={scene.scriptScene.id}>
                         <button
                           type="button"
-                          onClick={() => jumpToScene(scene.index)}
+                          onClick={() =>
+                            void jump('scene', () => stage.current?.showShot(scene.index, id === 'scene' ? 'shots' : id))
+                          }
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text-muted transition-colors duration-fast hover:bg-white/[0.07] hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
                         >
                           <span className="w-4 shrink-0 font-mono tabular-nums">{scene.index + 1}</span>
@@ -1943,6 +2012,26 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onStarted={() => setStartScript(false)}
                   />
                 )}
+                {!showScriptStart && !steps.scene && (
+                  <StepEnd
+                    to="scene"
+                    className="pb-10"
+                    ready={scriptReady}
+                    working={planningFilm ? 'Planning the shots…' : undefined}
+                    message={planFailed ?? (scriptReady ? undefined : scriptTodo)}
+                    failed={Boolean(planFailed)}
+                    primary={{
+                      label: 'Plan the shots',
+                      onClick: () => void beginShots('plan'),
+                    }}
+                    others={[
+                      {
+                        label: 'Write it myself',
+                        onClick: () => void beginShots('write'),
+                      },
+                    ]}
+                  />
+                )}
               </div>
             </section>
 
@@ -1961,7 +2050,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 <FilmStage
                   ref={stage}
                   project={project}
-                  shotsOnly={!steps.edit}
+                  withEdit={steps.edit}
+                  actions={stageActions}
                   active={!room}
                   flowModel={flowModel}
                   scrollRef={scroll}
@@ -1971,26 +2061,27 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onStep={setStageStep}
                   onChoosePrevis={(id) => void choosePrevis(id)}
                   onFlushScene={flushBeforeSwitch}
-                  renderScene={(scene, { focusDirection }) =>
-                    room ? null : (
-                      <div key={scene.sceneNode?.id ?? scene.scriptScene.id} className="space-y-6">
-                        <SceneShotTools
-                          project={project}
-                          scriptNode={chain.activeScript}
-                          scene={scene}
-                          autoFocusDirection={focusDirection}
-                          onUpdateProject={commitProjectUpdate}
-                        />
-                        <SceneStrip
-                          project={project}
-                          scriptNode={chain.activeScript}
-                          scriptScenes={activeScriptScenes}
-                          scene={scene}
-                          onUpdateProject={commitProjectUpdate}
-                          onEditInScript={jumpToScript}
-                          onOpenAsset={openAssetPanel}
-                        />
-                      </div>
+                  renderScene={(scene, { panel, focusDirection }) =>
+                    room ? null : panel === 'shots' ? (
+                      <SceneShotTools
+                        key={scene.sceneNode?.id ?? scene.scriptScene.id}
+                        project={project}
+                        scriptNode={chain.activeScript}
+                        scene={scene}
+                        autoFocusDirection={focusDirection}
+                        onUpdateProject={commitProjectUpdate}
+                      />
+                    ) : (
+                      <SceneStrip
+                        key={scene.sceneNode?.id ?? scene.scriptScene.id}
+                        project={project}
+                        scriptNode={chain.activeScript}
+                        scriptScenes={activeScriptScenes}
+                        scene={scene}
+                        onUpdateProject={commitProjectUpdate}
+                        onEditInScript={jumpToScript}
+                        onOpenAsset={openAssetPanel}
+                      />
                     )
                   }
                 />
@@ -2008,11 +2099,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             >
               <div className="border-t border-subtle" />
               <div className="py-8 lg:py-10">
-                {/* Opening the editor saves a cut, so it waits for a shot. */}
+                {/* Opening the editor saves a cut, so it waits for a planned scene. */}
                 {steps.edit && <CombinedTimelineSection
                   project={project}
                   flowModel={flowModel}
                   forceActivate={timelineActivated || activeSection === 'edit'}
+                  request={watch}
                   onUpdateProject={commitProjectUpdate}
                   onInspectSource={(nodeId, beatId) => {
                     const node = project.nodes[nodeId];
@@ -2087,8 +2179,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
-          canSetCameras={steps.previs}
-          canShoot={steps.takes}
+          canSetCameras={flowModel.scenes.some((scene) => scene.shots.some((shot) => shot.plan?.action?.trim() || shot.rehearsalState !== 'none'))}
+          canShoot={flowModel.scenes.some((scene) => scene.shots.some((shot) => shot.dots.previs || shot.shotNode || shot.dots.take))}
           onMediaDrop={onMediaDrop}
           onPlanScene={planScene}
           sceneStrip={
@@ -2116,6 +2208,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onOpenRoom={(target, from) => void openRoom(target, from)}
           onPlanScene={planScene}
           onSelectScene={jumpToScene}
+          onWatch={
+            steps.edit && !room
+              ? () => {
+                  setWatch({ play: true });
+                  void jump('edit', () => stage.current?.goTo('cut'));
+                }
+              : undefined
+          }
         />
       )}
       </div>

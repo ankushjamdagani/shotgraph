@@ -176,6 +176,9 @@ interface WorkspaceProps {
   toolbar?: ReactNode;
   addOptions?: ReactNode;
 }
+/** Requests already carried out, so an editor that opens again does not repeat them. */
+const answered = new WeakSet<object>();
+
 export function AssemblyWorkspace({
   kind='video',
   standalone = false,
@@ -373,7 +376,7 @@ export function AssemblyWorkspace({
   const previewPanel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!playbackReady) setPlaying(false);
-    else if (pendingPlay.current) { pendingPlay.current = false; setPlaying(true); }
+    else if (pendingPlay.current) { pendingPlay.current = false; if (request) answered.add(request); setPlaying(true); }
   }, [playbackReady]);
   const [loop, setLoop] = useState(false);
   const [screeningMuted, setScreeningMuted] = useState(false);
@@ -482,7 +485,9 @@ export function AssemblyWorkspace({
     if (item || shot) setSelected(item?.id ?? shot!.id);
   }, [selectedSource]);
   useEffect(() => {
-    if (!request) return;
+    // An editor opened again, for another cut say, does not start playing on an old request.
+    if (!request || answered.has(request)) return;
+    if (!request.sceneId && !request.pendingTake) setTime(0);
     const target = docRef.current.shots.find((s) =>
       request.pendingTake
         ? s.nodeId === request.pendingTake.shotId
@@ -508,6 +513,7 @@ export function AssemblyWorkspace({
         );
     }
     pendingPlay.current = request.play && !playbackReady;
+    if (!pendingPlay.current) answered.add(request);
     setPlaying(request.play && playbackReady);
   }, [request]);
   const activeShot =

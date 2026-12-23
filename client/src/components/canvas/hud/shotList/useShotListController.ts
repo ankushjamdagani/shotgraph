@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { effectiveTreatment, filmCameraApproach } from '../../../../../../server/src/domain/treatment';
-import { describeTreatment } from '../../../../../../server/src/domain/treatmentPrompt';
-import { compileScriptAction, compileScriptDialogue, type ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
+import type { ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
+import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src/domain/shotPlannerInput';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
 import { scenePrevis } from '../../../../../../server/src/domain/shotPlan';
@@ -11,7 +10,6 @@ import { createPanelPrevis } from '../../../../services/createPanelPrevis';
 import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '../../../../services/previsAllPanels';
 import { toast } from '../../../../services/toastService';
 import { useSkillGeneration } from '../../../../services/useSkillGeneration';
-import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
 import { parseImageModelId, textModelEngine, useAiAction } from '../../../ai/useAiAction';
 import { useShotStatuses } from './PlanChips';
 import { normalizePlanPayload, useShotListDraft, type PlanGap } from './useShotListDraft';
@@ -31,7 +29,6 @@ export function useShotListController({
   scene,
   parentScript,
   linkedScriptScene,
-  productionSceneName,
   targetDurationSec,
   lookShiftDraft,
   isLookShiftDirty,
@@ -44,7 +41,6 @@ export function useShotListController({
   scene: VersionNode;
   parentScript?: VersionNode;
   linkedScriptScene?: ScreenplayScene;
-  productionSceneName?: string;
   targetDurationSec: number;
   lookShiftDraft: Partial<TreatmentFields>;
   isLookShiftDirty: boolean;
@@ -450,28 +446,6 @@ export function useShotListController({
     setPlannerGap(gap);
     setPlannerIssueDismissed(false);
 
-    const sceneArtifacts = scene.artifacts;
-    const sceneContinuity = sceneArtifacts?.continuity
-      ? {
-          enteringState: String(sceneArtifacts.continuity.enteringState ?? ''),
-          exitingState: String(sceneArtifacts.continuity.exitingState ?? ''),
-        }
-      : undefined;
-    const cameraApproach = filmCameraApproach(project);
-    const dirSummary = [
-      describeTreatment(effectiveTreatment(project, { ...scene, lookShift: lookShiftDraft })),
-      cameraApproach && `Film camera approach: ${cameraApproach}`,
-    ]
-      .filter(Boolean)
-      .join(' · ')
-      .slice(0, 2000);
-
-    const boundAssetsSummary = resolveClientNodeAssets(project, scene.id).active.map(({ asset, variant }) => ({
-      name: asset.name.slice(0, 120),
-      category: asset.category,
-      role: [asset.coreDescription, variant?.promptDelta].filter(Boolean).join(' · ').slice(0, 240),
-    }));
-
     const outcome = await generation.run<{
       result: { panels: ShotPlan[] };
       draftId?: string;
@@ -500,23 +474,12 @@ export function useShotListController({
         currentPanels: { stage: 'scene', nodeId: scene.id, path: 'shotList' },
       },
       input: {
-        scene: {
-          slugline: linkedScriptScene?.slugline || scene.title || productionSceneName,
-          objective: (linkedScriptScene?.objective || scene.prompt || '').slice(0, 1000),
+        ...shotPlannerInput(project, scene, {
+          scriptScene: linkedScriptScene,
+          lookShift: lookShiftDraft,
+          aspectRatio: gap?.ratio ?? draft.aspectRatio,
           targetDurationSec,
-          ...(sceneContinuity ? { continuity: sceneContinuity } : {}),
-          ...(linkedScriptScene
-            ? {
-                elements: linkedScriptScene.elements,
-                scriptDialogue: compileScriptDialogue([linkedScriptScene]).slice(0, 4000),
-                scriptAction: compileScriptAction([linkedScriptScene]).slice(0, 4000),
-              }
-            : {}),
-        },
-        ...(dirSummary ? { direction: dirSummary } : {}),
-        ...(boundAssetsSummary.length > 0 ? { assets: boundAssetsSummary } : {}),
-        fps: project.fps,
-        aspectRatio: gap?.ratio ?? draft.aspectRatio,
+        }),
         ...(gap
           ? {
               insertion: {
@@ -569,7 +532,7 @@ export function useShotListController({
               return edit ? { ...panel, ...normalizePlanPayload(edit), aspectRatio: panel.aspectRatio } : panel;
             });
           })()
-        : proposal.panels.map(normalizePlanPayload);
+        : withFreshPlanIds(proposal.panels, crypto.randomUUID().slice(0, 6)).map(normalizePlanPayload);
 
     const ok = await draft.saveShotList({
       shotList: merged,

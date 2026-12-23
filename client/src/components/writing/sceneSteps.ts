@@ -1,0 +1,40 @@
+import type { SceneFlowEntry } from './pipelineFlowModel';
+
+/** The steps a scene goes through on the film stage, in order. */
+export type SceneStep = 'shots' | 'previs' | 'takes';
+
+/**
+ * The furthest step a scene has work in, or is having it made for. `null` while it has no shots.
+ * The page, the stage and the navigation all read this, so they cannot disagree.
+ */
+export function sceneReach(scene: SceneFlowEntry): SceneStep | null {
+  const { shots } = scene;
+  if (shots.some((shot) => shot.hasFrames || shot.dots.keyframe || shot.dots.take)) return 'takes';
+  if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.cameraJob)) return 'previs';
+  return shots.length > 0 || scene.planning?.state === 'working' ? 'shots' : null;
+}
+
+/** The first thing a scene still needs in a step, and the shot to do it on. Nothing once the step is finished. */
+export interface SceneGap {
+  planId?: string;
+  todo: string;
+}
+
+export function sceneGap(scene: SceneFlowEntry, step: SceneStep): SceneGap | undefined {
+  const { shots, uncoveredBeats } = scene;
+  const name = `Scene ${scene.index + 1}`;
+  if (shots.length === 0) return { todo: `${name} has no shots yet.` };
+  const first = (test: (shot: (typeof shots)[number]) => boolean, todo: (shot: string) => string): SceneGap | undefined => {
+    const at = shots.findIndex(test);
+    return at < 0 ? undefined : { planId: shots[at].plan?.id, todo: todo(`shot ${at + 1} of scene ${scene.index + 1}`) };
+  };
+  if (step === 'shots') {
+    const lines = uncoveredBeats.length;
+    return (
+      first((shot) => !shot.plan?.action?.trim(), (shot) => `Describe ${shot}.`) ??
+      (lines > 0 ? { todo: `${name}: ${lines} script ${lines === 1 ? 'line has' : 'lines have'} no shot.` } : undefined)
+    );
+  }
+  if (step === 'previs') return first((shot) => shot.rehearsalState !== 'approved', (shot) => `Approve the camera of ${shot}.`);
+  return first((shot) => shot.bestLayer !== 'take', (shot) => `Pick a take for ${shot}.`);
+}

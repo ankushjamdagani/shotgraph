@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { MapPin } from 'lucide-react';
+import { MapPin, Play } from 'lucide-react';
 import type { FilmProject } from '../../types';
+import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from './pipelineFlowModel';
 import { shotStatus } from './shotStatus';
@@ -17,7 +18,9 @@ export const FilmStrip: React.FC<{
   onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
   onPlanScene?: (index: number) => void;
   onSelectScene: (index: number) => void;
-}> = ({ project, flowModel, sceneIndex, planId, hidden, onOpenRoom, onPlanScene, onSelectScene }) => {
+  /** Plays the whole film in Edit. Absent until a scene is planned. */
+  onWatch?: () => void;
+}> = ({ project, flowModel, sceneIndex, planId, hidden, onOpenRoom, onPlanScene, onSelectScene, onWatch }) => {
   const trackRef = useRef<HTMLDivElement>(null);
 
   // Keep the current scene in view inside the strip without moving the page.
@@ -37,11 +40,17 @@ export const FilmStrip: React.FC<{
       data-art-exclusion
       inert={hidden || undefined}
       className={cn(
-        'absolute inset-x-0 bottom-0 z-20 h-[76px] border-t border-subtle bg-app px-4 pt-2 transition-transform duration-300 ease-studio motion-reduce:transition-none sm:px-6',
+        'absolute inset-x-0 bottom-0 z-20 flex h-[76px] items-start gap-3 border-t border-subtle bg-app px-4 pt-2 transition-transform duration-300 ease-studio motion-reduce:transition-none sm:px-6',
         hidden && 'translate-y-full',
       )}
     >
-      <div ref={trackRef} className="flex gap-2 overflow-x-auto [scrollbar-width:none]">
+      {onWatch && (
+        <Button variant="secondary" size="lg" className="mt-3" onClick={onWatch}>
+          <Play aria-hidden="true" />
+          Watch the film
+        </Button>
+      )}
+      <div ref={trackRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none]">
         {flowModel.scenes.map((scene) => {
           const here = scene.index === sceneIndex;
           const title = scene.scriptScene.slugline || `Scene ${scene.index + 1}`;

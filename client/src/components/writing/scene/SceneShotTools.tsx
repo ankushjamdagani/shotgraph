@@ -1,5 +1,3 @@
-import { toast } from '../../../services/toastService';
-import { STEP_NEEDS } from '../stepChecks';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { ASPECT_RATIOS } from '../../../../../server/src/domain/aspectRatio';
@@ -35,6 +33,7 @@ function BoundSceneShotTools({
 }) {
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const directionRef = useRef<HTMLTextAreaElement>(null);
+  const refineRef = useRef<HTMLInputElement>(null);
 
   const shotList = useShotListController({
     project,
@@ -58,16 +57,8 @@ function BoundSceneShotTools({
   });
 
   useEffect(() => {
-    if (autoFocusDirection && shotList.draft.plans.length === 0) {
-      directionRef.current?.focus();
-    }
-  }, [autoFocusDirection, shotList.draft.plans.length]);
-
-  const previsBatchValues = Object.values(shotList.previsBatch ?? {});
-  const previsRunning = previsBatchValues.some(
-    (entry) => entry.status === 'creating' || entry.status === 'blocking' || entry.status === 'saving',
-  );
-  const previsDoneCount = previsBatchValues.filter((entry) => entry.status === 'done').length;
+    if (autoFocusDirection) (directionRef.current ?? refineRef.current)?.focus();
+  }, [autoFocusDirection]);
 
   return (
     <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
@@ -118,8 +109,8 @@ function BoundSceneShotTools({
                 </Button>
                 <AiActionButton
                   action={shotList.breakdownAction}
-                  label="Draft shots from the scene"
-                  busyLabel="Drafting…"
+                  label="Plan the shots"
+                  busyLabel="Planning…"
                   busy={shotList.generation.running}
                   disabled={shotList.draft.isSaving}
                   size="sm"
@@ -133,28 +124,9 @@ function BoundSceneShotTools({
           </form>
         ) : (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-text-primary">
-                {shotList.draft.plans.length} {shotList.draft.plans.length === 1 ? 'shot' : 'shots'}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={shotList.draft.isSaving || shotList.draft.isDirty || previsRunning}
-                onClick={() => {
-                  if (!scene.shots.some((shot) => shot.rehearsalState !== 'none') && !shotList.draft.plans.some((plan) => plan.action.trim())) {
-                    toast.info(STEP_NEEDS.previs.todo);
-                    return;
-                  }
-                  void shotList.handlePrevisAll();
-                }}
-              >
-                {previsRunning
-                  ? `Setting up cameras (${previsDoneCount}/${previsBatchValues.length})…`
-                  : 'Set up all cameras'}
-              </Button>
-            </div>
+            <span className="block text-sm font-medium text-text-primary">
+              {shotList.draft.plans.length} {shotList.draft.plans.length === 1 ? 'shot' : 'shots'}
+            </span>
 
             <form
               className="flex flex-wrap items-center gap-2"
@@ -171,6 +143,7 @@ function BoundSceneShotTools({
               }}
             >
               <input
+                ref={refineRef}
                 aria-label="Refine the shot list"
                 value={shotList.refinePrompt}
                 onChange={(event) => shotList.setRefinePrompt(event.target.value)}

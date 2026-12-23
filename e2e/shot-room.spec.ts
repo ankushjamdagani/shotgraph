@@ -157,7 +157,7 @@ test('An empty scene is planned on the film page', async ({ page, request, proje
   const { roof, node, strip, room } = await setUp(page, request, project);
   await strip.getByRole('button', { name: 'Plan shots for scene 6' }).click();
   await expect(room).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Scene settings' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Shots of scene 6' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a blank shot' }).click();
   await expect.poll(async () => (await node(roof.id)).shotList?.length).toBe(1);
   await expect(page.locator(`[data-lane-index="${ROOF}"]`).getByRole('button', { name: /Open shot 1/ })).toHaveCount(1);

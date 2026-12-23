@@ -19,6 +19,8 @@ describe('shotStatus', () => {
     ['Describe', 'plan', { plan: undescribed }],
     ['Describe', 'plan', { plan: undescribed, rehearsalState: 'draft' }],
     ['Set up camera', 'plan', {}],
+    ['Setting up the camera', 'previs', { cameraJob: { state: 'working' } }],
+    ['No camera', 'plan', { cameraJob: { state: 'failed', error: 'No answer.' } }],
     ['Check camera', 'previs', { rehearsalState: 'draft' }],
     ['Make a frame', 'shots', { rehearsalState: 'approved' }],
     ['Pick a frame', 'shots', { rehearsalState: 'approved', hasFrames: true }],

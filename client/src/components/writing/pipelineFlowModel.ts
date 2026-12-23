@@ -7,7 +7,7 @@ import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../types';
-import type { ProjectJob } from '../activity/projectJobs';
+import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 import {
   indexShotTakes,
   jobForNode,
@@ -20,6 +20,28 @@ import { resolveSceneNodeForScriptScene } from './writingUtils';
 export type SceneRailStation = 'plan' | 'previs' | 'shots';
 
 export type BestCutLayer = PictureLayer | 'slate';
+
+/** One scene's or shot's part of a batch: still being made, or why it failed. */
+export interface PartWork {
+  state: 'working' | 'failed';
+  error?: string;
+}
+
+/** Reads the newest batch that holds this scene or shot. */
+function partWork(jobs: readonly ProjectJob[], registry: ProjectJob['registry'], nodeId: string, planId?: string): PartWork | undefined {
+  let newest: { startedAt: number; work?: PartWork } | undefined;
+  for (const job of jobs) {
+    if (job.registry !== registry || (newest && newest.startedAt >= job.startedAt)) continue;
+    const item = job.items?.find((part) => part.nodeId === nodeId && part.planId === planId);
+    if (!item) continue;
+    const working = isActiveProjectJob(job) && (item.status === 'queued' || item.status === 'running');
+    newest = {
+      startedAt: job.startedAt,
+      work: working ? { state: 'working' } : item.status === 'failed' ? { state: 'failed', error: item.error } : undefined,
+    };
+  }
+  return newest?.work;
+}
 
 export interface SceneShotEntry {
   id: string;
@@ -38,6 +60,8 @@ export interface SceneShotEntry {
   layers: Record<'shot' | 'previs' | 'take', { previewPath?: string; schematicUrl?: string } | undefined>;
   /** At least one start or end frame has been made, approved or not. */
   hasFrames: boolean;
+  /** Its camera is being set up in the background, or that failed. */
+  cameraJob?: PartWork;
   /** The script lines, sounds and actions this shot covers. */
   beats: ScriptBeat[];
   dots: {
@@ -60,6 +84,8 @@ export interface SceneFlowEntry {
   plans: ShotPlan[];
   cutPlans: ShotPlan[];
   shots: SceneShotEntry[];
+  /** Its shots are being drafted in the background, or that failed. */
+  planning?: PartWork;
   /** Spoken lines and cues in the script that no shot covers yet. */
   uncoveredBeats: ScriptBeat[];
   plannedDurationSec: number;
@@ -220,6 +246,7 @@ export function buildPipelineFlowModel(
             status,
             durationSec,
             rehearsalState,
+            cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
@@ -254,6 +281,7 @@ export function buildPipelineFlowModel(
       plans,
       cutPlans,
       shots,
+      planning: sceneNode && shots.length === 0 ? partWork(jobs, 'shot-plan', sceneNode.id) : undefined,
       uncoveredBeats: (scriptScene.elements ?? []).filter(
         (beat) => (beat.kind === 'dialogue' || beat.kind === 'cue') && !coveredBeatIds.has(beat.id),
       ),

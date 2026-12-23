@@ -38,6 +38,8 @@ export const ease = (t: number) => {
 
 export interface StagePlan {
   sceneCount: number;
+  /** The scenes shown in each later step. None: the film is not there yet, and the step takes no scroll. */
+  scenes: { previs: readonly number[]; takes: readonly number[] };
   spans: Record<StageStep, { from: number; to: number }>;
   /** Scroll distance the stage stays pinned for. */
   length: number;
@@ -48,55 +50,84 @@ const rewind = (sceneCount: number) => Math.max(110, sceneCount * 12);
 
 /**
  * Where each step happens along the scroll, in pixels after the stage pins. It pins under the end of the script,
- * which takes `lead` pixels to leave, and the shots load behind it. Longer films get more scroll per step; a step nobody has worked on
- * yet passes quickly.
+ * which takes `lead` pixels to leave, and the shots load behind it. Longer films get more scroll per step.
  */
 export function planStage(
   sceneCount: number,
-  made: { previs: boolean; takes: boolean },
+  steps: { previs: readonly number[]; takes: readonly number[]; cut: boolean },
   lead: number,
 ): StagePlan {
   const sweep = Math.max(420, sceneCount * 90);
-  const between = STAGE.hold + rewind(sceneCount);
   const shots = { from: 0, to: lead + 120 };
-  const previs = { from: shots.to + 2 * STAGE.hold, to: 0 };
-  previs.to = previs.from + (made.previs ? sweep : 260);
-  const takes = { from: previs.to + between, to: 0 };
-  takes.to = takes.from + (made.takes ? sweep : 260);
-  const cut = { from: takes.to + 2 * STAGE.hold, to: 0 };
-  cut.to = cut.from + 640;
-  return { sceneCount, spans: { shots, previs, takes, cut }, length: cut.to + 60 };
+  let end = shots.to;
+  const next = (present: boolean, wait: number, distance: number) => {
+    if (!present) return { from: end, to: end };
+    const span = { from: end + wait, to: end + wait + distance };
+    end = span.to;
+    return span;
+  };
+  const previs = next(steps.previs.length > 0, 2 * STAGE.hold, sweep);
+  const takes = next(steps.takes.length > 0, STAGE.hold + rewind(sceneCount), sweep);
+  const cut = next(steps.cut, 2 * STAGE.hold, 640);
+  return {
+    sceneCount,
+    scenes: { previs: steps.previs, takes: steps.takes },
+    spans: { shots, previs, takes, cut },
+    length: end + (steps.cut ? 60 : STAGE.hold),
+  };
 }
 
 export interface StageMoment {
   progress: Record<StageStep, number>;
   /** Fractional index of the scene the current step is passing through. */
   focus: number;
+  /** How much of its row each scene keeps, 0 to 1. Scenes that have not come this far leave theirs to the others. */
+  presence: number[];
   step: StageStep;
 }
 
 /** Shots load from the last scene up; every later step runs from the first scene down, gliding back between them. */
 export function stageAt(plan: StagePlan, scroll: number): StageMoment {
-  const { spans } = plan;
-  const at = (step: StageStep) => clamp01((scroll - spans[step].from) / (spans[step].to - spans[step].from));
+  const { spans, scenes, sceneCount } = plan;
+  const at = (step: StageStep) =>
+    spans[step].to > spans[step].from ? clamp01((scroll - spans[step].from) / (spans[step].to - spans[step].from)) : 0;
   const progress = { shots: at('shots'), previs: at('previs'), takes: at('takes'), cut: at('cut') };
-  const last = Math.max(0, plan.sceneCount - 1);
-  const travelled = (q: number) => Math.min(last, Math.max(0, q * (last + 2) - 1));
-  const back = (end: number) => last * (1 - clamp01((scroll - end - STAGE.hold) / rewind(plan.sceneCount)));
+  const last = Math.max(0, sceneCount - 1);
+  /** The scene at a fractional position among those in a step. */
+  const among = (list: readonly number[], position: number) => {
+    const p = Math.min(list.length - 1, Math.max(0, position));
+    const i = Math.floor(p);
+    return mix(list[i], list[Math.min(list.length - 1, i + 1)], p - i);
+  };
+  const travelled = (list: readonly number[], q: number) => among(list, q * (list.length + 1) - 1);
+  const back = (list: readonly number[], end: number) =>
+    among(list, (list.length - 1) * (1 - clamp01((scroll - end - STAGE.hold) / rewind(sceneCount))));
   const focus =
     progress.takes > 0
-      ? travelled(progress.takes)
+      ? travelled(scenes.takes, progress.takes)
       : progress.previs === 1
-        ? back(spans.previs.to)
+        ? back(scenes.previs, spans.previs.to)
         : progress.previs > 0
-          ? travelled(progress.previs)
+          ? travelled(scenes.previs, progress.previs)
           : last * (1 - progress.shots);
+  // Rows close up while the step before holds still, and all come back on the way to the timeline.
+  const arriving = (step: 'previs' | 'takes') =>
+    scenes[step].length > 0 ? ease((scroll - (spans[step].from - STAGE.hold)) / STAGE.hold) : 0;
+  const gone = { previs: arriving('previs'), takes: arriving('takes'), cut: ease(progress.cut / 0.3) };
+  const presence = Array.from({ length: sceneCount }, (_, i) => {
+    const inPrevis = mix(1, scenes.previs.includes(i) ? 1 : 0, gone.previs);
+    const inTakes = mix(inPrevis, scenes.takes.includes(i) ? 1 : 0, gone.takes);
+    return mix(inTakes, 1, gone.cut);
+  });
   const step: StageStep =
     progress.cut > 0.5 ? 'cut' : progress.takes > 0.5 ? 'takes' : progress.previs > 0.5 ? 'previs' : 'shots';
-  return { progress, focus, step };
+  return { progress, focus, presence, step };
 }
 
-/** How far one shot is through a step's sweep. Shots within a scene follow each other closely. */
+/**
+ * How far one shot is through a step's sweep. `scene` counts only the scenes in the step. Shots within a scene
+ * follow each other closely.
+ */
 export function sweepAt(progress: number, scene: number, shot: number, sceneCount: number): number {
   return ease(progress * (sceneCount + 0.8) - scene - Math.min(0.8, shot * 0.16));
 }
@@ -104,26 +135,29 @@ export function sweepAt(progress: number, scene: number, shot: number, sceneCoun
 /**
  * Rows that always fill the stage. Short films share it equally; long films magnify the scene in focus.
  * `opened` is how far each scene's card is expanded (0 to 1): an open one takes most of the height, and the
- * others give it up in proportion.
+ * others give it up in proportion. `presence` is how much of its row each scene keeps; the others share the rest.
  */
 export function stageRows(
   sceneCount: number,
   stageHeight: number,
   focus: number,
   opened: readonly number[] = [],
+  presence?: readonly number[],
 ): Array<{ y: number; h: number }> {
   if (sceneCount === 0) return [];
   const height = Math.max(0, stageHeight - STAGE.top - STAGE.bottom);
-  const equal = height / sceneCount;
+  const kept = Array.from({ length: sceneCount }, (_, i) => presence?.[i] ?? 1);
+  const count = Math.max(1, kept.reduce((sum, p) => sum + p, 0));
+  const equal = height / count;
   let heights: number[];
   if (equal >= STAGE.minRow) {
-    heights = Array.from({ length: sceneCount }, () => equal);
+    heights = kept.map((p) => p * equal);
   } else {
     const big = Math.max(equal, Math.min(170, height * 0.3));
     const weights = Array.from({ length: sceneCount }, (_, i) => clamp01(1 - Math.abs(i - focus) / 1.8));
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    const thin = (height - big * total) / (sceneCount - total);
-    heights = weights.map((w) => (thin > 0 ? mix(thin, big, w) : equal));
+    const total = weights.reduce((sum, w, i) => sum + w * kept[i], 0);
+    const thin = (height - big * total) / (count - total);
+    heights = weights.map((w, i) => kept[i] * (thin > 0 ? mix(thin, big, w) : equal));
   }
   if (sceneCount > 1) {
     const base = heights;

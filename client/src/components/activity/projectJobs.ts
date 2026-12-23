@@ -3,7 +3,7 @@ import type { FilmProject } from '../../types';
 export interface ProjectJob {
   id: string;
   jobId?: string;
-  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
+  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'voice';
   nodeId: string;
   assetId?: string;
   planId?: string;
@@ -17,6 +17,15 @@ export interface ProjectJob {
   updatedAt?: number;
   error?: string;
   traceId?: string;
+  /** Where each part of a batch stands. */
+  items?: ProjectJobItem[];
+}
+
+export interface ProjectJobItem {
+  nodeId: string;
+  planId?: string;
+  status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+  error?: string;
 }
 
 export function isActiveProjectJob(job: Pick<ProjectJob, 'status'>): boolean {
