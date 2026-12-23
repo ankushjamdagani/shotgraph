@@ -471,6 +471,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     ],
   );
 
+  /** Fields saved at the same moment share one new node, instead of each making its own. */
+  const creating = useRef(new Map<string, Promise<VersionNode | undefined>>());
+  const createOnce = useCallback((stage: string, create: () => Promise<VersionNode | undefined>) => {
+    const running = creating.current.get(stage);
+    if (running) return running;
+    const started = create().finally(() => creating.current.delete(stage));
+    creating.current.set(stage, started);
+    return started;
+  }, []);
+
   const ensureIdeaNode = useCallback(async (): Promise<VersionNode | undefined> => {
     const currentChain = resolveWritingChain(
       projectRef.current,
@@ -479,10 +489,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       selectedScriptId,
     );
     if (currentChain.activeIdea) return currentChain.activeIdea;
-    const created = await createNodeForStage('ideation', null, projectRef.current.name);
-    if (created) setSelectedIdeaId(created.id);
-    return created;
-  }, [createNodeForStage, selectedIdeaId, selectedStoryId, selectedScriptId]);
+    return createOnce('ideation', async () => {
+      const created = await createNodeForStage('ideation', null, projectRef.current.name);
+      if (created) setSelectedIdeaId(created.id);
+      return created;
+    });
+  }, [createNodeForStage, createOnce, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
   const ensureStoryNode = useCallback(async (): Promise<VersionNode | undefined> => {
     const idea = await ensureIdeaNode();
@@ -493,10 +505,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       selectedScriptId,
     );
     if (currentChain.activeStory) return currentChain.activeStory;
-    const created = await createNodeForStage('story', idea?.id, 'Story');
-    if (created) setSelectedStoryId(created.id);
-    return created;
-  }, [ensureIdeaNode, createNodeForStage, selectedIdeaId, selectedStoryId, selectedScriptId]);
+    return createOnce('story', async () => {
+      const created = await createNodeForStage('story', idea?.id, 'Story');
+      if (created) setSelectedStoryId(created.id);
+      return created;
+    });
+  }, [ensureIdeaNode, createNodeForStage, createOnce, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
   const ensureScriptNode = useCallback(async (): Promise<VersionNode | undefined> => {
     const story = await ensureStoryNode();
@@ -507,10 +521,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       selectedScriptId,
     );
     if (currentChain.activeScript) return currentChain.activeScript;
-    const created = await createNodeForStage('script', story?.id, 'Script');
-    if (created) setSelectedScriptId(created.id);
-    return created;
-  }, [ensureStoryNode, createNodeForStage, selectedIdeaId, selectedStoryId, selectedScriptId]);
+    return createOnce('script', async () => {
+      const created = await createNodeForStage('script', story?.id, 'Script');
+      if (created) setSelectedScriptId(created.id);
+      return created;
+    });
+  }, [ensureStoryNode, createNodeForStage, createOnce, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
   const allTreatments = useMemo(() => listStageNodes(project, 'treatment'), [project]);
   const [switchingTreatment, setSwitchingTreatment] = useState(false);
