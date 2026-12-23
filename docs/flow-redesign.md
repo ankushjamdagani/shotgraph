@@ -42,6 +42,7 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 ### Idea (root)
 - Fields: pitch, logline, dramatic question, payoff, format notes, tags.
 - **Brief:** what the film is (format, runtime, genre, audience and so on). A Story stores only the brief fields it changes and follows the Idea for the rest.
+- **Answers:** questions the Idea was asked, each with the writer's answer, kept beside the premise and never written into it. Prompts get both; where they disagree, the premise wins. Changing an answer marks Stories "idea changed". Editing the premise asks whether the answers still fit.
 - **Sharpen** assist (conflict, stakes, ending questions) lives inside the panel.
 - Editing marks child Stories "idea changed". No automatic rewrite.
 - The New Project wizard only creates nodes. It finishes with Idea → Treatment → chosen Story connected on the canvas. Re-running it creates a new Idea branch. (The no-genesis sample template is reworked as later phases land.)
@@ -141,7 +142,7 @@ The two workspaces are Linear and Nodes (the canvas), under one shared header. T
 
 The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Story and Script, picture first. None of them opens a dialog.
 
-Idea, Story and Treatment start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll.
+Idea, Story and Treatment start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll. The Idea is on trial in two layouts, a poster beside the text (default) and a title card over two columns. In development a Leva panel switches them (`useIdeaLayout.ts`). When one is chosen, delete the other, the panel and the `leva` dependency.
 
 Words that can be edited inside a sentence (the brief, a Story's structure) have a faint tint. Their choices float under the word, so opening one never moves the page.
 
