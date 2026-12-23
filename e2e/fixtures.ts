@@ -46,7 +46,7 @@ export const test = base.extend<{
     workerServers: void;
 }>({
     ports: [async ({}, use, workerInfo) => {
-        const offset = 1000 * workerInfo.parallelIndex;
+        const offset = 1000 * workerInfo.parallelIndex + Number(process.env.STUDIO_E2E_PORT_SHIFT ?? 0);
         await use({ api: 3131 + offset, client: 3100 + offset, comfy: 3198 + offset, voice: 3199 + offset });
     }, { scope: 'worker' }],
     workerServers: [async ({ ports }, use, workerInfo) => {

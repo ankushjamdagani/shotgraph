@@ -9,6 +9,7 @@ interface SettingProjectLike {
     stage: string;
     parentId?: string | null;
     versionOfId?: string;
+    keptLocationId?: string;
     lightRig?: LightRig;
     places?: Record<string, PrevisPlace>;
     artifacts?: {
@@ -41,7 +42,7 @@ export function sceneSettingFacts(project: SettingProjectLike, sceneNodeId: stri
   const sceneNode = project.nodes[sceneNodeId];
   const script = sceneNode?.parentId ? project.nodes[sceneNode.parentId] : undefined;
   const scriptScene = script?.artifacts?.scenes?.find((scene) => scene.id === sceneNode?.artifacts?.scriptSceneId);
-  const placeId = locationId ?? scriptScene?.locationId;
+  const placeId = locationId ?? scriptScene?.locationId ?? sceneNode?.keptLocationId;
   const asset = placeId ? project.assets?.[placeId] : undefined;
   const environment = sceneNode?.artifacts?.environment;
   // The light rig lives on the Scene's Previs.

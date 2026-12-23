@@ -1,5 +1,5 @@
 import { previsAt, shotLayout, withPlace } from './domain/shotSet.js';
-import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
+import { moveShotPlaces, normalizeShotPlaces, normalizeShotSubjects } from './services/shotPlace.js';
 import { splitIntoOwnScene } from './services/ownScene.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
 import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';
@@ -55,7 +55,7 @@ import { evaluateVideoDelivery } from './domain/timelineSummary.js';
 import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourceDuration } from './domain/videoSources.js';
 import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
-import { linkMatchingSceneAssets, resolveNodeAssets } from './domain/assets.js';
+import { resolveNodeAssets } from './domain/assets.js';
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
@@ -2734,7 +2734,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     if (existing?.stage !== 'scene') return reply.code(400).send({ error: 'Only scenes own shot lists.' });
     const savedPanels = existing?.shotList ?? [];
     nodePatch.shotList = mergeAndNormalizePlans(savedPanels, nodePatch.shotList ?? savedPanels, { frameSelections: sketchSelections });
-    nodePatch.shotList = normalizeShotPlaces(project, existing, nodePatch.shotList);
+    nodePatch.shotList = normalizeShotSubjects(project, normalizeShotPlaces(project, existing, nodePatch.shotList));
     moveShotPlaces(project, existing, nodePatch.shotList);
     nodePatch.sketchSelections = Object.fromEntries(nodePatch.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
     // A removed shot plan takes its Previs camera with it.
@@ -2846,28 +2846,6 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       });
     }
     nodePatch.artifacts = { ...nodePatch.artifacts, scenes: ensureUniqueScreenplayElementIds(normalizedScenes) };
-  }
-  if (existing?.stage === 'scene' && nodePatch.assetBindings === undefined) {
-    const nextArtifacts = nodePatch.artifacts ?? existing.artifacts;
-    const stagingUpdated =
-      nodePatch.artifacts?.environment !== undefined ||
-      nodePatch.artifacts?.continuity !== undefined;
-    if (stagingUpdated) {
-      const previewNode = {
-        ...existing,
-        ...nodePatch,
-        artifacts: nextArtifacts,
-        assetBindings: existing.assetBindings ? [...existing.assetBindings] : undefined,
-      };
-      const previewProject = {
-        ...project,
-        nodes: { ...project.nodes, [nodeId]: previewNode },
-      };
-      const linked = linkMatchingSceneAssets(previewProject, nodeId);
-      if (linked.length > 0) {
-        nodePatch.assetBindings = previewNode.assetBindings;
-      }
-    }
   }
   try {
     const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes });

@@ -1,3 +1,4 @@
+import { resolveNodeAssets } from '../../../../../server/src/domain/assets';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Camera, ChevronRight, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
@@ -203,10 +204,9 @@ export function ShotFloatingHud({
         frameStatus?.composition?.[frame ?? 'start'] &&
         (frame === 'end' ? node.keyframes?.selection?.endFrameId : selectedStart),
       );
-  const refs = (plan?.subjectAssetIds ?? []).flatMap((id) => {
-    const asset = project.assets?.[id];
-    const url = resolveMediaPreviewSrc(project.id, asset?.variants.find((v) => v.media?.mediaUrl)?.media?.mediaUrl);
-    return asset && url ? [{ id, name: asset.name, url }] : [];
+  const refs = resolveNodeAssets(project, node.id).flatMap(({ asset, variant }) => {
+    const url = resolveMediaPreviewSrc(project.id, variant.media?.mediaUrl);
+    return url ? [{ id: asset.id, name: asset.name, url }] : [];
   });
   const creating = !frame && (create || !showVideo);
   const frameFirst = creating && !ready && source === 'ai';

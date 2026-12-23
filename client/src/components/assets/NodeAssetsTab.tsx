@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import type { AssetCategory, FilmProject, VersionNode } from '../../types';
-import { resolveClientNodeAssets, type ClientResolvedAsset } from '../../utils/resolveClientAssets';
+import { resolveNodeAssetsWithMuted, type ResolvedAssetEntry } from '../../../../server/src/domain/assets';
 import { mediaUrl } from '../timeline/productionAssembly';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
@@ -66,7 +66,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
   const canDirectBind = BINDABLE_STAGES.has(node.stage);
 
   const resolved = useMemo(
-    () => resolveClientNodeAssets(project, node.id),
+    () => resolveNodeAssetsWithMuted(project, node.id),
     [project, node.id],
   );
 
@@ -81,7 +81,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
       {
         viaNodeId: string;
         viaNode?: VersionNode;
-        items: ClientResolvedAsset[];
+        items: ResolvedAssetEntry[];
       }
     >();
 
@@ -238,7 +238,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
   };
 
   const renderAssetCard = (
-    entry: ClientResolvedAsset,
+    entry: ResolvedAssetEntry,
     options: { isMuted?: boolean; isInherited?: boolean },
   ) => {
     const { asset, variant } = entry;

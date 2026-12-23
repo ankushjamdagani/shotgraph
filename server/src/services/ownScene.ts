@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
 import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { formatSlugline } from '../domain/assetReferences.js';
-import { sceneLocationId } from '../domain/assets.js';
+import { resolveNodeAssets, sceneLocationId } from '../domain/assets.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { shotFingerprint } from '../domain/shotBundleReadiness.js';
 import { scenePrevis } from '../domain/shotPlan.js';
@@ -13,7 +13,7 @@ import {
 import { moveFilmPanels } from './filmTimeline.js';
 import { shotApprovalState } from './frameFreshness.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { syncScriptScenes } from './scriptSceneSync.js';
+import { bindMissing, syncScriptScenes } from './scriptSceneSync.js';
 import { bindPlanChild } from './shotCreation.js';
 
 const refuse = (message: string): never => {
@@ -50,6 +50,7 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
   }
 
   const own = sceneLocationId(project, scene);
+  const cast = resolveNodeAssets(project, scene.id).map(entry => entry.asset.id);
   const plans = scene.shotList ?? [];
   // Alternate angles go with the angle that is in the cut.
   const lead = (plan: ShotPlan) => angleOptions(plans, plan.id).find(inCut) ?? plan;
@@ -137,6 +138,9 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
   node.assetBindings = [...node.assetBindings ?? [],
     ...(scene.assetBindings ?? []).filter(binding => binding.assetId !== own && !bound.has(binding.assetId))];
   node.excludedAssetIds = scene.excludedAssetIds?.filter(id => id !== locationId);
+  // Each half has only some of the lines that named these people.
+  bindMissing(project, node, cast.filter(id => id !== own));
+  bindMissing(project, scene, cast);
 
   const lines = new Set(movedIds);
   const sounds = scene.soundItems ?? [];

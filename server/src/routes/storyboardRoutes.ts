@@ -17,10 +17,8 @@ import {
   type ImageProviderRegistry,
 } from '../services/imageProviders.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
-import {
-  resolveStoryboardContext,
-  resolveStoryboardSubjectAssets,
-} from '../services/storyboardContext.js';
+import { resolveStoryboardContext } from '../services/storyboardContext.js';
+import { orderedCast, planCast } from '../domain/assets.js';
 import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
 import {
   persistStoryboardFrame,
@@ -48,7 +46,7 @@ const planSnapshotSchema = z
     reference: z.string().max(2000).nullish(),
     referenceAssetId: z.string().trim().max(120).nullish(),
     referenceVariantId: z.string().trim().max(120).nullish(),
-    subjectAssetIds: z.array(z.string().min(1)).max(50).nullish(),
+    subjectAssetIds: z.array(z.string().min(1)).max(500).nullish(),
   })
   .strict();
 
@@ -585,7 +583,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const node = requireNode(project, nodeId);
       const panel = requirePanel(node, planId);
       const context = resolveStoryboardContext(project, node, panel.locationId);
-      const subjects = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds, panel.locationId)
+      const subjects = orderedCast(planCast(project, node, panel))
         .slice(0, 4)
         .map(entry => ({ name: entry.asset.name, kind: entry.asset.category === 'character' ? 'actor' : 'prop' }));
       const svg = renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);

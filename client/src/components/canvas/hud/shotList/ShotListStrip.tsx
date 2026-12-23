@@ -1,3 +1,4 @@
+import { planCast } from '../../../../../../server/src/domain/assets';
 import { Fragment, useMemo, useState, type RefObject } from 'react';
 import { Popover, Tabs } from 'radix-ui';
 import { AlertTriangle, Camera, Check, Copy, Image as ImageIcon, Loader2, Plus } from 'lucide-react';
@@ -320,7 +321,7 @@ export function ShotListStrip({
                             plan.aspectRatio ?? aspectRatio,
                             [
                               plan.shotType,
-                              plan.subjectAssetIds?.join(','),
+                              planCast(project, scene, plan).map(({ asset }) => asset.id).join(','),
                               plan.lens,
                               plan.movement,
                               plan.look,

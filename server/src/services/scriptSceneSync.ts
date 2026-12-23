@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import type { ScreenplayScene } from '../domain/screenplay.js';
-import { linkMatchingSceneAssets } from '../domain/assets.js';
+import { resolveNodeAssets, scriptSceneAssetIds } from '../domain/assets.js';
 import { formatSlugline } from '../domain/assetReferences.js';
 import { boundSceneTitle } from '../domain/scene.js';
 import { targetRuntimeSec } from '../domain/creativeBrief.js';
@@ -127,6 +127,13 @@ function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
   };
 }
 
+/** Binds assets a scene would otherwise lose, following their default look. Those left out on purpose stay out. */
+export function bindMissing(project: FilmProject, scene: VersionNode, assetIds: string[]): void {
+  const here = new Set([...resolveNodeAssets(project, scene.id).map((entry) => entry.asset.id), ...(scene.excludedAssetIds ?? [])]);
+  const missing = assetIds.filter((id) => !here.has(id));
+  if (missing.length) scene.assetBindings = [...(scene.assetBindings ?? []), ...missing.map((assetId) => ({ assetId }))];
+}
+
 /**
  * Synchronizes a Script node's `artifacts.scenes` 1:1 with Scene nodes and ProductionScenes.
  * Throws 409 `{ error: 'Scene decision required', needsDecision }` before mutating when a removed
@@ -200,8 +207,15 @@ export function syncScriptScenes(
     markTreatmentChanges(project, beforeTreatment);
   }
 
+  const prevById = new Map((options?.previousScenes ?? []).map((s) => [s.id, s]));
   for (const orphanNode of keepAsOrphanNodes) {
+    // Its script is gone: keep who and where it had, since neither can be derived any more.
+    const source = prevById.get(orphanNode.artifacts.scriptSceneId ?? '');
     delete orphanNode.artifacts.scriptSceneId;
+    if (source) {
+      if (source.locationId) orphanNode.keptLocationId = source.locationId;
+      bindMissing(project, orphanNode, scriptSceneAssetIds(project, orphanNode, source));
+    }
     orphanNode.orphaned = true;
     orphanNode.isStale = true;
     orphanNode.staleReason = 'Script scene deleted';
@@ -210,7 +224,6 @@ export function syncScriptScenes(
     }
   }
 
-  const prevById = new Map((options?.previousScenes ?? []).map((s) => [s.id, s]));
   // Scene variants share their script scene id; every member of the family follows the Script.
   const boundByScriptSceneId = new Map<string, VersionNode[]>();
   for (const node of Object.values(project.nodes)) {
@@ -298,7 +311,6 @@ export function syncScriptScenes(
       };
       project.nodes[nodeId] = newNode;
       initializeVariantIdentity(project.nodes, nodeId);
-      linkMatchingSceneAssets(project, nodeId, scriptScene);
       // Every Scene has its Previs: the set, lighting and one camera per shot.
       ensureScenePrevis(project, newNode, { modelEngine: newNode.modelEngine, modelName: newNode.modelName });
       project.scenes.push({

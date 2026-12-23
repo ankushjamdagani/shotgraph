@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { buildProjectAsset, planCast, resolveNodeAssets } from '../../src/domain/assets.js';
+import type { ShotPlan } from '../../src/domain/storyboard.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ScreenplayScene } from '../../src/domain/screenplay.js';
 import { targetRuntimeSec } from '../../src/domain/creativeBrief.js';
@@ -434,4 +436,26 @@ describe('Phase 4c: Script scenes own Scene nodes 1:1', () => {
     expect(decided.statusCode, decided.body).toBe(200);
     expect(decided.json().project.nodes[first.id].orphaned).toBe(true);
   });
+});
+
+it('a scene kept after its Script scene is deleted keeps who and where it had', async () => {
+  const project = await sampleProject();
+  const removed = scriptScenes(project)[0];
+  const mara = buildProjectAsset({ id: 'c_mara', name: 'Mara' }), tom = buildProjectAsset({ id: 'c_tom', name: 'Tom' });
+  Object.assign(project.assets ??= {}, { c_mara: mara, c_tom: tom });
+  await patchScript(project, scriptScenes(project).map((scene, i) => i ? scene : { ...scene, elements: [
+    { id: 'n1', kind: 'action', description: 'Mara waits. Tom leaves.' }] } as ScreenplayScene));
+  const node = nodeFor(project, removed.id);
+  node.excludedAssetIds = ['c_tom'];
+  node.shotList = [...(node.shotList ?? []), { id: 'p1', action: 'Rain.', notes: '', duration: 2, subjectAssetIds: [] } as unknown as ShotPlan];
+  expect(resolveNodeAssets(project, node.id).map(entry => entry.asset.id)).toContain('c_mara');
+
+  await patchScript(project, scriptScenes(project).slice(1), { [removed.id]: 'keep' });
+  const kept = project.nodes[node.id];
+  const cast = resolveNodeAssets(project, kept.id).map(entry => entry.asset.id);
+  expect(kept.orphaned).toBe(true);
+  expect(cast).toContain('c_mara');
+  expect(cast).not.toContain('c_tom');
+  expect(planCast(project, kept, kept.shotList!.at(-1)!).map(entry => entry.asset.id)).toEqual([removed.locationId]);
+  expect(() => validateProject(project)).not.toThrow();
 });

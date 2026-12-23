@@ -155,7 +155,7 @@ export const shotPlanSchema = z
     referenceAssetId: z.string().trim().max(120).optional(),
     referenceVariantId: z.string().trim().max(120).optional(),
     /** Optional per-panel narrowing of the inherited asset pool. Empty = whole pool. */
-    subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
+    subjectAssetIds: z.array(z.string().min(1)).max(500).optional(),
     /** Where the shot happens: an environment Asset. Unset means the scene's own place. */
     locationId: z.string().trim().min(1).max(120).optional(),
     /** Current output frame. */

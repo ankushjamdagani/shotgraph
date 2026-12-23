@@ -20,7 +20,7 @@ import { PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
 import { SuggestionChips } from './SuggestionChips';
 import { textModelEngine, useAiAction } from '../../ai/useAiAction';
-import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
+import { resolveNodeAssets } from '../../../../../server/src/domain/assets';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 interface StoryFloatingHudProps {
@@ -258,7 +258,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       return;
     }
     const normalizedChars = cleanCharacters(characters);
-    const boundAssets = resolveClientNodeAssets(project, node.id).active.map(({ asset, variant }) => ({
+    const boundAssets = resolveNodeAssets(project, node.id).map(({ asset, variant }) => ({
       name: asset.name,
       category: asset.category,
       description: [asset.coreDescription, variant.promptDelta].filter(Boolean).join(', '),
@@ -301,7 +301,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         payoff: { stage: 'story', nodeId: node.id, path: 'draft.payoff' },
         angle: { stage: 'story', nodeId: node.id, path: 'draft.angle' },
         characters: { stage: 'story', nodeId: node.id, path: 'draft.characters' },
-        assets: { stage: 'asset', path: 'resolveNodeAssets(story).active', assetIds: resolveClientNodeAssets(project, node.id).active.map(({ asset }) => asset.id) },
+        assets: { stage: 'asset', path: 'resolveNodeAssets(story).active', assetIds: resolveNodeAssets(project, node.id).map(({ asset }) => asset.id) },
         idea: { stage: 'ideation', nodeId: resolveAncestorIdea(project, node)?.id, path: 'artifacts (pitch, logLine, dramaticQuestion, payoff, formatNotes, tags, answers)' },
         ...(trimmedDirection ? { direction: { stage: 'user', path: 'refine instruction' } } : {}),
       },

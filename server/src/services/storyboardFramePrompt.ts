@@ -4,7 +4,7 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { scenePrevis } from '../domain/shotPlan.js';
 import { createHash } from 'node:crypto';
-import { sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
+import { orderedCast, planCast, sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
@@ -13,7 +13,6 @@ import {
 } from '../domain/storyboard.js';
 import {
   resolveStoryboardContext,
-  resolveStoryboardSubjectAssets,
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -184,12 +183,11 @@ function describeSubject(entry: ResolvedAssetEntry): string {
 
 /**
  * Order references intentionally: an explicit panel reference wins, then the
- * panel's cast in the order the director listed it, then the rest of the pool.
+ * shot's cast in its given order (`orderedCast`).
  */
 export function orderReferenceImages(
   explicitReference: string | undefined,
   subjectAssets: ResolvedAssetEntry[],
-  pool: ResolvedAssetEntry[],
 ): string[] {
   const ordered: string[] = [];
   const seen = new Set<string>();
@@ -203,7 +201,6 @@ export function orderReferenceImages(
 
   push(explicitReference);
   for (const entry of subjectAssets) push(entry.variant?.media?.mediaUrl);
-  for (const entry of pool) push(entry.variant?.media?.mediaUrl);
   return ordered;
 }
 
@@ -263,9 +260,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     input.supportedAspectRatios,
   );
 
-  const subjectAssets = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds, panel.locationId);
-  // Explicit casting narrows the conditioner set: do not fall back to the whole pool.
-  const referencePool = panel.subjectAssetIds?.length ? subjectAssets : context.assets;
+  const subjectAssets = orderedCast(planCast(project, node, panel));
   // Without frames to look at, each panel invents its own faces, cars and rendering; earlier frames of this film
   // anchor them. Cast and explicit references come first, since they are what the director chose, but one slot is
   // kept for the nearest earlier frame: cast sheets cannot show the story's state (who holds the engine, what is
@@ -291,7 +286,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     const path=project.assets?.[assetId]?.variants.find(v=>v.id===variantId)?.media?.mediaUrl;
     return path && isLocalProjectPath(path) ? [path] : [];
   });
-  const castReferences = [...new Set([...chosen,...orderReferenceImages(panel.reference, subjectAssets, referencePool)])]
+  const castReferences = [...new Set([...chosen,...orderReferenceImages(panel.reference, subjectAssets)])]
     .filter((path) => path !== composition?.path);
   const assetReferences = keyframe
     ? castReferences.slice(0, 2)
@@ -328,7 +323,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     : undefined;
   const baseTraces = [
     ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
-    ...traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames, keyframe ? 2 : undefined),
+    ...traceReferences(panel.reference, subjectAssets, castReferences, assetReferences, candidateFrames, continuityFrames, keyframe ? 2 : undefined),
     ...styleCandidates.map((path) => ({
       path,
       kind: 'style' as const,
@@ -513,7 +508,6 @@ function normalizeReferencePath(path: string) {
 function traceReferences(
   explicitReference: string | undefined,
   subjectAssets: ResolvedAssetEntry[],
-  pool: ResolvedAssetEntry[],
   castReferences: string[],
   assetReferences: string[],
   candidateFrames: string[],
@@ -525,10 +519,6 @@ function traceReferences(
   for (const entry of subjectAssets) {
     const url = entry.variant?.media?.mediaUrl;
     if (isLocalProjectPath(url) && !origin.has(normalizeReferencePath(url))) origin.set(normalizeReferencePath(url), { kind: 'cast', assetId: entry.asset.id });
-  }
-  for (const entry of pool) {
-    const url = entry.variant?.media?.mediaUrl;
-    if (isLocalProjectPath(url) && !origin.has(normalizeReferencePath(url))) origin.set(normalizeReferencePath(url), { kind: 'pool', assetId: entry.asset.id });
   }
   const traces: ReferenceImageTrace[] = castReferences.map((path) => ({
     path,

@@ -31,6 +31,7 @@ export const shotListPlannerInput = z.object({
   assets: z
     .array(
       z.object({
+        id: z.string().max(120).optional(),
         name: z.string().max(120),
         category: z.string().max(60).optional(),
         role: z.string().max(240).optional(),
@@ -52,12 +53,20 @@ export const shotListPlannerOutput = z
   })
   .strict();
 
+/** People and props the model chose for a new shot. A list with nothing usable in it counts as no choice. */
+function proposedSubjects(value: unknown, castIds: ReadonlySet<string> = new Set()): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const known = [...new Set(value.filter((id): id is string => typeof id === 'string' && castIds.has(id)))];
+  return known.length || !value.length ? known : undefined;
+}
+
 function normalizePanels(
   rawPanels: unknown,
   exactFps: number,
   targetFrames: number | undefined,
   existingPanels?: ShotPlan[],
   elements?: { id: string }[],
+  castIds?: ReadonlySet<string>,
 ): ShotPlan[] {
   if (!Array.isArray(rawPanels) || rawPanels.length === 0) {
     throw new Error('Shot list planner did not return any shot plans.');
@@ -134,7 +143,7 @@ function normalizePanels(
       reference: existing?.reference,
       referenceAssetId: existing?.referenceAssetId,
       referenceVariantId: existing?.referenceVariantId,
-      subjectAssetIds: existing?.subjectAssetIds,
+      subjectAssetIds: existing ? existing.subjectAssetIds : proposedSubjects(raw.subjectAssetIds, castIds),
       locationId: existing?.locationId,
       frame: existing?.frame,
       frameTakes: existing?.frameTakes,
@@ -275,6 +284,7 @@ export const shotListPlanner: SkillDefinition<
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
         `Give every panel one playable action with a visible start and end state. Name the primary subject, its position relative to a landmark, and the intended screen direction. Keep matching props and geography coherent across panels.\n` +
         `Write action as what happens in the story world and how it is framed. The Direction's look, render style and medium (e.g. stop-motion, 16mm, anime, tactile miniature) are applied when frames are drawn; never write them into action or notes.\n` +
+        `When assets have ids, subjectAssetIds lists the ids of the people and props in frame, the main one first. Use [] when none are, and leave it out when all of them are. Never list a place.\n` +
         JSON.stringify(planningInput) +
         `\nReturn ONLY valid JSON matching:\n` +
         `{\n` +
@@ -288,7 +298,7 @@ export const shotListPlanner: SkillDefinition<
         `      "duration": ${Math.round(4 * exactFps) / exactFps},\n` +
         `      "action": "Visual action and framing description",\n` +
         `      "transition": "Cut",\n` +
-        `      "beatIds": [], "lookTarget": "door", "travel": "R->L",\n` +
+        `      "beatIds": [], "subjectAssetIds": ["asset id"], "lookTarget": "door", "travel": "R->L",\n` +
         `      "look": "L -> R",\n` +
         `      "notes": "Lighting, composition, depth, and continuity notes"\n` +
         `    }\n` +
@@ -302,7 +312,8 @@ export const shotListPlanner: SkillDefinition<
       throw new Error('The planner must return exactly one shot plan for an insertion. Try drafting the plan again.');
     }
     return {
-      panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined, input.scene?.elements),
+      panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined, input.scene?.elements,
+        new Set(input.assets?.flatMap(asset => asset.id && asset.category !== 'environment' ? [asset.id] : []))),
     };
   },
 };

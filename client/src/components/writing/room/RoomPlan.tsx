@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { dialogueFit } from "../../../../../server/src/domain/dialogueFit";
-import { sceneLocationId } from "../../../../../server/src/domain/assets";
+import {
+  resolveNodeAssets,
+  toggledSubjects,
+} from "../../../../../server/src/domain/assets";
 import type { ScriptBeat } from "../../../../../server/src/domain/screenplay";
 import {
   SHOT_TYPES,
@@ -9,10 +12,8 @@ import {
 } from "../../../../../server/src/domain/storyboard";
 import { useProjectEditor } from "../../../services/projectEditing";
 import type { FilmProject, VersionNode } from "../../../types";
-import { resolveClientNodeAssets } from "../../../utils/resolveClientAssets";
 import { schematicUrl } from "../../../utils/shotBundleView";
 import { resolveMediaPreviewSrc } from "../../../utils/storyboardPreview";
-import { ChipListEditor } from "../../canvas/hud/ChipListEditor";
 import { PanelTimingBadge } from "../../canvas/hud/PanelTimingBadge";
 import type { useShotListController } from "../../canvas/hud/shotList/useShotListController";
 import { Button } from "../../ui/button";
@@ -106,12 +107,20 @@ export function RoomPlan({
     setFile(image);
     void importSketch(image, () => setFile(undefined));
   };
-  // Elsewhere, the scene's own location is not something the shot can show.
-  const sceneLocation = plan.locationId && sceneLocationId(project, scene);
-  const assets = resolveClientNodeAssets(project, scene.id)
-    .active.map(({ asset }) => asset)
-    .filter((asset) => asset.id !== sceneLocation);
-  const subjects = plan.subjectAssetIds ?? [];
+  // The place is always in the shot: Where changes it.
+  const assets = resolveNodeAssets(project, scene.id)
+    .map(({ asset }) => asset)
+    .filter((asset) => asset.category !== "environment");
+  const everyone = assets.map((asset) => asset.id);
+  const toggleSubject = (assetId: string, present: boolean) =>
+    patch({
+      subjectAssetIds: toggledSubjects(
+        plan.subjectAssetIds,
+        assetId,
+        present,
+        everyone,
+      ),
+    });
   const timing = dialogueFit(project, scene.id, draft.plans).find(
     (issue) => issue.planId === plan.id,
   );
@@ -265,25 +274,26 @@ export function RoomPlan({
           />
           <fieldset className="space-y-2">
             <legend>In this shot</legend>
-            {!subjects.length && (
+            {assets.map((asset) => (
+              <label key={asset.id} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={plan.subjectAssetIds?.includes(asset.id) ?? true}
+                  onChange={(e) => toggleSubject(asset.id, e.target.checked)}
+                />
+                {asset.name}
+              </label>
+            ))}
+            {plan.subjectAssetIds ? (
+              <button
+                type="button"
+                className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary"
+                onClick={() => patch({ subjectAssetIds: undefined })}
+              >
+                Everyone in the scene
+              </button>
+            ) : (
               <p className="text-xs text-text-muted">Everyone in the scene</p>
-            )}
-            {!!assets.length && (
-              <ChipListEditor
-                inputLabel="Scene asset"
-                placeholder="Add a scene asset"
-                suggestions={assets.map((asset) => asset.name)}
-                value={assets
-                  .filter((asset) => subjects.includes(asset.id))
-                  .map((asset) => asset.name)}
-                onChange={(values) =>
-                  patch({
-                    subjectAssetIds: assets
-                      .filter((asset) => values.includes(asset.name))
-                      .map((asset) => asset.id),
-                  })
-                }
-              />
             )}
           </fieldset>
           <label className="block">

@@ -2,6 +2,8 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import type { ShotPlan } from './storyboard.js';
+import { findAssetMentions } from './assetMentions.js';
+import { resolvePlan } from './shotPlan.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -157,6 +159,10 @@ export interface AssetNodeLike {
   shotId?: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** The place of a scene whose Script scene was deleted. */
+  keptLocationId?: string;
+  versionOfId?: string;
+  previsShots?: Record<string, unknown>;
   inputAssetSnapshots?: InputAssetSnapshot[];
   inputStyleHash?: string;
   shotList?: ShotPlan[];
@@ -165,6 +171,7 @@ export interface AssetNodeLike {
     scenes?: AssetScriptSceneLike[];
     environment?: { weather?: string; practicals?: string[] };
     continuity?: { enteringState?: string; exitingState?: string };
+    metadata?: Record<string, any>;
   };
   isStale?: boolean;
   staleReason?: string;
@@ -286,7 +293,84 @@ export function setAssetDefaultVariant(
 
 /** The scene's Script location, which its Shots inherit unless they happen somewhere else. */
 export function sceneLocationId(project: AssetProjectLike, scene: AssetNodeLike | undefined): string | undefined {
-  return scene && findScriptSceneForSceneNode(project, scene)?.locationId;
+  return scene && (findScriptSceneForSceneNode(project, scene)?.locationId ?? scene.keptLocationId);
+}
+
+/** Where a shot happens: its own place, or its scene's. */
+export function shotPlaceId(
+  project: AssetProjectLike, scene: AssetNodeLike | undefined, plan: Pick<ShotPlan, 'locationId'>,
+): string | undefined {
+  return plan.locationId ?? sceneLocationId(project, scene);
+}
+
+/**
+ * Assets the script puts in a scene. Dialogue is left out: people talk about those who are absent.
+ * `source` stands in for a Script scene that is no longer in the project.
+ */
+export function scriptSceneAssetIds(
+  project: AssetProjectLike, scene: AssetNodeLike,
+  source: AssetScriptSceneLike | undefined = findScriptSceneForSceneNode(project, scene),
+): string[] {
+  const elements = source?.elements ?? [];
+  const text = [
+    ...elements.filter((el) => el.kind === 'action').map((el) => el.description),
+    ...(scene.artifacts?.environment?.practicals ?? []),
+    scene.artifacts?.continuity?.enteringState,
+    scene.artifacts?.continuity?.exitingState,
+  ].filter(Boolean).join('\n');
+  const named = findAssetMentions(text, Object.values(project.assets ?? {})).map((mention) => mention.assetId);
+  return [...new Set([source?.locationId, ...elements.map((el) => el.speakerId), ...named])]
+    .filter((id): id is string => !!id && !!project.assets?.[id]);
+}
+
+/** Absent subjects mean everyone; a list, also an empty one, means exactly those. The shot's place is always in it. */
+export function shotCast(
+  project: AssetProjectLike, scene: AssetNodeLike,
+  plan: Pick<ShotPlan, 'locationId' | 'subjectAssetIds'>,
+  entries: ResolvedAssetEntry[] = resolveNodeAssets(project, scene.id),
+): ResolvedAssetEntry[] {
+  const here = assetsAtPlace(project, scene.id, entries, plan.locationId);
+  if (!plan.subjectAssetIds) return here;
+  const place = shotPlaceId(project, scene, plan);
+  const byId = new Map(here.map((entry) => [entry.asset.id, entry]));
+  return [...plan.subjectAssetIds.filter((id) => id !== place), place]
+    .flatMap((id) => (id && byId.get(id)) || []);
+}
+
+function linkedShot(project: AssetProjectLike, scene: AssetNodeLike, plan: ShotPlan): AssetNodeLike | undefined {
+  const linked = project.nodes[plan.linkedShotId ?? ''];
+  return linked?.stage === 'shot' ? linked : Object.values(project.nodes).find((node) => {
+    if (node.stage !== 'shot') return false;
+    const found = resolvePlan(project.nodes, node.id);
+    return found?.scene.id === scene.id && found.plan.id === plan.id;
+  });
+}
+
+/**
+ * Who a shot shows, for every prompt, check and list. Lowest first: the Scene, its Previs, the plan's own list and
+ * place, then what the linked Shot leaves out or adds. `plan` may hold edits that are not saved yet.
+ */
+export function planCast(
+  project: AssetProjectLike, scene: AssetNodeLike, plan: ShotPlan, previs?: AssetNodeLike,
+): ResolvedAssetEntry[] {
+  const shot = linkedShot(project, scene, plan);
+  const source = previs ?? (shot && shotSource(project, shot)) ?? scene;
+  const cast = shotCast(project, scene, plan, resolveNodeAssets(project, source.id));
+  return shot ? withOwnBindings(project, shot, cast) : cast;
+}
+
+/** People first (the lead leads), then the place, then props: the order pictures and descriptions are sent in. */
+export function orderedCast(entries: ResolvedAssetEntry[]): ResolvedAssetEntry[] {
+  const rank = ({ asset }: ResolvedAssetEntry) => asset.category === 'character' ? 0 : asset.category === 'environment' ? 1 : 2;
+  return [...entries].sort((a, b) => rank(a) - rank(b));
+}
+
+/** A shot's subjects after one is added or removed. Adding to "everyone" changes nothing. */
+export function toggledSubjects(
+  current: string[] | undefined, assetId: string, present: boolean, everyone: string[],
+): string[] | undefined {
+  if (present) return !current || current.includes(assetId) ? current : [...current, assetId];
+  return (current ?? everyone).filter((id) => id !== assetId);
 }
 
 /** Assets for a shot at another place: that place's Asset stands in for the scene's own location. */
@@ -337,91 +421,96 @@ function findOwnershipAncestor(
   return undefined;
 }
 
+/** The node a Shot takes its assets from. */
+function shotSource(project: AssetProjectLike, shot: AssetNodeLike): AssetNodeLike | undefined {
+  return findOwnershipAncestor(project, shot, 'previs')
+    ?? findOwnershipAncestor(project, shot, 'scene')
+    ?? Object.values(project.nodes).find((entry) => entry.stage === 'scene' && !!shot.sceneId && entry.sceneId === shot.sceneId);
+}
+
+function withOwnBindings(project: AssetProjectLike, node: AssetNodeLike, inherited: ResolvedAssetEntry[]): ResolvedAssetEntry[] {
+  const excluded = new Set(node.excludedAssetIds ?? []);
+  const resolved = new Map<string, ResolvedAssetEntry>();
+  for (const entry of inherited) {
+    if (!excluded.has(entry.asset.id)) resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
+  }
+  for (const binding of directBindingsForNode(project, node)) {
+    const asset = project.assets?.[binding.assetId];
+    if (!asset || excluded.has(asset.id)) continue;
+    resolved.set(asset.id, { asset, variant: resolveAssetVariant(asset, binding.variantId), source: 'direct', viaNodeId: node.id });
+  }
+  return [...resolved.values()];
+}
+
 /**
  * Resolves the effective assets and active variant for any production node:
  * - story: direct bindings on Story.
  * - script: parent Story bindings + Script direct bindings.
- * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Previs).
+ * - scene: Story + Script bindings, whoever the script puts in the scene, then Scene bindings (cascades to Shot,
+ *   Take, Previs).
  * - previs: inherited scene assets plus local bindings and exclusions.
- * - shot: inherits the production chain through Previs, plus direct bindings and exclusions. At another place, that
- *   place's asset replaces the scene's location.
+ * - shot: inherits the production chain through Previs, narrowed by its plan (`shotCast`), plus direct bindings and
+ *   exclusions.
  * - footage (AI, imported or code takes): inherits the source Shot plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
   const node = project.nodes[nodeId];
   if (!node) return [];
-  const assetsMap = project.assets ?? {};
 
-  const layers: Array<{ node: AssetNodeLike; source: 'direct' | 'inherited' }> = [];
-
-  if (node.stage === 'story') {
-    layers.push({ node, source: 'direct' });
-  } else if (node.stage === 'script') {
-    const storyNode = findOwnershipAncestor(project, node, 'story');
-    if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
-    layers.push({ node, source: 'direct' });
-  } else if (node.stage === 'scene') {
-    const storyNode = findOwnershipAncestor(project, node, 'story');
-    const scriptNode = findOwnershipAncestor(project, node, 'script');
-    if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
-    if (scriptNode) layers.push({ node: scriptNode, source: 'inherited' });
-    layers.push({ node, source: 'direct' });
-  } else if (['shot', 'previs', 'footage'].includes(node.stage)) {
-    const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
-      : node.stage === 'shot' ? findOwnershipAncestor(project, node, 'previs')
-        ?? findOwnershipAncestor(project, node, 'scene')
-        ?? Object.values(project.nodes).find(entry => entry.stage === 'scene' && !!node.sceneId && entry.sceneId === node.sceneId)
+  if (['shot', 'previs', 'footage'].includes(node.stage)) {
+    const from = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
+      : node.stage === 'shot' ? shotSource(project, node)
       : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot');
-    if (inheritedFrom) {
-      const scene = node.stage === 'shot'
-        ? findOwnershipAncestor(project, node, 'scene') ?? (inheritedFrom.stage === 'scene' ? inheritedFrom : undefined)
-        : undefined;
-      const place = scene?.shotList?.find(plan => plan.linkedShotId === node.id)?.locationId;
-      const inherited = assetsAtPlace(project, scene?.id ?? inheritedFrom.id, resolveNodeAssets(project, inheritedFrom.id), place);
-      const excluded = new Set(node.excludedAssetIds ?? []);
-      const resolved = new Map<string, ResolvedAssetEntry>();
-      for (const entry of inherited) {
-        if (excluded.has(entry.asset.id)) continue;
-        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-      for (const binding of directBindingsForNode(project, node)) {
-        if (excluded.has(binding.assetId)) continue;
-        const asset = assetsMap[binding.assetId];
-        if (!asset) continue;
-        resolved.set(asset.id, {
-          asset,
-          variant: resolveAssetVariant(asset, binding.variantId),
-          source: 'direct',
-          viaNodeId: node.id,
-        });
-      }
-      return Array.from(resolved.values());
+    if (!from) return withOwnBindings(project, node, []);
+    let inherited = resolveNodeAssets(project, from.id);
+    if (node.stage === 'shot') {
+      const found = resolvePlan(project.nodes, node.id);
+      const scene = found?.scene ?? findOwnershipAncestor(project, node, 'scene') ?? (from.stage === 'scene' ? from : undefined);
+      const plan = found?.plan ?? scene?.shotList?.find((entry) => entry.linkedShotId === node.id);
+      if (scene && plan) inherited = shotCast(project, scene, plan, inherited);
     }
-    layers.push({ node, source: 'direct' });
-  } else {
-    layers.push({ node, source: 'direct' });
+    return withOwnBindings(project, node, inherited);
   }
 
   const excluded = new Set(node.excludedAssetIds ?? []);
   const resolved = new Map<string, ResolvedAssetEntry>();
-
-  for (const layer of layers) {
-    for (const binding of directBindingsForNode(project, layer.node)) {
-      if (excluded.has(binding.assetId)) continue;
-      const asset = assetsMap[binding.assetId];
-      if (!asset) continue;
+  const bind = (from: AssetNodeLike) => {
+    for (const binding of directBindingsForNode(project, from)) {
+      const asset = project.assets?.[binding.assetId];
+      if (!asset || excluded.has(asset.id)) continue;
       resolved.set(asset.id, {
-        asset,
-        variant: resolveAssetVariant(asset, binding.variantId),
-        source: layer.source,
-        viaNodeId: layer.node.id,
+        asset, variant: resolveAssetVariant(asset, binding.variantId),
+        source: from === node ? 'direct' : 'inherited', viaNodeId: from.id,
       });
     }
+  };
+  const story = ['script', 'scene'].includes(node.stage) ? findOwnershipAncestor(project, node, 'story') : undefined;
+  const script = node.stage === 'scene' ? findOwnershipAncestor(project, node, 'script') : undefined;
+  if (story) bind(story);
+  if (script) bind(script);
+  if (node.stage === 'scene') {
+    // A look fixed on the Story or Script stays: only assets nobody bound yet are added.
+    for (const id of scriptSceneAssetIds(project, node)) {
+      const asset = project.assets![id];
+      if (resolved.has(id) || excluded.has(id)) continue;
+      resolved.set(id, { asset, variant: resolveAssetVariant(asset), source: 'inherited', viaNodeId: script?.id ?? node.id });
+    }
   }
-
-  return Array.from(resolved.values());
+  bind(node);
+  return [...resolved.values()];
 }
 
+/** The same, with the assets this node leaves out listed apart. */
+export function resolveNodeAssetsWithMuted(
+  project: AssetProjectLike, nodeId: string,
+): { active: ResolvedAssetEntry[]; muted: ResolvedAssetEntry[] } {
+  const active = resolveNodeAssets(project, nodeId);
+  const node = project.nodes[nodeId];
+  if (!node?.excludedAssetIds?.length) return { active, muted: [] };
+  const here = new Set(active.map((entry) => entry.asset.id));
+  const open = { ...project, nodes: { ...project.nodes, [nodeId]: { ...node, excludedAssetIds: undefined } } };
+  return { active, muted: resolveNodeAssets(open, nodeId).filter((entry) => !here.has(entry.asset.id)) };
+}
 
 function findScriptSceneForSceneNode(
   project: AssetProjectLike,
@@ -430,10 +519,7 @@ function findScriptSceneForSceneNode(
   const scriptSceneId = sceneNode.artifacts?.scriptSceneId;
   if (!scriptSceneId) return undefined;
   const parent = sceneNode.parentId ? project.nodes[sceneNode.parentId] : undefined;
-  if (parent?.stage === 'script' && Array.isArray(parent.artifacts?.scenes)) {
-    const match = parent.artifacts.scenes.find((s) => s.id === scriptSceneId);
-    if (match) return match;
-  }
+  if (parent?.stage === 'script') return parent.artifacts?.scenes?.find((s) => s.id === scriptSceneId);
   for (const candidate of Object.values(project.nodes)) {
     if (candidate.stage === 'script' && Array.isArray(candidate.artifacts?.scenes)) {
       const match = candidate.artifacts.scenes.find((s) => s.id === scriptSceneId);
@@ -441,75 +527,4 @@ function findScriptSceneForSceneNode(
     }
   }
   return undefined;
-}
-
-/**
- * Deterministically links existing, unbound library assets whose name appears
- * (case-insensitive, word-boundary) in a scene's script text, characters, or location.
- * Bindings are added without `variantId` so they follow the asset's default variant.
- */
-export function linkMatchingSceneAssets(
-  project: AssetProjectLike,
-  sceneNodeId: string,
-  scriptSceneOverride?: AssetScriptSceneLike,
-): string[] {
-  const sceneNode = project.nodes[sceneNodeId];
-  if (!sceneNode || sceneNode.stage !== 'scene') return [];
-
-  const scriptScene = scriptSceneOverride ?? findScriptSceneForSceneNode(project, sceneNode);
-  const textParts: string[] = [];
-  const pushText = (value?: string) => {
-    if (typeof value === 'string' && value.trim()) textParts.push(value.trim());
-  };
-
-  if (!scriptScene?.locationId) pushText(scriptScene?.slugline);
-  pushText(scriptScene?.objective);
-  for (const el of scriptScene?.elements ?? []) {
-    if (!el.speakerId) pushText(el.speaker);
-    pushText(el.line);
-    pushText(el.description);
-    pushText(el.delivery);
-    pushText(el.beatNote);
-  }
-  pushText(sceneNode.title);
-  pushText(sceneNode.prompt);
-  for (const practical of sceneNode.artifacts?.environment?.practicals ?? []) pushText(practical);
-  pushText(sceneNode.artifacts?.continuity?.enteringState);
-  pushText(sceneNode.artifacts?.continuity?.exitingState);
-
-  const haystack = textParts.join('\n');
-
-  const resolvedIds = new Set(resolveNodeAssets(project, sceneNodeId).map((entry) => entry.asset.id));
-  const directIds = new Set((sceneNode.assetBindings ?? []).map((b) => b.assetId));
-  const excludedIds = new Set(sceneNode.excludedAssetIds ?? []);
-
-  const linkedIds: string[] = [];
-  const link = (assetId: string) => {
-    sceneNode.assetBindings = sceneNode.assetBindings ?? [];
-    sceneNode.assetBindings.push({ assetId });
-    directIds.add(assetId);
-    linkedIds.push(assetId);
-  };
-  // Speakers and the location are referenced by id: link them directly, never by name.
-  const referencedIds = [scriptScene?.locationId, ...(scriptScene?.elements ?? []).map((el) => el.speakerId)];
-  for (const assetId of referencedIds) {
-    if (!assetId || !project.assets?.[assetId]) continue;
-    if (resolvedIds.has(assetId) || directIds.has(assetId) || excludedIds.has(assetId)) continue;
-    link(assetId);
-  }
-
-  if (haystack) {
-    for (const asset of Object.values(project.assets ?? {})) {
-      if (resolvedIds.has(asset.id) || directIds.has(asset.id) || excludedIds.has(asset.id)) {
-        continue;
-      }
-      const cleanName = asset.name.trim();
-      if (!cleanName) continue;
-      const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
-      if (pattern.test(haystack)) link(asset.id);
-    }
-  }
-
-  return linkedIds;
 }

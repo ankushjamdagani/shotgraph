@@ -1,3 +1,4 @@
+import { normalizeShotSubjects } from '../services/shotPlace.js';
 import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -368,6 +369,13 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       variants: nextVariants,
       updatedAt: new Date().toISOString(),
     });
+
+    if (body.category === 'environment') {
+      // A place is never a shot's subject: Where says where a shot happens.
+      for (const node of Object.values(project.nodes)) {
+        if (node.shotList) node.shotList = normalizeShotSubjects(project, node.shotList, { drop: true });
+      }
+    }
 
     if (body.defaultVariantId !== undefined) {
       setAssetDefaultVariant(project, assetId, body.defaultVariantId);

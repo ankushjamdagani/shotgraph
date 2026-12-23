@@ -151,6 +151,8 @@ export interface VersionNode {
   prompt: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** The place of a scene whose Script scene was deleted. */
+  keptLocationId?: string;
   inputAssetSnapshots?: InputAssetSnapshot[];
   inputStyleHash?: string;
   position?: { x: number; y: number }; // 2D freeform spatial coordinates

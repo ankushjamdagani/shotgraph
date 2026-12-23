@@ -28,7 +28,7 @@ import {
 import { toast } from 'sonner';
 import { apiFetch } from '../../services/api';
 import type { AssetCategory, FilmProject, ProjectAsset } from '../../types';
-import { resolveClientAssetVariant } from '../../utils/resolveClientAssets';
+import { resolveAssetVariant } from '../../../../server/src/domain/assets';
 import { mediaUrl } from '../timeline/productionAssembly';
 import {
   DropdownMenu,
@@ -646,7 +646,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
   };
 
   const renderAssetCard = (asset: ProjectAsset, showFolderSubtitle = false) => {
-    const defVar = resolveClientAssetVariant(asset);
+    const defVar = resolveAssetVariant(asset);
     const Icon = CATEGORY_ICON[asset.category] ?? Sparkles;
     const count = usageCount(asset.id);
     const scriptUseCount = scriptUsageMap.get(asset.id) ?? 0;

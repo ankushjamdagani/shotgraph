@@ -11,7 +11,7 @@ import { createPanelPrevis } from '../../../../services/createPanelPrevis';
 import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '../../../../services/previsAllPanels';
 import { toast } from '../../../../services/toastService';
 import { useSkillGeneration } from '../../../../services/useSkillGeneration';
-import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
+import { resolveNodeAssets } from '../../../../../../server/src/domain/assets';
 import { parseImageModelId, textModelEngine, useAiAction } from '../../../ai/useAiAction';
 import { useShotStatuses } from './PlanChips';
 import { normalizePlanPayload, useShotListDraft, type PlanGap } from './useShotListDraft';
@@ -466,7 +466,8 @@ export function useShotListController({
       .join(' · ')
       .slice(0, 2000);
 
-    const boundAssetsSummary = resolveClientNodeAssets(project, scene.id).active.map(({ asset, variant }) => ({
+    const boundAssetsSummary = resolveNodeAssets(project, scene.id).map(({ asset, variant }) => ({
+      id: asset.id,
       name: asset.name.slice(0, 120),
       category: asset.category,
       role: [asset.coreDescription, variant?.promptDelta].filter(Boolean).join(' · ').slice(0, 240),

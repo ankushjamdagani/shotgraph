@@ -238,3 +238,19 @@ it('writes a script line for shots that cover none', async () => {
   expect(second.elements.map((line: { id: string }) => line.id)).toEqual(['l1', 'l2']);
   expect(project.nodes[sceneNodeId].shotList![0].beatIds).toEqual([first.elements[0].id]);
 });
+
+it('keeps everyone in both halves of a split, without the old place in the new one', async () => {
+  const { load, move, request, sceneId, scriptId, car } = await setup('own-scene-cast');
+  const project = await load();
+  const mara = buildProjectAsset({ id: 'c_mara', name: 'Mara' }), valet = buildProjectAsset({ id: 'c_valet', name: 'Valet' });
+  Object.assign(project.assets!, { c_mara: mara, c_valet: valet });
+  project.nodes[scriptId].artifacts.scenes![0].elements[1] = { id: 'l2', kind: 'action', description: 'Valet waits.' };
+  await ProjectService.saveProject(project);
+  const hall = project.nodes[scriptId].artifacts.scenes![0].locationId;
+  await move(['b', 'c', 'd'], car);
+  const { sceneNodeId } = await request('POST', `/nodes/${sceneId}/own-scene`, { locationId: car });
+  const after = await load();
+  const cast = (id: string) => resolveNodeAssets(after, id).map(entry => entry.asset.id).sort();
+  expect(cast(sceneId)).toEqual(['c_mara', 'c_valet', hall].sort());
+  expect(cast(sceneNodeId)).toEqual(['c_mara', 'c_valet', car].sort());
+});

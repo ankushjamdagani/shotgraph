@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { getDefaultPortsForType } from '../../../utils/graphTopology';
-import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
+import { resolveNodeAssetsWithMuted } from '../../../../../server/src/domain/assets';
 import type { FilmProject, VersionNode } from '../../../types';
 
 describe('Project Asset Library & DAG separation', () => {
@@ -10,7 +10,7 @@ describe('Project Asset Library & DAG separation', () => {
     }
   });
 
-  it('resolves Scene bindings, Shot variant overrides, and muted exclusions on the client', () => {
+  it('resolves Scene bindings, Shot variant overrides, and muted exclusions as the server does', () => {
     const project: FilmProject = {
       id: 'proj_test',
       name: 'Test Project',
@@ -80,7 +80,7 @@ describe('Project Asset Library & DAG separation', () => {
       edges: {},
     };
 
-    const resolved = resolveClientNodeAssets(project, 'shot_1', { includeExcluded: true });
+    const resolved = resolveNodeAssetsWithMuted(project, 'shot_1');
     expect(resolved.active.map((e) => `${e.asset.id}:${e.variant.id}`)).toEqual(['asset_anya:v2']);
     expect(resolved.muted.map((e) => e.asset.id)).toEqual(['asset_prop']);
   });

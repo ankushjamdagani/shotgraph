@@ -34,7 +34,7 @@ import {
 } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { WhereField } from '../../../writing/room/WhereField';
-import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
+import { planCast, resolveNodeAssets, toggledSubjects } from '../../../../../../server/src/domain/assets';
 import { schematicUrl } from '../../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button } from '../../../ui/button';
@@ -296,7 +296,10 @@ export function ShotPlanEditor({
   const stacks = useMemo(() => coverageStacks(plans), [plans]);
   const selectedStack = selectedPlan ? stacks.findIndex((stack) => stack.includes(selectedPlan)) : -1;
   const timingIssues = useMemo(() => dialogueFit(project, scene.id, plans), [project, scene.id, plans]);
-  const castAssets = useMemo(() => resolveClientNodeAssets(project, scene.id).active, [project, scene.id]);
+  const castAssets = useMemo(
+    () => resolveNodeAssets(project, scene.id).filter(({ asset }) => asset.category !== 'environment'),
+    [project, scene.id],
+  );
   const imageAssetVariants = useMemo(
     () =>
       Object.values(project.assets ?? {}).flatMap((asset) =>
@@ -318,9 +321,9 @@ export function ShotPlanEditor({
   };
 
   const togglePlanSubject = (plan: ShotPlan, assetId: string) => {
-    const current = plan.subjectAssetIds ?? [];
-    const next = current.includes(assetId) ? current.filter((id) => id !== assetId) : [...current, assetId];
-    onPatchPlan(plan.id, { subjectAssetIds: next.length > 0 ? next : undefined });
+    const everyone = castAssets.map(({ asset }) => asset.id);
+    const present = !(plan.subjectAssetIds ?? everyone).includes(assetId);
+    onPatchPlan(plan.id, { subjectAssetIds: toggledSubjects(plan.subjectAssetIds, assetId, present, everyone) });
   };
 
   return (
@@ -380,7 +383,7 @@ export function ShotPlanEditor({
                 plan.aspectRatio ?? aspectRatio,
                 [
                   plan.shotType,
-                  plan.subjectAssetIds?.join(','),
+                  planCast(project, scene, plan).map(({ asset }) => asset.id).join(','),
                   plan.lens,
                   plan.movement,
                   plan.look,
@@ -834,24 +837,24 @@ export function ShotPlanEditor({
                       <section aria-label="Subjects in frame" className="space-y-2 pt-2">
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-xs font-semibold">Subjects in frame</h3>
-                          {plan.subjectAssetIds?.length ? (
+                          {plan.subjectAssetIds ? (
                             <button
                               type="button"
                               onClick={() => onPatchPlan(plan.id, { subjectAssetIds: undefined })}
                               className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary"
                             >
-                              Use all subjects
+                              Everyone in the scene
                             </button>
                           ) : (
-                            <span className="text-xs text-text-muted">Using all available subjects</span>
+                            <span className="text-xs text-text-muted">Everyone in the scene</span>
                           )}
                         </div>
                         <p className="text-xs text-text-muted">
-                          Select the subjects visible in this plan to narrow the frame references.
+                          Uncheck whoever is not in this shot. The place is always in it.
                         </p>
                         <ul className="grid grid-cols-2 gap-2">
                           {castAssets.map(({ asset, variant }) => {
-                            const selected = plan.subjectAssetIds?.includes(asset.id) ?? false;
+                            const selected = plan.subjectAssetIds?.includes(asset.id) ?? true;
                             const src = resolveMediaPreviewSrc(project.id, variant?.media?.mediaUrl);
                             return (
                               <li key={asset.id} className="min-w-0">

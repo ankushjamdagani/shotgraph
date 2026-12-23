@@ -34,9 +34,8 @@ export function normalizePlanPayload(plan: ShotPlan): ShotPlan {
   if (plan.reference?.trim()) next.reference = plan.reference.trim();
   if (plan.referenceAssetId?.trim()) next.referenceAssetId = plan.referenceAssetId.trim();
   if (plan.referenceVariantId?.trim()) next.referenceVariantId = plan.referenceVariantId.trim();
-  if (plan.subjectAssetIds && plan.subjectAssetIds.length > 0) {
-    next.subjectAssetIds = Array.from(new Set(plan.subjectAssetIds));
-  }
+  // An empty list means nobody; only a missing one means everyone.
+  if (plan.subjectAssetIds) next.subjectAssetIds = Array.from(new Set(plan.subjectAssetIds));
   return next;
 }
 

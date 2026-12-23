@@ -34,7 +34,7 @@ import {
 import { toast } from 'sonner';
 import { apiFetch } from '../../services/api';
 import type { AssetAngle, AssetCategory, FilmProject, ProjectAsset } from '../../types';
-import { resolveClientNodeAssets } from '../../utils/resolveClientAssets';
+import { resolveNodeAssets } from '../../../../server/src/domain/assets';
 import { mediaUrl } from '../timeline/productionAssembly';
 import {
   DropdownMenu,
@@ -281,7 +281,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   const usedInNodes = useMemo(() => {
     return Object.values(project.nodes)
       .map((n) => {
-        const resolved = resolveClientNodeAssets(project, n.id).active;
+        const resolved = resolveNodeAssets(project, n.id);
         const match = resolved.find((r) => r.asset.id === asset.id);
         return match ? { node: n, source: match.source, variant: match.variant } : null;
       })

@@ -180,14 +180,14 @@ describe('buildStoryboardFramePrompt', () => {
       supportedAspectRatios: ['16:9'],
     });
 
-    expect(result.subjectAssets.map((entry) => entry.asset.id)).toEqual(['asset_hero']);
+    expect(result.subjectAssets.map((entry) => entry.asset.id)).toEqual(['asset_hero', 'asset_alley']);
     expect(result.referenceImagePaths).toEqual([
       'assets/storyboard/sketch.png',
       'assets/library/asset_hero/ref.png',
+      'assets/library/asset_alley/plate.png',
     ]);
-    expect(result.prompt).toContain('Subjects/Assets in frame: Mara');
-    // The alley still names the Location (from the Script scene), but is not cast as a subject.
-    expect(result.prompt).not.toMatch(/Subjects\/Assets in frame:[^\n]*Alley/);
+    // The place is in every shot of the scene, after the people.
+    expect(result.prompt).toMatch(/Subjects\/Assets in frame: Mara[^\n]*Alley/);
   });
 
   it('keeps one reference slot for the previous frame when the cast fills them all, without changing the hash', () => {

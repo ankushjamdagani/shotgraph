@@ -125,7 +125,7 @@ export function boardCuts(project: FilmProject, board: VersionNode, plan = rehea
     const selected = panel.subjectAssetIds?.[0];
     // Without explicit casting only infer a lead when the action names exactly one character.
     const beat = ` ${previsSubjectKey(panel.action)} `;
-    const named = selected ? [] : cast.filter(asset => beat.includes(` ${previsSubjectKey(asset.name)} `));
+    const named = panel.subjectAssetIds ? [] : cast.filter(asset => beat.includes(` ${previsSubjectKey(asset.name)} `));
     const name = selected ? project.assets?.[selected]?.name : named.length === 1 ? named[0].name : undefined;
     return { ...screenFactsForPanel(panel, rehearsal, name, plan, previs && previsAt(previs, panel.locationId).previsBlocking), frames: rehearsal?.frames };
   });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, MapPin, Sparkles, User } from 'lucide-react';
 import type { AssetCategory, FilmProject } from '../../types';
-import { resolveClientNodeAssets } from '../../utils/resolveClientAssets';
+import { resolveNodeAssets } from '../../../../server/src/domain/assets';
 import { mediaUrl } from '../timeline/productionAssembly';
 
 interface AssetPillsProps {
@@ -18,7 +18,7 @@ const CATEGORY_ICON: Record<AssetCategory, React.FC<{ className?: string }>> = {
 };
 
 export const AssetPills: React.FC<AssetPillsProps> = ({ project, nodeId, onOpenAsset }) => {
-  const { active } = resolveClientNodeAssets(project, nodeId);
+  const active = resolveNodeAssets(project, nodeId);
   if (active.length === 0) return null;
 
   return (

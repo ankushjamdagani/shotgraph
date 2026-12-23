@@ -70,15 +70,3 @@ export function resolveStoryboardContext(
     aspectRatio: requestedRatio,
   };
 }
-
-/** The panel-level asset subset, or the whole inherited pool when no subset is set. */
-export function resolveStoryboardSubjectAssets(
-  assets: ResolvedAssetEntry[],
-  subjectAssetIds?: string[],
-  /** Another place's Asset stays in, whoever the shot is narrowed to. */
-  locationId?: string,
-): ResolvedAssetEntry[] {
-  if (!subjectAssetIds || subjectAssetIds.length === 0) return assets;
-  const wanted = new Set([...subjectAssetIds, locationId]);
-  return assets.filter((entry) => wanted.has(entry.asset.id));
-}

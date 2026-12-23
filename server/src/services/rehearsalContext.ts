@@ -1,12 +1,12 @@
 import { pathFrames } from '../domain/previs/camera.js';
 export { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
 import { previsAt } from '../domain/shotSet.js';
-import { assetsAtPlace, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
+import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
 import { parseRehearsalMove, rehearsalPanelIntent } from '../domain/rehearsalIntent.js';
-import { resolveStoryboardContext, resolveStoryboardSubjectAssets } from './storyboardContext.js';
+import { resolveStoryboardContext } from './storyboardContext.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from './projectService.js';
 
 function describeRehearsalAsset({ asset, variant, viaNodeId }: ResolvedAssetEntry) {
@@ -37,14 +37,7 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
-  const entries = previs
-    ? assetsAtPlace(project, previs.id, resolveNodeAssets(project, previs.id), panel.locationId)
-    : sceneContext.assets;
-  const selected = resolveStoryboardSubjectAssets(entries, panel.subjectAssetIds, panel.locationId);
-  const subjects = new Map(selected.map(entry => [entry.asset.id, entry]));
-  for (const entry of entries) {
-    if (entry.viaNodeId === previs?.id) subjects.set(entry.asset.id, entry);
-  }
+  const subjects = planCast(project, board, panel, previs);
   const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
   return {
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, panel.lens?.trim() || camera?.lensFocalLength),
@@ -60,7 +53,7 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
         : sceneContext.environment,
       continuity: sceneContext.continuity,
     },
-    assets: [...subjects.values()].map(describeRehearsalAsset),
+    assets: subjects.map(describeRehearsalAsset),
   };
 }
 
