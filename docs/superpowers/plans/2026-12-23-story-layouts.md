@@ -87,7 +87,7 @@ If agy implements: give it one task per run, tell it to run one simple command p
   - `SYNOPSIS_SPEC: string`, `ENDING_SPEC: string`, for prompts
 - Produces: `avoid?: string[]` (at most 30 titles) on `POST /api/ai/story-directions`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `server/test/domain/storyText.test.ts`:
 
@@ -132,12 +132,12 @@ At the end of `server/test/services/storyArc.test.ts`:
 +});
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `npm --workspace=server test -- storyText storyArc`
 Expected: FAIL. `storyText` is not a function, and the prompt does not contain "Stop before the ending".
 
-- [ ] **Step 3: Add the helper and the wording**
+- [x] **Step 3: Add the helper and the wording**
 
 ```diff
 --- a/server/src/domain/story.ts
@@ -161,7 +161,7 @@ Expected: FAIL. `storyText` is not a function, and the prompt does not contain "
    name: z.string().trim().min(1),
 ```
 
-- [ ] **Step 4: Change the prompts**
+- [x] **Step 4: Change the prompts**
 
 ```diff
 --- a/server/src/skills/story/skillStoryArc.ts
@@ -258,7 +258,7 @@ Expected: FAIL. `storyText` is not a function, and the prompt does not contain "
      job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
 ```
 
-- [ ] **Step 5: Give the ending to the other readers**
+- [x] **Step 5: Give the ending to the other readers**
 
 ```diff
 --- a/server/src/domain/planningSubject.ts
@@ -330,12 +330,12 @@ Expected: FAIL. `storyText` is not a function, and the prompt does not contain "
 
 `motionAssembly.ts` and `motionRuntime.ts` already send `payoff` beside the synopsis, so they stay as they are.
 
-- [ ] **Step 6: Run the server tests and types**
+- [x] **Step 6: Run the server tests and types**
 
 Run: `npm --workspace=server test`, then `npm --workspace=server run check`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add server
@@ -361,7 +361,7 @@ git commit -m "Keep a story's ending in its own field for every reader"
 
 This task has no new unit test: it moves code and passes one more field. Existing e2e covers the New story dialog, and Task 4's e2e covers `avoid`, the angle, the ending and filling an empty story.
 
-- [ ] **Step 1: Create `useStoryDirections.ts`**
+- [x] **Step 1: Create `useStoryDirections.ts`**
 
 The request moves out of `StoryDirections.tsx` and gains `offered`. The whole of `useStoryDirections.ts`:
 
@@ -539,7 +539,7 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
 }
 ```
 
-- [ ] **Step 2: Use it in `StoryDirections.tsx`**
+- [x] **Step 2: Use it in `StoryDirections.tsx`**
 
 The component keeps its look, the selection and the button that applies it:
 
@@ -793,7 +793,7 @@ The component keeps its look, the selection and the button that applies it:
  import { ArrowLeft, Check, ChevronDown, Compass, Copy, FilePenLine, Plus, X } from 'lucide-react';
 ```
 
-- [ ] **Step 3: Save the whole suggestion, into the empty story if there is one**
+- [x] **Step 3: Save the whole suggestion, into the empty story if there is one**
 
 `WritingWorkspace.tsx`. The same diff sends the ending with the story when a screenplay is drafted, in place of the separate "Intended ending payoff" line:
 
@@ -853,7 +853,7 @@ The component keeps its look, the selection and the button that applies it:
                ...(storyChars.length ? { characters: storyChars } : {}),
 ```
 
-- [ ] **Step 4: The other two places that send a story to a model**
+- [x] **Step 4: The other two places that send a story to a model**
 
 ```diff
 --- a/client/src/components/writing/ScreenplayAssistant.tsx
@@ -902,7 +902,7 @@ The component keeps its look, the selection and the button that applies it:
      const targetSec = targetRuntimeSec(project, node);
 ```
 
-- [ ] **Step 5: Show and name the ending**
+- [x] **Step 5: Show and name the ending**
 
 The project wizard shows a story as one paragraph, which no longer includes the ending:
 
@@ -945,7 +945,7 @@ The project wizard shows a story as one paragraph, which no longer includes the 
                />
 ```
 
-- [ ] **Step 6: Run and commit**
+- [x] **Step 6: Run and commit**
 
 Run: `npm run check`, `npm run test:client`, `npx playwright test e2e/genesis-wizard.spec.ts e2e/create-project-selection.spec.ts`
 Expected: PASS.
@@ -972,7 +972,7 @@ git commit -m "Send the ending with the story and keep suggested stories whole"
   - `CURVE_ROWS { above: 13, under: 17 }`, `CURVE_ROW_PX = 12`, `standHeights(shape): number[]` in pixels
   - `drawTension(shape, columns, rows, { story, ending }): { fill, edge, ghost }`, `sparkline(shape): string`, `clock(seconds): string`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -1055,12 +1055,12 @@ it('writes times as minutes and seconds', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `npx vitest run client/src/components/writing/storyShape.test.ts` from the repository root
 Expected: FAIL. `./storyShape` does not exist.
 
-- [ ] **Step 3: Create `storyShape.ts`**
+- [x] **Step 3: Create `storyShape.ts`**
 
 ```ts
 import type { StoryStructure } from '../../../../server/src/domain/story';
@@ -1235,7 +1235,7 @@ export function sparkline({ tension }: StoryShape, width = 60, height = 20) {
 export const clock = (seconds: number) => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
 ```
 
-- [ ] **Step 4: Run and commit**
+- [x] **Step 4: Run and commit**
 
 Run: `npx vitest run client/src/components/writing/storyShape.test.ts`
 Expected: PASS, 34 tests.
@@ -1261,7 +1261,7 @@ git commit -m "Split a story into opening and middle and draw its tension"
 - Produces: `type StoryLayout = 'above' | 'under'`, `useStoryLayout(): readonly [StoryLayout, (next: StoryLayout) => void]`, stored under `shotgraph:story-layout`.
 - Produces: field ids `write-story-title`, `write-story-angle`, `write-story-opening`, `write-story-middle`, `write-story-payoff`. `write-story-synopsis` is gone from Linear.
 
-- [ ] **Step 1: Write the failing e2e test** `e2e/story-layouts.spec.ts`
+- [x] **Step 1: Write the failing e2e test** `e2e/story-layouts.spec.ts`
 
 ```ts
 import { expect, test } from './fixtures';
@@ -1403,12 +1403,12 @@ test('a branch made from the middle edits the middle', async ({ page, request, p
 });
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `npx playwright test e2e/story-layouts.spec.ts`
 Expected: 3 FAIL, with no element labelled "Opening: …".
 
-- [ ] **Step 3: The layout choice and the curve**
+- [x] **Step 3: The layout choice and the curve**
 
 `useStoryLayout.ts`:
 
@@ -1510,7 +1510,7 @@ export function StoryCurve({ structure, layout, written, label, className }: {
 +}
 ```
 
-- [ ] **Step 4: The structure, inside the brief sentence**
+- [x] **Step 4: The structure, inside the brief sentence**
 
 `StructurePicker.tsx`:
 
@@ -1598,7 +1598,7 @@ export function StructurePicker({ value, onChange }: { value: StoryStructure; on
        </div>
 ```
 
-- [ ] **Step 5: The ending**
+- [x] **Step 5: The ending**
 
 `StoryEnding.tsx`. `EndingField` is its own component because it has to take the focus when it appears: an effect in the parent runs too early in development, where React mounts twice.
 
@@ -1754,7 +1754,7 @@ export function StoryEnding({ project, name, context, storyWritten, value, onCha
 
 Delete `WritingChoices.tsx`.
 
-- [ ] **Step 6: Suggested stories under an empty one**
+- [x] **Step 6: Suggested stories under an empty one**
 
 `StoryStarts.tsx`:
 
@@ -1819,7 +1819,7 @@ export function StoryStarts({ onChoose, ...source }: StoryDirectionsProps) {
 }
 ```
 
-- [ ] **Step 7: Replace `StoryEditor.tsx`**
+- [x] **Step 7: Replace `StoryEditor.tsx`**
 
 `typed` holds the last text typed here, so a field never moves words while someone types in it. Any other change to the synopsis (undo, a branch, a suggestion) is split again.
 
@@ -2098,7 +2098,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 };
 ```
 
-- [ ] **Step 8: Wire the workspace**
+- [x] **Step 8: Wire the workspace**
 
 `keepStory` is the sidebar notice's own handler, now used twice. An insert from the writing partner goes to the end of the middle.
 
@@ -2225,7 +2225,7 @@ A branch edits the stored synopsis, so a passage selected in Middle needs its po
    previs: { short: 'Needs a described shot', todo: 'Plan a shot first and describe what it shows.' },
 ```
 
-- [ ] **Step 9: Update the existing e2e**
+- [x] **Step 9: Update the existing e2e**
 
 ```diff
 --- a/e2e/writing-workspace.spec.ts
@@ -2376,7 +2376,7 @@ A branch edits the stored synopsis, so a passage selected in Middle needs its po
  
 ```
 
-- [ ] **Step 10: Run, then look at it**
+- [x] **Step 10: Run, then look at it**
 
 Run: `npm run check`, `npm run lint`, `npm run test:client`, `npx playwright test e2e/story-layouts.spec.ts e2e/writing-workspace.spec.ts e2e/empty-project.spec.ts e2e/brief-and-treatment.spec.ts e2e/canvas-graph.spec.ts e2e/scifi-audit-fixes.spec.ts`
 Expected: PASS.
@@ -2388,7 +2388,7 @@ Then open both layouts next to the canvas boards (set `shotgraph:story-layout` t
 - `viral hook` and `rhythmic pulse`, whose curves are the least like three acts.
 - The structure menu, the brief's "Change for this story", and a long title.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add client/src e2e
@@ -2406,7 +2406,7 @@ git commit -m "Lay the Story out in three parts over its tension curve"
 **Interfaces:**
 - Consumes: `StoryLayout`, `useStoryLayout` (Task 4); the `<Leva>` panel in `IdeaLayoutPanel` (Idea plan).
 
-- [ ] **Step 1: Create `StoryLayoutPanel.tsx`**
+- [x] **Step 1: Create `StoryLayoutPanel.tsx`**
 
 Leva has one store, so this adds a row to the panel that `IdeaLayoutPanel` already shows. A second `<Leva>` would open a second panel.
 
@@ -2429,7 +2429,7 @@ export default function StoryLayoutPanel({ layout, onChange }: { layout: StoryLa
 }
 ```
 
-- [ ] **Step 2: Load it only in development**
+- [x] **Step 2: Load it only in development**
 
 ```diff
 --- a/client/src/components/writing/StoryEditor.tsx
@@ -2464,7 +2464,7 @@ export default function StoryLayoutPanel({ layout, onChange }: { layout: StoryLa
          <label htmlFor="write-story-title" className="sr-only">Story title</label>
 ```
 
-- [ ] **Step 3: Rename what is no longer only the Idea's**
+- [x] **Step 3: Rename what is no longer only the Idea's**
 
 The panel's title and label, and `VITE_IDEA_LAYOUT_PANEL` to `VITE_LAYOUT_PANEL`:
 
@@ -2482,7 +2482,10 @@ The panel's title and label, and `VITE_IDEA_LAYOUT_PANEL` to `VITE_LAYOUT_PANEL`
    // In the gap of the header, clear of "Edit cover", and still draggable. On the body: the page column is a container, which would hold a fixed panel inside it.
    return createPortal(
 -    <Leva titleBar={{ title: 'Idea layout', filter: false, position: { x: -370, y: 0 } }} />,
-+    <Leva titleBar={{ title: 'Layouts on trial', filter: false, position: { x: -370, y: 0 } }} />,
++    // Leva keeps the height of its first render, which would hide the Story's row when that section opens later.
++    <div className="[&_div[style^='height']:not([style*='height:_0px'])]:!h-auto">
++      <Leva titleBar={{ title: 'Layouts on trial', filter: false, position: { x: -370, y: 0 } }} />
++    </div>,
      document.body,
    );
 ```
@@ -2511,14 +2514,14 @@ The panel's title and label, and `VITE_IDEA_LAYOUT_PANEL` to `VITE_LAYOUT_PANEL`
          try {
 ```
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `npm run check` and `npm run lint`. Then `npm --workspace=client run build`, and `rtk proxy grep -rlE --include='*.js' "leva__|LayoutPanel" client/dist`. Source maps do name the panels, which is fine.
 Expected: the build passes and the search prints nothing.
 
 In the browser with `verify-client`: one panel, "Layouts on trial", with an Idea row and a Story row. Switch Story B → B2 → B: the text stays, and the choice survives a reload.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add client/src/components/writing e2e/fixtures.ts
@@ -2532,7 +2535,7 @@ git commit -m "Switch the Story layout from the same Leva panel"
 **Files:**
 - Modify: `docs/flow-redesign.md` (Story table, and the paragraph about layouts on trial from the Idea plan)
 
-- [ ] **Step 1: Update the design doc**
+- [x] **Step 1: Update the design doc**
 
 In the Story table, replace the "Synopsis" and "Ending payoff" rows:
 
@@ -2547,12 +2550,12 @@ After the sentence about the Idea's layouts on trial:
 The Story is on trial in two layouts as well: its tension curve above the three parts (default), or the parts standing on the curve (`useStoryLayout.ts`), switched in the same panel. The curve draws the structure, not the text, and is never sent to a model.
 ```
 
-- [ ] **Step 2: Run everything once**
+- [x] **Step 2: Run everything once**
 
 Run: `npm run check`, `npm run lint`, `npm test`, then `npx playwright test --reporter=json > <scratch>/r.json` and `node scripts/e2e-diff.mjs <scratch>/r.json`
 Expected: no new failures.
 
-- [ ] **Step 3: One real run**
+- [x] **Step 3: One real run**
 
 With a real text model, from an Idea with two answers:
 
@@ -2560,7 +2563,7 @@ With a real text model, from an Idea with two answers:
 2. Choose one, then "Change" its ending and draft a screenplay. The screenplay ends with the new ending.
 3. "Develop story" from the Idea. The synopsis has two paragraphs.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/flow-redesign.md

@@ -84,7 +84,7 @@ If agy implements: give it one task per run, tell it to run one simple command p
   - `ideaInputSchema`, `type IdeaInput`
 - Produces: `answersPremise?: string` on Idea artifacts and `WritingIdea`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `server/test/domain/ideaInput.test.ts`:
 
@@ -175,12 +175,12 @@ Add to `server/test/routes/phase4aIdeaStory.test.ts`, after the "marks child Sto
   });
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `npm --workspace=server test -- test/domain/ideaInput.test.ts test/routes/phase4aIdeaStory.test.ts`
 Expected: FAIL, `ideaAnswers` is not exported, and the new Story test gets no stale mark.
 
-- [ ] **Step 3: Add the helpers to `server/src/domain/idea.ts`**, after `IDEA_FIELD_LABELS`
+- [x] **Step 3: Add the helpers to `server/src/domain/idea.ts`**, after `IDEA_FIELD_LABELS`
 
 ```ts
 export const answeredQuestionSchema = z.object({ question: z.string(), answer: z.string() });
@@ -224,7 +224,7 @@ export function ideaInput(node: {
 }
 ```
 
-- [ ] **Step 4: Store `answersPremise`**
+- [x] **Step 4: Store `answersPremise`**
 
 In `server/src/domain/writing.ts`:
 
@@ -246,7 +246,7 @@ and in `writingIdea()`, after `ideaTurns`:
 
 Add `answersPremise?: string;` below `ideaTurns` in the artifact types of `server/src/services/projectService.ts` (~191) and `client/src/types.ts` (~228).
 
-- [ ] **Step 5: Update the readers**
+- [x] **Step 5: Update the readers**
 
 `server/src/domain/treatment.ts`: import `ideaAnswers` beside `resolveAncestorIdea`, then replace the last three lines of `filmCameraApproach`:
 
@@ -294,7 +294,7 @@ Import `ideaAnswers` in each of these, and add one property next to the ideation
                   .filter(Boolean).join('\n\n')
 ```
 
-- [ ] **Step 6: Let the skills accept answers**
+- [x] **Step 6: Let the skills accept answers**
 
 `server/src/skills/story/skillStoryArc.ts`: import `ideaInputSchema` instead of `ideaFieldsSchema`, set `idea: ideaInputSchema.optional()`, and add this above `storyArcInput`:
 
@@ -317,7 +317,7 @@ idea.answers are decisions the writer made: every concept must keep them. If an 
 existingIdea.answers are the creator's decisions, kept beside the pitch. Stay consistent with them and do not copy them into the pitch.
 ```
 
-- [ ] **Step 7: Add a prompt test** to `server/test/services/storyArc.test.ts`
+- [x] **Step 7: Add a prompt test** to `server/test/services/storyArc.test.ts`
 
 ```ts
 test('Story arc receives the Idea answers with their questions', async () => {
@@ -332,12 +332,12 @@ test('Story arc receives the Idea answers with their questions', async () => {
 });
 ```
 
-- [ ] **Step 8: Run the server tests and types**
+- [x] **Step 8: Run the server tests and types**
 
 Run: `npm --workspace=server test` then `npm run check`
 Expected: PASS. An exact-equality test on `writingIdea()` may need `answersPremise: ''`.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add server/src server/test client/src/types.ts
@@ -356,7 +356,7 @@ git commit -m "Send the Idea's answers to every prompt that reads its premise"
 - Consumes: `ideaAnswers` from Task 1.
 - Produces: `PATCH …/writing/drafts/:storyId/idea` accepts and stores `answersPremise`. Request and response shapes of `next-question` and `review-answers` are unchanged.
 
-- [ ] **Step 1: Write the failing test** in `writingQuestions.test.ts`
+- [x] **Step 1: Write the failing test** in `writingQuestions.test.ts`
 
 ```ts
 it('asks for answers that stand beside the premise instead of extending it', async () => {
@@ -378,12 +378,12 @@ it('asks for answers that stand beside the premise instead of extending it', asy
 });
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `npm --workspace=server test -- test/routes/writingQuestions.test.ts`
 Expected: FAIL on `/append/i`.
 
-- [ ] **Step 3: Change the prompts**
+- [x] **Step 3: Change the prompts**
 
 `next-question`, the lines that start with "You are a film development partner" and "Provide three contrasting concrete answers":
 
@@ -402,7 +402,7 @@ Expected: FAIL on `/append/i`.
         'Keep answers that fit. For a conflict, suggest a minimal sentence in the same language that replaces only that answer. If the question itself no longer applies, recommend removal.',
 ```
 
-- [ ] **Step 4: Save and compare answers on private drafts**
+- [x] **Step 4: Save and compare answers on private drafts**
 
 Import `ideaAnswers`. In the draft idea route:
 
@@ -429,7 +429,7 @@ In `buildWritingPartnerPrompt`, also leave out the stored copy. The answers arri
         (key, value) => (['logLine', 'ideaTurns', 'answersPremise'].includes(key) ? undefined : value),
 ```
 
-- [ ] **Step 5: Run and commit**
+- [x] **Step 5: Run and commit**
 
 Run: `npm --workspace=server test -- test/routes/writingQuestions.test.ts` and `npm run check`
 Expected: PASS.
@@ -452,7 +452,7 @@ git commit -m "Ask and review Idea answers as text beside the premise"
 **Interfaces:**
 - Consumes: `ideaInput`, `ideaAnswers`, `answersText` from `server/src/domain/idea`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `writingWorkspace.test.ts`, inside `describe('writing drafts')`:
 
@@ -475,12 +475,12 @@ In `phase4aIdeaStory.test.ts`, in the Idea panel test, add `ideaTurns: [{ questi
     expect(hudHtml).toContain('His brother.');
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `npx vitest run --config client/vitest.config.ts writingWorkspace phase4aIdeaStory`
 Expected: FAIL, the answer text is missing.
 
-- [ ] **Step 3: Replace the four hand-built payloads**
+- [x] **Step 3: Replace the four hand-built payloads**
 
 `WritingWorkspace.tsx`, `handleDevelopStory`: delete the `a`, `pitch`, `dramaticQuestion`, `payoff`, `formatNotes` and `tags` constants (keep `brief`), and send `idea: ideaInput(latestIdea),` in `input`.
 
@@ -510,7 +510,7 @@ Add `answers` to the field list in its `contextSources.idea.path`.
                   const ideaPayload = sourceNode?.stage === "ideation" ? ideaInput(sourceNode) : undefined;
 ```
 
-- [ ] **Step 4: Add answers to the text contexts**
+- [x] **Step 4: Add answers to the text contexts**
 
 `writingBranches.ts`, first section: `[idea?.pitch, answersText(idea?.ideaTurns), idea?.dramaticQuestion, idea?.notes, idea?.formatNotes]`.
 
@@ -530,7 +530,7 @@ Add `answers` to the field list in its `contextSources.idea.path`.
             : '',
 ```
 
-- [ ] **Step 5: Show answers in the Nodes panel and stop overwriting them**
+- [x] **Step 5: Show answers in the Nodes panel and stop overwriting them**
 
 `IdeaFloatingHud.tsx`. The panel saves `...node.artifacts` with its fields, which can write back older answers. The server already merges a partial Idea save, so delete the `...node.artifacts,` line in `handleSaveIdea`.
 
@@ -561,7 +561,7 @@ After the paragraph that starts "Use Sharpen to answer conflict":
               )}
 ```
 
-- [ ] **Step 6: Run and commit**
+- [x] **Step 6: Run and commit**
 
 Run: `npm run test:client` and `npm run check`
 Expected: PASS.
@@ -590,7 +590,7 @@ The page keeps its current layout in this task. Only the question area changes.
   - `useIdeaQuestions(options): IdeaQuestions` with `{ action, turns, open, work, error, answer(index, text?), keep(index), request(), stop() }`
   - `<IdeaAnswers questions layout canAsk premiseChanged onKeepAll />` with `layout: 'poster' | 'card'`
 
-- [ ] **Step 1: Replace `reviseIdeaAnswer.test.ts`**
+- [x] **Step 1: Replace `reviseIdeaAnswer.test.ts`**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -634,12 +634,12 @@ describe('noticing a changed premise', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `npx vitest run --config client/vitest.config.ts reviseIdeaAnswer`
 Expected: FAIL, `premiseMoved` is not exported.
 
-- [ ] **Step 3: Replace `reviseIdeaAnswer.ts`**
+- [x] **Step 3: Replace `reviseIdeaAnswer.ts`**
 
 ```ts
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
@@ -664,7 +664,7 @@ export function premiseMoved(premise: string, answersPremise: string, turns: Ide
 }
 ```
 
-- [ ] **Step 4: Create `useIdeaQuestions.ts`**
+- [x] **Step 4: Create `useIdeaQuestions.ts`**
 
 ```ts
 import { useEffect, useRef, useState } from 'react';
@@ -809,7 +809,7 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
 }
 ```
 
-- [ ] **Step 5: Create `IdeaAnswers.tsx`**
+- [x] **Step 5: Create `IdeaAnswers.tsx`**
 
 ```tsx
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -1025,7 +1025,7 @@ export function IdeaAnswers({ questions, layout, canAsk, premiseChanged, onKeepA
 }
 ```
 
-- [ ] **Step 6: Wire `IdeaEditor.tsx`**
+- [x] **Step 6: Wire `IdeaEditor.tsx`**
 
 Add `answersPremise: string;` to `IdeaDraftState`, `answersPremise: a.answersPremise ?? '',` to `readIdeaDraft`, and `answersPremise: snapshot.answersPremise,` to the node PATCH after `ideaTurns`. The private-draft PATCH already sends the whole snapshot.
 
@@ -1083,7 +1083,7 @@ Replace the `<IdeaConversation …/>` element with:
 
 Delete `IdeaConversation.tsx` (`git rm`; the reviewer does this if agy implements).
 
-- [ ] **Step 7: Count answers towards the words that open Story**
+- [x] **Step 7: Count answers towards the words that open Story**
 
 `IdeaEditor.tsx`, the effect that reports typed text:
 
@@ -1125,7 +1125,7 @@ test('an answer counts towards the words that open the story', async ({ page, re
 });
 ```
 
-- [ ] **Step 8: Update the e2e flow** in `e2e/writing-workspace.spec.ts`, from `await page.getByRole('button', { name: choices[1] }).click();` to the line that fills the premise before "Add context"
+- [x] **Step 8: Update the e2e flow** in `e2e/writing-workspace.spec.ts`, from `await page.getByRole('button', { name: choices[1] }).click();` to the line that fills the premise before "Add context"
 
 ```ts
   const answers = page.getByRole('region', { name: 'Idea exploration' });
@@ -1176,12 +1176,12 @@ Later in the same test: the reopened page shows `questions[0]` but not the uncho
   expect(ideaNode?.artifacts?.pitch).toBe(original + ' It ticks louder at night.');
 ```
 
-- [ ] **Step 9: Run**
+- [x] **Step 9: Run**
 
 Run: `npm run test:client`, `npm run check`, `npm run lint`, `npx playwright test e2e/writing-workspace.spec.ts e2e/empty-project.spec.ts`
 Expected: PASS. In the branching test, `A photograph` is an option of the open question and stays visible.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add client/src/components/writing e2e/writing-workspace.spec.ts e2e/empty-project.spec.ts
@@ -1201,7 +1201,7 @@ git commit -m "Keep Idea answers beside the premise instead of inside it"
 - Consumes: `IdeaQuestionsPanel` (Task 4).
 - Produces: `type IdeaLayout = 'poster' | 'card'`; `useIdeaLayout(): readonly [IdeaLayout, (next: IdeaLayout) => void]`; `IDEA_LAYOUT_KEY = 'shotgraph:idea-layout'`; `<IdeaCover layout … >{children}</IdeaCover>`.
 
-- [ ] **Step 1: Write the failing test** `e2e/idea-layouts.spec.ts`
+- [x] **Step 1: Write the failing test** `e2e/idea-layouts.spec.ts`
 
 ```ts
 import { expect, test } from './fixtures';
@@ -1275,12 +1275,12 @@ for (const layout of ['poster', 'card'] as const) {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `npx playwright test e2e/idea-layouts.spec.ts`
 Expected: FAIL on the cover's shape (it is still a banner).
 
-- [ ] **Step 3: Create `useIdeaLayout.ts`**
+- [x] **Step 3: Create `useIdeaLayout.ts`**
 
 ```ts
 import { useCallback, useState } from 'react';
@@ -1301,7 +1301,7 @@ export function useIdeaLayout() {
 }
 ```
 
-- [ ] **Step 4: Give `IdeaCover` its two shapes**
+- [x] **Step 4: Give `IdeaCover` its two shapes**
 
 Keep the file input and the whole `PopoverContent` as they are. Add `layout: IdeaLayout` and `children?: ReactNode` to the props, drop the `PopoverAnchor` import, and replace the frame around the popover:
 
@@ -1390,7 +1390,7 @@ In `client/src/index.css`, replace the `.title-on-cover` comment and rules with:
 }
 ```
 
-- [ ] **Step 5: Arrange the page in `IdeaEditor.tsx`**
+- [x] **Step 5: Arrange the page in `IdeaEditor.tsx`**
 
 `AutoGrowTextarea` measures itself on window resize only. The title's column now also changes width when a cover is added or the layout changes, so replace its resize effect:
 
@@ -1478,7 +1478,7 @@ Return:
 
 Remove the unused `PAGE_FLUSH` import.
 
-- [ ] **Step 6: Update `e2e/idea-cover.spec.ts`**
+- [x] **Step 6: Update `e2e/idea-cover.spec.ts`**
 
 Replace the block from "The title straddles the cover's lower edge" to the `edit.click({ position … })` line. The button is now always visible:
 
@@ -1490,7 +1490,7 @@ Replace the block from "The title straddles the cover's lower edge" to the `edit
   await edit.click();
 ```
 
-- [ ] **Step 7: Run, then look at it**
+- [x] **Step 7: Run, then look at it**
 
 Run: `npm run check`, `npm run lint`, `npm run test:client`, `npx playwright test e2e/idea-layouts.spec.ts e2e/idea-cover.spec.ts e2e/writing-workspace.spec.ts e2e/brief-and-treatment.spec.ts`
 Expected: PASS.
@@ -1502,7 +1502,7 @@ Then open both layouts in the browser next to the canvas boards (set `shotgraph:
 - No questions yet; one open question; eight answers with one skipped; one flagged with a suggestion.
 - The brief menu opening from the C2 card, and the cover menu in both.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add client/src e2e/idea-cover.spec.ts e2e/idea-layouts.spec.ts
@@ -1520,12 +1520,12 @@ git commit -m "Lay the Idea out as a poster page or a title card"
 **Interfaces:**
 - Consumes: `IdeaLayout`, `useIdeaLayout` (Task 5).
 
-- [ ] **Step 1: Install as a dev dependency**
+- [x] **Step 1: Install as a dev dependency**
 
 Run: `npm --workspace=client install --save-dev leva@^0.10.1`
 Expected: no peer dependency warnings. It supports React 19.
 
-- [ ] **Step 2: Create the panel**
+- [x] **Step 2: Create the panel**
 
 ```tsx
 import { useEffect } from 'react';
@@ -1553,7 +1553,7 @@ export default function IdeaLayoutPanel({ layout, onChange }: { layout: IdeaLayo
 
 The panel can be dragged. The Story plan (`2026-12-23-story-layouts.md`) adds a second row to it.
 
-- [ ] **Step 3: Load it only in development**
+- [x] **Step 3: Load it only in development**
 
 In `IdeaEditor.tsx`, above the component (`lazy` and `Suspense` from React):
 
@@ -1576,14 +1576,14 @@ In `e2e/fixtures.ts`, in the client's environment, so the panel never covers wha
             VITE_IDEA_LAYOUT_PANEL: 'off',
 ```
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `npm run check` and `npm run lint`. Then `npm --workspace=client run build`, and `rtk proxy grep -rlE --include='*.js' "leva__|IdeaLayoutPanel" client/dist`. Source maps do name the panel, which is fine.
 Expected: the build passes and the search prints nothing.
 
 In the browser with `verify-client`: switch C6 → C2 → C6 in the panel. The premise, answers and open question stay the same, the choice survives a reload, and the panel is gone in Nodes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add client/package.json package-lock.json client/src/components/writing e2e/fixtures.ts
@@ -1597,7 +1597,7 @@ git commit -m "Switch the Idea layout from a Leva panel in development"
 **Files:**
 - Modify: `docs/flow-redesign.md:42-47,144`
 
-- [ ] **Step 1: Update the design doc**
+- [x] **Step 1: Update the design doc**
 
 Under "Idea (root)", after the Brief bullet:
 
@@ -1611,16 +1611,16 @@ In the paragraph that starts "Idea, Story and Treatment start at the page's left
 The Idea is on trial in two layouts, a poster beside the text (default) and a title card over two columns. In development a Leva panel switches them (`useIdeaLayout.ts`). When one is chosen, delete the other, the panel and the `leva` dependency.
 ```
 
-- [ ] **Step 2: Run everything once**
+- [x] **Step 2: Run everything once**
 
 Run: `npm run check`, `npm run lint`, `npm test`, then `npx playwright test --reporter=json > <scratch>/r.json` and `node scripts/e2e-diff.mjs <scratch>/r.json`
 Expected: no new failures.
 
-- [ ] **Step 3: One real run**
+- [x] **Step 3: One real run**
 
 With a real text model: answer three questions, change the first, edit the premise, then Develop story. Confirm the synopsis keeps all three answers, and that a premise edit that contradicts an answer wins.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/flow-redesign.md
