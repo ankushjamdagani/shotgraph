@@ -48,6 +48,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
 - Two sessions in this folder share the e2e ports and `.tmp-e2e`: before a run, check `ps` for another `playwright test`. Collisions look like random timeouts. In a worktree, set `STUDIO_E2E_PORT_SHIFT=500` (any free shift under 900): it has its own `.tmp-e2e`, but not its own ports.
 - Prose fields (Premise, Synopsis, Pitch…) are CodeMirror editors, not text boxes: `fill` works, but use `expectProse` from `e2e/prose.ts` instead of `toHaveValue`.
+- A spec filter is matched against the whole path, worktree folder included: in a worktree called `cast-and-places`, pass `e2e/cast-and-places.spec.ts`, or the entire suite runs.
+- A field that opens a dialog on Enter must `preventDefault()` that key, or the same press lands on the dialog's focused Cancel button.
 - Never assert on things that depend on this machine's services (the footer's GlitchTip/Langfuse health probes a real local stack and times out under parallel load): stub them with `page.route`, as `project-history-save-as` does for `/api/monitoring`.
 
 ## Token efficiency

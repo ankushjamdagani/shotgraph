@@ -215,3 +215,30 @@ export async function openProjectSettings(page: import('@playwright/test').Page)
   await page.getByTitle(/Project options$/).click();
   await page.getByTestId('project-title-menu').getByRole('button', { name: /^Settings/ }).click();
 }
+
+/** Creates an asset bound to nothing. Each of `looks` is a further look, with a picture. */
+export async function createAsset(
+    request: APIRequestContext, base: string,
+    { looks = [], ...fields }: { name: string; category: 'character' | 'environment' | 'prop' | 'product'; aliases?: string[]; tags?: string[]; looks?: string[] },
+) {
+    const created = await request.post(`${base}/assets`, { data: fields });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    let { asset } = await created.json();
+    for (const label of looks) {
+        const added = await request.post(`${base}/assets/${asset.id}/variants`, { data: { label } });
+        expect(added.ok(), await added.text()).toBeTruthy();
+        const { variant } = await added.json();
+        const imported = await request.post(`${base}/assets/${asset.id}/variants/${variant.id}/import`, { data: { base64: PNG_1X1 } });
+        expect(imported.ok(), await imported.text()).toBeTruthy();
+        ({ asset } = await imported.json());
+    }
+    return asset;
+}
+
+/** Plans one shot per name on a Scene. Nothing is rehearsed or approved. */
+export async function planShots(request: APIRequestContext, base: string, sceneId: string, names: string[]) {
+    const saved = await request.patch(`${base}/nodes/${sceneId}`, {
+        data: { shotList: names.map((name) => ({ id: `plan-${name}`, label: `Shot ${name}`, shotType: 'WS', action: 'Rain.', notes: '', duration: 4 })) },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+}

@@ -71,6 +71,10 @@ Removed: tone, lighting, color mode, negative guards, scene rhythm, director not
 - Story cast, Script speakers and shot subjects reference it **by id**. Renaming it renames it everywhere. Script speaker gets autocomplete, and an unknown name prompts "Create character?"
 - Speakers and scene locations store asset ids; `speaker` and `slugline` are derived text refreshed on every save.
 - **Locations** are environment Assets that hold the set description and references, reused by every Scene set there.
+- **Also called** (`aliases`) links other names in the text to an Asset. **Tags** only group and find Assets; there are no folders.
+- Who is in a scene comes from its script, less `excludedAssetIds` and plus its bindings. Who is in a shot is `subjectAssetIds`: absent means everyone in the scene, a list (even an empty one) means exactly those. The place is never in that list.
+- A look can be fixed per scene (a binding with `variantId`); other scenes follow the default. Changing the cast or a look of an approved shot asks for approval again.
+- Cast changes go through one route (`POST /projects/:id/cast`, `applyCastChanges`), so scenes, previs and shots stay in step.
 
 ### Script
 - Writing only: scenes with slugline, objective, action, dialogue lines (speaker id, delivery, line) and sound cues.
@@ -139,7 +143,9 @@ Removed: the All/Story/Shots/Edit mode tabs and the Checks button (replaced by E
 
 ### Linear (the way through the whole film)
 
-The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), History, theme and the command palette; Checks is a menu in the status bar, and Settings is in the project menu; undoing an auto-arrange lives in the History dropdown.
+The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds History, theme and the command palette; Checks is a menu in the status bar, and Settings is in the project menu; undoing an auto-arrange lives in the History dropdown.
+
+The cast stands in a column on the right edge at every step, following the scene being worked on. A face opens a card to change how they look in this scene, from here on or everywhere; the full list and editor open in the same place. Names in the script, scene headings and the shot room open the same card. Under 1024px a header button opens the list instead.
 
 The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Idea and Story, as in the graph. The chosen look's example fills it, with one small form over the picture and the looks in a row along the bottom that scrolls sideways. A look brings its colours along unless the palette was chosen by hand. Light and Avoid are dropdowns that also take the user's own words; Avoid holds several. The reference images are the bottom of the same panel, always open: one row of equal cards that can be dragged or moved with arrows. The Add card stays at the end of the row and opens one popover: upload on the left; a link (public addresses only) or generation with its model and count on the right. It opens once the premise is written and is optional: the story can be started without it. Starting one creates the empty Story it attaches to. None of them opens a dialog.
 
