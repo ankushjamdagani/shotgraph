@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ProjectService, type FilmProject, type VersionNode } from '../../src/services/projectService.js';
 import {
-  guideImages,
+  treatmentReferences,
   effectiveTreatment,
   effectiveTreatmentTrace,
   treatmentFieldsSchema,
@@ -438,12 +438,12 @@ describe('treatment staleness and initProject production paths', () => {
   });
 });
 
-describe('guideImages and generation wiring', () => {
+describe('treatmentReferences and generation wiring', () => {
   function makeStyleFrameProject() {
     const images: import('../../src/domain/treatment.js').TreatmentImage[] = [
-      { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated', guideAt: '2026-12-01T00:00:00Z' },
+      { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated' },
       { id: 'sf_unapproved', path: 'assets/treatment/t1/style-frame_u.png', prompt: 'pu', createdAt: '2026-12-01T00:01:00Z', source: 'generated' },
-      { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', source: 'generated', guideAt: '2026-12-01T00:02:00Z' },
+      { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', source: 'generated' },
       { id: 'sf_3', path: 'assets/treatment/t1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:03:00Z', source: 'generated' },
     ];
     const project: FilmProject = {
@@ -585,25 +585,25 @@ describe('guideImages and generation wiring', () => {
     return project;
   }
 
-  it('keeps guides for pace but drops them for grain', () => {
+  it('keeps references for pace but drops them for grain', () => {
     const project = makeStyleFrameProject();
     project.nodes.node_scene_1.lookShift = { pace: 'Slow' };
-    expect(guideImages(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_2']);
+    expect(treatmentReferences(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_unapproved', 'sf_2', 'sf_3']);
     project.nodes.node_scene_1.lookShift = { grain: 'heavy' };
-    expect(guideImages(project, project.nodes.node_shot_1).images).toEqual([]);
+    expect(treatmentReferences(project, project.nodes.node_shot_1).images).toEqual([]);
   });
 
-  it('resolves guide images, skips on visual scene lookShift, and keeps on non-visual lookShift', () => {
+  it('resolves reference images, skips on visual scene lookShift, and keeps on non-visual lookShift', () => {
     const project = makeStyleFrameProject();
-    expect(guideImages(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_2']);
+    expect(treatmentReferences(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_unapproved', 'sf_2', 'sf_3']);
 
     // Non-visual shift (feel/pace/avoid) still receives style frames.
     project.nodes.node_scene_1.lookShift = { feel: 'Frantic', pace: '2s', avoid: ['lens flare'] };
-    expect(guideImages(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_2']);
+    expect(treatmentReferences(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_unapproved', 'sf_2', 'sf_3']);
 
     // Visual shift skips style frames with reason.
     project.nodes.node_scene_1.lookShift = { palette: 'black_and_white' };
-    expect(guideImages(project, project.nodes.node_shot_1)).toEqual({
+    expect(treatmentReferences(project, project.nodes.node_shot_1)).toEqual({
       images: [],
       skippedReason: 'scene-look-shift',
       treatmentNodeId: 'node_treatment_1',
@@ -611,7 +611,7 @@ describe('guideImages and generation wiring', () => {
 
     // No linked Treatment returns empty frames without skippedReason.
     project.edges = {};
-    expect(guideImages(project, project.nodes.node_shot_1)).toEqual({ images: [] });
+    expect(treatmentReferences(project, project.nodes.node_shot_1)).toEqual({ images: [] });
   });
 
   it('wires style frame into keyframe prompts (with and without composition) and never into sketches', () => {
@@ -619,7 +619,7 @@ describe('guideImages and generation wiring', () => {
     const scene = project.nodes.node_scene_1;
     const panel2 = scene.shotList![1];
 
-    // Keyframe WITH composition: composition + up to 2 cast + 1 style frame, no continuity.
+    // Keyframe WITH composition: composition + up to 2 cast, then references while there is room.
     const withComp = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -636,9 +636,9 @@ describe('guideImages and generation wiring', () => {
       'assets/treatment/t1/style-frame_1.png',
     ]);
     expect(withComp.referenceTrace.some((t) => t.kind === 'style' && t.used)).toBe(true);
-    expect(withComp.prompt).toContain('The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.');
+    expect(withComp.prompt).toContain('Style reference images set the look (colour, contrast, grain, light). Match their rendering, not their content or composition.');
 
-    // Keyframe WITHOUT composition: up to 2 cast + 1 style frame + continuity fills the 4th slot.
+    // Keyframe WITHOUT composition: up to 2 cast, references, and one slot kept for the nearest earlier frame.
     const withoutComp = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -654,6 +654,22 @@ describe('guideImages and generation wiring', () => {
       'assets/keyframes/kf_1.png',
     ]);
 
+    // With one person in frame, the freed slot goes to the next reference and the earlier frame keeps its own.
+    const onePerson = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: { ...panel2, subjectAssetIds: ['char_1'] },
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    });
+    expect(onePerson.referenceImagePaths).toEqual([
+      'assets/library/char_1/var_1.png',
+      'assets/treatment/t1/style-frame_1.png',
+      'assets/treatment/t1/style-frame_u.png',
+      'assets/keyframes/kf_1.png',
+    ]);
+
     // Sketch (keyframe: false) never receives style frames.
     const sketch = buildStoryboardFramePrompt({
       project,
@@ -663,7 +679,7 @@ describe('guideImages and generation wiring', () => {
       supportedAspectRatios: ['16:9'],
     });
     expect(sketch.referenceImagePaths).not.toContain('assets/treatment/t1/style-frame_1.png');
-    expect(sketch.prompt).not.toContain('The style reference sets the look');
+    expect(sketch.prompt).not.toContain('Style reference images set the look');
 
     // Visual scene look shift skips style frame and records reason.
     project.nodes.node_scene_1.lookShift = { lighting: 'Harsh sodium' };
@@ -679,7 +695,7 @@ describe('guideImages and generation wiring', () => {
     expect(shifted.referenceImagePaths).not.toContain('assets/treatment/t1/style-frame_1.png');
   });
 
-  it('adds up to 2 style frames to video bundle references with provenance and marks takes stale when a guide is removed', () => {
+  it('adds the first 4 reference images to the video bundle with provenance and marks takes stale only when those change', () => {
     const project = shotProject();
     project.scenes = [{ id: 'scene_a', name: 'Scene A', order: 1, targetDurationSec: 12, scriptId: 'script_1' }];
     project.nodes.story_1 = makeNode('story_1', 'story', { artifacts: { feel: 'Tense' } });
@@ -689,9 +705,9 @@ describe('guideImages and generation wiring', () => {
       type: 'treatment',
       treatment: { lookWords: 'Warm 35mm' },
       images: [
-        { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated', guideAt: '2026-12-01T00:00:00Z' },
+        { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated' },
         { id: 'sf_unapproved', path: 'assets/treatment/t1/style-frame_u.png', prompt: 'pu', createdAt: '2026-12-01T00:01:00Z', source: 'generated' },
-        { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', source: 'generated', guideAt: '2026-12-01T00:02:00Z' },
+        { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', source: 'generated' },
         { id: 'sf_3', path: 'assets/treatment/t1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:03:00Z', source: 'generated' },
       ],
     });
@@ -718,7 +734,9 @@ describe('guideImages and generation wiring', () => {
     const styleRefs = built.bundle!.images.references.filter((r) => r.source === 'treatmentImage');
     expect(styleRefs).toEqual([
       { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_1', name: 'Treatment image 1', url: 'assets/treatment/t1/style-frame_1.png', role: 'style' },
-      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_2', name: 'Treatment image 2', url: 'assets/treatment/t1/style-frame_2.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_unapproved', name: 'Treatment image 2', url: 'assets/treatment/t1/style-frame_u.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_2', name: 'Treatment image 3', url: 'assets/treatment/t1/style-frame_2.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_3', name: 'Treatment image 4', url: 'assets/treatment/t1/style-frame_3.png', role: 'style' },
     ]);
     const firstStyleIndex = built.bundle!.images.references.findIndex((r) => r.source === 'treatmentImage');
     expect(built.bundle!.provenance[`images.references[${firstStyleIndex}]`]).toEqual({
@@ -727,28 +745,27 @@ describe('guideImages and generation wiring', () => {
       path: 'images[sf_1]',
     });
 
-    // Non-guide upload does NOT mark takes stale.
+    // A fifth image is never sent, so it does NOT mark takes stale.
     const beforeMood = captureShotTreatment(project);
     project.nodes.treatment_1.images!.push({ id: 'mb_1', path: 'assets/treatment/t1/mb_1.png', source: 'uploaded', createdAt: '2026-12-01T00:00:00Z' });
     markTreatmentChanges(project, beforeMood);
     expect(project.nodes.take_1.isStale).toBeUndefined();
 
-    // Removing a guide marks takes stale.
+    // Moving it to the front does.
     const beforeUnapprove = captureShotTreatment(project);
-    delete project.nodes.treatment_1.images![0].guideAt;
+    project.nodes.treatment_1.images!.unshift(project.nodes.treatment_1.images!.pop()!);
     markTreatmentChanges(project, beforeUnapprove);
     expect(project.nodes.take_1.isStale).toBe(true);
   });
 
-  it('orders guideImages by guideAt ascending, omits style prompt/trace when capped, and marks stale on variant relink or second guide replacement', () => {
+  it('keeps the list order, omits style prompt/trace when capped, and marks stale on variant relink or a changed second reference', () => {
     const project = makeStyleFrameProject();
-    // Use sf_3 before sf_1 and leave sf_2 out.
     project.nodes.node_treatment_1.images = [
-      { id: 'sf_1', path: 'assets/treatment/node_treatment_1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated', guideAt: '2026-12-01T00:05:00Z' },
+      { id: 'sf_1', path: 'assets/treatment/node_treatment_1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated' },
       { id: 'sf_2', path: 'assets/treatment/node_treatment_1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:01:00Z', source: 'generated' },
-      { id: 'sf_3', path: 'assets/treatment/node_treatment_1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:02:00Z', source: 'generated', guideAt: '2026-12-01T00:02:00Z' },
+      { id: 'sf_3', path: 'assets/treatment/node_treatment_1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:02:00Z', source: 'generated' },
     ];
-    expect(guideImages(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_3', 'sf_1']);
+    expect(treatmentReferences(project, project.nodes.node_shot_1).images.map((f) => f.id)).toEqual(['sf_1', 'sf_2', 'sf_3']);
 
     const scene = project.nodes.node_scene_1;
     const panel2 = scene.shotList![1];
@@ -764,7 +781,7 @@ describe('guideImages and generation wiring', () => {
       referenceCapabilities: { imageToImage: false, multiReference: false },
     });
     expect(textOnly.referenceImagePaths).toEqual([]);
-    expect(textOnly.prompt).not.toContain('The style reference sets the look');
+    expect(textOnly.prompt).not.toContain('Style reference images set the look');
     expect(textOnly.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
       used: false,
       reason: expect.stringMatching(/does not accept reference/),
@@ -781,13 +798,13 @@ describe('guideImages and generation wiring', () => {
       referenceCapabilities: { imageToImage: true, multiReference: false },
     });
     expect(singleRef.referenceImagePaths).toHaveLength(1);
-    expect(singleRef.prompt).not.toContain('The style reference sets the look');
+    expect(singleRef.prompt).not.toContain('Style reference images set the look');
     expect(singleRef.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
       used: false,
       reason: expect.stringMatching(/1 reference/),
     });
 
-    // Replacing the second guide changes keyframe promptHash (marking keyframes stale).
+    // Changing the second reference changes keyframe promptHash (marking keyframes stale).
     const before2ndHash = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -796,8 +813,7 @@ describe('guideImages and generation wiring', () => {
       supportedAspectRatios: ['16:9'],
       keyframe: true,
     }).promptHash;
-    delete project.nodes.node_treatment_1.images![0].guideAt;
-    project.nodes.node_treatment_1.images![1].guideAt = '2026-12-01T00:06:00Z';
+    project.nodes.node_treatment_1.images!.splice(1, 1);
     const after2ndHash = buildStoryboardFramePrompt({
       project,
       node: scene,

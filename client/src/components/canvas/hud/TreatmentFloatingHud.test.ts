@@ -41,11 +41,11 @@ function makeProject(node: VersionNode): FilmProject {
 }
 
 describe('TreatmentFloatingHud', () => {
-  it('renders unified images grid newest first with guides shots toggle', () => {
+  it('renders the reference images in their own order', () => {
     const node = makeTreatmentNode({
       images: [
         { id: 'img_old', path: 'assets/treatment/tr_1/img_old.png', source: 'generated', prompt: 'older frame', createdAt: '2026-12-01T00:00:00Z' },
-        { id: 'img_new', path: 'assets/treatment/tr_1/img_new.png', source: 'uploaded', name: 'neon-rain.png', createdAt: '2026-12-01T00:01:00Z', guideAt: '2026-12-01T00:02:00Z' },
+        { id: 'img_new', path: 'assets/treatment/tr_1/img_new.png', source: 'uploaded', name: 'neon-rain.png', createdAt: '2026-12-01T00:01:00Z' },
       ],
     });
     const html = renderToStaticMarkup(
@@ -60,14 +60,10 @@ describe('TreatmentFloatingHud', () => {
       ),
     );
 
-    expect(html).toContain('Images');
-    expect(html).toContain('1 of 2 guide shots');
-    expect(html).toContain('Main guide');
-    expect(html).toContain('Use as guide');
+    expect(html).toContain('Reference images');
+    expect(html).toContain('Move neon-rain.png earlier');
     expect(html).toContain('Delete neon-rain.png');
-    expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-pressed="false"');
-    expect(html.indexOf('img_new.png')).toBeLessThan(html.indexOf('img_old.png'));
+    expect(html.indexOf('img_old.png')).toBeLessThan(html.indexOf('img_new.png'));
     // Field order: Look preset -> Look in your words -> Grain -> Haze -> Light -> Palette -> Avoid -> Images
     expect(html.indexOf('Look preset')).toBeLessThan(html.indexOf('Look in your words'));
     expect(html.indexOf('Look in your words')).toBeLessThan(html.indexOf('Grain'));
@@ -75,7 +71,7 @@ describe('TreatmentFloatingHud', () => {
     expect(html.indexOf('Haze')).toBeLessThan(html.indexOf('Light'));
     expect(html.indexOf('Light')).toBeLessThan(html.indexOf('Palette'));
     expect(html.indexOf('Palette')).toBeLessThan(html.indexOf('Avoid'));
-    expect(html.indexOf('Avoid')).toBeLessThan(html.indexOf('Images'));
+    expect(html.indexOf('Avoid')).toBeLessThan(html.indexOf('Reference images'));
     expect(html).not.toContain('>Feel<');
     expect(html).not.toContain('>Pace<');
   });
@@ -93,7 +89,7 @@ describe('TreatmentFloatingHud', () => {
         }),
       ),
     );
-    expect(html).toContain('Add or generate images, then choose up to 2 to guide the shots.');
+    expect(html).toContain('aria-label="Add image"');
 
     const initialSerialized = JSON.stringify({ lookWords: '35mm halation' });
     const sameContentNewRef = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_1', { lookWords: '35mm halation' });

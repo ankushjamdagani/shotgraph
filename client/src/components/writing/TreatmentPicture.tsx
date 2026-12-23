@@ -13,7 +13,7 @@ const HAZE_LAYER = {
 
 /**
  * The picture behind the Treatment form. Grain and Haze chosen by hand are drawn over a look's example as a hint;
- * a guide image is the film's own picture and is shown as it is.
+ * a reference image is the film's own picture and is shown as it is.
  */
 export function TreatmentPicture({
   src,
@@ -33,7 +33,7 @@ export function TreatmentPicture({
   const hazeLayer = isExample && haze ? HAZE_LAYER[haze] : undefined;
 
   return (
-    <div className="absolute inset-0 isolate overflow-hidden rounded-lg bg-card">
+    <div className="absolute inset-0 isolate overflow-hidden bg-card">
       {src && (
         <img src={src} alt={alt} className="absolute inset-0 h-full w-full object-cover object-[50%_18%]" />
       )}

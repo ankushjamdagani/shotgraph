@@ -39,13 +39,6 @@ export function decisionRequired<T = unknown>(error: unknown): T[] | undefined {
     return Array.isArray(needsDecision) ? needsDecision as T[] : undefined;
 }
 
-export function isGuideLimitError(error: unknown): string[] | undefined {
-    if (!(error instanceof ApiError) || error.status !== 409) return undefined;
-    const body = error.body as { code?: unknown; guideIds?: unknown } | undefined;
-    if (body?.code !== 'GUIDE_LIMIT') return undefined;
-    return Array.isArray(body.guideIds) ? body.guideIds.filter((id): id is string => typeof id === 'string') : [];
-}
-
 /** Trace id of a response: server header first, then the body. Open it under `<project>/.studio/runs` or Langfuse. */
 export function responseTraceId(response: Response | undefined, data?: any): string | undefined {
     const id = response?.headers.get('x-trace-id') || data?.traceId || data?.diagnostics?.traceId;
@@ -168,7 +161,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             });
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             // Nothing was saved and the caller asks the user; the project is not in conflict.
-            if (decisionRequired(error) || isGuideLimitError(error)) throw error;
+            if (decisionRequired(error)) throw error;
             if (state) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null

@@ -1,119 +1,204 @@
 import { useState } from 'react';
-import { ImagePlus, Link, Loader2, Sparkles, Upload } from 'lucide-react';
+import { Loader2, Plus, Sparkles, Upload } from 'lucide-react';
+import type { AiActionState } from '../ai/useAiAction';
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
 } from '../ui';
 import { cn } from '../ui/cn';
 
-/** An empty image card. Clicking it offers every way to add an image. */
+const COUNTS = [1, 2, 3, 4, 5, 6];
+
+/** An empty image card. Clicking it offers every way to add an image: upload, link or generation. */
 export function AddImageCard({
-  label,
-  hint,
   busy,
-  disabled,
-  generateLabel,
-  canGenerate,
+  generating,
+  room,
+  action,
   onUpload,
+  onFiles,
   onUrl,
   onGenerate,
   className,
 }: {
-  label: string;
-  hint?: string;
-  busy?: boolean;
-  disabled?: boolean;
-  generateLabel: string;
-  canGenerate: boolean;
+  busy: boolean;
+  generating: boolean;
+  /** How many more images fit. */
+  room: number;
+  action: AiActionState;
   onUpload: () => void;
-  /** Resolves true once the image is added; the dialog stays open otherwise. */
+  onFiles: (files: FileList) => void;
+  /** Resolves true once the image is added; the popover stays open otherwise. */
   onUrl: (url: string) => Promise<boolean>;
-  onGenerate: () => void;
+  onGenerate: (count: number) => void;
   className?: string;
 }) {
-  const [askUrl, setAskUrl] = useState(false);
+  const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [adding, setAdding] = useState(false);
+  const [count, setCount] = useState('4');
+  const [dragOver, setDragOver] = useState(false);
 
-  const submit = async () => {
+  const addLink = async () => {
     if (!url.trim() || adding) return;
     setAdding(true);
     const added = await onUrl(url.trim());
     setAdding(false);
     if (!added) return;
     setUrl('');
-    setAskUrl(false);
+    setOpen(false);
   };
 
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            aria-label={label}
-            disabled={disabled || busy}
-            className={cn(
-              'flex min-h-[134px] flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-control px-3 text-center text-xs text-text-muted outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-60 data-[state=open]:border-text-muted data-[state=open]:text-text-primary',
-              className,
-            )}
-          >
-            {busy ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <ImagePlus className="size-4" aria-hidden="true" />
-            )}
-            <span>{hint ?? label}</span>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem onSelect={onUpload}>
-            <Upload aria-hidden="true" />
-            Upload
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setAskUrl(true)}>
-            <Link aria-hidden="true" />
-            From a link
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={!canGenerate} onSelect={onGenerate}>
-            <Sparkles aria-hidden="true" />
-            {generateLabel}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+  const wanted = Math.min(Number(count), room);
 
-      <Dialog open={askUrl} onOpenChange={(open) => !adding && setAskUrl(open)}>
-        <DialogContent className="max-w-md" aria-describedby={undefined}>
-          <DialogTitle>Add an image from a link</DialogTitle>
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Add image"
+          disabled={room <= 0 || (busy && !open)}
+          className={cn(
+            'grid aspect-video place-items-center rounded-md border border-dashed border-control bg-surface text-xs text-text-muted outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-text-primary data-[state=open]:text-text-primary',
+            className,
+          )}
+        >
+          <span className="flex items-center gap-1.5">
+            {busy ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus className="size-3.5" aria-hidden="true" />
+            )}
+            Add image
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="end"
+        aria-label="Add image"
+        className="grid w-[540px] gap-3 p-3 sm:grid-cols-[200px_minmax(0,1fr)]"
+      >
+        <button
+          type="button"
+          aria-label="Upload images"
+          onClick={() => {
+            setOpen(false);
+            onUpload();
+          }}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragOver(false);
+            if (!event.dataTransfer.files.length) return;
+            setOpen(false);
+            onFiles(event.dataTransfer.files);
+          }}
+          className={cn(
+            'flex min-h-[112px] flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-card px-4 text-center outline-none transition hover:border-text-muted hover:bg-hover focus-visible:ring-1 focus-visible:ring-focus',
+            dragOver ? 'border-focus' : 'border-control',
+          )}
+        >
+          <Upload className="mb-1 size-5" aria-hidden="true" />
+          <span className="text-sm font-medium">Upload images</span>
+          <span className="text-xs text-text-muted">Click, or drop files here</span>
+        </button>
+
+        <div className="min-w-0">
           <form
-            className="mt-3 flex gap-2"
+            className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void submit();
+              void addLink();
             }}
           >
             <Input
-              autoFocus
               type="url"
               aria-label="Image link"
-              placeholder="https://"
+              placeholder="Paste an image link"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
+              className="h-8 text-xs"
             />
-            <Button type="submit" variant="primary" disabled={!url.trim() || adding}>
-              {adding && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-              Add
+            <Button type="submit" size="sm" variant="secondary" className="h-8" disabled={!url.trim() || adding}>
+              {adding ? <Loader2 className="animate-spin" aria-label="Adding" /> : 'Add'}
             </Button>
           </form>
-        </DialogContent>
-      </Dialog>
-    </>
+
+          <div className="my-3 flex items-center gap-3 text-xs text-text-muted">
+            <span className="h-px flex-1 bg-subtle" />
+            or
+            <span className="h-px flex-1 bg-subtle" />
+          </div>
+
+          <Select
+            value={action.model?.id ?? ''}
+            disabled={action.loading || action.choosing || !action.options.length}
+            onValueChange={(id) => void action.choose(id)}
+          >
+            <SelectTrigger aria-label="Image model" className="h-8 w-full min-w-0 text-xs">
+              <span className="truncate">
+                {action.model?.label ?? (action.loading ? 'Loading models…' : 'Choose a model')}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="max-w-[320px]">
+              {action.options.map((option) => (
+                <SelectItem key={option.id} value={option.id} disabled={!option.available}>
+                  {option.label}
+                  <span className="ml-1.5 text-[11px] text-text-muted">
+                    {option.available
+                      ? [option.location === 'local' ? 'Local' : 'Hosted', option.cost].filter(Boolean).join(', ')
+                      : option.reason}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {!action.loading && action.unavailableReason && (
+            <p className="mt-1.5 text-[11px] text-text-muted">{action.unavailableReason}</p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <Select value={String(wanted)} onValueChange={setCount}>
+              <SelectTrigger aria-label="Number of images" className="h-8 w-16 min-w-0 gap-1 px-2.5 text-xs">
+                <span>×{wanted}</span>
+              </SelectTrigger>
+              <SelectContent>
+                {COUNTS.map((option) => (
+                  <SelectItem key={option} value={String(option)} disabled={option > room}>
+                    ×{option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              className="h-8 flex-1"
+              disabled={!action.ready || generating || wanted < 1}
+              onClick={() => {
+                setOpen(false);
+                onGenerate(wanted);
+              }}
+            >
+              {generating ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+              {generating ? 'Generating…' : 'Generate'}
+            </Button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

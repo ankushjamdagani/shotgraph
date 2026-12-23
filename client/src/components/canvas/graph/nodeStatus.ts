@@ -224,14 +224,13 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
   }
 
   if (node.stage === 'treatment') {
-    const hasGuideImages = (node.images ?? []).some((image) => image.guideAt);
     const authored = hasAuthoredContent(node);
     const base = authored
       ? ({ state: 'draft', label: 'Draft' } as const)
       : ({ state: 'empty', label: 'Empty' } as const);
-    return hasGuideImages
+    return node.images?.length
       ? base
-      : { ...base, next: { label: 'Add guide images', nodeId: node.id } };
+      : { ...base, next: { label: 'Add reference images', nodeId: node.id } };
   }
 
   return hasAuthoredContent(node)

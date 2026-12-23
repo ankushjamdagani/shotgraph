@@ -245,6 +245,7 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
   const order: string[] = [];
   let savedRevision: number | undefined;
   let sentRevision: number | undefined;
+  let sentCount: number | undefined;
   page.on('response', async (res) => {
     if (!isTreatmentSave(res.request())) return;
     savedRevision = (await res.json()).project.revision;
@@ -252,79 +253,77 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
   });
   await page.route('**/images/generate', async (route) => {
     order.push('generate');
-    sentRevision = route.request().postDataJSON().revision;
+    ({ revision: sentRevision, count: sentCount } = route.request().postDataJSON());
     await route.fulfill({ status: 202, json: { success: true } });
   });
-  await section.getByRole('button', { name: 'Add images', exact: true }).click();
   await section.getByRole('button', { name: 'Black and white', exact: true }).click();
-  await section.getByRole('button', { name: 'Generate', exact: true }).click();
+  await section.getByRole('button', { name: 'Add image', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Number of images', exact: true }).click();
+  await page.getByRole('option', { name: '×2', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Add image' }).getByRole('button', { name: 'Generate', exact: true }).click();
   await expect.poll(() => sentRevision).toBeDefined();
   expect(order).toEqual(['saved', 'generate']);
   expect(sentRevision).toBe(savedRevision);
+  expect(sentCount).toBe(2);
 });
 
-test('the first guide image is the main one, and a third asks which to replace', async ({ page }) => {
-  await startFilm(page, 'Guides');
+test('reference images are one list whose order says what is sent', async ({ page }) => {
+  await startFilm(page, 'References');
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
-  const guide = (name: string) => section.getByRole('button', { name, exact: true });
-  const slot = (name: string) => section.getByRole('group', { name, exact: true });
-  await expect(section.locator('input[type="file"]')).toHaveCount(1);
-  await section.getByRole('button', { name: 'Add images', exact: true }).click();
+  const button = (name: string) => section.getByRole('button', { name, exact: true });
+  const card = (place: number) => section.getByRole('group', { name: `Reference image ${place}`, exact: true });
   await section.locator('input[type="file"]').setInputFiles(
-    ['one', 'two', 'three'].map((name) => ({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG })),
+    ['one', 'two', 'three', 'four', 'five'].map((name) => ({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG })),
   );
-  await expect(guide('Use as guide')).toHaveCount(3);
+  await expect(card(5).getByRole('img', { name: 'five.png' })).toBeVisible();
+  await expect(card(4)).not.toContainText('Not sent');
+  await expect(card(5)).toContainText('Not sent');
+  await expect(button('Move one.png earlier')).toBeDisabled();
 
-  await guide('Use as guide').first().click();
-  await expect(slot('Main guide').getByRole('img')).toHaveCount(1);
-  await expect(slot('Second guide').getByRole('img')).toHaveCount(0);
-  await guide('Use as guide').first().click();
-  await expect(slot('Second guide').getByRole('img')).toHaveCount(1);
+  await button('Move five.png earlier').click();
+  await expect(card(4).getByRole('img', { name: 'five.png' })).toBeVisible();
+  await expect(card(5).getByRole('img', { name: 'four.png' })).toBeVisible();
+  // The keyboard keeps its place on the image that moved.
+  await expect(button('Move five.png earlier')).toBeFocused();
 
-  await guide('Use as guide').click();
-  await expect(page.getByText('Replace which image?')).toBeVisible();
-  await page.getByRole('menuitem', { name: /Second guide/ }).click();
-  await expect(guide('Use as guide')).toHaveCount(1);
-  await expect(slot('Second guide').getByRole('img')).toHaveCount(1);
+  await card(4).dragTo(card(1));
+  await expect(card(1).getByRole('img', { name: 'five.png' })).toBeVisible();
+  await expect(card(2).getByRole('img', { name: 'one.png' })).toBeVisible();
 
-  // The guides in use stay in view when the images are put away.
-  await guide('Hide images').click();
-  await expect(guide('Use as guide')).toHaveCount(0);
-  await expect(section.getByRole('img', { name: 'Main guide', exact: true })).toBeVisible();
-  await expect(section.getByRole('img', { name: 'Second guide', exact: true })).toBeVisible();
-  await guide('Images (3)').click();
-
-  // The second guide moves up when the main one is removed.
-  await slot('Main guide').getByRole('button', { name: 'Remove guide', exact: true }).click();
-  await expect(slot('Main guide').getByRole('img')).toHaveCount(1);
-  await expect(slot('Second guide').getByRole('img')).toHaveCount(0);
-  await expect(guide('Use as guide')).toHaveCount(2);
+  await button('Delete five.png').click();
+  await expect(card(1).getByRole('img', { name: 'one.png' })).toBeVisible();
+  await expect(card(5)).toHaveCount(0);
 });
 
-test('an empty image card adds by upload, link or generation, and a guide slot keeps what it adds', async ({ page }) => {
+test('the empty image card adds by upload, link or generation', async ({ page }) => {
   await startFilm(page, 'Image cards');
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
-  const card = (name: string) => section.getByRole('button', { name, exact: true });
-  const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
-  await card('Add images').click();
-  await expect(card('Add second guide')).toBeDisabled();
-  const widths = await Promise.all(
-    ['Add main guide', 'Add second guide', 'Add image'].map(async (name) => (await card(name).boundingBox())!.width),
-  );
-  for (const width of widths) expect(Math.abs(width - widths[0])).toBeLessThan(1);
+  const button = (name: string) => section.getByRole('button', { name, exact: true });
+  const card = section.getByRole('group', { name: 'Reference image 1', exact: true });
 
-  await card('Add main guide').click();
-  await expect(item('Generate 4 images')).toBeVisible();
+  await button('Add image').click();
+  await expect(page.getByRole('combobox', { name: 'Image model', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Number of images', exact: true })).toHaveText('×4');
   const chooser = page.waitForEvent('filechooser');
-  await item('Upload').click();
+  await page.getByRole('button', { name: 'Upload images', exact: true }).click();
   await (await chooser).setFiles({ name: 'one.png', mimeType: 'image/png', buffer: PNG });
-  await expect(section.getByRole('group', { name: 'Main guide', exact: true }).getByRole('img')).toHaveCount(1);
+  await expect(card.getByRole('img')).toHaveCount(1);
+  const [filled, empty] = await Promise.all([card.boundingBox(), button('Add image').boundingBox()]);
+  expect(Math.abs(filled!.width - empty!.width)).toBeLessThan(1);
+
+  // Add image is the last card, and stays in view however many images there are.
+  await section.locator('input[type="file"]').setInputFiles(
+    Array.from({ length: 9 }, (_, i) => ({ name: `more-${i}.png`, mimeType: 'image/png', buffer: PNG })),
+  );
+  await expect(section.getByRole('group', { name: 'Reference image 10', exact: true })).toBeInViewport();
+  await section.getByRole('group', { name: 'Reference images in order' }).evaluate((list) => { list.scrollLeft = 0; });
+  await expect(card).toBeInViewport();
+  await expect(button('Add image')).toBeInViewport({ ratio: 0.99 });
 
   // The server refuses links into this computer's own network, and the link stays there to correct.
-  await card('Add image').click();
-  await item('From a link').click();
+  await button('Add image').click();
   const link = page.getByRole('textbox', { name: 'Image link', exact: true });
   await link.fill('http://127.0.0.1:1/look.png');
   await page.keyboard.press('Enter');
@@ -332,7 +331,7 @@ test('an empty image card adds by upload, link or generation, and a guide slot k
   await expect(link).toHaveValue('http://127.0.0.1:1/look.png');
   await page.keyboard.press('Escape');
   await expect(link).toHaveCount(0);
-  await expect(card('Use as guide')).toHaveCount(0);
+  await expect(section.getByRole('group', { name: 'Reference image 11', exact: true })).toHaveCount(0);
 });
 
 test('a look brings its colours along until the palette is chosen by hand', async ({ page, request }) => {

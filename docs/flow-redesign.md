@@ -7,7 +7,7 @@ Decided 2026-12-15 in a filmmaker review of every node and field. This document 
 1. **The graph is for creative decisions.** Nodes are things a filmmaker writes and branches. Generated outputs live inside nodes as versions. Assembly and delivery live in workspaces, not nodes.
 2. **One home per decision.** Each field has exactly one editable place. Nothing is mirrored read-only.
 3. **Upstream changes mark downstream as stale; they never rewrite it.** The user reviews what changed and keeps or redoes.
-4. **Images anchor consistency.** Treatment guide images and asset references feed every image and video generation.
+4. **Images anchor consistency.** Treatment reference images and asset references feed every image and video generation.
 
 ## Vocabulary
 
@@ -49,7 +49,7 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 
 ### Treatment (replaces Mood + Look)
 - Look preset, look in your own words, grain, haze, light, palette (black and white, or 1 to 3 colours), **avoid list**. Feel and Pace belong to the Story, because the screenplay is written from them. A field that is not set adds nothing to prompts.
-- **Images:** one list, uploaded or generated from the Treatment. Up to 2 can guide the shots. The main guide (chosen first) is sent as a reference image to assets, keyframes and video takes; the second goes to video takes only. Video models take people, places and props first, then guides if there is room. Guides never go to storyboard sketches, which are deliberately a drawn storyboard medium.
+- **Images:** one ordered list of reference images, uploaded, added from a link or generated from the Treatment. Order sets priority. The first 4 can be sent to assets, keyframes and video takes, as many as the model has room for after cast, places and props; later ones are marked "Not sent". A keyframe made without a previs frame keeps one slot for the nearest earlier frame. Changing the first 4 marks takes and keyframes stale. References never go to storyboard sketches, which are deliberately a drawn storyboard medium.
 - Attaches to **Story** (film default) and **Scene** (override). On a Scene the override is a **look-shift delta**: only the changed fields (the Story's Feel and Pace included), shown as chips. It stays live against the parent.
 - Variants are A/B looks, each with its own images.
 
@@ -117,7 +117,7 @@ Removed: the Assets tab, the Export tab, "Use in timeline", "Create Shot", "Use 
 One vertical flow, no tabs:
 
 1. **Header:** title, shot type, duration, rehearsal status (Stale → "Open Previs"). A frame or take made for an older camera is flagged with **Keep** or **Redo**.
-2. **Keyframes:** start frame and optional end frame, made from the previs capture, Treatment guide images and subject Assets. Versions, approve, import.
+2. **Keyframes:** start frame and optional end frame, made from the previs capture, Treatment reference images and subject Assets. Versions, approve, import.
 3. **Prompt:** always composed from action, shot type, Treatment, continuity and dialogue timing, plus one optional **Extra direction** field. A collapsible **"What the model receives"** below it shows the request, reference images and dropped fields.
 4. **Generate:** source is **AI video / Code (Remotion, Three.js) / Import**. Model picker on the button. Seed and workflow under Advanced. Cost and time estimate before running.
 5. **Takes:** grid of versions: play, rate, ★ preferred, trace link. Action marks go under the take's *Align* menu.
@@ -141,7 +141,7 @@ Removed: the All/Story/Shots/Edit mode tabs and the Checks button (replaced by E
 
 The two workspaces are Linear and Nodes (the canvas), under one shared header. The open one is kept in the URL, so a reload stays there. The header also holds Cast & Locations (in Linear), History, theme and the command palette; Checks is a menu in the status bar, and Settings is in the project menu; undoing an auto-arrange lives in the History dropdown.
 
-The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Idea and Story, as in the graph. The chosen look's example fills it, with one small form over the picture and the looks in a row along the bottom that scrolls sideways. A look brings its colours along unless the palette was chosen by hand. Light and Avoid are dropdowns that also take the user's own words; Avoid holds several. Images open below as two guide slots beside a row of the other images; an empty card adds by upload, link (public addresses only) or generation, and the guides in use stay in the form. It opens once the premise is written and is optional: the story can be started without it. Starting one creates the empty Story it attaches to. None of them opens a dialog.
+The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Idea and Story, as in the graph. The chosen look's example fills it, with one small form over the picture and the looks in a row along the bottom that scrolls sideways. A look brings its colours along unless the palette was chosen by hand. Light and Avoid are dropdowns that also take the user's own words; Avoid holds several. The reference images are the bottom of the same panel, always open: one row of equal cards that can be dragged or moved with arrows. The Add card stays at the end of the row and opens one popover: upload on the left; a link (public addresses only) or generation with its model and count on the right. It opens once the premise is written and is optional: the story can be started without it. Starting one creates the empty Story it attaches to. None of them opens a dialog.
 
 Idea, Treatment and Story start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll. The Idea is on trial in two layouts, a poster beside the text (default) and a title card over two columns. In development a Leva panel switches them (`useIdeaLayout.ts`). The Story is on trial in two layouts as well: its tension curve above the three parts (default), or the parts standing on the curve (`useStoryLayout.ts`), switched in the same panel. The curve draws the structure, not the text, and is never sent to a model. When a layout is chosen, delete the other; with the last choice, delete the panel and the `leva` dependency.
 

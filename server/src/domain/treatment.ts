@@ -36,8 +36,8 @@ export function storyTone(story?: { artifacts?: { feel?: string; pace?: string }
 }
 
 export const MAX_TREATMENT_IMAGES = 24;
-/** The shot bundle sends at most this many style references. */
-export const MAX_GUIDE_IMAGES = 2;
+/** No model takes more references than this, so later images in the list are never sent. */
+export const MAX_STYLE_REFERENCES = 4;
 
 export const treatmentImageSchema = z
   .object({
@@ -48,8 +48,6 @@ export const treatmentImageSchema = z
     prompt: z.string().min(1).optional(),
     modelId: z.string().max(200).optional(),
     createdAt: z.string().min(1),
-    /** Set while this image guides the shots; the earliest comes first. */
-    guideAt: z.string().min(1).optional(),
   })
   .strict();
 export type TreatmentImage = z.infer<typeof treatmentImageSchema>;
@@ -199,21 +197,22 @@ function resolveTreatment(
   return resolved;
 }
 
-/** Feel, pace and avoid do not invalidate the Story's guide images. */
+/** Feel, pace and avoid do not invalidate the Treatment's reference images. */
 export function hasVisualLookShift(lookShift: Partial<TreatmentFields> | undefined): boolean {
   return (['lookPresetId', 'lookWords', 'grain', 'haze', 'lighting', 'palette'] as const).some((field) => hasValue(lookShift?.[field]));
 }
 
-export interface GuideImagesResult {
+export interface TreatmentReferencesResult {
   images: TreatmentImage[];
   skippedReason?: 'scene-look-shift';
   treatmentNodeId?: string;
 }
 
-export function guideImages(
+/** The Treatment images that can reach a model for this node, highest priority first. */
+export function treatmentReferences(
   project: FilmProject,
   target: VersionNode,
-): GuideImagesResult {
+): TreatmentReferencesResult {
   const chain = resolveHierarchyChain(project, target);
   const storyNode = chain.find((n) => n.stage === 'story');
   if (!storyNode) return { images: [] };
@@ -234,9 +233,7 @@ export function guideImages(
     }
   }
 
-  const images = (treatmentNode.images ?? []).filter((image) => image.guideAt)
-    .sort((a, b) => a.guideAt!.localeCompare(b.guideAt!));
-  return { images, treatmentNodeId: treatmentNode.id };
+  return { images: (treatmentNode.images ?? []).slice(0, MAX_STYLE_REFERENCES), treatmentNodeId: treatmentNode.id };
 }
 
 // The idea often names the film's signature coverage ("shot from a head-mounted sparrow cam", "all drone aerials").

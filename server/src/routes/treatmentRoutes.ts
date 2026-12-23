@@ -4,7 +4,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
-  MAX_GUIDE_IMAGES,
   MAX_TREATMENT_IMAGES,
   treatmentFieldsSchema,
   type TreatmentImage,
@@ -79,8 +78,7 @@ function imageInputSignature(
     feel: feel ?? '',
     storyId,
     storySummary,
-    guides: node.images?.filter((image) => image.guideAt).map(({ id, guideAt }) => [id, guideAt]) ?? [],
-    referenceIds: referenceIds.filter((id) => currentImageIds.includes(id)),
+    referenceIds: currentImageIds.filter((id) => referenceIds.includes(id)),
     missingReference: referenceIds.some((id) => !currentImageIds.includes(id)),
   });
 }
@@ -252,7 +250,9 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
           if (target.images.length >= MAX_TREATMENT_IMAGES) {
             fail(`At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.`, 400);
           }
+          const before = captureShotTreatment(fresh);
           target.images.push(image);
+          markTreatmentChanges(fresh, before);
         }, { historyLabel: 'Added treatment image' });
       } catch (err) {
         await deleteTreatmentImageIfUnreferenced(projectRoot, project, persisted.relPath);
@@ -329,10 +329,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     };
 
     const images = node.images ?? [];
-    const candidates = [
-      ...images.filter((image) => image.guideAt).sort((a, b) => a.guideAt!.localeCompare(b.guideAt!)),
-      ...images.filter((image) => !image.guideAt && image.source === 'uploaded').reverse(),
-    ].slice(0, 3);
+    const candidates = images.slice(0, 3);
     const candidateRefs = candidates.map((img) => img.path);
     const referenceImagePaths = capReferenceImages(candidateRefs, provider.capabilities);
     const usedReferenceIds = candidates
@@ -417,7 +414,9 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
                 stopError = limitError;
                 return false;
               }
+              const before = captureShotTreatment(fresh);
               target.images.push(frame);
+              markTreatmentChanges(fresh, before);
             }, { historyLabel: 'Generated treatment image' });
 
             if (stopError) {
@@ -457,8 +456,8 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const { id, nodeId, imageId } = req.params as { id: string; nodeId: string; imageId: string };
     const body = z
       .object({
-        guide: z.boolean(),
-        replaceId: z.string().min(1).optional(),
+        /** Where the image goes in the list; the first is sent first. */
+        position: z.number().int().min(0).max(MAX_TREATMENT_IMAGES - 1),
         revision: z.number().int().nonnegative(),
       })
       .strict()
@@ -475,37 +474,20 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const existingImage = (node.images ?? []).find((f) => f.id === imageId);
     if (!existingImage) return reply.code(404).send({ success: false, error: 'Treatment image not found.' });
 
-    try {
-      const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
-        if (body.revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
-        const target = fresh.nodes[nodeId];
-        if (!target) fail('Treatment node not found.', 404);
-        if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
-        const images = target.images ?? [];
-        const image = images.find((item) => item.id === imageId);
-        if (!image) fail('Treatment image not found.', 404);
-        const before = captureShotTreatment(fresh);
-        if (body.guide && !image.guideAt) {
-          const replaced = images.find((item) => item.id === body.replaceId);
-          if (replaced) delete replaced.guideAt;
-          const guides = images.filter((item) => item.guideAt);
-          if (guides.length >= MAX_GUIDE_IMAGES) {
-            throw Object.assign(new Error('Two images already guide the shots. Choose one to replace.'),
-              { statusCode: 409, code: 'GUIDE_LIMIT', guideIds: guides.map((item) => item.id) });
-          }
-          image.guideAt = new Date().toISOString();
-        } else if (!body.guide) {
-          delete image.guideAt;
-        }
-        markTreatmentChanges(fresh, before);
-      }, { historyLabel: body.guide ? 'Set guide image' : 'Removed guide image' });
-      return { success: true, project: updated };
-    } catch (err) {
-      if (err instanceof Error && 'code' in err && err.code === 'GUIDE_LIMIT' && 'guideIds' in err) {
-        return reply.code(409).send({ success: false, error: err.message, code: err.code, guideIds: err.guideIds });
-      }
-      throw err;
-    }
+    const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
+      if (body.revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
+      const target = fresh.nodes[nodeId];
+      if (!target) fail('Treatment node not found.', 404);
+      if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
+      const image = target.images?.find((item) => item.id === imageId);
+      if (!image) fail('Treatment image not found.', 404);
+      const before = captureShotTreatment(fresh);
+      const rest = target.images!.filter((item) => item.id !== imageId);
+      rest.splice(body.position, 0, image);
+      target.images = rest;
+      markTreatmentChanges(fresh, before);
+    }, { historyLabel: 'Reordered treatment images' });
+    return { success: true, project: updated };
   });
 
   server.delete('/api/projects/:id/treatment/:nodeId/images/:imageId', async (req, reply) => {

@@ -17,7 +17,7 @@ import {
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { guideImages, effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
+import { treatmentReferences, effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
 import { recordEvent } from '../observability/trace.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
 import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
@@ -82,12 +82,15 @@ export interface StoryboardFramePrompt {
   referenceTrace: ReferenceImageTrace[];
   /** Set for keyframes: the previs frame that fixes the composition (always `referenceImagePaths[0]`). */
   composition?: KeyframeComposition;
-  /** Set when guide images were skipped (e.g. because of a scene visual look shift). */
+  /** Set when Treatment references were skipped (e.g. because of a scene visual look shift). */
   styleFramesSkippedReason?: 'scene-look-shift';
 }
 
 const DEFAULT_RATIO = '16:9';
 const MAX_REFERENCE_IMAGES = 4;
+/** Worded for any number of images, so how many had room does not change the prompt or its hash. */
+export const STYLE_REFERENCE_NOTE =
+  'Style reference images set the look (colour, contrast, grain, light). Match their rendering, not their content or composition.';
 const MAX_PROMPT_LENGTH = 12000;
 
 const STYLE_LEADS: Record<StoryboardFrameStyle, string> = {
@@ -270,17 +273,16 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
   const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
-  const styleResult = keyframe ? guideImages(project, directionNode) : { images: [] };
+  const styleResult = keyframe ? treatmentReferences(project, directionNode) : { images: [] };
   if (keyframe && styleResult.skippedReason) {
     recordEvent('style_frames.skipped', {
       reason: styleResult.skippedReason,
       ...(styleResult.treatmentNodeId ? { treatmentNodeId: styleResult.treatmentNodeId } : {}),
     });
   }
-  const firstStyleFrame = keyframe ? styleResult.images[0] : undefined;
-  const stylePath = firstStyleFrame && isLocalProjectPath(firstStyleFrame.path)
-    ? normalizeReferencePath(firstStyleFrame.path)
-    : undefined;
+  const stylePaths = styleResult.images
+    .filter((image) => isLocalProjectPath(image.path))
+    .map((image) => normalizeReferencePath(image.path));
 
   const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe)
     .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
@@ -298,22 +300,27 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         composition ? MAX_REFERENCE_IMAGES - 1
           : candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
       );
-  const styleIncluded = Boolean(stylePath && stylePath !== composition?.path && !assetReferences.includes(stylePath));
+  const styleCandidates = stylePaths.filter((path) => path !== composition?.path && !assetReferences.includes(path));
+  const freeSlots = MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length;
+  // Without a composition frame, the nearest earlier frame keeps one slot: style references cannot show the story's state.
+  const keepsContinuity = !composition
+    && candidateFrames.some((url) => !assetReferences.includes(url) && !styleCandidates.includes(url));
+  const styleReferences = styleCandidates.slice(0, Math.max(0, freeSlots - Number(keepsContinuity)));
   const continuityFrames = keyframe && composition
     ? []
     : candidateFrames
-        .filter((url) => !assetReferences.includes(url) && (!styleIncluded || url !== stylePath))
-        .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length - Number(styleIncluded)));
+        .filter((url) => !assetReferences.includes(url) && !styleCandidates.includes(url))
+        .slice(0, Math.max(0, freeSlots - styleReferences.length));
   const candidatePaths = [
     ...(composition ? [composition.path] : []),
     ...assetReferences,
-    ...(styleIncluded && stylePath ? [stylePath] : []),
+    ...styleReferences,
     ...continuityFrames,
   ];
   const referenceImagePaths = input.referenceCapabilities
     ? capReferenceImages(candidatePaths, input.referenceCapabilities)
     : candidatePaths;
-  const styleSent = Boolean(styleIncluded && stylePath && referenceImagePaths.includes(stylePath));
+  const styleSent = styleReferences.some((path) => referenceImagePaths.includes(path));
   const capReason = input.referenceCapabilities
     ? !input.referenceCapabilities.imageToImage
       ? 'provider does not accept reference images'
@@ -322,7 +329,12 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const baseTraces = [
     ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
     ...traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames, keyframe ? 2 : undefined),
-    ...(styleIncluded && stylePath ? [{ path: stylePath, kind: 'style' as const, used: true }] : []),
+    ...styleCandidates.map((path) => ({
+      path,
+      kind: 'style' as const,
+      used: styleReferences.includes(path),
+      ...(styleReferences.includes(path) ? {} : { reason: `over the ${MAX_REFERENCE_IMAGES}-image budget` }),
+    })),
   ];
   const referenceTrace = baseTraces.map((entry) =>
     entry.used && !referenceImagePaths.includes(entry.path)
@@ -423,8 +435,8 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     },
     {
       key: 'style_reference',
-      text: styleSent ? 'The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.' : '',
-      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: `images[${firstStyleFrame?.id ?? ''}]` },
+      text: styleSent ? STYLE_REFERENCE_NOTE : '',
+      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: 'images' },
     },
   ]);
   const assembledPrompt = specSections.map((section) => section.text).join(' ');
@@ -461,11 +473,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         prompt: specPrompt + closer,
         negativePrompt,
         // Continuity frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale.
-        // The uncapped cast, so whether earlier frames exist (and take a slot) does not change it either.
-        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES), ...(styleSent && stylePath ? [stylePath] : [])],
+        // The uncapped cast and style lists, so whether earlier frames exist (and take a slot) does not change it either.
+        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES), ...(styleSent ? styleCandidates : [])],
         ...(keyframe ? {
           treatmentNodeId: styleResult.treatmentNodeId ?? null,
-          guideImageIds: styleResult.images.map((frame) => frame.id),
+          referenceImageIds: styleResult.images.map((frame) => frame.id),
         } : {}),
         aspectRatio: requestedRatio,
         renderAspectRatio,

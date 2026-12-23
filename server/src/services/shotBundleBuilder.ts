@@ -10,7 +10,7 @@ import { styleConflictLookTexts } from './styleConflictInputs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
-import { guideImages, effectiveTreatment } from '../domain/treatment.js';
+import { treatmentReferences, effectiveTreatment } from '../domain/treatment.js';
 import {
   SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
@@ -158,7 +158,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       warnings.push(`The approved ${label} keyframe was drawn over an older rehearsal than the one now approved.`);
   }
 
-  // References: every asset variant in the shot that has an image, characters first, then up to 2 guide images.
+  // References: every asset variant in the shot that has an image, characters first, then the Treatment's reference images in order.
   const assetReferences: BundleReference[] = resolveGenerationAssets(project, shot)
     .flatMap(asset => asset.mediaUrl ? [{
       source: 'asset' as const,
@@ -172,7 +172,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       return reference;
     });
 
-  const styleResult = guideImages(project, shot);
+  const styleResult = treatmentReferences(project, shot);
   const styleReferences: BundleReference[] = styleResult.treatmentNodeId
     ? styleResult.images.map((frame, i) => {
         const index = assetReferences.length + i;

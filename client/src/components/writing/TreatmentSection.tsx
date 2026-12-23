@@ -7,7 +7,6 @@ import type { FilmProject, VersionNode } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
 import type { ProjectJob } from '../activity/projectJobs';
 import { LIGHTING_SUGGESTIONS, NEGATIVE_GUARD_SUGGESTIONS } from '../canvas/hud/directionSuggestions';
-import { guideName, guideOrder } from '../treatment/guideOrder';
 import { paletteFromPixels } from '../treatment/imagePalette';
 import { GrainSelect, HazeSelect } from '../treatment/TreatmentFieldInputs';
 import { OptionMenu } from '../treatment/OptionMenu';
@@ -83,7 +82,6 @@ export function TreatmentSection({
 
   const [sampleError, setSampleError] = useState<string | null>(null);
   const [sampling, setSampling] = useState(false);
-  const [showImages, setShowImages] = useState(false);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const nodeIdRef = useRef(treatmentNode.id);
   nodeIdRef.current = treatmentNode.id;
@@ -95,12 +93,11 @@ export function TreatmentSection({
   const exampleSrc = (lookId: string) => `/look-previews/${lookImage(lookId, genre)}`;
   const preset = lookPreset(draft.lookPresetId);
   const images = treatmentNode.images ?? [];
-  const guides = guideOrder(images);
-  // The look is what this section chooses, so its example leads; without one, the film's own guide does.
+  // The look is what this section chooses, so its example leads; without one, the film's first reference image does.
   const pictureSrc = preset
     ? exampleSrc(preset.id)
-    : guides[0]
-      ? resolveMediaPreviewSrc(project.id, guides[0].path)
+    : images[0]
+      ? resolveMediaPreviewSrc(project.id, images[0].path)
       : undefined;
   const isBw = draft.palette === BLACK_AND_WHITE;
   const colours = Array.isArray(draft.palette) ? draft.palette : [];
@@ -161,12 +158,12 @@ export function TreatmentSection({
         data-art-exclusion
         data-writing-editor="treatment"
         data-no-selection-toolbar="true"
-        className={cn('w-full', isBw && '[&_img]:grayscale')}
+        className="on-cover w-full overflow-hidden rounded-lg border border-subtle bg-surface text-text-primary"
       >
-        <div className="on-cover relative flex min-h-[352px] flex-wrap rounded-lg text-text-primary">
+        <div className={cn('relative flex min-h-[320px] flex-wrap', isBw && '[&_img]:grayscale')}>
           <TreatmentPicture
             src={pictureSrc}
-            alt={preset?.name ?? guides[0]?.name ?? 'Treatment look'}
+            alt={preset?.name ?? images[0]?.name ?? 'Treatment look'}
             isExample={Boolean(preset)}
             grain={draft.grain}
             haze={draft.haze}
@@ -303,29 +300,6 @@ export function TreatmentSection({
                 )}
               </div>
             </Row>
-
-            <Row label="Guides">
-              <div className="flex items-center gap-1.5 py-1">
-                {guides.map((image) => (
-                  <img
-                    key={image.id}
-                    src={resolveMediaPreviewSrc(project.id, image.path)}
-                    alt={guideName(images, image.id) ?? ''}
-                    title={guideName(images, image.id)}
-                    className="h-7 w-12 rounded object-cover"
-                  />
-                ))}
-                <button
-                  type="button"
-                  aria-expanded={showImages}
-                  aria-controls={id('images')}
-                  onClick={() => setShowImages((open) => !open)}
-                  className={cn(SMALL_BUTTON, 'px-2')}
-                >
-                  {showImages ? 'Hide images' : images.length ? `Images (${images.length})` : 'Add images'}
-                </button>
-              </div>
-            </Row>
           </div>
 
           {preset ? (
@@ -375,18 +349,15 @@ export function TreatmentSection({
           </div>
         </div>
 
-        {/* Stays mounted while hidden, so an upload or a generation in progress keeps its state. */}
-        <div id={id('images')} hidden={!showImages} className="mt-3">
-          <TreatmentImageWall
-            node={treatmentNode}
-            project={project}
-            projectJobs={projectJobs}
-            onUpdateProject={onUpdateProject}
-            flushDraft={flushDraft}
-            projectRef={projectRef}
-            columns="page"
-          />
-        </div>
+        <TreatmentImageWall
+          node={treatmentNode}
+          project={project}
+          projectJobs={projectJobs}
+          onUpdateProject={onUpdateProject}
+          flushDraft={flushDraft}
+          projectRef={projectRef}
+          columns="page"
+        />
       </div>
     </div>
   );

@@ -15,7 +15,6 @@ import { productionSceneSchema, validateDirectorSequence } from './directorSeque
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  MAX_GUIDE_IMAGES,
   MAX_TREATMENT_IMAGES,
   treatmentImageSchema,
 } from '../domain/treatment.js';
@@ -141,9 +140,6 @@ export function validateProject(project: FilmProject) {
             const parsed = z.array(treatmentImageSchema).max(MAX_TREATMENT_IMAGES).safeParse(node.images);
             if (!parsed.success || parsed.data.some((image) => !isSafeTreatmentPath(image.path))) {
                 error('Treatment images are invalid.');
-            }
-            if (parsed.success && parsed.data.filter((image) => image.guideAt).length > MAX_GUIDE_IMAGES) {
-                error(`At most ${MAX_GUIDE_IMAGES} images can guide shots.`);
             }
         }
         if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')

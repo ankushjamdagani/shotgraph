@@ -1604,7 +1604,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                           Start treatment
                         </span>
                         <span className="mt-2 block text-sm text-text-muted">
-                          Set the look, light, palette, and guide images.
+                          Set the look, light, palette, and reference images.
                         </span>
                       </button>
                     </div>

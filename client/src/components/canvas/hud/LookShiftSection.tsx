@@ -385,7 +385,7 @@ export function LookShiftSection({
 
           {hasVisualLookShift(lookShift) && (
             <p className="text-[11px] text-text-muted">
-              Guide images are not sent for this scene while its look is shifted.
+              Reference images are not sent for this scene while its look is shifted.
             </p>
           )}
 

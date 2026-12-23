@@ -345,33 +345,31 @@ describe('treatment image routes', () => {
     expect(added.json().image).toMatchObject({ name: 'look.png', source: 'uploaded' });
   });
 
-  async function patchImage(imageId: string, change: { guide: boolean; replaceId?: string }) {
-    const res = await app.inject({
-      method: 'PATCH',
-      url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${imageId}`,
-      payload: { ...change, revision: project.revision },
-    });
-    if (res.statusCode === 200) project = res.json().project;
-    return res;
-  }
-
-  it('guides shots with at most 2 images and swaps one out on request', async () => {
+  it('moves an image within the list and marks takes stale only when what is sent changes', async () => {
     project = await ProjectService.mutateProject(tmpDir, (fresh) => {
-      fresh.nodes.node_treatment_a.images = [1, 2, 3].map((i) => ({
+      fresh.nodes.node_treatment_a.images = [1, 2, 3, 4, 5, 6].map((i) => ({
         id: `img_${i}`, path: `assets/treatment/node_treatment_a/img_${i}.png`,
-        source: i === 1 ? 'uploaded' : 'generated', createdAt: new Date().toISOString(),
+        source: 'uploaded', createdAt: new Date().toISOString(),
       }));
     });
-    expect((await patchImage('img_1', { guide: true })).statusCode).toBe(200);
-    expect((await patchImage('img_2', { guide: true })).statusCode).toBe(200);
-    const refused = await patchImage('img_3', { guide: true });
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json()).toMatchObject({ code: 'GUIDE_LIMIT', guideIds: ['img_1', 'img_2'] });
-    const swapped = await patchImage('img_3', { guide: true, replaceId: 'img_1' });
-    expect(swapped.statusCode).toBe(200);
-    expect(swapped.json().project.nodes.node_treatment_a.images.filter((image: TreatmentImage) => image.guideAt).map((image: TreatmentImage) => image.id)).toEqual(['img_2', 'img_3']);
-    expect((await patchImage('img_2', { guide: false })).statusCode).toBe(200);
-    expect(project.nodes.node_treatment_a.images!.filter((image) => image.guideAt).map((image) => image.id)).toEqual(['img_3']);
+    const move = async (imageId: string, position: number) => {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${project.id}/treatment/node_treatment_a/images/${imageId}`,
+        payload: { position, revision: project.revision },
+      });
+      if (res.statusCode === 200) project = res.json().project;
+      return res.statusCode;
+    };
+    const order = () => project.nodes.node_treatment_a.images!.map((image) => image.id.slice(4)).join('');
+    expect(await move('img_3', 0)).toBe(200);
+    expect(order()).toBe('312456');
+    expect(await move('img_3', 5)).toBe(200);
+    expect(order()).toBe('124563');
+    expect(await move('img_1', 20)).toBe(200);
+    expect(order()).toBe('245631');
+    expect(await move('img_9', 0)).toBe(404);
+    expect(await move('img_1', -1)).toBe(400);
   });
 
   it('adds and removes uploaded images, enforces image validation, 24-image cap, 400/404/409', async () => {
@@ -474,7 +472,7 @@ describe('treatment image routes', () => {
     }
   });
 
-  it('generates style frames with guide and upload references, enforces 2-guide cap, and deletes frames', async () => {
+  it('generates images from the first references in the list and deletes them', async () => {
     for (let i = 0; i < 4; i++) {
       const res = await app.inject({
         method: 'POST',
@@ -486,7 +484,6 @@ describe('treatment image routes', () => {
 
     const uploads = project.nodes.node_treatment_a.images!;
     expect(uploads.every((image) => image.source === 'uploaded')).toBe(true);
-    expect((await patchImage(uploads[0].id, { guide: true })).statusCode).toBe(200);
     const genRes = await app.inject({
       method: 'POST',
       url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
@@ -506,14 +503,13 @@ describe('treatment image routes', () => {
     expect(project.nodes.node_treatment_a.images![4]).toMatchObject({
       source: 'generated', prompt: generatedCalls[0].prompt, modelId: 'fake-v1',
     });
-    // Guide first, followed by newest uploads, with distinct prompts per frame.
-    expect(generatedCalls[0].referenceImagePaths).toEqual([uploads[0].path, uploads[3].path, uploads[2].path]);
-    expect(generatedCalls[0].referenceImagePaths).toHaveLength(3);
+    // The first three in the list, with distinct prompts per image.
+    expect(generatedCalls[0].referenceImagePaths).toEqual([uploads[0].path, uploads[1].path, uploads[2].path]);
     expect(new Set(generatedCalls.map((c) => c.prompt)).size).toBe(3);
     expect(generatedCalls[0].prompt).toContain('A courier crosses a flooded city.');
     expect(generatedCalls[0].prompt).toContain('cinematic still, no text, no borders, no collage');
 
-    // Generate another batch with the same guide.
+    // Generate another batch from the same references.
     const genRes2 = await app.inject({
       method: 'POST',
       url: `/api/projects/${project.id}/treatment/node_treatment_a/images/generate`,
@@ -528,13 +524,11 @@ describe('treatment image routes', () => {
 
     const frames = project.nodes.node_treatment_a.images!.filter((image) => image.source === 'generated');
     expect(frames).toHaveLength(7);
-    expect((await patchImage(frames[0].id, { guide: true })).statusCode).toBe(200);
-    expect((await patchImage(frames[1].id, { guide: true })).statusCode).toBe(409);
 
     const unknownPatch = await app.inject({
       method: 'PATCH',
       url: `/api/projects/${project.id}/treatment/node_treatment_a/images/sf_missing`,
-      payload: { guide: true, revision: project.revision },
+      payload: { position: 0, revision: project.revision },
     });
     expect(unknownPatch.statusCode).toBe(404);
 

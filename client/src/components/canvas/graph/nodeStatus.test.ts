@@ -369,12 +369,12 @@ describe('nodeStatus', () => {
     });
   });
 
-  it('prompts for guide images on treatment nodes until one guides the shots', () => {
+  it('prompts for reference images on treatment nodes until there is one', () => {
     const emptyTreatment = makeNode({ id: 'tr_1', stage: 'treatment', treatment: {} });
     expect(nodeStatus(makeProject({ tr_1: emptyTreatment }), emptyTreatment)).toEqual({
       state: 'empty',
       label: 'Empty',
-      next: { label: 'Add guide images', nodeId: 'tr_1' },
+      next: { label: 'Add reference images', nodeId: 'tr_1' },
     });
 
     const approvedTreatment = makeNode({
@@ -388,7 +388,6 @@ describe('nodeStatus', () => {
           source: 'generated',
           prompt: 'p',
           createdAt: '2026-12-01T00:00:00Z',
-          guideAt: '2026-12-01T00:00:01Z',
         },
       ],
     });

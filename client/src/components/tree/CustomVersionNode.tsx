@@ -168,7 +168,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     if (node.stage === "treatment" || node.type === "treatment") {
       const t = node.treatment ?? {};
       const presetLabel = t.lookPresetId ? (lookPreset(t.lookPresetId)?.name ?? t.lookPresetId) : undefined;
-      const guideImages = (node.images ?? []).filter((f) => f.guideAt).slice(0, 3);
+      const referenceImages = (node.images ?? []).slice(0, 3);
       return (
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs text-text-secondary">
@@ -185,13 +185,13 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             )}
             <span className="truncate">{presetLabel || t.lookWords?.trim() || "No look set"}</span>
           </div>
-          {guideImages.length > 0 && (
+          {referenceImages.length > 0 && (
             <div className="grid grid-cols-3 gap-1.5">
-              {guideImages.map((image) => (
+              {referenceImages.map((image) => (
                 <img
                   key={image.id}
                   src={resolveMediaPreviewSrc(data.projectId, image.path)}
-                  alt={image.name ?? "Guide image"}
+                  alt={image.name ?? "Reference image"}
                   className="aspect-video w-full rounded border border-subtle bg-card object-cover"
                 />
               ))}
