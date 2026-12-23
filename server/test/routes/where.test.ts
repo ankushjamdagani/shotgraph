@@ -167,7 +167,7 @@ it('stores the scene’s own place as none, refuses other assets and protects a 
   await setBlocking(badge, hallSet, 400);
   await move(['b'], car);
   const refused = await request('DELETE', `/assets/${car}`, undefined, 409);
-  expect(refused.uses).toMatchObject([{ kind: 'shot', planId: 'b' }]);
+  expect(refused.needsDecision).toMatchObject([{ kind: 'shot', planId: 'b' }]);
   await move(['b'], undefined);
   await request('DELETE', `/assets/${car}`);
 });

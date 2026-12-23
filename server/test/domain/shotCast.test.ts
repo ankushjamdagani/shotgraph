@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildProjectAsset, planCast, resolveNodeAssets, toggledSubjects, type AssetProjectLike } from '../../src/domain/assets.js';
 import { shotViewpointSubject, type ShotPlan } from '../../src/domain/storyboard.js';
-import { normalizeShotSubjects } from '../../src/services/shotPlace.js';
+import { normalizeShotSubjects } from '../../src/domain/shotSubjects.js';
 
 const asset = (id: string, name: string, category: 'character' | 'environment' | 'prop' = 'character') =>
   buildProjectAsset({ id, name, category });

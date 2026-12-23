@@ -22,7 +22,32 @@ export interface AssetReferenceUse {
   sceneId: string;
   beatId?: string;
   planId?: string;
-  kind: 'speaker' | 'location' | 'shot';
+  /** `shot`: a shot happens there. `subject`: a shot shows it. `reference`: a shot copies its picture. */
+  kind: 'speaker' | 'location' | 'shot' | 'subject' | 'reference';
+}
+
+/** Shots can go on without someone they show; a line needs its speaker and a scene its place. */
+export function blocksDeletion(use: AssetReferenceUse): boolean {
+  return use.kind !== 'subject' && use.kind !== 'reference';
+}
+
+/** Lines, scenes and shots, each counted once. */
+export function countAssetUses(uses: readonly AssetReferenceUse[]): number {
+  return new Set(uses.map((use) => `${use.nodeId}/${use.sceneId}/${use.beatId ?? use.planId ?? ''}`)).size;
+}
+
+/** Leaves the asset out of every shot that shows it or copies its picture. */
+export function removeFromShots(project: AssetProjectLike, assetId: string): void {
+  for (const node of Object.values(project.nodes)) {
+    for (const plan of node.shotList ?? []) {
+      if (plan.subjectAssetIds) plan.subjectAssetIds = plan.subjectAssetIds.filter((id) => id !== assetId);
+      if (plan.referenceAssetId === assetId) {
+        delete plan.reference;
+        delete plan.referenceAssetId;
+        delete plan.referenceVariantId;
+      }
+    }
+  }
 }
 
 export interface AmbiguousAssetReference {
@@ -332,6 +357,8 @@ export function assetReferenceUses(
   for (const node of Object.values(project.nodes)) {
     for (const plan of node.shotList ?? []) {
       if (plan.locationId === assetId) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'shot' });
+      if (plan.subjectAssetIds?.includes(assetId)) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'subject' });
+      if (plan.referenceAssetId === assetId) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'reference' });
     }
     if (node.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) continue;
     for (const scene of node.artifacts.scenes as ScreenplayScene[]) {

@@ -2,7 +2,7 @@ import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
 import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
-import { normalizeShotSubjects } from './shotPlace.js';
+import { normalizeShotSubjects } from '../domain/shotSubjects.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { targetRuntimeSec } from '../domain/creativeBrief.js';

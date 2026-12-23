@@ -61,6 +61,17 @@ describe('project mutation transport', () => {
     expect(dispatchEvent).not.toHaveBeenCalled();
     expect(projectSaveState('conflict-test').getSnapshot().status).toBe('conflict');
   });
+  it('keeps saving after the server asks the user to decide', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (init?.method === 'DELETE') return json({ error: 'Shown in 1 shot.', needsDecision: [{ kind: 'subject' }] }, 409);
+      return json({ project: { id: 'decide-test', nodes: {}, revision: 2 } });
+    }));
+    const { apiFetch, decisionRequired } = await import('./api');
+    const error = await apiFetch('/api/projects/decide-test/assets/a', { method: 'DELETE', errorToast: false }).catch((caught) => caught);
+    expect(decisionRequired(error)).toHaveLength(1);
+    expect((await apiFetch('/api/projects/decide-test', { method: 'PATCH', body: '{}' })).ok).toBe(true);
+  });
   it('does not count an executing generation job as a pending authoring write', async () => {
     let finish!: () => void;
     const gate = new Promise<void>(resolve => { finish = resolve; });

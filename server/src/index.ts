@@ -1,5 +1,6 @@
 import { previsAt, shotLayout, withPlace } from './domain/shotSet.js';
-import { moveShotPlaces, normalizeShotPlaces, normalizeShotSubjects } from './services/shotPlace.js';
+import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
+import { normalizeShotSubjects } from './domain/shotSubjects.js';
 import { splitIntoOwnScene } from './services/ownScene.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
 import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';

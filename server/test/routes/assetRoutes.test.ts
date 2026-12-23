@@ -479,4 +479,48 @@ describe('assetRoutes Phase 4', () => {
     expect(copy.asset.aliases).toBeUndefined();
     expect(copy.asset.tags).toEqual(['Family', 'Night']);
   });
+
+  it('changes cast in one save, and refuses an old revision or a bad change', async () => {
+    const server = buildServer();
+    project.nodes.scene_cast = { id: 'scene_cast', stage: 'scene', parentId: null, title: 'Cast', artifacts: {}, shotList: [{ id: 'p1', action: '', notes: '' }] } as never;
+    const cast = (revision: number, change: object) => server.inject({ method: 'POST', url: '/api/projects/proj_1/cast', payload: { revision, changes: [change] } });
+    const add = { kind: 'scene', sceneNodeId: 'scene_cast', assetId: 'asset_1', present: true };
+    expect((await cast(7, add)).statusCode).toBe(409);
+    expect((await cast(0, { ...add, assetId: 'gone' })).statusCode).toBe(400);
+    expect((await cast(0, add)).json().project.nodes.scene_cast.assetBindings).toEqual([{ assetId: 'asset_1' }]);
+  });
+
+  it('renames with the script, marking changed scenes and keeping the voice', async () => {
+    const server = buildServer();
+    const { name } = project.assets!.asset_1;
+    project.nodes.script_r = { id: 'script_r', stage: 'script', parentId: null, title: 'Script', artifacts: { scenes: [
+      { id: 'a', setting: 'INT', elements: [{ id: 'x', kind: 'action', description: `${name} waits.` }] }, { id: 'b', setting: 'INT', elements: [] }] } } as never;
+    for (const id of ['a', 'b']) project.nodes[`scene_${id}`] = { id: `scene_${id}`, stage: 'scene', parentId: 'script_r', title: id, artifacts: { scriptSceneId: id } } as never;
+    const voice = structuredClone(project.assets!.asset_1.voiceProfile);
+    const res = await server.inject({ method: 'PATCH', url: '/api/projects/proj_1/assets/asset_1', payload: { revision: 0, name: 'Nora', updateText: true } });
+    const saved = res.json().project;
+    expect(saved.nodes.script_r.artifacts.scenes[0].elements[0].description).toBe('Nora waits.');
+    expect([saved.nodes.scene_a.isStale, saved.nodes.scene_b.isStale]).toEqual([true, undefined]);
+    expect(res.json().asset.voiceProfile).toEqual(voice);
+  });
+
+  it('deletes someone only shots show once told to, and never a speaker or a place', async () => {
+    const server = buildServer();
+    const remove = (query = '') => server.inject({ method: 'DELETE', url: `/api/projects/proj_1/assets/asset_1${query}` });
+    project.nodes.scene_cast = { id: 'scene_cast', stage: 'scene', parentId: null, title: 'Cast', artifacts: {}, shotList: [
+      { id: 'p1', action: '', notes: '', subjectAssetIds: ['asset_1', 'x'], reference: 'assets/asset_1/old_var_1.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1' },
+      { id: 'p2', action: '', notes: '', reference: 'https://example.com/mood.png' }] } as never;
+    const asked = await remove();
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json()).toMatchObject({ error: 'Shown in 1 shot.', canRemoveFromShots: true, needsDecision: [{ kind: 'subject' }, { kind: 'reference' }] });
+
+    project.nodes.scene_cast.shotList![1].locationId = 'asset_1';
+    for (const query of ['', '?removeFromShots=true']) expect((await remove(query)).json()).toMatchObject({ success: false, canRemoveFromShots: false });
+    delete project.nodes.scene_cast.shotList![1].locationId;
+
+    const done = await remove('?removeFromShots=true');
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json().project.nodes.scene_cast.shotList).toEqual([
+      { id: 'p1', action: '', notes: '', subjectAssetIds: ['x'] }, { id: 'p2', action: '', notes: '', reference: 'https://example.com/mood.png' }]);
+  });
 });

@@ -1,4 +1,5 @@
-import { normalizeShotSubjects } from '../services/shotPlace.js';
+import { applyCastChanges, castChangeSchema } from '../domain/castChanges.js';
+import { normalizeShotSubjects } from '../domain/shotSubjects.js';
 import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -7,7 +8,9 @@ import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, buildProjectAsset, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant } from '../domain/assets.js';
-import { assetReferenceUses } from '../domain/assetReferences.js';
+import { assetReferenceUses, blocksDeletion, countAssetUses, removeFromShots } from '../domain/assetReferences.js';
+import { renameAsset } from '../domain/assetRename.js';
+import { markScriptScenesChanged } from '../services/scriptSceneSync.js';
 import { STYLE_REFERENCE_NOTE } from '../services/storyboardFramePrompt.js';
 import { treatmentReferences, resolveHierarchyChain } from '../domain/treatment.js';
 import { syncDownstreamAssetStaleness } from '../services/assetStaleness.js';
@@ -94,6 +97,8 @@ const patchAssetBodySchema = z
   .object({
     revision: z.number().int().nonnegative(),
     name: z.string().trim().min(1).max(80).optional(),
+    /** With `name`: also change it in script and shot text. */
+    updateText: z.boolean().default(false),
     category: assetCategorySchema.optional(),
     folder: z.string().trim().max(120).nullable().optional(),
     coreDescription: z.string().max(4000).optional(),
@@ -164,6 +169,10 @@ const startGenerationBodySchema = z
   })
   .strict();
 
+const castBodySchema = z
+  .object({ revision: z.number().int().nonnegative(), changes: z.array(castChangeSchema).min(1).max(500) })
+  .strict();
+
 const updateBindingsBodySchema = z
   .object({
     revision: z.number().int().nonnegative(),
@@ -192,12 +201,9 @@ export function resolveAssetStyleStoryNode(project: FilmProject, assetId: string
 
   for (const node of Object.values(project.nodes)) {
     const bound = node.assetBindings?.some((b) => b.assetId === assetId);
-    const inShotList = node.shotList?.some(
-      (panel) => panel.subjectAssetIds?.includes(assetId) || panel.referenceAssetId === assetId,
-    );
     const asScreenplayLocation = node.stage === 'script' && node.artifacts?.scenes?.some((s) => s.locationId === assetId);
     const asStoryChar = node.stage === 'story' && node.artifacts?.characters?.some((c) => c.assetId === assetId);
-    if (bound || inShotList || asScreenplayLocation || asStoryChar) {
+    if (bound || asScreenplayLocation || asStoryChar) {
       const story = storyFromNode(node);
       if (story) return story;
     }
@@ -330,6 +336,10 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         : body.folder !== undefined
           ? body.folder
           : asset.folder;
+    if (aliases) asset.aliases = aliases;
+    if (body.name !== undefined && body.name !== asset.name) {
+      markScriptScenesChanged(project, renameAsset(project, assetId, body.name, { updateText: body.updateText }));
+    }
     const baseAsset = { ...asset };
     if (nextFolder === undefined) delete baseAsset.folder;
     else baseAsset.folder = nextFolder;
@@ -358,12 +368,10 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
 
     project.assets![assetId] = projectAssetSchema.parse({
       ...baseAsset,
-      ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.category !== undefined ? { category: body.category } : {}),
       ...(body.coreDescription !== undefined ? { coreDescription: body.coreDescription } : {}),
       ...(body.negativeGuards !== undefined ? { negativeGuards: body.negativeGuards } : {}),
       ...(body.tags !== undefined ? { tags: uniqueNames(body.tags) } : {}),
-      ...(aliases ? { aliases } : {}),
       ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
       ...(body.modelEngine !== undefined ? { modelEngine: body.modelEngine } : {}),
       ...(body.modelName !== undefined ? { modelName: body.modelName } : {}),
@@ -405,14 +413,24 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const asset = project?.assets?.[assetId];
     if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
 
+    const { removeFromShots: remove } = z
+      .object({ removeFromShots: z.enum(['true', 'false']).optional() })
+      .parse(req.query ?? {});
     const uses = assetReferenceUses(project, assetId);
-    if (uses.length > 0) {
+    const blocking = uses.filter(blocksDeletion);
+    if (blocking.length || (uses.length && remove !== 'true')) {
+      const count = countAssetUses(blocking.length ? blocking : uses);
       return reply.code(409).send({
         success: false,
-        error: `Used by ${uses.length} script lines, scenes or shots. Reassign them first.`,
-        uses,
+        error: blocking.length
+          ? `Used by ${count} script lines, scenes or shots. Reassign them first.`
+          : `Shown in ${count} ${count === 1 ? 'shot' : 'shots'}.`,
+        // The client treats any other 409 as a save conflict and locks the project.
+        needsDecision: uses,
+        canRemoveFromShots: !blocking.length,
       });
     }
+    removeFromShots(project, assetId);
 
     const mediaToCheck = asset.variants.map((v) => v.media?.mediaUrl).filter((u): u is string => Boolean(u));
     delete project.assets![assetId];
@@ -1039,6 +1057,20 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     syncDownstreamAssetStaleness(project);
     await ProjectService.saveProject(project);
     return { success: true, node, project };
+  });
+
+  server.post('/api/projects/:id/cast', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = castBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    if (body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+    applyCastChanges(project, body.changes);
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project);
+    return { success: true, project };
   });
 
   server.post('/api/projects/:id/assets/:assetId/voice-sample', async (req, reply) => {

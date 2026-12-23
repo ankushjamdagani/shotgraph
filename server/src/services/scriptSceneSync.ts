@@ -135,6 +135,34 @@ export function bindMissing(project: FilmProject, scene: VersionNode, assetIds: 
   if (missing.length) scene.assetBindings = [...(scene.assetBindings ?? []), ...missing.map((assetId) => ({ assetId }))];
 }
 
+function markSceneChanged(project: FilmProject, sceneNode: VersionNode, name: string): void {
+  const reason = `Script changed: ${name}`;
+  sceneNode.isStale = true;
+  sceneNode.staleReason = reason;
+  for (const item of Object.values(project.nodes)) {
+    if (
+      (item.stage === 'previs' || item.stage === 'shot') &&
+      (item.sceneId === sceneNode.sceneId || item.parentId === sceneNode.id)
+    ) {
+      item.isStale = true;
+      item.staleReason = reason;
+    }
+  }
+}
+
+/** For Script text changed without a script save, such as a rename. */
+export function markScriptScenesChanged(project: FilmProject, changed: ReadonlyArray<{ scriptId: string; sceneId: string }>): void {
+  for (const { scriptId, sceneId } of changed) {
+    const scene = (project.nodes[scriptId]?.artifacts?.scenes as ScreenplayScene[] | undefined)?.find((entry) => entry.id === sceneId);
+    if (!scene) continue;
+    for (const node of Object.values(project.nodes)) {
+      if (node.stage === 'scene' && node.parentId === scriptId && node.artifacts?.scriptSceneId === sceneId) {
+        markSceneChanged(project, node, canonicalSlugline(project, scene) || node.title);
+      }
+    }
+  }
+}
+
 /**
  * Synchronizes a Script node's `artifacts.scenes` 1:1 with Scene nodes and ProductionScenes.
  * Throws 409 `{ error: 'Scene decision required', needsDecision }` before mutating when a removed
@@ -267,18 +295,7 @@ export function syncScriptScenes(
       }
 
       if (contentChanged) {
-        const reason = `Script changed: ${name}`;
-        sceneNode.isStale = true;
-        sceneNode.staleReason = reason;
-        for (const item of Object.values(project.nodes)) {
-          if (
-            (item.stage === 'previs' || item.stage === 'shot') &&
-            (item.sceneId === sceneNode.sceneId || item.parentId === sceneNode.id)
-          ) {
-            item.isStale = true;
-            item.staleReason = reason;
-          }
-        }
+        markSceneChanged(project, sceneNode, name);
       }
     }
 
