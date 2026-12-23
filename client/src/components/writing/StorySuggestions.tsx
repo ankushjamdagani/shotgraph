@@ -24,20 +24,20 @@ export function Pager({ what, position, onPrevious, onNext }: { what: string; po
 const wholeStory = (story: DirectionOption) =>
   [story.title, story.angle || story.summary, story.synopsis, story.payoff].filter(Boolean).join('\n\n');
 
+/** A row of the list. The story on show is open: its angle and how it begins. The others show their titles. */
 function Suggestion({ story, on, own, onClick }: { story: DirectionOption; on: boolean; own: boolean; onClick: () => void }) {
   const { copied, copy } = useCopied();
   return (
-    <div className={cn('group/story relative rounded-lg transition-colors hover:bg-hover motion-reduce:transition-none', on && 'bg-card')}>
+    <div className="group/story relative border-b border-dashed border-subtle transition-colors hover:bg-hover motion-reduce:transition-none">
       <button type="button" aria-label={story.title} aria-pressed={on} onClick={onClick}
-        className="block w-full rounded-lg py-1.5 pl-3 pr-11 text-left focus-visible:outline-2 focus-visible:outline-focus">
-        <span className="story-suggested block text-writing font-medium">{story.title}</span>
-        <span className="line-clamp-2 text-sm text-text-muted">{own ? 'In your stories' : story.angle || story.summary}</span>
+        className={cn('block w-full pl-4 pr-12 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus', on ? 'story-suggested py-4' : 'py-3')}>
+        <span className="block text-writing font-semibold leading-snug">{story.title}</span>
+        {on && <span className="mt-1 line-clamp-2 text-sm opacity-80">{story.angle || story.summary}</span>}
+        {on && <span className="mt-2.5 line-clamp-3 text-sm opacity-80">{story.synopsis}</span>}
+        {own && <span className="mt-1 block text-sm text-text-muted">In your stories</span>}
       </button>
       <IconButton label={copied ? 'Copied' : `Copy story: ${story.title}`} variant="ghost" onClick={() => void copy(wholeStory(story))}
-        className={cn(
-          'absolute right-1.5 top-1.5 size-8 text-text-muted hover:text-text-primary',
-          !on && !copied && 'opacity-0 focus-visible:opacity-100 group-hover/story:opacity-100 group-focus-within/story:opacity-100 [@media(hover:none)]:opacity-100',
-        )}>
+        className={cn('absolute right-2 size-8', on ? 'story-suggested top-2.5' : 'top-2 text-text-muted hover:text-text-primary')}>
         {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
       </IconButton>
     </div>
@@ -62,7 +62,7 @@ function TakeStory({ written, title, taking, onTake, onCancel }: {
   };
   const name = title.trim() ? `“${title.trim()}”` : 'your story';
   return (
-    <div className="flex items-center gap-3 px-3 pb-1 pt-2">
+    <div className="flex items-center gap-3">
       {written ? (
         <Popover open={asking} onOpenChange={setAsking}>
           <PopoverTrigger asChild><Button size="lg" loading={taking}>Select</Button></PopoverTrigger>
@@ -83,7 +83,7 @@ function TakeStory({ written, title, taking, onTake, onCancel }: {
   );
 }
 
-/** Three stories beside the title. Clicking one shows it on the page, in place of the writer's own. */
+/** Three stories in a dashed box beside the title. Clicking one opens it and shows it on the page, in place of the writer's own. */
 export function StorySuggestions({ suggestions, shown, own, written, title, taking, onShow, onTurn, onTake }: {
   suggestions: ReturnType<typeof useStorySuggestions>;
   shown?: DirectionOption;
@@ -105,26 +105,29 @@ export function StorySuggestions({ suggestions, shown, own, written, title, taki
   };
   return (
     // As tall as its three rows and Select from the start: the rows load as the story first saves, and would push what is below from under a click.
-    <section ref={list} aria-label="Suggested stories" aria-busy={isGenerating} className="-ml-3 min-h-80 min-w-0">
-      <h3 className="px-3 pb-1.5 pt-2 text-sm font-medium">{written ? 'Suggested stories' : 'Start from a suggested story'}</h3>
+    // Beside the title it hangs from the line above the story, so it has no top edge of its own.
+    <section ref={list} aria-label="Suggested stories" aria-busy={isGenerating}
+      className="flex min-h-80 min-w-0 flex-col self-start rounded-b-[14px] border border-dashed border-control [@container_(max-width:859px)]:rounded-t-[14px] [@container_(min-width:860px)]:border-t-0">
       {stories.map((story) => (
         <Suggestion key={story.title} story={story} on={shown === story} own={own.includes(story.title)}
           onClick={() => onShow(shown === story ? undefined : story)} />
       ))}
-      {shown && <TakeStory written={written} title={title} taking={taking} onTake={onTake} onCancel={() => onShow(undefined)} />}
       {!stories.length && isGenerating && [0, 1, 2].map((row) => (
-        <div key={row} aria-hidden="true" className="space-y-2.5 px-3 py-3">
+        <div key={row} aria-hidden="true" className="space-y-2.5 border-b border-dashed border-subtle px-4 py-4">
           <div className="h-3.5 w-2/5 rounded bg-card" />
           <div className="h-3 w-4/5 rounded bg-card" />
         </div>
       ))}
-      {!stories.length && !isGenerating && !error && !ready && (
-        <p className="px-3 text-sm text-text-muted">Connect a text model to get three stories from your idea.</p>
+      {!stories.length && !isGenerating && !error && (
+        <p className="px-4 pt-4 text-sm text-text-muted">
+          {ready ? 'Get three stories written from your idea.' : 'Connect a text model to get three stories from your idea.'}
+        </p>
       )}
-      {error && !isGenerating && <p role="status" className="px-3 py-1 text-sm text-warning">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 px-3">
-        <button type="button" disabled={isGenerating || !ready} onClick={() => { onTurn(); void more(); }} className={cn(quietButton, 'text-text-primary')}>
-          {isGenerating ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" className="size-4" />}
+      {error && !isGenerating && <p role="status" className="px-4 pt-3 text-sm text-warning">{error}</p>}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-4 pt-3.5">
+        {shown && <TakeStory written={written} title={title} taking={taking} onTake={onTake} onCancel={() => onShow(undefined)} />}
+        <button type="button" disabled={isGenerating || !ready} onClick={() => { onTurn(); void more(); }} className={cn(quietButton, !shown && 'text-text-primary')}>
+          {isGenerating ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : !shown && <Sparkles aria-hidden="true" className="size-4" />}
           {isGenerating ? `Writing three… ${elapsed}s` : !stories.length ? 'Suggest stories' : refresh ?? 'More stories'}
         </button>
         {isGenerating

@@ -52,7 +52,9 @@ for (const layout of ['above', 'under'] as const) {
     // Three stories are there without asking, and are asked for once.
     await list.scrollIntoViewIfNeeded();
     for (const { title } of directions) await expect(card(title)).toBeVisible();
-    await expect(list.getByRole('heading', { name: 'Start from a suggested story' })).toBeVisible();
+    // The list hangs from the line above the story.
+    const line = (await page.locator('[data-section="story"]').boundingBox())!;
+    expect((await list.boundingBox())!.y - line.y).toBeLessThanOrEqual(1);
 
     // A part can be suggested with nothing else written, and its suggestion shows in the part's own place.
     await story.getByRole('button', { name: 'Suggest: Setup' }).click();
@@ -83,7 +85,10 @@ for (const layout of ['above', 'under'] as const) {
 
     // A suggested story is looked at in place before it fills the unwritten one.
     await card('Two Loaves').click();
-    await expect(story.getByText(OPENING)).toBeVisible();
+    await expect(story.getByRole('button', { name: 'Copy: Setup' })).toHaveText(OPENING);
+    // Its row opens on how it begins. The others show their titles.
+    await expect(card('Two Loaves')).toContainText(OPENING);
+    await expect(card(directions[1].title)).toHaveText(directions[1].title);
     await expect(opening).toBeHidden();
     await story.getByRole('button', { name: 'Copy: Resolution' }).click();
     await expect.poll(copied).toBe(endings[0]);

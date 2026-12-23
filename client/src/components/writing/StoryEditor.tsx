@@ -305,11 +305,11 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   };
 
   return (
-    <div data-art-exclusion data-writing-editor="story" className="w-full space-y-8 pb-12 pt-5 text-text-primary">
+    <div data-art-exclusion data-writing-editor="story" className="w-full space-y-8 pb-12 text-text-primary">
       {StoryLayoutPanel && <Suspense fallback={null}><StoryLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
-      {/* The same three columns as the parts below: the suggestions stand over the last one. */}
+      {/* The same three columns as the parts below: the suggestions stand over the last one, and reach the line above the story. */}
       <div className="grid gap-y-7 [@container_(min-width:860px)]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-      <div className="min-w-0 space-y-5">
+      <div className="min-w-0 space-y-5 pt-11 lg:pt-[52px]">
         <div className="space-y-1.5 [@container_(min-width:860px)]:pr-9">
         <div className="flex min-h-9 items-center gap-5">
           {shown && <p className="story-suggested min-w-0 text-section font-semibold tracking-[-0.03em]">{shown.title}</p>}

@@ -1956,11 +1956,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               className={cn(ends(!showStoryStart && showScriptStart), showScriptStart && 'min-h-[calc(100vh-7rem)]')}
             >
               <div className="border-t border-subtle" />
-              <div className="py-6 lg:py-8">
+              {/* No room above: the suggested stories hang from the line. The story's own text keeps its distance. */}
+              <div className="pb-6 lg:pb-8">
                 {!showStoryStart && (
                   <>
                   {!premiseReady(premise) && chain.activeStory && (
-                    <p data-art-exclusion className={`${PAGE_FLUSH} text-sm text-text-muted`}>
+                    <p data-art-exclusion className={`${PAGE_FLUSH} pt-6 text-sm text-text-muted`}>
                       The premise is under {PREMISE_WORDS} words now. This story stays open.
                     </p>
                   )}
