@@ -1,3 +1,4 @@
+import { storyText } from './story.js';
 import { withAnswers } from './idea.js';
 import { compileScriptAction, type ScreenplayScene } from './screenplay.js';
 
@@ -6,7 +7,7 @@ interface PlanningNode {
   stage: string;
   parentId?: string | null;
   prompt?: string;
-  artifacts: { ideaTurns?: { question: string; answer?: string }[]; pitch?: string; logLine?: string; synopsis?: string; textContent?: string; scenes?: ScreenplayScene[] };
+  artifacts: { ideaTurns?: { question: string; answer?: string }[]; pitch?: string; logLine?: string; synopsis?: string; payoff?: string; textContent?: string; scenes?: ScreenplayScene[] };
 }
 interface PlanningProject { nodes: Record<string, PlanningNode> }
 
@@ -20,7 +21,7 @@ export function planningSubject(project: PlanningProject, node: PlanningNode): s
       current.stage === 'script'
         ? compileScriptAction(current.artifacts.scenes) || current.artifacts.textContent
         : current.stage === 'story'
-          ? current.artifacts.synopsis || current.prompt || current.artifacts.textContent
+          ? storyText(current.artifacts) || current.prompt
           : current.stage === 'ideation'
             ? withAnswers(
                 current.artifacts.pitch || current.artifacts.logLine || current.prompt || current.artifacts.textContent,

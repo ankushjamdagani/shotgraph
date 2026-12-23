@@ -46,7 +46,7 @@ import {
   resolveStoryCastProposals,
 } from './domain/assetReferences.js';
 import { ideaAnswers, ideaFieldsSchema, ideaInputSchema } from './domain/idea.js';
-import { storyStructureSchema } from './domain/story.js';
+import { ENDING_SPEC, storyStructureSchema, storyText, SYNOPSIS_SPEC } from './domain/story.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES } from './domain/creativePlan.js';
@@ -793,14 +793,17 @@ server.post('/api/ai/story-directions', async (req, reply) => {
     pacing: z.string().optional(),
     directive: z.string().optional(),
     idea: ideaInputSchema.optional(),
+    /** Titles already offered, so asking again gives other stories. */
+    avoid: z.array(z.string().max(200)).max(30).optional(),
   }).parse(req.body);
 
   const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
-This is ideation before scriptwriting. Write a self-contained synopsis describing the central character or subject, the opening situation, what changes, and how the story ends in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, scene breakdown, or production instructions. The script stage handles those later.
-Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). Keep them consistent with the synopsis.
+This is ideation before scriptwriting. Write story as ${SYNOPSIS_SPEC}, in 50–80 words. Write payoff as ${ENDING_SPEC}. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, scene breakdown, or production instructions. The script stage handles those later.
+Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). Keep them consistent with the story.
+If avoid is given, do not repeat or closely follow any story with those titles.
 idea.answers are decisions the writer made: every concept must keep them. If an answer contradicts idea.pitch, follow the pitch.
 Return JSON with the exact structure:
-{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one paragraph telling the story through its resolution","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
+{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"the opening paragraph, an empty line, then the middle paragraph","subject":"central subject","tension":"main tension","payoff":"the ending","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;
@@ -1889,7 +1892,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const shotAction = [brief?.action || shot.prompt, shot.extraDirection?.trim()].filter(Boolean).join('\n');
     const planning = { shot: { title: shot.title, prompt: shotAction, ...(shot.extraDirection?.trim() ? { extraDirection: shot.extraDirection.trim() } : {}), plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project.nodes, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
     let ancestor = project.nodes[shot.parentId ?? ''];
-    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.synopsis || ancestor.artifacts.logLine || ancestor.artifacts.pitch || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff, answers: ideaAnswers(ancestor.artifacts.ideaTurns), formatNotes: ancestor.artifacts.formatNotes, tags: ancestor.artifacts.tags } : {}), ...(ancestor.stage === 'story' ? { angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: (ancestor.stage === 'story' ? storyText(ancestor.artifacts) : ancestor.artifacts.synopsis) || ancestor.artifacts.logLine || ancestor.artifacts.pitch || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff, answers: ideaAnswers(ancestor.artifacts.ideaTurns), formatNotes: ancestor.artifacts.formatNotes, tags: ancestor.artifacts.tags } : {}), ...(ancestor.stage === 'story' ? { angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     await withSpan('context.resolve motion-planning', 'context', { 'studio.shot.id': shot.id, 'studio.scene.id': scene?.id }, span => recordInput({ planning, ancestorIds: planningAncestorIds(project, shot), previsSeed: Boolean(previsSeed) }, span));
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';

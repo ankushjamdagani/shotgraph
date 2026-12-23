@@ -79,7 +79,7 @@ ${input.direction || 'No script direction provided.'}
 STYLE GUIDE:
 ${context.styleGuideMd || 'Respect dramatic tone and subtext.'}
 
-Use the synopsis as the narrative source. Identify its key events and turn them into playable scenes, preserving their sequence, causes, consequences and resolution. Pace scenes for the target runtime. Do not add unrelated subplots or output a separate outline.
+Use the synopsis as the narrative source. Identify its key events and turn them into playable scenes, preserving their sequence, causes and consequences. Play a paragraph marked "Ending:" as the last beat. Pace scenes for the target runtime. Do not add unrelated subplots or output a separate outline.
 
 RULES:
 1. Structure the screenplay into scenes with id, slugline (e.g. "INT. LOCATION - NIGHT"), objective, and elements[].

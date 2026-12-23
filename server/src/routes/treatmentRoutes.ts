@@ -1,3 +1,4 @@
+import { storyText } from '../domain/story.js';
 import { describeTreatment } from '../domain/treatmentPrompt.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
@@ -55,9 +56,8 @@ function linkedStoryForTreatment(project: FilmProject, nodeId: string) {
   );
   const storyNode = treatmentEdge ? project.nodes[treatmentEdge.targetNodeId] : undefined;
   const storySummary = (
-    storyNode?.artifacts?.synopsis ||
+    storyText(storyNode?.artifacts) ||
     storyNode?.artifacts?.logLine ||
-    storyNode?.artifacts?.textContent ||
     storyNode?.prompt ||
     ''
   ).trim().slice(0, 600);

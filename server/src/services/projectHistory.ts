@@ -61,6 +61,7 @@ export function describeProjectChangeDetail(before: FilmProject, after: FilmProj
       previous.artifacts.logLine !== next.artifacts.logLine ||
       answersText(previous.artifacts.ideaTurns) !== answersText(next.artifacts.ideaTurns) ||
       previous.artifacts.synopsis !== next.artifacts.synopsis ||
+      previous.artifacts.payoff !== next.artifacts.payoff ||
       previous.artifacts.angle !== next.artifacts.angle
     ) changes.push('text');
     if (previous.title !== next.title) changes.push('name');

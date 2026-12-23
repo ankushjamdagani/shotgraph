@@ -25,6 +25,18 @@ export const STORY_STRUCTURE_LABELS: Record<StoryStructure, string> = {
   rhythmic_pulse: 'Rhythmic Pulse',
 };
 
+/** The whole story. The synopsis stops before the ending, which has its own field. */
+export function storyText(story?: { synopsis?: string; textContent?: string; payoff?: string }): string {
+  const told = (story?.synopsis ?? story?.textContent)?.trim();
+  const ending = story?.payoff?.trim();
+  return told && ending ? `${told}\n\nEnding: ${ending}` : told ?? '';
+}
+
+/** What every prompt asks a story to be, so it fills the opening, middle and ending on the page. */
+export const SYNOPSIS_SPEC =
+  'two paragraphs of continuous prose separated by an empty line: first how it starts, then what gets harder and what that leads to. Stop before the ending, which belongs in payoff. No headings, lists or scene headings';
+export const ENDING_SPEC = 'the ending: what happens last, as one or two concrete sentences (under 30 words)';
+
 export const storyCharacterSchema = z.object({
   name: z.string().trim().min(1),
   role: z.string().trim().default(''),

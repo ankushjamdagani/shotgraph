@@ -4,7 +4,9 @@ import type { SkillDefinition } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
 import { ideaInputSchema } from '../../domain/idea.js';
 import {
+  ENDING_SPEC,
   STORY_STRUCTURE_LABELS,
+  SYNOPSIS_SPEC,
   storyCharacterSchema,
   storyStructureSchema,
   type StoryStructure,
@@ -84,8 +86,8 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
 
     if (target !== 'all') {
       const fieldSpec: Record<Exclude<StoryArcTargetField, 'all' | 'characters'>, string> = {
-        synopsis: '{"synopsis":"continuous prose describing the opening, key events, their consequences and the ending, without scene headings or lists"}',
-        payoff: '{"payoff":"concrete ending or emotional resolution (under 20 words)"}',
+        synopsis: `{"synopsis":"${SYNOPSIS_SPEC}"}`,
+        payoff: `{"payoff":"${ENDING_SPEC}"}`,
         angle: '{"angle":"one-line angle explaining what makes this story variant distinct (under 12 words)"}',
       };
       return runModelJson(
@@ -100,8 +102,8 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
     return runModelJson(
       `Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied characters, bound assets/props/environments, setting and intended ending unless the user direction or Idea changes ask to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole. Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime and structure (${structureLabel}).\n` +
         JSON.stringify({ ...input, structureLabel }) +
-        `\n${ANSWERS_RULE}` +
-        '\nReturn only JSON: {"synopsis":"continuous prose describing the opening, key events, their consequences and the ending, without scene headings or lists","payoff":"concrete ending or emotional resolution (under 20 words)","angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
+        `\n${ANSWERS_RULE}\nReturn only JSON: {"synopsis":"${SYNOPSIS_SPEC}","payoff":"${ENDING_SPEC}"` +
+        ',"angle":"one-line angle explaining what makes this variant distinct (under 12 words)","characters":[{"name":"character name","role":"brief role in this story","description":"optional short character note"}]}.',
       context.modelEngine,
       { ...context, cwd: context.projectRoot, model: context.modelName },
     );

@@ -81,3 +81,15 @@ test('Story arc receives the Idea answers with their questions', async () => {
   expect(prompt).toContain('Who left the loaf?');
   expect(prompt).toContain('follow the pitch');
 });
+
+test('Story arc keeps the ending out of the synopsis', async () => {
+  for (const targetField of ['all', 'synopsis'] as const) {
+    vi.mocked(runModelJson).mockResolvedValueOnce({ synopsis: 'She waits.' });
+    await skillStoryArc.execute(
+      storyArcInput.parse({ durationSec: 30, targetField, idea: { pitch: 'A warm loaf.' } }),
+      { projectRoot: '/tmp', modelEngine: 'antigravity-cli' },
+    );
+    const prompt = vi.mocked(runModelJson).mock.calls.at(-1)![0];
+    expect(prompt).toContain('Stop before the ending');
+  }
+});
