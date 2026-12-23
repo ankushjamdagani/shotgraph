@@ -43,6 +43,12 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Autosave is opt-in**: `useHudDraft` only autosaves when it gets a `signature`. A form shown outside the canvas panel (e.g. a dialog in Linear) must also provide `HudDraftContext` and save before it closes, or closing drops the edits.
 
+**Pushed project updates wait while the page saves**: a `project:updated` that arrives while a draft is dirty or a request is open is held and applied after (`App.tsx`). Code that waits for a job's result should react to the project changing, not to its own response. Background jobs also bump the revision, so a draft open meanwhile gets a 409. A save that can rebuild its change on the newest project passes `rebases` to `apiFetch` and `useHudDraft`, and retries (`savePlans` in `useStageActions.ts`).
+
+**`apiFetch` throws on every error status**: never test `response.status` after it. A 409 that asks the user to decide carries `needsDecision` (read it with `decisionRequired`); any other 409 marks the project as in conflict and blocks saving.
+
+**Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`.
+
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 4 workers by default; `STUDIO_E2E_WORKERS=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
 - Per slice, run only the specs the slice touches. Run the full suite once at the end of a phase (about 5 min).
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.

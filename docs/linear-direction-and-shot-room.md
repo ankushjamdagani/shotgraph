@@ -81,11 +81,15 @@ One function turns a treatment into prompt text. Images, keyframes, previs and v
 
 ## Steps open in order
 
-Every step is listed from the start. A closed one says what it waits for, and asking for it goes to the first thing missing.
+Every step is listed in the navigation from the start, faded until it has content. A step that has not been reached is not on the
+page. Each one ends with the action that opens the next, so nothing is ever empty. Asking for a later step goes to the first thing
+missing. The full design is in `superpowers/specs/2026-12-23-linear-steps-design.md`.
 
-- **Story:** a premise of 8 words. **Treatment and Script:** a synopsis of 25 words.
-- **Scenes:** one scene with a real location and a written line. **Previs:** one shot with its action described.
-- **Takes:** one approved camera. **Edit:** one planned shot.
+- **Idea to Scenes** move as a whole film. **Previs and Takes** move scene by scene: a scene appears there once it has cameras, or
+  frames (`sceneReach` in `sceneSteps.ts`).
+- **Edit** opens with the first planned scene and plays placeholders for what is not made.
+- On the film page a scene's card holds its actions, and a shot's frame holds its own (`scene/SceneActions.tsx`,
+  `scene/ShotActions.tsx`). **Make takes** shows the shots, model, cost and time first. Nothing paid runs without that press.
 
 The rules live in `stepChecks.ts`. They check length, not quality, and AI drafting follows them too. A step that already holds
 work stays open, so shortening a premise never hides a story. Opening or scrolling to a step saves nothing: the edit timeline is
@@ -103,18 +107,19 @@ A fixed layout. Switching steps changes only the tools; the picture does not mov
 | Right | The step's fields, with one main button at the bottom |
 | Bottom | The film strip, the only shot picker. Arrow keys move between shots |
 
-The dot is empty (not done), green (done) or amber (needs a look). It replaces the Approved and Stale badges.
+Previs and Shoot are listed once the shot has reached them. The dot is empty (not done), green (done) or amber (needs a look). It replaces the Approved and Stale badges.
 
 **The shot title menu** holds: rename, add a shot after, add an alternate angle, duplicate, delete. Alternates are listed there with "Use in film".
 
 ### Plan
 - What we see, Shot type, Seconds, Where, In this shot, Notes. Covered script lines are shown under What we see, as text instead of ids.
 - Tray: sketch versions, Draw, Import, Generate sketch.
-- Main button: **Set up the camera**.
+- Main button: **Set up the camera**. **No camera needed** shoots from the plan alone, until a camera is set up after all.
 - Planning or refining the whole shot list and batch generation move to the scene on the film page, because they are not about one shot.
 
 ### Previs
-- Tabs: **Camera, Set and people, Light**.
+- Opens on the shot type, lens, height and move as named choices. The rest is under **Fine-tune**, closed.
+- Tabs in Fine-tune: **Camera, Set and people, Light**.
 - **What you move decides how far it reaches.** People move in this shot. Set pieces, props and light change every shot at that place. Selecting an item says which: "Moves in this shot" or "Moves in all 6 shots", with **Only this shot**.
 - **Hide the set in this shot** is for shots that show no set.
 - A person starts where the previous shot at the same place left them.

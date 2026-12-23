@@ -8,7 +8,7 @@ Spec: `docs/superpowers/specs/2026-12-23-linear-steps-design.md`. One commit per
 | 2. Writing steps | `StepEnd.tsx`, `suggestedLook.ts`, content-based steps in `WritingWorkspace.tsx` | Done, `7fdd080` |
 | 3. Scenes and Edit | See below | Done, `f172784` |
 | 4. Previs | See below | Done, `6b2f404` |
-| 5. Takes | See below | Done |
+| 5. Takes | See below | Done, `dd73ee9` |
 
 ## Slice 3: Scenes and Edit
 
