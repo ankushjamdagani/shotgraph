@@ -34,7 +34,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -174,7 +174,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const storageId = scriptNode?.id ?? initialKey;
   const [storageFailed, setStorageFailed] = useState(false);
   const [loadedId, setLoadedId] = useState('');
-  const allIssues = useMemo(() => collectScriptDraftIssues(scenes), [scenes]);
+  const allIssues = useMemo( () => collectScriptDraftIssues(scenes, project.assets, story?.id), [scenes, project.assets, story?.id], );
   const validation: ScriptValidationResult = useMemo(
     () => (allIssues[0] ? { valid: false, ...allIssues[0] } : { valid: true }),
     [allIssues],
@@ -335,7 +335,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     category: 'environment' | 'character',
   ): Promise<{ asset: ProjectAsset; project: FilmProject }> => {
     const clean = name.trim();
-    const existing = findAssetByName(currentProject.assets, clean, category);
+    const existing = findAssetByName(currentProject.assets, clean, category, story?.id);
     if (existing) return { asset: existing, project: currentProject };
 
     const created = await apiJson<{ asset: ProjectAsset; project: FilmProject }>(
@@ -357,7 +357,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     removedScenes?: Record<string, SceneRemovalDecision>,
   ): Promise<boolean> => {
     const snapshot = scenesRef.current;
-    if (!validateScriptDraft(snapshot).valid) {
+    if (!validateScriptDraft(snapshot, projectRef.current.assets, story?.id).valid) {
       return false;
     }
     const pendingAssets = collectUnresolvedAssets(snapshot, projectRef.current.assets);
@@ -724,13 +724,44 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     </>
   );
 
-  const sluglineProblem = (reason: string) => (
+  /** Everyone or everywhere a shared name could mean, to pick from. */
+  const choices = (issue: ScriptValidationIssue) => {
+    const sceneIndex = issue.sceneIndex;
+    if (!issue.candidates || sceneIndex === undefined) return null;
+    const pick = (asset: ProjectAsset) =>
+      updateScene(sceneIndex, (sc) =>
+        issue.elementId
+          ? {
+              ...sc,
+              elements: sc.elements.map((el) =>
+                el.id === issue.elementId && el.kind === 'dialogue' ? { ...el, speakerId: asset.id } : el),
+            }
+          : { ...sc, locationId: asset.id });
+    return (
+      <span className="flex flex-wrap items-center gap-1.5">
+        {issue.candidates.flatMap((id) => project.assets?.[id] ?? []).map((asset) => (
+          <button
+            key={asset.id}
+            type="button"
+            onClick={() => pick(asset)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-surface py-0.5 pl-0.5 pr-2 font-medium text-text-primary hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <AssetFace project={project} asset={asset} className="size-6 text-xs" />
+            {[asset.name, asset.tags?.[0] ?? asset.coreDescription.slice(0, 32)].filter(Boolean).join(' · ')}
+          </button>
+        ))}
+      </span>
+    );
+  };
+
+  const sluglineProblem = (issue: ScriptValidationIssue) => (
     <div
       role="alert"
-      className="flex shrink-0 items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
+      className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
     >
       <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{reason}</span>
+      <span>{issue.reason}</span>
+      {choices(issue)}
     </div>
   );
 
@@ -1051,6 +1082,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               ),
                             })}
                           </div>
+                          <SceneFaces sceneId={scene.id} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
                           <div className={CARD_ACTIONS}>{sceneActions(scene, i)}</div>
                         </div>
                       </div>
@@ -1131,7 +1163,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           })}
                           <div className="flex shrink-0 items-center font-sans">{sceneActions(activeScene, sceneIndex)}</div>
                         </div>
-                        {sluglineIssue && sluglineProblem(sluglineIssue.reason)}
+                        {sluglineIssue && sluglineProblem(sluglineIssue)}
+                        <SceneFaces sceneId={activeScene.id} className="mt-2 px-1" />
                         {headField(activeScene, sceneIndex, 'objective', {
                           className:
                             'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-sm italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
@@ -1140,7 +1173,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     </div>
                   )}
                   {rail && sluglineIssue && shownIssue?.sceneIndex !== sceneIndex && (
-                    <div className="mt-2">{sluglineProblem(sluglineIssue.reason)}</div>
+                    <div className="mt-2">{sluglineProblem(sluglineIssue)}</div>
                   )}
                   {!needsAssetConfirmation &&
                       shownIssue?.sceneIndex === sceneIndex &&
@@ -1150,6 +1183,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-xs text-amber-100"
                         >
                           <span>{shownIssue.reason}</span>
+                          {shownIssue.field === 'slugline' && choices(shownIssue)}
                           <button
                             type="button"
                             onClick={jumpToValidationIssue}
@@ -1198,13 +1232,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       if (el.kind === 'action') {
                         beatContent = (
                           <div className="w-full">
-                            <textarea
+                            <MentionTextarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
                               }}
                               id={`action-${el.id}`}
                               rows={1}
-                              style={{ fieldSizing: 'content' } as React.CSSProperties}
+                              sceneIndex={sceneIndex}
                               value={el.description}
                               aria-label={`Action line ${idx + 1}`}
                               aria-invalid={
@@ -1236,9 +1270,19 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       } else if (el.kind === 'dialogue') {
                         const showDelivery =
                           Boolean(el.delivery?.trim()) || focusedElementId === el.id;
+                        const speaker =
+                          project.assets?.[el.speakerId] ??
+                          findAssetByName(project.assets, el.speaker, 'character', story?.id);
                         beatContent = (
                           <div className="space-y-0.5 pt-0.5">
                             {/* Character Name: Industry Indent (~37%) */}
+                            <div className="relative ml-[22%] w-[70%] sm:ml-[37%] sm:w-[45%]">
+                            {speaker && (
+                              // The column has the same face for the keyboard.
+                              <span className="absolute right-full top-1/2 mr-1 -translate-y-1/2">
+                                <FaceLink asset={speaker} sceneIndex={sceneIndex} tabIndex={-1} onMouseDown={keepFocus} className="size-5" />
+                              </span>
+                            )}
                             <input
                               ref={(node) => {
                                 speakerRefs.current[el.id] = node;
@@ -1279,12 +1323,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="CHARACTER"
-                              className={`ml-[22%] block w-[70%] rounded bg-transparent px-1 text-writing font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:ml-[37%] sm:w-[45%] ${
+                              className={`block w-full rounded bg-transparent px-1 text-writing font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none ${
                                 elIssue?.field === 'speaker'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
                               }`}
                             />
+                            </div>
                             {/* Parenthetical: collapsed when empty and unfocused */}
                             {showDelivery && (
                               <input
@@ -1515,10 +1560,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   {elIssue && (
                                     <div
                                       role="alert"
-                                      className="flex items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
+                                      className="flex flex-wrap items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
                                     >
                                       <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                                       <span>{elIssue.reason}</span>
+                                      {choices(elIssue)}
                                     </div>
                                   )}
                                 </div>

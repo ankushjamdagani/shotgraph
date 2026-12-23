@@ -40,7 +40,7 @@ import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { TreatmentSection } from './TreatmentSection';
 import { TreatmentVariants } from './TreatmentVariants';
-import { ScriptEditor, type ScriptDraftState } from './ScriptEditor';
+import { ScriptEditor, type ScriptDraftState } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
 import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
@@ -69,7 +69,7 @@ import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
-import { useCastActions } from '../cast/useCastActions';
+import { CastLinksProvider, type CastLinks } from '../cast/castLinks'; import { useCastActions } from '../cast/useCastActions';
 import {
   listStageNodes,
   makeWritingId,
@@ -1234,7 +1234,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       let newElement: ScreenplayScene['elements'][number];
       if (suggestion.targetField === 'dialogue') {
-        const assets = Object.values(projectRef.current.assets ?? {});
         let resolved: { speakerId: string; speaker: string } | undefined;
 
         if (options?.speakerId) {
@@ -1260,9 +1259,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           if (sceneDialogue && sceneDialogue.kind === 'dialogue') {
             resolved = { speakerId: sceneDialogue.speakerId, speaker: sceneDialogue.speaker };
           } else {
-            const matchingAsset = assets.find(
-              (a) => a.category === 'character' && a.name.trim().toLowerCase() === wanted,
-            );
+            const matchingAsset = findAssetByName(projectRef.current.assets, wanted, 'character', chain.activeStory?.id);
             if (matchingAsset) {
               resolved = {
                 speakerId: matchingAsset.id,
@@ -1515,7 +1512,25 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [project, flowModel, selectedAssetId],
   );
 
+  const [ringedAssetId, setRingedAssetId] = useState<string | null>(null);
+  const castLinks = useMemo<CastLinks>(() => {
+    // A name found in a scene is looked at in that scene.
+    const inScene = (sceneIndex: number | undefined) => {
+      if (sceneIndex === undefined) return;
+      setScriptSceneIdx(sceneIndex);
+      setCastChoice(null);
+    };
+    return {
+      project,
+      flow: flowModel,
+      openCard: (assetId, sceneIndex) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId }); },
+      openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
+      ring: setRingedAssetId,
+    };
+  }, [project, flowModel, setCastView]);
+
   return (
+    <CastLinksProvider value={castLinks}>
     <div
       style={getPageBackground()}
       className="relative isolate flex min-h-0 w-screen flex-1 flex-col overflow-hidden text-text-primary"
@@ -2118,7 +2133,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           scope={castScope}
           scenes={flowModel.scenes}
           onScope={(scope) => setCastChoice({ at: castAt, scope })}
-          selectedId={selectedAssetId}
+          selectedId={selectedAssetId} ringedId={ringedAssetId}
           onSelect={(assetId) => setCastView(assetId === selectedAssetId ? null : { kind: 'card', assetId })}
           listOpen={castView?.kind === 'list'}
           onOpenList={() => setCastView(castView?.kind === 'list' ? null : { kind: 'list' })}
@@ -2190,6 +2205,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         rightInset={castWidth + castPanelSpace(castView)}
       />
     </div>
+    </CastLinksProvider>
   );
 };
 

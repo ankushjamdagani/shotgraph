@@ -77,12 +77,12 @@ function asAssetList(
   return Array.isArray(assets) ? [...assets] : Object.values(assets);
 }
 
-type AssetMatchResult =
+export type AssetMatchResult =
   | { status: 'found'; asset: ProjectAsset }
   | { status: 'missing' }
-  | { status: 'ambiguous' };
+  | { status: 'ambiguous'; candidates: ProjectAsset[] };
 
-function resolveAssetByName(
+export function resolveAssetByName(
   candidates: ProjectAsset[],
   name: string,
   preferStoryId?: string,
@@ -97,7 +97,7 @@ function resolveAssetByName(
       const preferred = exact.filter((asset) => asset.storyId === preferStoryId);
       if (preferred.length === 1) return { status: 'found', asset: preferred[0] };
     }
-    return { status: 'ambiguous' };
+    return { status: 'ambiguous', candidates: exact };
   }
 
   const aliases = candidates.filter((asset) =>
@@ -109,7 +109,7 @@ function resolveAssetByName(
       const preferred = aliases.filter((asset) => asset.storyId === preferStoryId);
       if (preferred.length === 1) return { status: 'found', asset: preferred[0] };
     }
-    return { status: 'ambiguous' };
+    return { status: 'ambiguous', candidates: aliases };
   }
   return { status: 'missing' };
 }

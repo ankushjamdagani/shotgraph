@@ -41,7 +41,7 @@ export function CastColumn({
   scope,
   scenes,
   onScope,
-  selectedId,
+  selectedId, ringedId,
   onSelect,
   listOpen,
   onOpenList,
@@ -52,7 +52,7 @@ export function CastColumn({
   scope: CastScope;
   scenes: SceneFlowEntry[];
   onScope: (scope: CastScope) => void;
-  selectedId: string | null;
+  selectedId: string | null; /** The one whose name is under the cursor in the script. */ ringedId?: string | null;
   /** The face that was pressed. */
   onSelect: (assetId: string) => void;
   listOpen: boolean;
@@ -137,7 +137,7 @@ export function CastColumn({
                   variant={variant}
                   className={cn(
                     'size-12 text-sm transition-shadow duration-fast',
-                    selected ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-app' : 'group-hover:border-control',
+                    selected || asset.id === ringedId ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-app' : 'group-hover:border-control',
                   )}
                 />
                 {missing.length > 0 && (

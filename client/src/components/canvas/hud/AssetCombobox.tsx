@@ -87,7 +87,8 @@ export const AssetCombobox: React.FC<AssetComboboxProps> = ({
   const hasExactMatch = useMemo(() => {
     if (!trimmedQuery) return true;
     const needle = trimmedQuery.toLowerCase();
-    return sortedAssets.some((asset) => asset.name.trim().toLowerCase() === needle);
+    return sortedAssets.some((asset) =>
+      [asset.name, ...(asset.aliases ?? [])].some((name) => name.trim().toLowerCase() === needle));
   }, [sortedAssets, trimmedQuery]);
 
   const showCreateOption = Boolean(trimmedQuery) && !hasExactMatch;

@@ -382,3 +382,8 @@ export function mergeAndNormalizePlans(
     };
   });
 }
+
+/** Pictures that can guide one drawn frame. */
+export const MAX_REFERENCE_IMAGES = 4;
+/** Of those, how many may show cast and places in a final frame; the rest keep its composition and style. */
+export const MAX_FINAL_CAST_IMAGES = 2;

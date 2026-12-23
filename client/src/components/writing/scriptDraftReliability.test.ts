@@ -413,3 +413,30 @@ describe('scriptDraftValidation', () => {
     });
   });
 });
+
+describe('names the script already knows', () => {
+  const person = (id: string, name: string, extra: Partial<ProjectAsset> = {}) =>
+    ({ id, name, category: 'character', aliases: [], ...extra }) as ProjectAsset;
+  const said = (speaker: string, speakerId = '') =>
+    makeScene({ elements: [{ id: 'd', kind: 'dialogue', speaker, speakerId, line: 'Hello.', channel: 'on_screen' }] });
+  const loc = { loc_1: { id: 'loc_1', name: 'Watch workshop', category: 'environment', aliases: ['The shop'] } as ProjectAsset };
+
+  it('links a speaker and a place written by another name', () => {
+    const assets = { ...loc, pell: person('pell', 'Ada Pell', { aliases: ['Miss Pell'] }) };
+    expect(findAssetByName(assets, 'MISS PELL', 'character')?.id).toBe('pell');
+    const scene = { ...said('MISS PELL'), locationId: '', slugline: 'INT. THE SHOP - DAY' };
+    expect(collectUnresolvedAssets([scene], assets)).toEqual([]);
+    expect(validateScriptDraft([scene], assets).valid).toBe(true);
+  });
+
+  it('asks which one when two people share a name, and never offers to create a third', () => {
+    const assets = { ...loc, a: person('a', 'Mara'), b: person('b', 'Mara', { storyId: 'st' }) };
+    expect(collectUnresolvedAssets([said('MARA')], assets)).toEqual([]);
+    expect(validateScriptDraft([said('MARA')], assets)).toMatchObject({
+      valid: false, reason: 'Several people are called MARA. Pick one.', field: 'speaker', candidates: ['a', 'b'],
+    });
+    expect(validateScriptDraft([said('MARA', 'a')], assets).valid).toBe(true);
+    // The server prefers the one from this story; so does the page.
+    expect(validateScriptDraft([said('MARA')], assets, 'st').valid).toBe(true);
+  });
+});

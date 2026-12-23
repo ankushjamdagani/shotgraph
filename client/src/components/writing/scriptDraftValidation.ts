@@ -3,7 +3,7 @@ import type {
   ScreenplayScene,
   ScriptBeat,
 } from '../../../../server/src/domain/screenplay';
-import type { ProjectAsset } from '../../types';
+import { resolveAssetByName, type AssetMatchResult } from '../../../../server/src/domain/assetReferences'; import type { ProjectAsset } from '../../types';
 import type { SceneRemovalCandidate } from '../canvas/hud/SceneRemovalDialog';
 
 export interface ParsedSlugline {
@@ -23,6 +23,8 @@ export interface ScriptValidationIssue {
   sceneIndex?: number;
   elementId?: string;
   field?: 'slugline' | 'speaker' | 'line' | 'delivery' | 'description' | 'beatNote';
+  /** The assets a shared name could mean. */
+  candidates?: string[];
 }
 
 export interface ScriptValidationResult extends Partial<ScriptValidationIssue> {
@@ -117,7 +119,11 @@ export function isScriptElementValid(el: ScriptBeat): boolean {
   return false;
 }
 
-export function collectScriptDraftIssues(scenes: ScreenplayScene[]): ScriptValidationIssue[] {
+export function collectScriptDraftIssues(
+  scenes: ScreenplayScene[],
+  assets?: Record<string, ProjectAsset>,
+  storyId?: string,
+): ScriptValidationIssue[] {
   const issues: ScriptValidationIssue[] = [];
   const sceneIds = new Set<string>();
   const elementIds = new Set<string>();
@@ -221,25 +227,78 @@ export function collectScriptDraftIssues(scenes: ScreenplayScene[]): ScriptValid
     }
   }
 
-  return issues;
+  return assets ? [...issues, ...collectAmbiguousNames(scenes, assets, storyId)] : issues;
 }
 
-export function validateScriptDraft(scenes: ScreenplayScene[]): ScriptValidationResult {
-  const issues = collectScriptDraftIssues(scenes);
+export function validateScriptDraft(
+  scenes: ScreenplayScene[],
+  assets?: Record<string, ProjectAsset>,
+  storyId?: string,
+): ScriptValidationResult {
+  const issues = collectScriptDraftIssues(scenes, assets, storyId);
   if (issues.length === 0) return { valid: true };
   return { valid: false, ...issues[0] };
+}
+
+/** By name, then by another name it is called; the same rule the server binds with. */
+export function matchAsset(
+  assets: Record<string, ProjectAsset> | undefined,
+  name: string,
+  category: 'environment' | 'character',
+  storyId?: string,
+): AssetMatchResult {
+  return resolveAssetByName(
+    Object.values(assets ?? {}).filter((asset) => asset.category === category),
+    name,
+    category === 'character' ? storyId : undefined,
+  );
 }
 
 export function findAssetByName(
   assets: Record<string, ProjectAsset> | undefined,
   name: string,
   category: 'environment' | 'character',
+  storyId?: string,
 ): ProjectAsset | undefined {
-  const clean = name.trim().toLowerCase();
-  if (!clean) return undefined;
-  return Object.values(assets ?? {}).find(
-    (asset) => asset.category === category && asset.name.trim().toLowerCase() === clean,
-  );
+  const match = matchAsset(assets, name, category, storyId);
+  return match.status === 'found' ? match.asset : undefined;
+}
+
+/** Names several assets answer to. Nothing is created or guessed for these: the user picks one. */
+function collectAmbiguousNames(
+  scenes: ScreenplayScene[],
+  assets: Record<string, ProjectAsset>,
+  storyId?: string,
+): ScriptValidationIssue[] {
+  return scenes.flatMap((scene, sceneIndex) => {
+    const issues: ScriptValidationIssue[] = [];
+    if (!assets[scene.locationId]) {
+      const { locationName } = parseSluglineParts(scene.slugline);
+      const match = matchAsset(assets, locationName, 'environment');
+      if (match.status === 'ambiguous') {
+        issues.push({
+          reason: `Several places are called ${locationName.trim()}. Pick one.`,
+          sceneIndex,
+          field: 'slugline',
+          candidates: match.candidates.map((asset) => asset.id),
+        });
+      }
+    }
+    for (const el of scene.elements ?? []) {
+      if (el.kind !== 'dialogue' || assets[el.speakerId]) continue;
+      const match = matchAsset(assets, el.speaker, 'character', storyId);
+      if (match.status === 'ambiguous') {
+        issues.push({
+          reason: `Several people are called ${el.speaker.trim()}. Pick one.`,
+          sceneIndex,
+          elementId: el.id,
+          field: 'speaker',
+          candidates: match.candidates.map((asset) => asset.id),
+        });
+      }
+    }
+    return issues;
+  });
 }
 
 export function collectUnresolvedAssets(
@@ -253,8 +312,8 @@ export function collectUnresolvedAssets(
     if (!hasValidLocationId) {
       const { locationName } = parseSluglineParts(scene.slugline);
       if (locationName && !isPlaceholderLocationName(locationName)) {
-        const existing = findAssetByName(assets, locationName, 'environment');
-        if (!existing) {
+        const match = matchAsset(assets, locationName, 'environment');
+        if (match.status === 'missing') {
           const key = assetConfirmationKey('environment', locationName);
           if (!pending.has(key)) {
             pending.set(key, {
@@ -273,8 +332,8 @@ export function collectUnresolvedAssets(
       if (hasValidSpeakerId) continue;
       const speaker = el.speaker.trim();
       if (!speaker || isPlaceholderSpeakerName(speaker)) continue;
-      const existing = findAssetByName(assets, speaker, 'character');
-      if (!existing) {
+      const match = matchAsset(assets, speaker, 'character');
+      if (match.status === 'missing') {
         const key = assetConfirmationKey('character', speaker);
         if (!pending.has(key)) {
           pending.set(key, {

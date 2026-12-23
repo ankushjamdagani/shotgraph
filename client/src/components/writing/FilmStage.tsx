@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, 
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
+import { MentionText, NameLink, SceneFaces } from '../cast/castLinks';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import {
@@ -110,6 +111,9 @@ function place(el: HTMLElement | null | undefined, rect: Rect) {
   el.style.height = `${rect.h.toFixed(1)}px`;
 }
 
+/** The faces under a card's heading, with the gap above them. */
+const FACES_ROW = 32;
+
 /** Keeps a card's heading readable, and centred, as its row gets thin. */
 function fitCard(el: HTMLElement | null | undefined, height: number) {
   const title = mix(8, 14, clamp01((height - 10) / 30));
@@ -117,7 +121,10 @@ function fitCard(el: HTMLElement | null | undefined, height: number) {
   el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
   el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 64 ? '2' : '1');
   // What the heading and the actions leave; the note goes first when that is less than a line.
-  const lines = Math.min(8, Math.floor((height - (height >= 110 ? 125 : 104)) / 20));
+  const spare = height - (height >= 110 ? 125 : 104);
+  const faces = spare >= FACES_ROW;
+  const lines = Math.min(8, Math.floor((spare - (faces && el?.querySelector('[data-scene-faces]') ? FACES_ROW : 0)) / 20));
+  el?.toggleAttribute('data-faceless', !faces);
   el?.style.setProperty('--note', lines > 0 ? '1' : '0');
   el?.style.setProperty('--note-lines', String(Math.max(1, lines)));
   el?.toggleAttribute('data-tight', lines < 1);
@@ -190,6 +197,11 @@ function SceneCard({
           </span>
         )}
       </button>
+      {/* Over the button that covers the card. */}
+      <SceneFaces
+        sceneId={scene.scriptScene.id}
+        className={cn('relative z-[1] w-fit px-4', expanded ? 'pb-3' : 'mt-2 group-data-[faceless]/card:hidden')}
+      />
       {expanded && (
         <div
           data-card-script
@@ -199,7 +211,7 @@ function SceneCard({
           className="min-h-0 flex-1 space-y-3 overflow-y-auto border-t border-subtle px-4 py-3 text-sm leading-[1.5] text-text-primary [scrollbar-width:thin] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           {(elements ?? []).map((beat) => (
-            <CardBeat key={beat.id} beat={beat} />
+            <CardBeat key={beat.id} beat={beat} sceneIndex={scene.index} />
           ))}
         </div>
       )}
@@ -243,11 +255,11 @@ function SceneCard({
 }
 
 /** One line of the script, laid out as on the page. */
-function CardBeat({ beat }: { beat: ScriptBeat }) {
+function CardBeat({ beat, sceneIndex }: { beat: ScriptBeat; sceneIndex: number }) {
   if (beat.kind === 'dialogue') {
     return (
       <div className="px-3">
-        <p className="text-center font-bold uppercase">{beat.speaker}</p>
+        <p className="text-center font-bold uppercase"><NameLink assetId={beat.speakerId} sceneIndex={sceneIndex}>{beat.speaker}</NameLink></p>
         {beat.delivery && <p className="text-center italic text-text-muted">{beat.delivery}</p>}
         <p>{beat.line}</p>
       </div>
@@ -255,7 +267,7 @@ function CardBeat({ beat }: { beat: ScriptBeat }) {
   }
   if (beat.kind === 'cue') return <p className="text-right font-bold uppercase text-text-secondary">{beat.description}</p>;
   if (beat.kind === 'silence') return <p className="text-center italic text-text-muted">{beat.beatNote}</p>;
-  return <p>{beat.description}</p>;
+  return <p><MentionText text={beat.description} sceneIndex={sceneIndex} /></p>;
 }
 
 interface Clip {

@@ -572,7 +572,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           <RoomPlan
             key={selectedPlan.id}
             project={project}
-            scene={sceneNode}
+            scene={sceneNode} sceneIndex={sceneIndex}
             elements={scriptScenes[sceneIndex]?.elements ?? []}
             controller={controller}
             plan={selectedPlan}

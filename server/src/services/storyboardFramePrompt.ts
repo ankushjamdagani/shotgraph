@@ -5,6 +5,7 @@ import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { scenePrevis } from '../domain/shotPlan.js';
 import { createHash } from 'node:crypto';
 import { orderedCast, planCast, sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
+import { MAX_FINAL_CAST_IMAGES, MAX_REFERENCE_IMAGES } from '../domain/storyboard.js';
 import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
@@ -86,7 +87,6 @@ export interface StoryboardFramePrompt {
 }
 
 const DEFAULT_RATIO = '16:9';
-const MAX_REFERENCE_IMAGES = 4;
 /** Worded for any number of images, so how many had room does not change the prompt or its hash. */
 export const STYLE_REFERENCE_NOTE =
   'Style reference images set the look (colour, contrast, grain, light). Match their rendering, not their content or composition.';
@@ -289,7 +289,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const castReferences = [...new Set([...chosen,...orderReferenceImages(panel.reference, subjectAssets)])]
     .filter((path) => path !== composition?.path);
   const assetReferences = keyframe
-    ? castReferences.slice(0, 2)
+    ? castReferences.slice(0, MAX_FINAL_CAST_IMAGES)
     : castReferences.slice(
         0,
         composition ? MAX_REFERENCE_IMAGES - 1

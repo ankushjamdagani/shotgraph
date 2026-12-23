@@ -11,6 +11,7 @@ import type { FilmProject } from '../../types';
 import { apiJson } from '../../services/api';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import type { WritingSection } from './writingUtils';
+import { findAssetByName } from './scriptDraftValidation';
 import type { WritingPartnerSuggestion } from '../../../../server/src/routes/writingPartnerRoutes';
 
 const MAX_CONTEXT_LENGTH = 12000;
@@ -378,7 +379,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
                   isDialogue && suggestion?.speaker
                     ? availableCharacters.find(
                         (c) => c.name.toLowerCase() === suggestion.speaker!.trim().toLowerCase(),
-                      )
+                      ) ?? findAssetByName(project.assets, suggestion.speaker, 'character')
                     : undefined;
                 const selectedSpeakerId = selectedSpeakerByMsgId[msg.id] ?? '';
                 const effectiveSpeakerId = matchedCharacter?.id ?? selectedSpeakerId;

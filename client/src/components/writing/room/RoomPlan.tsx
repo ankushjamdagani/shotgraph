@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { dialogueFit } from "../../../../../server/src/domain/dialogueFit";
 import {
-  resolveNodeAssets,
+  planCast, resolveNodeAssets,
   toggledSubjects,
 } from "../../../../../server/src/domain/assets";
 import type { ScriptBeat } from "../../../../../server/src/domain/screenplay";
 import {
-  SHOT_TYPES,
+  MAX_FINAL_CAST_IMAGES, MAX_REFERENCE_IMAGES, SHOT_TYPES,
   type ShotPlan,
   type ShotType,
 } from "../../../../../server/src/domain/storyboard";
@@ -16,7 +16,7 @@ import { schematicUrl } from "../../../utils/shotBundleView";
 import { resolveMediaPreviewSrc } from "../../../utils/storyboardPreview";
 import { PanelTimingBadge } from "../../canvas/hud/PanelTimingBadge";
 import type { useShotListController } from "../../canvas/hud/shotList/useShotListController";
-import { Button } from "../../ui/button";
+import { FaceLink, useCastLinks } from "../../cast/castLinks"; import { Button } from "../../ui/button"; import { cn } from "../../ui/cn";
 import { OutputRating, TraceLink } from "../../ui/generation-feedback";
 import {
   Select,
@@ -37,7 +37,7 @@ const field =
 
 export function RoomPlan({
   project,
-  scene,
+  scene, sceneIndex,
   elements,
   plan,
   controller,
@@ -47,7 +47,7 @@ export function RoomPlan({
   onOwnScene,
 }: {
   project: FilmProject;
-  scene: VersionNode;
+  scene: VersionNode; sceneIndex: number;
   elements: ScriptBeat[];
   plan: ShotPlan;
   controller: ReturnType<typeof useShotListController>;
@@ -108,10 +108,14 @@ export function RoomPlan({
     void importSketch(image, () => setFile(undefined));
   };
   // The place is always in the shot: Where changes it.
-  const assets = resolveNodeAssets(project, scene.id)
-    .map(({ asset }) => asset)
-    .filter((asset) => asset.category !== "environment");
-  const everyone = assets.map((asset) => asset.id);
+  const present = resolveNodeAssets(project, scene.id).filter(
+    ({ asset }) => asset.category !== "environment",
+  );
+  const everyone = present.map(({ asset }) => asset.id);
+  const shown = planCast(project, scene, plan);
+  const place = shown.find(({ asset }) => asset.category === "environment");
+  const pictured = shown.filter(({ variant }) => variant.media?.mediaUrl).length;
+  const links = useCastLinks();
   const toggleSubject = (assetId: string, present: boolean) =>
     patch({
       subjectAssetIds: toggledSubjects(
@@ -274,16 +278,50 @@ export function RoomPlan({
           />
           <fieldset className="space-y-2">
             <legend>In this shot</legend>
-            {assets.map((asset) => (
-              <label key={asset.id} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={plan.subjectAssetIds?.includes(asset.id) ?? true}
-                  onChange={(e) => toggleSubject(asset.id, e.target.checked)}
-                />
-                {asset.name}
-              </label>
-            ))}
+            {[...(place ? [place] : []), ...present].map(({ asset, variant }) => {
+              const fixed = asset.category === "environment";
+              const checked =
+                fixed || (plan.subjectAssetIds?.includes(asset.id) ?? true);
+              return (
+                <div key={asset.id} className="flex items-center gap-2">
+                  <FaceLink
+                    asset={asset}
+                    variant={variant}
+                    sceneIndex={sceneIndex}
+                    className={cn("size-9 text-xs", !checked && "opacity-40")}
+                  />
+                  <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">{asset.name}</span>
+                    {fixed && (
+                      <span className="text-xs text-text-muted">Place</span>
+                    )}
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={fixed}
+                      onChange={(e) => toggleSubject(asset.id, e.target.checked)}
+                    />
+                  </label>
+                </div>
+              );
+            })}
+            {links && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  void flush().then((saved) => {
+                    if (saved)
+                      links.openList(sceneIndex, {
+                        sceneNodeId: scene.id,
+                        planId: plan.id,
+                      });
+                  })
+                }
+              >
+                Add someone else
+              </Button>
+            )}
             {plan.subjectAssetIds ? (
               <button
                 type="button"
@@ -294,6 +332,12 @@ export function RoomPlan({
               </button>
             ) : (
               <p className="text-xs text-text-muted">Everyone in the scene</p>
+            )}
+            {pictured > MAX_FINAL_CAST_IMAGES && (
+              <p className="text-xs text-text-muted">
+                Up to {MAX_REFERENCE_IMAGES} pictures guide a sketch,{" "}
+                {MAX_FINAL_CAST_IMAGES} a final frame.
+              </p>
             )}
           </fieldset>
           <label className="block">
