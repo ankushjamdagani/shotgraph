@@ -150,6 +150,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const scenePlans = draft.plans;
   useHudDraft(draft.isDirty, draft.saveShotList, {
     signature: JSON.stringify([scenePlans, draft.sketchSelections]),
+    valid: !draft.hasConflict,
   });
   const planId = scenePlans.some((plan) => plan.id === target.planId)
     ? target.planId
@@ -524,12 +525,25 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       {draft.saveIssue && (
         <p role="alert" className="px-4 py-2 text-sm text-danger">
           Unsaved · {draft.saveIssue.message}{" "}
-          <button
-            className="underline"
-            onClick={draft.isDirty || !retry ? () => void onFlushSave() : retry}
-          >
-            Retry
-          </button>
+          {draft.hasConflict ? (
+            <>
+              <button className="underline" onClick={draft.useSavedVersion}>
+                Use the saved version
+              </button>{" "}
+              <button className="underline" onClick={draft.keepMine}>
+                Keep mine
+              </button>
+            </>
+          ) : (
+            <button
+              className="underline"
+              onClick={
+                draft.isDirty || !retry ? () => void onFlushSave() : retry
+              }
+            >
+              Retry
+            </button>
+          )}
         </p>
       )}
       <div

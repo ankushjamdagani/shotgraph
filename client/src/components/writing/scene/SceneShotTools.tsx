@@ -55,6 +55,7 @@ function BoundSceneShotTools({
 
   useHudDraft(shotList.draft.isDirty, () => shotList.draft.saveShotList(), {
     signature: plansSignature,
+    valid: !shotList.draft.hasConflict,
   });
 
   useEffect(() => {
@@ -221,15 +222,26 @@ function BoundSceneShotTools({
         {shotList.draft.saveIssue && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-sm">
             <span>{shotList.draft.saveIssue.message}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={shotList.draft.isSaving}
-              onClick={() => void shotList.draft.saveShotList()}
-            >
-              Retry
-            </Button>
+            {shotList.draft.hasConflict ? (
+              <span className="flex gap-2">
+                <Button type="button" size="sm" variant="secondary" onClick={shotList.draft.useSavedVersion}>
+                  Use the saved version
+                </Button>
+                <Button type="button" size="sm" variant="secondary" onClick={shotList.draft.keepMine}>
+                  Keep mine
+                </Button>
+              </span>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={shotList.draft.isSaving}
+                onClick={() => void shotList.draft.saveShotList()}
+              >
+                Retry
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -629,8 +629,20 @@ export function SceneFloatingHud({
               <div className="min-w-0 space-y-1 break-words">
                 <p className="font-semibold">Shot list changes weren’t saved</p>
                 <p className="whitespace-pre-wrap text-text-muted">{shotList.draft.saveIssue.message}</p>
+                {shotList.draft.hasConflict && (
+                  <p className="flex gap-3">
+                    <button type="button" className="underline underline-offset-2" onClick={shotList.draft.useSavedVersion}>
+                      Use the saved version
+                    </button>
+                    <button type="button" className="underline underline-offset-2" onClick={shotList.draft.keepMine}>
+                      Keep mine
+                    </button>
+                  </p>
+                )}
                 <p>
-                  {shotList.draft.saveIssue.conflict
+                  {shotList.draft.hasConflict
+                    ? 'Your edits are still here. Nothing is saved until you choose.'
+                    : shotList.draft.saveIssue.conflict
                     ? 'Your edits are still here. Use the project save controls to review the conflict.'
                     : 'Your edits are still here. Use Apply to retry or Cancel to discard them.'}
                 </p>

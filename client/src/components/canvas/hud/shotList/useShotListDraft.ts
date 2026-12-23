@@ -1,43 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { canonicalAspectRatio } from '../../../../../../server/src/domain/aspectRatio';
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { ApiError, apiFetch } from '../../../../services/api';
+import { projectSaveState } from '../../../../services/projectSaveState';
 import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
 import { storyboardAspectRatio } from '../../../../utils/storyboardPreview';
+import { mergePlans, normalizePlanPayload } from './mergePlans';
 
 export type PlanGap = { index: number; previous?: ShotPlan; next?: ShotPlan; ratio: string };
-
-export function normalizePlanPayload(plan: ShotPlan): ShotPlan {
-  const next: ShotPlan = {
-    id: plan.id,
-    action: plan.action ?? '',
-    notes: plan.notes ?? '',
-  };
-  if (plan.coverageGroupId) next.coverageGroupId = plan.coverageGroupId;
-  if (plan.coverage) next.coverage = plan.coverage;
-  if (plan.coverageDefault) next.coverageDefault = true;
-  if (plan.aspectRatio) next.aspectRatio = plan.aspectRatio;
-  if (plan.label?.trim()) next.label = plan.label.trim();
-  if (plan.shotType) next.shotType = plan.shotType;
-  if (plan.lens?.trim()) next.lens = plan.lens.trim();
-  if (plan.movement?.trim()) next.movement = plan.movement.trim();
-  if (plan.transition?.trim()) next.transition = plan.transition.trim();
-  if (plan.endFrame) next.endFrame = plan.endFrame;
-  if (plan.beatIds) next.beatIds = plan.beatIds;
-  if (plan.locationId) next.locationId = plan.locationId;
-  if (plan.continuityBreaks?.length) next.continuityBreaks = plan.continuityBreaks;
-  if (plan.lookTarget?.trim()) next.lookTarget = plan.lookTarget.trim();
-  if (plan.travel?.trim()) next.travel = plan.travel.trim();
-  if (plan.look?.trim()) next.look = plan.look.trim();
-  if (typeof plan.duration === 'number' && plan.duration > 0) next.duration = plan.duration;
-  if (plan.reference?.trim()) next.reference = plan.reference.trim();
-  if (plan.referenceAssetId?.trim()) next.referenceAssetId = plan.referenceAssetId.trim();
-  if (plan.referenceVariantId?.trim()) next.referenceVariantId = plan.referenceVariantId.trim();
-  // An empty list means nobody; only a missing one means everyone.
-  if (plan.subjectAssetIds) next.subjectAssetIds = Array.from(new Set(plan.subjectAssetIds));
-  return next;
-}
 
 export function useShotListDraft({
   project,
@@ -64,44 +35,76 @@ export function useShotListDraft({
   const [justApplied, setJustApplied] = useState(false);
   const drafts = useAppliedDrafts();
 
-  const isPlansDirty = useMemo(() => {
-    const normalizedCurrent = plans.map(normalizePlanPayload);
-    const normalizedSaved = (scene.shotList ?? []).map(normalizePlanPayload);
-    return (
-      JSON.stringify(normalizedCurrent) !== JSON.stringify(normalizedSaved) ||
-      aspectRatio !== initialAspectRatio
-    );
-  }, [aspectRatio, initialAspectRatio, plans, scene.shotList]);
+  /** The server's plans this draft started from. Not the latest ones until they are merged in. */
+  const [base, setBase] = useState<{ sceneId: string; plans: ShotPlan[]; aspectRatio: string }>(
+    { sceneId: scene.id, plans: initialPlans, aspectRatio: initialAspectRatio },
+  );
+  /** Both sides changed the same thing: `from` is what they both started with. */
+  const [conflict, setConflict] = useState<{ from: ShotPlan[] }>();
+
+  const isPlansDirty = useMemo(
+    () =>
+      JSON.stringify(plans.map(normalizePlanPayload)) !== JSON.stringify(base.plans.map(normalizePlanPayload)) ||
+      aspectRatio !== base.aspectRatio,
+    [aspectRatio, base, plans],
+  );
 
   const isDirty = isPlansDirty || Object.keys(sketchSelections).length > 0;
-  const dirtyRef = useRef(isDirty);
-  dirtyRef.current = isDirty;
+
+  /** A sketch picked here and not saved yet stays picked, while its plan and take exist. */
+  const applySketchChoices = (next: ShotPlan[]) => {
+    const kept = Object.entries(sketchSelections).filter(([planId, takeId]) =>
+      next.some((plan) => plan.id === planId && plan.frameTakes?.some((take) => take.id === takeId)));
+    if (kept.length !== Object.keys(sketchSelections).length) setSketchSelections(Object.fromEntries(kept));
+    const choices = new Map(kept);
+    setPlans(next.map((plan) => {
+      const take = plan.frameTakes?.find((item) => item.id === choices.get(plan.id));
+      return take ? { ...plan, frame: take } : plan;
+    }));
+  };
 
   const savedPlansKey = useMemo(() => JSON.stringify(scene.shotList ?? []), [scene.shotList]);
-  useEffect(() => {
-    if (!dirtyRef.current) {
-      setPlans(scene.shotList ?? []);
-      return;
+  // Before paint, so autosave never sees new server plans that are not in the draft yet.
+  useLayoutEffect(() => {
+    const saved = scene.shotList ?? [];
+    if (base.sceneId !== scene.id) {
+      setPlans(saved);
+      setAspectRatio(initialAspectRatio);
+      setSketchSelections({});
+      setConflict(undefined);
+      setSaveIssue(undefined);
+    } else {
+      if (JSON.stringify(saved) !== JSON.stringify(base.plans)) {
+        const result = mergePlans(base.plans, plans, saved);
+        applySketchChoices(result.plans);
+        if (result.conflicts.length) {
+          setConflict({ from: conflict?.from ?? base.plans });
+          setSaveIssue({ message: 'These shots were also changed elsewhere.', conflict: true });
+        }
+      }
+      if (aspectRatio === base.aspectRatio) setAspectRatio(initialAspectRatio);
     }
-    const savedMap = new Map(scene.shotList?.map((plan) => [plan.id, plan]));
-    setPlans((items) =>
-      items.map((plan) => {
-        const saved = savedMap.get(plan.id);
-        if (!saved) return plan;
-        return {
-          ...plan,
-          frame: sketchSelections[plan.id] ? plan.frame : saved.frame,
-          frameTakes: saved.frameTakes,
-          frameError: saved.frameError,
-          linkedShotId: saved.linkedShotId,
-        };
-      }),
-    );
-  }, [savedPlansKey]);
+    setBase({ sceneId: scene.id, plans: saved, aspectRatio: initialAspectRatio });
+  }, [savedPlansKey, scene.id, initialAspectRatio]);
+
+  const keepMine = () => {
+    setConflict(undefined);
+    setSaveIssue(undefined);
+  };
+
+  /** Only what both sides changed goes to the saved version; other edits here stay. */
+  const useSavedVersion = () => {
+    if (conflict) applySketchChoices(mergePlans(conflict.from, plans, scene.shotList ?? [], 'incoming').plans);
+    keepMine();
+  };
 
   const saveShotList = async (override?: { shotList?: ShotPlan[]; appliedDrafts?: string[] }): Promise<boolean> => {
+    if (conflict) return false;
     setSaveIssue(undefined);
     setIsSaving(true);
+    const saveState = projectSaveState(project.id);
+    const lockedBefore = saveState.getSnapshot().status === 'conflict';
+    let merged = false;
     try {
       const appliedDrafts = override?.appliedDrafts ?? drafts.list();
       const nextShotList = (override?.shotList ?? plans).map(normalizePlanPayload);
@@ -134,6 +137,8 @@ export function useShotListDraft({
       }
       drafts.clear();
       if (override?.shotList) setPlans(result.project.nodes[scene.id].shotList);
+      // What was sent is now the common ground: edits typed meanwhile are still ours, not a conflict.
+      setBase({ sceneId: scene.id, plans: nextShotList, aspectRatio });
       onUpdateProject(result.project);
       setSketchSelections(current => Object.fromEntries(
         Object.entries(current).filter(([id, take]) => sketchSelections[id] !== take),
@@ -142,21 +147,28 @@ export function useShotListDraft({
       setTimeout(() => setJustApplied(false), 2000);
       return true;
     } catch (err) {
-      const conflict = err instanceof ApiError && err.status === 409;
-      if (conflict) {
+      const outdated = err instanceof ApiError && err.status === 409;
+      if (outdated) {
         try {
           const fresh = await apiFetch(`/api/projects/${encodeURIComponent(project.id)}`, { errorToast: false });
           if (fresh.ok) {
             const freshProject = await fresh.json();
-            if (freshProject?.id && freshProject?.nodes) onUpdateProject(freshProject);
+            if (freshProject?.id && freshProject?.nodes) {
+              // This draft merges the latest version by itself. Other open drafts cannot: then the project stays locked.
+              if (!lockedBefore && saveState.getSnapshot().dirty <= 1) {
+                saveState.clearFailure();
+                merged = true;
+              }
+              onUpdateProject(freshProject);
+            }
           }
         } catch {
           // Non-fatal: conflict banner still informs the user
         }
       }
-      setSaveIssue({
+      if (!merged) setSaveIssue({
         message: err instanceof Error ? err.message : 'The service did not confirm the save.',
-        conflict,
+        conflict: outdated,
       });
       return false;
     } finally {
@@ -165,7 +177,7 @@ export function useShotListDraft({
   };
 
   const cancelShotList = () => {
-    setSaveIssue(undefined);
+    keepMine();
     drafts.clear();
     setPlans(scene.shotList ?? []);
     setSketchSelections({});
@@ -269,6 +281,9 @@ export function useShotListDraft({
     isSaving,
     saveIssue,
     setSaveIssue,
+    hasConflict: Boolean(conflict),
+    useSavedVersion,
+    keepMine,
     justApplied,
     drafts,
     saveShotList,

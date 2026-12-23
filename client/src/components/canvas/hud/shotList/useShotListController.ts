@@ -14,7 +14,8 @@ import { useSkillGeneration } from '../../../../services/useSkillGeneration';
 import { resolveNodeAssets } from '../../../../../../server/src/domain/assets';
 import { parseImageModelId, textModelEngine, useAiAction } from '../../../ai/useAiAction';
 import { useShotStatuses } from './PlanChips';
-import { normalizePlanPayload, useShotListDraft, type PlanGap } from './useShotListDraft';
+import { normalizePlanPayload } from './mergePlans';
+import { useShotListDraft, type PlanGap } from './useShotListDraft';
 
 interface PanelFrameJobState {
   jobId: string;

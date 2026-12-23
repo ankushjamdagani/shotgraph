@@ -59,6 +59,9 @@ import {
   makeWritingId,
 } from './writingUtils';
 
+/** `blocked`: a new name to confirm, a scene removal to decide, invalid text or a conflict. */
+export type ScriptDraftState = 'saved' | 'saveable' | 'blocked';
+
 interface ScriptEditorProps {
   story?: VersionNode;
   project: FilmProject;
@@ -72,6 +75,8 @@ interface ScriptEditorProps {
   onRegisterElementTypeHandler?: (
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
+  /** Saving everything else says nothing about a script draft that cannot be saved yet: read this first. */
+  onRegisterDraftState?: (read: (() => ScriptDraftState) | undefined) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
   /** Adds the first scene to an empty script as it opens. `onStarted` says that is done. */
   startBlank?: boolean;
@@ -104,6 +109,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
   onDraftNoticeChange,
+  onRegisterDraftState,
   startBlank,
   onStarted,
 }) => {
@@ -231,6 +237,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     !removalCandidates &&
     !serverChangedDuringEdit &&
     recoveryState.status !== 'stale_conflict';
+
+  const draftState = useRef<ScriptDraftState>('saved');
+  draftState.current =
+    recoveryState.status === 'stale_conflict' || serverChangedDuringEdit || (isDirty && !canPersistToServer)
+      ? 'blocked'
+      : isDirty
+        ? 'saveable'
+        : 'saved';
+  useEffect(() => {
+    onRegisterDraftState?.(() => draftState.current);
+    return () => onRegisterDraftState?.(undefined);
+  }, [onRegisterDraftState]);
 
   useEffect(() => {
     setLoadedId(storageId);
