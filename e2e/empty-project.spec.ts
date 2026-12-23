@@ -40,7 +40,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect(premise).toBeFocused();
   await expect(page.getByRole('group', { name: 'Creative brief' })).toContainText('A film of any length and any genre, in any language.');
   await expect(step('Story')).toHaveAccessibleDescription('Needs a premise');
-  await expect(step('Treatment')).toHaveAccessibleDescription('Needs a synopsis');
+  await expect(step('Treatment')).toHaveAccessibleDescription('Needs a story');
   await expect(step('Edit')).toHaveAccessibleDescription('Needs a shot');
 
   // Too early: it says what is missing, goes there, and saves nothing.
@@ -49,7 +49,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect(premise).toBeFocused();
   await step('Edit').click();
   await expect(premise).toBeFocused();
-  await expect(page.getByLabel('Synopsis', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel(/^Opening: /)).toHaveCount(0);
   expect(await stages()).toEqual([]);
 
   await premise.fill('A keeper.');
@@ -58,7 +58,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect(page.getByRole('button', { name: 'Draft with AI' })).toHaveCount(0);
   await premise.fill(PREMISE);
   await click('Continue to story');
-  const synopsis = page.getByLabel('Synopsis', { exact: true });
+  const synopsis = page.getByLabel(/^Opening: /);
   await expect(synopsis).toBeFocused();
   await expect(step('Story')).toHaveAccessibleDescription('');
   await expect(page.getByRole('button', { name: 'Suggest endings' })).toHaveCount(0);
@@ -113,7 +113,7 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   const { click, nav } = await openEmpty(page, request, scratch);
   await page.getByLabel('Premise', { exact: true }).fill(PREMISE);
   await click('Continue to story');
-  await page.getByLabel('Synopsis', { exact: true }).fill(SYNOPSIS);
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await click('Continue to script');
   await click('Add first scene');
   await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
@@ -162,6 +162,6 @@ test('an answer counts towards the words that open the story', async ({ page, re
   await click(options[0]);
   await expect(page.getByText(/of 8 words/)).toHaveCount(0);
   await click('Continue to story');
-  await expect(page.getByLabel('Synopsis', { exact: true })).toBeFocused();
+  await expect(page.getByLabel(/^Opening: /)).toBeFocused();
   expect(await written(premise)).toBe('A warm loaf waits.');
 });

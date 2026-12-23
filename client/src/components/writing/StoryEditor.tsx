@@ -1,17 +1,24 @@
-import { EDITABLE_WORD, useBriefSave } from './BriefSentence';
-import { StoryBriefLine } from './StoryBriefLine';
-import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
-import { STORY_STRUCTURE_LABELS, type StoryStructure } from '../../../../server/src/domain/story';
-import { MarkdownEditor, focusField } from '../ui/markdown-editor';
-import { FIELD_LABEL, PAGE_FLUSH } from './pageGrid';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { useEffect, useRef } from 'react';
-import type { FilmProject, VersionNode } from '../../types';
+import { answersText, resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import type { StoryStructure } from '../../../../server/src/domain/story';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
+import type { FilmProject, VersionNode } from '../../types';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
+import { cn } from '../ui/cn';
+import { MarkdownEditor } from '../ui/markdown-editor';
+import { useBriefSave } from './BriefSentence';
+import { StoryBriefLine } from './StoryBriefLine';
+import { StoryCurve } from './StoryCurve';
+import { StoryEnding } from './StoryEnding';
+import { clock, joinSynopsis, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
+import { StoryStarts } from './StoryStarts';
+import { StructurePicker } from './StructurePicker';
+import { readField, selectInField } from './textField';
+import type { StoryDirectionChoice } from './useStoryDirections';
+import { useStoryLayout } from './useStoryLayout';
 import { useSyncedDraft } from './useSyncedDraft';
-import { WritingChoices } from './WritingChoices';
 
 interface StoryEditorProps {
   project: FilmProject;
@@ -19,8 +26,12 @@ interface StoryEditorProps {
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
+  /** Fills an unwritten story with one of the suggested ones. */
+  onChooseDirection: (direction: StoryDirectionChoice) => Promise<void>;
   /** Follows the synopsis as it is written, before it is saved. */
   onTyped?: (text: string) => void;
+  /** Says that the idea changed after this story was written. */
+  notice?: ReactNode;
 }
 
 interface StoryDraftState {
@@ -48,7 +59,9 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   ideaNode,
   onUpdateProject,
   onEnsureStoryNode,
+  onChooseDirection,
   onTyped,
+  notice,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
@@ -56,6 +69,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     project.id,
   );
   useEffect(() => onTyped?.(draft.synopsis), [draft.synopsis, onTyped]);
+  const [layout] = useStoryLayout();
   const projectRef = useRef(project);
   projectRef.current = project;
   const { structure } = draft;
@@ -64,6 +78,31 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const brief = effectiveBrief(project, storyNode ?? ideaNode);
   const storyNodeRef = useRef(storyNode);
   storyNodeRef.current = storyNode;
+
+  // What was typed is shown as typed. Any other text is read again.
+  const [typed, setTyped] = useState<StoryText & { text: string }>();
+  const parts = typed?.text === draft.synopsis ? typed : splitSynopsis(draft.synopsis, structure);
+  const write = (opening: string, middle: string) => {
+    const text = joinSynopsis(opening, middle);
+    setTyped({ text, opening, middle, middleStart: opening.length + 2 });
+    setDraft((prev) => ({ ...prev, synopsis: text }));
+  };
+  /** Where the cursor goes when an empty line in the opening starts the middle. */
+  const cursor = useRef<number | null>(null);
+  const writeOpening = (value: string) => {
+    const gap = /\n[ \t]*\n/.exec(value);
+    if (!gap) return write(value, parts.middle);
+    const from = gap.index + gap[0].length;
+    const field = document.getElementById('write-story-opening');
+    cursor.current = Math.max(0, (field ? readField(field).start : from) - from);
+    write(value.slice(0, gap.index), [value.slice(from), parts.middle].filter(Boolean).join('\n\n'));
+  };
+  useLayoutEffect(() => {
+    if (cursor.current === null) return;
+    const middle = document.getElementById('write-story-middle');
+    if (middle) selectInField(middle, cursor.current, cursor.current);
+    cursor.current = null;
+  }, [draft.synopsis]);
 
   const saveDraft = async (): Promise<boolean> => {
     const snapshot = draftRef.current;
@@ -106,106 +145,128 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* Main Content */}
-      <div className={`${PAGE_FLUSH} pt-5 pb-12`}>
-        <div
-          data-art-exclusion
-          data-writing-editor="story"
-          className="group/doc relative w-full space-y-8"
-        >
-          {/* Story Title */}
-          <div className="flex items-center gap-3">
-            <label htmlFor="write-story-title" className="sr-only">
-              Story title
-            </label>
-            <input
-              id="write-story-title"
-              type="text"
-              value={draft.title}
-              onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="Untitled Story"
-              className="min-w-0 flex-1 bg-transparent text-3xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-4xl"
-            />
-          </div>
+  const shape = STORY_SHAPES[structure];
+  const written = Boolean(draft.synopsis.trim());
+  const ended = Boolean(draft.payoff.trim());
+  const seconds = brief.durationSec;
+  const under = layout === 'under';
+  const heights = standHeights(shape);
+  const curveLabel =
+    `Tension over the story: ${shape.parts.map(([name, at]) => (seconds ? `${name} at ${clock(at * seconds)}` : name)).join(', ')}.` +
+    (ended ? '' : ' No ending yet.');
 
-          <div className="space-y-2">
-            <StoryBriefLine key={briefSave.key} idea={idea?.creativeBrief ?? {}} own={storyNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
-            <div className="text-[22px] text-text-muted">
-              <label htmlFor="write-story-structure" className="sr-only">Structure</label>
-              Told in{' '}
-              <select id="write-story-structure" value={structure}
-                className={`${EDITABLE_WORD} [field-sizing:content] cursor-pointer appearance-none text-text-primary`}
-                onChange={event => {
-                  const next = event.target.value as StoryStructure;
-                  setDraft(prev => ({ ...prev, structure: next }));
-                }}>
-                {Object.entries(STORY_STRUCTURE_LABELS).map(([key, name]) => (
-                  <option key={key} value={key} className="bg-card">{key === 'three_act' ? 'three acts' : name.toLowerCase()}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="space-y-9 pt-2">
-            <div>
-              <span aria-hidden="true" onClick={focusField('write-story-synopsis')} className={FIELD_LABEL}>Synopsis</span>
+  const part = (index: 0 | 1 | 2, shown: boolean, field: ReactNode) => {
+    const [name, at] = shape.parts[index];
+    return (
+      <div
+        style={under ? ({ '--stand': `${heights[index]}px` } as React.CSSProperties) : undefined}
+        className={cn(
+          'min-w-0 space-y-3.5 text-[19px] leading-[1.6] tracking-[-0.01em]',
+          index < 2 && '[@container_(min-width:860px)]:pr-9',
+          under && '[@container_(min-width:860px)]:pb-[var(--stand)]',
+        )}
+      >
+        <div aria-hidden="true" className="flex items-baseline gap-2.5 text-sm font-medium">
+          <span className={shown ? 'text-text-primary' : 'text-text-muted'}>{name}</span>
+          {seconds !== undefined && <span className="text-[13px] font-normal tabular-nums text-text-muted">{clock(at * seconds)}</span>}
+        </div>
+        {field}
+      </div>
+    );
+  };
+
+  return (
+    <div data-art-exclusion data-writing-editor="story" className="w-full space-y-8 pb-12 pt-5 text-text-primary">
+      <div className="max-w-[820px] space-y-2">
+        <label htmlFor="write-story-title" className="sr-only">Story title</label>
+        <input
+          id="write-story-title"
+          type="text"
+          value={draft.title}
+          onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+          placeholder="Untitled Story"
+          className="block w-full bg-transparent text-[34px] font-semibold leading-tight tracking-[-0.03em] text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-[40px]"
+        />
+        <MarkdownEditor
+          id="write-story-angle"
+          label="Creative angle"
+          rows={1}
+          value={draft.angle}
+          onChange={(angle) => setDraft((prev) => ({ ...prev, angle }))}
+          placeholder="What makes this telling different?"
+          className="text-[20px] leading-normal text-text-muted"
+        />
+        <StoryBriefLine
+          key={briefSave.key}
+          structure={<StructurePicker value={structure} onChange={(next) => setDraft((prev) => ({ ...prev, structure: next }))} />}
+          idea={idea?.creativeBrief ?? {}}
+          own={storyNode?.creativeBrief ?? {}}
+          onSave={briefSave.onSave}
+        />
+        {notice}
+      </div>
+
+      <div className={cn('relative', under && 'story-curve-line [@container_(min-width:860px)]:border-b')}>
+        <StoryCurve
+          structure={structure}
+          layout={layout}
+          written={{ story: written, ending: ended }}
+          label={curveLabel}
+          className={under
+            ? 'mb-5 [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:inset-x-0 [@container_(min-width:860px)]:bottom-0 [@container_(min-width:860px)]:mb-0'
+            : 'story-curve-line mb-4 border-b'}
+        />
+        <div className={cn(
+          'grid gap-y-7 [@container_(min-width:860px)]:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,3fr)]',
+          under && '[@container_(min-width:860px)]:items-end',
+        )}>
+          {part(0, written, (
+            <MarkdownEditor
+              id="write-story-opening"
+              label={`Opening: ${shape.parts[0][0]}`}
+              rows={2}
+              value={parts.opening}
+              onChange={writeOpening}
+              placeholder="How does it start?"
+            />
+          ))}
+          {part(1, written, (
+            <div data-passage-offset={parts.middleStart}>
               <MarkdownEditor
-                id="write-story-synopsis"
-                label="Synopsis"
-                rows={3}
-                value={draft.synopsis}
-                onChange={(synopsis) => setDraft((prev) => ({ ...prev, synopsis }))}
-                placeholder="Describe what happens from beginning to end…"
-                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
+                id="write-story-middle"
+                label={`Middle: ${shape.parts[1][0]}`}
+                rows={2}
+                value={parts.middle}
+                onChange={(middle) => write(parts.opening, middle)}
+                placeholder="What gets harder?"
               />
             </div>
-            <div>
-              <span aria-hidden="true" onClick={focusField('write-story-angle')} className={FIELD_LABEL}>Creative angle</span>
-              <MarkdownEditor
-                id="write-story-angle"
-                label="Creative angle"
-                rows={1}
-                value={draft.angle}
-                onChange={(angle) => setDraft((prev) => ({ ...prev, angle }))}
-                placeholder="What makes this story direction distinct?"
-                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
-              />
-            </div>
-            <div>
-              <span aria-hidden="true" onClick={focusField('write-story-payoff')} className={FIELD_LABEL}>Ending payoff</span>
-              <MarkdownEditor
-                id="write-story-payoff"
-                label="Ending payoff"
-                rows={1}
-                value={draft.payoff}
-                onChange={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
-                placeholder="How does the final image or reveal land?"
-                className="text-[19px] leading-[1.6] text-text-primary sm:text-[20px]"
-              />
-            </div>
-          </div>
-          {/* An ending needs a story to end. */}
-          {draft.synopsis.trim() && <WritingChoices
-            project={project}
-            field="payoff"
-            label="Suggest endings"
-            context={JSON.stringify({
-              creativeBrief: brief,
-              structure,
-              premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
-              context: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes]
-                .filter(Boolean)
-                .join('\n')
-                .slice(0, 2000),
-              story: draft.synopsis.slice(0, 7000),
-              angle: draft.angle.slice(0, 1000),
-              payoff: draft.payoff.slice(0, 1000),
-            })}
-            onChoose={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
-          />}
+          ))}
+          {part(2, ended, (
+            <StoryEnding
+              key={briefSave.key}
+              project={project}
+              name={shape.parts[2][0]}
+              storyWritten={written}
+              value={draft.payoff}
+              onChange={(payoff) => setDraft((prev) => ({ ...prev, payoff }))}
+              context={{
+                creativeBrief: brief,
+                structure,
+                premise: ideaNode?.artifacts.pitch?.slice(0, 3000),
+                answers: answersText(ideaNode?.artifacts.ideaTurns).slice(0, 3000),
+                context: [ideaNode?.artifacts.notes, ideaNode?.artifacts.formatNotes].filter(Boolean).join('\n').slice(0, 2000),
+                story: draft.synopsis.slice(0, 7000),
+                angle: draft.angle.slice(0, 1000),
+              }}
+            />
+          ))}
         </div>
       </div>
+
+      {!written && (
+        <StoryStarts project={project} brief={brief} ideaId={ideaNode?.id} storyId={storyNode?.id} onChoose={onChooseDirection} />
+      )}
     </div>
   );
 };

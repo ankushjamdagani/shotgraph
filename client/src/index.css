@@ -313,3 +313,14 @@ input, textarea { caret-color: var(--accent-primary); }
       linear-gradient(0deg, rgb(9 8 7 / .55), transparent 70%);
   }
 }
+
+/* The Story's tension curve, in the page art's colour. */
+.story-curve-fill {
+  color: hsl(var(--collection-art-hue) 45% var(--collection-art-lightness) / .55);
+}
+.story-curve-edge {
+  color: color-mix(in srgb, hsl(var(--collection-art-hue) 70% var(--collection-art-lightness)) 75%, var(--text-primary));
+}
+.story-curve-line {
+  border-color: hsl(var(--collection-art-hue) 40% var(--collection-art-lightness) / .45);
+}

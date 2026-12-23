@@ -82,6 +82,7 @@ import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/
 import { effectiveTreatment } from '../../../../server/src/domain/treatment';
 import { describeTreatment } from '../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../utils/scriptCharacters';
+import { addToMiddle } from './storyShape';
 import type { StoryDirectionChoice } from './useStoryDirections';
 
 interface WritingWorkspaceProps {
@@ -256,7 +257,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     void jump(step, () => {
       scroll.current?.querySelector(`[data-section="${step}"]`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
       // Scrolls on by itself where the field would still be out of sight.
-      if (step === 'story') document.getElementById('write-story-synopsis')?.focus();
+      if (step === 'story') document.getElementById('write-story-opening')?.focus();
     });
   };
   // Its editor has to be on the page before there is anywhere to go.
@@ -268,7 +269,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       step === 'story' ? premiseReady(typed.premise ?? premise) : synopsisReady(typed.synopsis ?? synopsis);
     if (!ready) {
       setGateError(step);
-      const field = document.getElementById(step === 'story' ? 'write-idea-premise' : 'write-story-synopsis');
+      const field = document.getElementById(step === 'story' ? 'write-idea-premise' : 'write-story-opening');
       field?.scrollIntoView({ block: 'center' });
       field?.focus({ preventScroll: true });
       return;
@@ -664,6 +665,20 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return res;
   };
 
+  const keepStory = async () => {
+    if (!chain.activeStory || !(await flushBeforeSwitch())) return;
+    try {
+      const res = await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${chain.activeStory.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isStale: false, staleReason: null }),
+      });
+      commitProjectUpdate(res.project);
+    } catch {
+      toast.error('Could not mark story reviewed.');
+    }
+  };
+
   const handleCreateStoryFromDirection = async (direction: StoryDirectionChoice) => {
     const saved = await flushBeforeSwitch();
     if (!saved) {
@@ -949,7 +964,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         if (suggestion.targetField === 'angle') patchArtifacts.angle = previewText;
         else if (suggestion.targetField === 'payoff') patchArtifacts.payoff = previewText;
         else {
-          patchArtifacts.synopsis = [a.synopsis, previewText].filter(Boolean).join('\n\n');
+          patchArtifacts.synopsis = addToMiddle(a.synopsis ?? '', previewText, a.structure ?? 'three_act');
         }
 
         const res = await apiJson<{ project?: FilmProject }>(
@@ -1380,22 +1395,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                           draftSections(project, current)[0],
                       );
                     }}
-                    onDismiss={async () => {
-                      if (!(await flushBeforeSwitch())) return;
-                      try {
-                        const res = await apiJson<{ project: FilmProject }>(
-                          `/api/projects/${project.id}/nodes/${chain.activeStory!.id}`,
-                          {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ isStale: false, staleReason: null }),
-                          },
-                        );
-                        commitProjectUpdate(res.project);
-                      } catch {
-                        toast.error('Could not mark story reviewed.');
-                      }
-                    }}
+                    onDismiss={keepStory}
                   />
                 ) : undefined,
                 primaryAction: synopsisReady(synopsis)
@@ -1607,6 +1607,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   )}
                   <StoryEditor
                     onTyped={typedSynopsis}
+                    onChooseDirection={handleCreateStoryFromDirection}
+                    notice={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
+                      <p className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 rounded-lg bg-warning/10 px-3.5 py-2.5 text-[15px] text-warning">
+                        The idea changed after this story was written. Does it still fit?
+                        <button type="button" onClick={() => void keepStory()} className="text-text-primary hover:underline">Yes, keep it</button>
+                      </p>
+                    )}
                     project={project}
                     storyNode={chain.activeStory}
                     ideaNode={chain.activeIdea}

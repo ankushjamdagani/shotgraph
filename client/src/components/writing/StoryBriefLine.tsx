@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { BriefSentence, EDITABLE_WORD, type SaveBrief } from './BriefSentence';
 import { articleFor, briefWords, storyDifferences, type BriefField } from './briefWords';
@@ -10,7 +10,9 @@ const phrases = {
   rules: 'the rules are',
 };
 
-export function StoryBriefLine({ idea, own, onSave }: {
+export function StoryBriefLine({ structure, idea, own, onSave }: {
+  /** Finishes the sentence: "told in …". */
+  structure: ReactNode;
   idea: CreativeBrief;
   own: CreativeBrief;
   onSave: SaveBrief;
@@ -42,7 +44,7 @@ export function StoryBriefLine({ idea, own, onSave }: {
   }
 
   return (
-    <div ref={root} data-no-selection-toolbar="true" className="text-[20px] leading-relaxed text-text-muted"
+    <div ref={root} data-no-selection-toolbar="true" className="text-[17px] leading-relaxed text-text-muted"
       onKeyDown={event => {
         if (event.key === 'Escape' && !editing) setExpanded(false);
       }}>
@@ -57,22 +59,23 @@ export function StoryBriefLine({ idea, own, onSave }: {
               onClick={() => { setExpanded(true); setEditing(field); }}>{words}</button>
           </Fragment>
         );
-      })}.{' '}
+      })}
+      {', told in '}{structure}.{' '}
       {differences.map(field => (
         <button type="button" key={field} onClick={() => void reset(field)}
-          className="mr-4 max-w-full text-left text-base underline underline-offset-4 [overflow-wrap:anywhere]">
+          className="mr-4 max-w-full text-left text-[15px] underline underline-offset-4 [overflow-wrap:anywhere]">
           {idea[field] === undefined ? 'Remove ' + briefWords(field, own[field]) : 'Reset to ' + briefWords(field, idea[field])}
         </button>
       ))}
       {failed && <span role="alert" className="text-warning">Not saved <button type="button" onClick={() => void reset(failed)}>Retry</button></span>}
       {!expanded && (
-        <button type="button" data-change className="text-base text-text-primary hover:underline"
+        <button type="button" data-change className="text-[15px] text-text-primary hover:underline"
           onClick={() => setExpanded(true)}>Change for this story</button>
       )}
       <div data-expanded hidden={!expanded} className="mt-3">
         <BriefSentence label="Story brief" value={{ ...idea, ...own }} onSave={save}
           editing={editing} onEditingChange={setEditing} />
-        <button type="button" className="text-base text-text-primary hover:underline"
+        <button type="button" className="text-[15px] text-text-primary hover:underline"
           onClick={() => { if (!editing) setExpanded(false); }}>Done</button>
       </div>
     </div>

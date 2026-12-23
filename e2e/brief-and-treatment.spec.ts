@@ -16,7 +16,7 @@ async function startFilm(page: Page, name: string): Promise<string> {
   await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   const { project } = await (await created).json();
   await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
-  await page.getByLabel('Synopsis', { exact: true }).fill(
+  await page.getByLabel(/^Opening: /).fill(
     'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.',
   );
   await expect(page.getByRole('button', { name: 'Start treatment', exact: true })).toBeVisible();
@@ -50,7 +50,7 @@ test("a Story follows the Idea's brief until it changes a field", async ({ page,
 
   await setBrief(idea, 'Runtime', '45');
   await expect(value(idea, 'Runtime')).toHaveText('45-second');
-  await expect(story).toContainText('Same brief as the idea.');
+  await expect(story).toContainText('Same brief as the idea, told in three acts.');
 
   await story.getByRole('button', { name: 'Change for this story', exact: true }).click();
   await expect(value(storyBrief, 'Runtime')).toHaveText('45-second');
@@ -61,12 +61,12 @@ test("a Story follows the Idea's brief until it changes a field", async ({ page,
   await setBrief(idea, 'Runtime', '90');
   await expect(story).toContainText('except it is 60-second');
   await story.getByRole('button', { name: 'Reset to 90-second', exact: true }).click();
-  await expect(story).toContainText('Same brief as the idea.');
+  await expect(story).toContainText('Same brief as the idea, told in three acts.');
   await expect.poll(async () => (await storyNode())?.creativeBrief ?? {}).not.toHaveProperty('durationSec');
 
   await page.reload();
   await expect(value(idea, 'Runtime')).toHaveText('90-second');
-  await expect(story).toContainText('Same brief as the idea.');
+  await expect(story).toContainText('Same brief as the idea, told in three acts.');
 });
 
 test('a brief value can be cancelled, is checked, and is kept when a save fails', async ({ page }) => {

@@ -23,8 +23,8 @@ export const synopsisReady = (synopsis: string | undefined) => countWords(synops
 /** What a closed step waits for: short for the navigation, and as a sentence that says what to do. */
 export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> = {
   story: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
-  treatment: { short: 'Needs a synopsis', todo: 'Write a few sentences first, from the opening to the ending.' },
-  script: { short: 'Needs a synopsis', todo: 'Write a few sentences first, from the opening to the ending.' },
+  treatment: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
+  script: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
   scene: { short: 'Needs a written scene', todo: 'Write one scene first, with a location and a line.' },
   previs: { short: 'Needs a described shot', todo: 'Plan a shot first and describe what it shows.' },
   takes: { short: 'Needs an approved camera', todo: 'Approve a camera in Previs first.' },

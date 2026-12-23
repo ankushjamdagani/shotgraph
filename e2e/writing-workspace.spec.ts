@@ -190,13 +190,13 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   // 3. Switch to Story, write a synopsis, and autosave
   await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Suggest endings' })).toHaveCount(0);
-  await page.getByLabel('Synopsis', { exact: true }).first().fill(SYNOPSIS);
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await page.getByRole('button', { name: 'Suggest endings' }).click();
   await page
-    .getByRole('group', { name: 'Suggest endings' })
+    .getByRole('group', { name: 'Endings' })
     .getByRole('button', { name: choices[2] })
     .click();
-  await expectProse(page.getByLabel('Ending payoff'), choices[2]);
+  await expectProse(page.getByLabel(/^Ending: /), choices[2]);
 
   await page.waitForTimeout(1200);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
@@ -252,7 +252,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');
   expect(storyNode?.artifacts?.payoff).toBe(choices[2]);
-  expect(storyNode?.artifacts?.synopsis).toBe(SYNOPSIS);
+  expect(storyNode?.artifacts?.synopsis?.trim()).toBe(SYNOPSIS);
   expect(scriptNode?.artifacts?.scenes?.[0]?.slugline).toContain('WATCH WORKSHOP');
   expect(scriptNode?.artifacts?.scenes?.[0]?.elements?.[0]?.description).toContain('Brass gears');
 });
@@ -372,16 +372,15 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
   const sections = page.getByRole('complementary', { name: 'Writing sections' });
   const draftScript = sections.getByRole('button', { name: 'Draft screenplay', exact: true });
-  await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Opening: /)).toBeVisible();
   await expect(draftScript).toHaveCount(0);
-  await page.getByLabel('Synopsis', { exact: true }).fill(SYNOPSIS);
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect(draftScript).toBeEnabled();
 
   const story = page.locator('[data-writing-editor="story"]');
-  const structure = story.getByRole('combobox', { name: 'Structure', exact: true });
-  await expect(story).toContainText('Same brief as the idea.');
-  await expect(structure).toHaveValue('three_act');
-  await structure.selectOption('slow_burn');
+  await expect(story).toContainText('Same brief as the idea, told in three acts.');
+  await story.getByRole('button', { name: 'Structure: three acts' }).click();
+  await page.getByRole('menuitemradio', { name: 'slow burn' }).click();
   await story.getByRole('button', { name: 'Change for this story', exact: true }).click();
   const storyBrief = page.getByRole('group', { name: 'Story brief', exact: true });
   await expect(storyBrief).toContainText('mystery');
@@ -391,8 +390,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await setBrief(ideaBrief, 'Genre', 'Adventure');
   await expect(ideaBrief).toContainText('adventure');
   await expect(story.getByRole('button', { name: 'Reset to adventure', exact: true })).toBeVisible();
-  await expect(structure).toHaveValue('slow_burn');
-  await expectProse(page.getByLabel('Synopsis', { exact: true }), SYNOPSIS);
+  await expect(story.getByRole('button', { name: 'Structure: a slow burn' })).toBeVisible();
+  await expectProse(page.getByLabel(/^Opening: /), SYNOPSIS);
 
   // Continue to script and add first scene
   await page.getByRole('button', { name: 'Continue to script', exact: true }).click();
@@ -438,7 +437,7 @@ test('one document branches a passage, compares, previews and activates without 
   const premise = page.getByLabel('Premise', { exact: true });
   await expectProse(premise, 'Arthur boards the last train home with a stolen letter.');
   await click('Continue to story');
-  await page.getByLabel('Synopsis').first().fill(SYNOPSIS);
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
   await click('Continue to script');
   await click('Add first scene');
@@ -607,7 +606,7 @@ test('one document branches a passage, compares, previews and activates without 
   await click('Generate directions');
   await click('Use this direction');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expectProse(page.getByLabel('Synopsis', { exact: true }), synopsis);
+  await expectProse(page.getByLabel(/^Opening: /), synopsis);
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
 });
 
@@ -641,7 +640,7 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
   const { project } = await (await created).json();
   const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
   await click('Continue to story');
-  await page.getByLabel('Synopsis').first().fill(SYNOPSIS);
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
   await click('Continue to script');
   await click('Add first scene');

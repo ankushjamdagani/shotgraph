@@ -14,7 +14,8 @@ const fields: Record<string, PassageEdit['field']> = {
   'write-idea-notes': 'notes',
   'write-idea-payoff': 'payoff',
   'write-idea-format-notes': 'formatNotes',
-  'write-story-synopsis': 'synopsis',
+  'write-story-opening': 'synopsis',
+  'write-story-middle': 'synopsis',
   'write-story-payoff': 'storyPayoff',
   'write-story-angle': 'angle',
 };
@@ -97,7 +98,9 @@ export function PassageAlternatives({
     if (!element.isConnected) throw new Error('Select the passage again.');
     // Throws when the passage was edited since it was selected.
     replacePassage(readField(element).value, edit);
-    if (naming) await onBranch(name.trim(), edit);
+    // The middle is a part of the stored synopsis, and a branch edits the stored text.
+    const offset = Number(element.closest<HTMLElement>('[data-passage-offset]')?.dataset.passageOffset ?? 0);
+    if (naming) await onBranch(name.trim(), { ...edit, start: start + offset });
     else {
       dialog.current?.close();
       replaceInField(element, start, start + text.length, edit.replacement);
