@@ -1,5 +1,5 @@
 import { effectiveBrief, targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
-import { STORY_STRUCTURE_LABELS } from '../../../../../server/src/domain/story';
+import { STORY_STRUCTURE_LABELS, storyText } from '../../../../../server/src/domain/story';
 import { effectiveTreatment } from '../../../../../server/src/domain/treatment';
 import { describeTreatment } from '../../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
@@ -359,7 +359,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     const parentNode = resolveStoryParent();
     const premise = parentNode?.prompt?.trim() || '';
-    const synopsis = (parentNode?.artifacts?.synopsis ?? parentNode?.artifacts?.textContent ?? '').trim();
+    const synopsis = storyText(parentNode?.artifacts);
     if (!synopsis) {
       toast.warning('Connect a Story node with a synopsis before drafting.');
       return;
@@ -380,7 +380,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     const storyContext = [
       'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],
       parentNode?.artifacts?.angle ? `Creative angle: ${parentNode.artifacts.angle}` : '',
-      parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -614,7 +613,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
     const parentNode = resolveStoryParent();
     const storyContext = [
-      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],parentNode?.prompt, parentNode?.artifacts?.synopsis || parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
+      'Structure: ' + STORY_STRUCTURE_LABELS[parentNode?.artifacts?.structure ?? 'three_act'],parentNode?.prompt, storyText(parentNode?.artifacts)].filter(Boolean).join('\n\n');
     const brief = effectiveBrief(project, node);
     const targetSec = targetRuntimeSec(project, node);
 

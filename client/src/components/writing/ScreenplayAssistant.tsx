@@ -1,3 +1,4 @@
+import { storyText } from '../../../../server/src/domain/story';
 import { useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
@@ -50,7 +51,7 @@ export function ScreenplayAssistant({
           ? { index: focus, start: field.selectionStart, end: field.selectionEnd }
           : undefined;
       const context = JSON.stringify({
-        story: [story?.prompt, story?.artifacts?.synopsis || story?.artifacts?.textContent]
+        story: [story?.prompt, storyText(story?.artifacts)]
           .join('\n')
           .slice(0, 8000),
         characters: Object.values(project.assets ?? {})

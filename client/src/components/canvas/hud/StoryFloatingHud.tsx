@@ -536,7 +536,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                 value={synopsisText}
                 onChange={setSynopsisText}
                 rows={6}
-                placeholder="Write the story synopsis..."
+                placeholder="How it starts, an empty line, then what gets harder. The ending has its own field."
                 className="max-h-60 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5 text-xs leading-relaxed text-text-primary transition focus-within:border-text-primary"
               />
             </div>

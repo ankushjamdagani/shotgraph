@@ -1,160 +1,16 @@
-import { ideaInput } from '../../../../server/src/domain/idea';
 import { MarkdownText } from '../ui/markdown-text';
-import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
-import { briefContext, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Check, Loader2, RefreshCw } from 'lucide-react';
-import type { FilmProject, ModelEngine } from '../../types';
-import { postSse, type SseStatusEvent } from '../../services/api';
-import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import { Button } from '../ui';
 import { cn } from '../ui/cn';
-import { resolveWritingChain } from './writingUtils';
+import { useStoryDirections, type StoryDirectionsProps } from './useStoryDirections';
 
-export interface StoryDirectionChoice {
-  title: string;
-  synopsis: string;
-}
-
-export interface StoryDirectionsProps {
-  brief: CreativeBrief;
-  project: FilmProject;
-  storyId?: string;
-  ideaId?: string;
-  onChoose: (direction: StoryDirectionChoice) => Promise<void>;
-}
-
-interface DirectionOption extends StoryDirectionChoice {
-  id: number;
-  summary: string;
-  angle?: string;
-  tension?: string;
-  payoff?: string;
-}
-
-export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, storyId, ideaId, onChoose, brief }) => {
-  const storyAction = useAiAction(project, 'story.directions');
-  const selectedEngine: ModelEngine =
-    textModelEngine(storyAction.model?.id) ||
-    textModelEngine(project.aiActionModels?.['story.directions']) ||
-    'antigravity-cli';
-
-  const draftIdRef = useRef<string>(crypto.randomUUID());
-  const abortRef = useRef<AbortController | null>(null);
-
-  const [directions, setDirections] = useState<DirectionOption[]>([]);
+export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...source }) => {
+  const { directions, isGenerating, error, ssePhase, sseStreamPreview, elapsed, generate, cancel, modelLabel } = useStoryDirections(source);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [isChoosing, setIsChoosing] = useState(false);
-  const [error, setError] = useState('');
-  const [ssePhase, setSsePhase] = useState<SseStatusEvent['phase'] | null>(null);
-  const [sseStreamPreview, setSseStreamPreview] = useState('');
-  const [elapsed, setElapsed] = useState(0);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  useEffect(() => {
-    if (!isGenerating) {
-      setElapsed(0);
-      return;
-    }
-    const started = Date.now();
-    const timer = window.setInterval(
-      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
-      1000,
-    );
-    return () => window.clearInterval(timer);
-  }, [isGenerating]);
-
-  const handleGenerate = async () => {
-    if (isGenerating || isChoosing) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    const { activeIdea, treatment } = resolveWritingChain(project, ideaId, storyId);
-    const idea = activeIdea && ideaInput(activeIdea);
-    const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
-
-    const treatmentFields = treatment?.treatment;
-    const mood = treatmentFields?.feel?.trim() || undefined;
-    const pacing = treatmentFields?.pace?.trim() || undefined;
-
-    setIsGenerating(true);
-    setError('');
-    setSsePhase('starting');
-    setSseStreamPreview('');
-
-    try {
-      const data = await postSse<{
-        success?: boolean;
-        directions?: any[];
-        error?: string;
-      }>(
-        '/api/ai/story-directions',
-        {
-          draftId: draftIdRef.current,
-          prompt: textBrief,
-          duration: brief.durationSec || 30,
-          modelEngine: selectedEngine,
-          mood,
-          genre: brief.genre?.trim() || undefined,
-          pacing,
-          directive: [briefContext(brief), 'Structure: ' + STORY_STRUCTURE_LABELS[
-            (storyId && project.nodes[storyId]?.artifacts?.structure) || 'three_act'
-          ]].filter(Boolean).join('\n'),
-          idea,
-        },
-        {
-          signal: controller.signal,
-          onStatus: (status) => setSsePhase(status.phase),
-          onChunk: (text) =>
-            setSseStreamPreview((prev) => (prev + text).slice(-240)),
-        },
-      );
-
-      if (controller.signal.aborted) return;
-
-      if (!Array.isArray(data.directions) || !data.directions.length) {
-        throw new Error(
-          data.error || 'No story directions returned. Try again.',
-        );
-      }
-
-      const mapped: DirectionOption[] = data.directions.map(
-        (item: any, index: number) => ({
-          id: index + 1,
-          title: item.title || `Direction ${index + 1}`,
-          summary:
-            item.summary ||
-            item.story?.slice(0, 120) ||
-            'A cinematic narrative journey.',
-          synopsis:
-            item.story ||
-            item.summary ||
-            '',
-          angle: item.angle || item.distinction,
-          tension: item.tension,
-          payoff: item.payoff,
-        }),
-      );
-
-      setDirections(mapped);
-      setSelectedId((prev) =>
-        mapped.find((d) => d.id === prev)?.id ?? mapped[0].id,
-      );
-    } catch (err: any) {
-      if (!controller.signal.aborted) {
-        setError(err?.message || 'Could not generate story directions.');
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsGenerating(false);
-        setSsePhase(null);
-        setSseStreamPreview('');
-      }
-    }
-  };
+  const [chooseError, setChooseError] = useState('');
+  const problem = chooseError || error;
 
   const selectedDirection =
     directions.find((d) => d.id === selectedId) ?? directions[0];
@@ -162,14 +18,11 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
   const handleChoose = async () => {
     if (!selectedDirection || isChoosing) return;
     setIsChoosing(true);
-    setError('');
+    setChooseError('');
     try {
-      await onChoose({
-        title: selectedDirection.title,
-        synopsis: selectedDirection.synopsis,
-      });
+      await onChoose(selectedDirection);
     } catch (err: any) {
-      setError(err?.message || 'Could not apply story direction.');
+      setChooseError(err?.message || 'Could not apply story direction.');
     } finally {
       setIsChoosing(false);
     }
@@ -181,7 +34,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           <span className="text-[11px] text-text-muted">
             Provider:{' '}
             <span className="font-mono text-text-primary">
-              {storyAction.model?.label ?? selectedEngine}
+              {modelLabel}
             </span>
           </span>
           <div className="flex items-center gap-2">
@@ -190,12 +43,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                 type="button"
                 variant="quiet"
                 size="sm"
-                onClick={() => {
-                  abortRef.current?.abort();
-                  setIsGenerating(false);
-                  setSsePhase(null);
-                  setSseStreamPreview('');
-                }}
+                onClick={cancel}
               >
                 Cancel
               </Button>
@@ -205,7 +53,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                 variant="secondary"
                 size="sm"
                 disabled={isChoosing}
-                onClick={() => void handleGenerate()}
+                onClick={() => void generate()}
               >
                 <RefreshCw className="mr-1.5 size-3" aria-hidden="true" />
                 {directions.length > 0 ? 'Regenerate' : 'Generate directions'}
@@ -238,17 +86,17 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
           </div>
         )}
 
-        {error && !isGenerating && (
+        {problem && !isGenerating && (
           <div
             role="status"
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-2.5 text-[11px]"
           >
-            <span className="min-w-0 flex-1 break-words text-red-300">{error}</span>
+            <span className="min-w-0 flex-1 break-words text-red-300">{problem}</span>
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => void handleGenerate()}
+              onClick={() => void generate()}
             >
               Retry
             </Button>
@@ -313,7 +161,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
                   )}
                   {selectedDirection.payoff && (
                     <p>
-                      <span className="font-medium text-text-primary">Payoff: </span>
+                      <span className="font-medium text-text-primary">Ending: </span>
                       <MarkdownText>{selectedDirection.payoff}</MarkdownText>
                     </p>
                   )}

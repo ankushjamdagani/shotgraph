@@ -10,9 +10,9 @@ export interface StoryConcept {
 export function StoryContent({ concept, variant, expanded = false, image }: { concept: StoryConcept; variant: StoryContentVariant; expanded?: boolean; image?: string }) {
   const original = concept.story || concept.summary || '';
   const hook = concept.summary || concept.pitch || original;
-  const details = [['Subject', concept.subject], ['Tension', concept.tension], ['Emotional payoff', concept.payoff]].filter(([, value]) => value);
+  const details = [['Subject', concept.subject], ['Tension', concept.tension], ['Ending', concept.payoff]].filter(([, value]) => value);
   return <div className="space-y-4 text-sm leading-relaxed text-text-muted">
-    {variant === 'Original paragraph' && <p className="whitespace-pre-line leading-7"><MarkdownText>{original}</MarkdownText></p>}
+    {variant === 'Original paragraph' && <><p className="whitespace-pre-line leading-7"><MarkdownText>{original}</MarkdownText></p>{concept.payoff && <p className="leading-7"><span className="text-text-primary">Ends: </span><MarkdownText>{concept.payoff}</MarkdownText></p>}</>}
     {variant === 'Hook + three lines' && <><p className="font-medium text-text-primary"><MarkdownText>{hook}</MarkdownText></p>{details.length ? <dl className="space-y-3">{details.map(([label, value]) => <div key={label} className="grid gap-1 sm:grid-cols-[110px_1fr] sm:gap-3"><dt className="font-medium text-text-primary">{label}</dt><dd><MarkdownText>{value ?? ''}</MarkdownText></dd></div>)}</dl> : <p className="whitespace-pre-line">{original !== hook ? original : 'Add subject, tension and emotional payoff when refining this direction.'}</p>}</>}
     {variant === 'Pitch card' && <p className="text-lg font-medium leading-relaxed tracking-tight text-text-primary"><MarkdownText>{concept.pitch || hook}</MarkdownText></p>}
     {variant === 'Progressive detail' && <><p className="font-medium text-text-primary"><MarkdownText>{hook}</MarkdownText></p>{expanded && original !== hook && <p className="whitespace-pre-line leading-7"><MarkdownText>{original}</MarkdownText></p>}</>}

@@ -1,4 +1,4 @@
-import { STORY_STRUCTURE_LABELS } from '../../../../server/src/domain/story';
+import { STORY_STRUCTURE_LABELS, storyText } from '../../../../server/src/domain/story';
 import { DraftReminder } from './DraftReminder';
 import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
@@ -82,7 +82,7 @@ import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/
 import { effectiveTreatment } from '../../../../server/src/domain/treatment';
 import { describeTreatment } from '../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../utils/scriptCharacters';
-import type { StoryDirectionChoice } from './StoryDirections';
+import type { StoryDirectionChoice } from './useStoryDirections';
 
 interface WritingWorkspaceProps {
   project: FilmProject;
@@ -670,7 +670,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       throw new Error('Could not save current edits before creating a story variant.');
     }
     const parentIdea = await ensureIdeaNode();
-    const created = await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
+    // A story nobody has written in yet is the one to fill.
+    const active = chain.activeStory && projectRef.current.nodes[chain.activeStory.id];
+    const blank = active && !hasStoryContent(active) ? active : undefined;
+    const created = blank ?? await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
     if (!created) {
       throw new Error('Could not create story variant.');
     }
@@ -684,6 +687,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           artifacts: {
             ...(created.artifacts ?? {}),
             synopsis: direction.synopsis,
+            ...(direction.payoff ? { payoff: direction.payoff } : {}),
+            ...(direction.angle ? { angle: direction.angle } : {}),
             structure: chain.activeStory?.artifacts?.structure ?? 'three_act',
           },
         }),
@@ -694,7 +699,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setSelectedScriptId(null);
     setScriptSceneIdx(0);
     jump('story');
-    toast.success(`Created story variant "${direction.title}"`);
+    if (!blank) toast.success(`Created story variant "${direction.title}"`);
   };
 
   const handleDevelopStory = async (ideaNodeId: string) => {
@@ -803,9 +808,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const storyContext = [
         'Structure: ' + STORY_STRUCTURE_LABELS[latestStory.artifacts?.structure ?? 'three_act'],
         latestStory.artifacts?.angle ? `Creative angle: ${latestStory.artifacts.angle}` : '',
-        (latestStory.artifacts?.payoff ?? latestChain.activeIdea?.artifacts.payoff)
-          ? `Intended ending payoff: ${latestStory.artifacts.payoff ?? latestChain.activeIdea?.artifacts.payoff}`
-          : '',
         answersText(latestChain.activeIdea?.artifacts.ideaTurns)
           ? `Decisions from the idea:\n${answersText(latestChain.activeIdea?.artifacts.ideaTurns)}`
           : '',
@@ -845,7 +847,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               creativeBrief: brief,
               direction: describeTreatment(effectiveTreatment(latestProject, latestStory)),
               premise: (premise || synopsis).slice(0, 4000),
-              synopsis,
+              synopsis: storyText({ synopsis, payoff: latestStory.artifacts?.payoff ?? latestChain.activeIdea?.artifacts.payoff }),
               storyContext,
               ...(storyChars.length ? { characters: storyChars } : {}),
               title: latestProject.name,

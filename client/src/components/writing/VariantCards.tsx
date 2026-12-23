@@ -1,4 +1,5 @@
-import { StoryDirections, type StoryDirectionsProps } from './StoryDirections';
+import { StoryDirections } from './StoryDirections';
+import type { StoryDirectionsProps } from './useStoryDirections';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Compass, Copy, FilePenLine, Plus, X } from 'lucide-react';
 import type { FilmProject } from '../../types';

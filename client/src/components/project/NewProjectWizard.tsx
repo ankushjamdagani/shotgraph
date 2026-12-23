@@ -2127,7 +2127,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                         )}
                         {emptySetupFrom === undefined && chosenStory && (
                           <div className="mb-6 space-y-1.5">
-                            <Label htmlFor="wizard-story-payoff" className="text-xs text-text-muted">Story payoff</Label>
+                            <Label htmlFor="wizard-story-payoff" className="text-xs text-text-muted">Ending</Label>
                             <Textarea
                               id="wizard-story-payoff"
                               rows={3}
