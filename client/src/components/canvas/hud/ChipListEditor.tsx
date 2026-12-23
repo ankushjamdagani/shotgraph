@@ -68,7 +68,7 @@ export function ChipListEditor({
       <div className="flex items-center gap-1.5">
         <Input
           maxLength={300}
-          className="h-8 text-xs"
+          className="h-8 text-sm"
           value={input}
           aria-label={inputLabel ?? placeholder}
           placeholder={placeholder}
@@ -105,7 +105,7 @@ export function ChipListEditor({
                 type="button"
                 onClick={() => addItems(item)}
                 className={cn(
-                  'rounded-full border px-2 py-0.5 text-[11px] transition',
+                  'rounded-full border px-2 py-0.5 text-xs transition',
                   active
                     ? 'border-text-primary bg-card text-text-primary'
                     : 'border-subtle text-text-muted hover:border-text-muted hover:text-text-primary',

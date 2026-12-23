@@ -130,12 +130,12 @@ export function VariantCards({
                   </span>
                   <span className="min-w-0 flex-1 truncate">{item.name}</span>
                   {item.detail && (
-                    <span className="shrink-0 font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                    <span className="shrink-0 font-mono tabular-nums text-xs font-normal text-text-muted">
                       {item.detail}
                     </span>
                   )}
                   {chosen && !item.active && (
-                    <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                    <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-xs font-medium text-text-primary">
                       Preview
                     </span>
                   )}
@@ -182,7 +182,7 @@ export function VariantCards({
                   aria-hidden="true"
                 />
               ) : (
-                <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-xs font-medium text-text-primary">
                   Preview
                 </span>
               )}
@@ -190,7 +190,7 @@ export function VariantCards({
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {current?.detail && (
-                <span className="font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                <span className="font-mono tabular-nums text-xs font-normal text-text-muted">
                   {current.detail}
                 </span>
               )}
@@ -268,12 +268,12 @@ export function VariantCards({
                       </span>
                       <span className="min-w-0 flex-1 truncate">{item.name}</span>
                       {item.detail && (
-                        <span className="shrink-0 font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                        <span className="shrink-0 font-mono tabular-nums text-xs font-normal text-text-muted">
                           {item.detail}
                         </span>
                       )}
                       {chosen && !item.active && (
-                        <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                        <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-xs font-medium text-text-primary">
                           Preview
                         </span>
                       )}
@@ -305,7 +305,7 @@ export function VariantCards({
                 <ArrowLeft size={16} />
               </button>
             )}
-            <h2 className="text-lg font-semibold">
+            <h2 className="text-heading font-semibold">
               {mode === 'directions' ? 'Explore story directions'
                 : mode === 'branch' ? 'Duplicate current story'
                 : mode === 'create' && story ? 'Write from scratch' : 'New ' + kind}

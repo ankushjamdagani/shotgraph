@@ -262,7 +262,7 @@ export function GenerationsPopover({ nodeId, traceHistory, projectId }: {
                   <li key={`${row.traceId}:${row.kind}`} className="space-y-1 py-2 first:pt-0.5 last:pb-0.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate font-medium" title={row.action}>{row.action}</span>
-                      <span className="shrink-0 rounded border border-subtle bg-card px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                      <span className="shrink-0 rounded border border-subtle bg-card px-1.5 py-0.5 text-xs font-mono text-text-muted">
                         {row.label}
                       </span>
                     </div>

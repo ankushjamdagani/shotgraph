@@ -29,7 +29,7 @@ export function AlertDialogTitle({
   return (
     <Primitive.Title
       className={cn(
-        'break-words text-xl font-semibold leading-snug tracking-tight',
+        'break-words text-heading font-semibold leading-snug tracking-tight',
         className,
       )}
       {...props}

@@ -82,7 +82,7 @@ export function SceneRemovalDialog({
             return (
               <div key={candidate.scriptSceneId} className="space-y-2 rounded-lg border border-subtle bg-card p-3">
                 <div className="text-xs font-medium text-text-primary">{describeRemovalCandidate(candidate)}</div>
-                {candidate.deleteBlocker && <p className="text-[11px] text-text-muted">{candidate.deleteBlocker}</p>}
+                {candidate.deleteBlocker && <p className="text-xs text-text-muted">{candidate.deleteBlocker}</p>}
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"

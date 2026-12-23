@@ -109,12 +109,12 @@ function place(el: HTMLElement | null | undefined, rect: Rect) {
 
 /** Keeps a card's heading readable, and centred, as its row gets thin. */
 function fitCard(el: HTMLElement | null | undefined, height: number) {
-  const title = mix(8, 15, clamp01((height - 10) / 30));
+  const title = mix(8, 14, clamp01((height - 10) / 30));
   el?.style.setProperty('--title', `${title.toFixed(1)}px`);
   el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
   el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 64 ? '2' : '1');
   // What the heading and the actions leave; the note goes first when that is less than a line.
-  const lines = Math.min(8, Math.floor((height - (height >= 110 ? 125 : 104)) / 19));
+  const lines = Math.min(8, Math.floor((height - (height >= 110 ? 125 : 104)) / 20));
   el?.style.setProperty('--note', lines > 0 ? '1' : '0');
   el?.style.setProperty('--note-lines', String(Math.max(1, lines)));
   el?.toggleAttribute('data-tight', lines < 1);
@@ -166,7 +166,7 @@ function SceneCard({
         <span className="flex items-start gap-2 text-text-primary">
           <span
             className={cn(CARD_TITLE, 'min-w-0 flex-1 overflow-hidden [-webkit-box-orient:vertical] [display:-webkit-box]')}
-            style={{ fontSize: 'var(--title, 15px)', WebkitLineClamp: 'var(--title-lines, 2)' }}
+            style={{ fontSize: 'var(--title, 14px)', WebkitLineClamp: 'var(--title-lines, 2)' }}
           >
             {slugline || 'Untitled'}
           </span>
@@ -193,7 +193,7 @@ function SceneCard({
           tabIndex={0}
           role="region"
           aria-label={`Script of scene ${number}`}
-          className="min-h-0 flex-1 space-y-3 overflow-y-auto border-t border-subtle px-4 py-3 text-[13px] leading-[1.5] text-text-primary [scrollbar-width:thin] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto border-t border-subtle px-4 py-3 text-sm leading-[1.5] text-text-primary [scrollbar-width:thin] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           {(elements ?? []).map((beat) => (
             <CardBeat key={beat.id} beat={beat} />
@@ -861,7 +861,7 @@ export function FilmStage({
                   ref={(el) => {
                     ends.current[i] = el;
                   }}
-                  className="pointer-events-auto absolute left-0 top-0 flex flex-col items-start justify-center gap-1.5 text-[11px] text-text-muted"
+                  className="pointer-events-auto absolute left-0 top-0 flex flex-col items-start justify-center gap-1.5 text-xs text-text-muted"
                 >
                   {step === 'shots' && scene.shots.length > 0 && unheard.length > 0 && (
                     <span title={`Dialogue and sound no shot covers yet:\n${unheard.map(beatText).join('\n')}`}>
@@ -888,7 +888,7 @@ export function FilmStage({
                   <span
                     key={beat.id}
                     className={cn(
-                      'absolute h-5 truncate rounded px-1.5 text-[11px] leading-5',
+                      'absolute h-5 truncate rounded px-1.5 text-xs leading-5',
                       kind === 'dialogue' ? 'bg-white/[0.12] text-text-secondary' : 'bg-white/[0.05] text-text-muted',
                     )}
                     style={{
@@ -931,13 +931,13 @@ export function FilmStage({
               className="pointer-events-auto absolute top-0 z-30 overflow-y-auto rounded-xl border border-subtle bg-surface p-5 shadow-2xl"
             >
               <div className="mb-4 flex items-center justify-between gap-3 border-b border-subtle pb-3">
-                <h3 className="min-w-0 truncate text-[16px] font-semibold text-text-primary">
+                <h3 className="min-w-0 truncate text-heading font-semibold text-text-primary">
                   Scene {activeScene.index + 1}: {activeScene.scriptScene.slugline || 'Untitled'}
                 </h3>
                 <button
                   type="button"
                   onClick={() => void closeScene(true)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle px-2.5 py-1 text-[13px] font-medium text-text-secondary transition hover:bg-hover hover:text-text-primary"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle px-2.5 py-1 text-sm font-medium text-text-secondary transition hover:bg-hover hover:text-text-primary"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                   <span>Close</span>
@@ -954,7 +954,7 @@ export function FilmStage({
 
 function NoPicture({ children }: { children: React.ReactNode }) {
   return (
-    <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-[11px] leading-[1.35] text-text-muted">
+    <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-xs leading-[1.35] text-text-muted">
       <span className="group-data-[tiny]:hidden">{children}</span>
     </span>
   );
@@ -1040,7 +1040,7 @@ function ClipFrame({
           >
             {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>No take yet</NoPicture>}
             {take && !shot.dots.take && (
-              <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] leading-[18px] text-white">
+              <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white">
                 Keyframe
               </span>
             )}
@@ -1062,7 +1062,7 @@ function ClipFrame({
         ref={(el) => {
           parts.caption = el;
         }}
-        className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-[11px] leading-[18px]"
+        className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-xs leading-[18px]"
       >
         <span className="flex items-center gap-1.5">
           <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>

@@ -43,6 +43,7 @@ export function StoryCurve({ structure, layout, written, label, className }: {
       role="img"
       aria-label={label}
       data-testid="story-curve"
+      // eslint-disable-next-line no-restricted-syntax -- a drawing made of characters, not text
       className={cn('pointer-events-none relative overflow-hidden font-mono text-[11px]', className)}
       style={{ height: rows * CURVE_ROW_PX, lineHeight: `${CURVE_ROW_PX}px` }}
     >

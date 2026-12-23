@@ -69,7 +69,7 @@ export function StyleConflictDialog({
             <AlertTriangle aria-hidden="true" className="size-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="text-base">Style conflicts in negative constraints</DialogTitle>
+            <DialogTitle>Style conflicts in negative constraints</DialogTitle>
             <DialogDescription className="mt-1.5 text-xs">
               These lines in Project Style&apos;s negative constraints repeat words from the film&apos;s
               requested look, so prompts tell the model to avoid it.
@@ -78,15 +78,15 @@ export function StyleConflictDialog({
         </div>
 
         <div className="mt-4 rounded-lg border border-subtle bg-card px-3 py-2 text-xs text-text-secondary">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted">
+          <span className="font-mono text-xs uppercase tracking-wider text-text-muted">
             Look source
           </span>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-[11px] font-medium text-text-primary">
+            <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-xs font-medium text-text-primary">
               {directionSourceLabel}
             </span>
             <span className="text-text-muted">+</span>
-            <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-[11px] font-medium text-text-primary">
+            <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-xs font-medium text-text-primary">
               Project render style
             </span>
           </div>
@@ -102,12 +102,12 @@ export function StyleConflictDialog({
                 &ldquo;{renderHighlightedNegative(conflict.negative, conflict.shared)}&rdquo;
               </p>
               {conflict.shared.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-text-muted">
+                <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-text-muted">
                   <span>Shared look words:</span>
                   {conflict.shared.map((word, wordIndex) => (
                     <span
                       key={`${word}-${wordIndex}`}
-                      className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] text-text-primary"
+                      className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-xs text-text-primary"
                     >
                       {word}
                     </span>

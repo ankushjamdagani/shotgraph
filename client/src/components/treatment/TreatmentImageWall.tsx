@@ -22,7 +22,7 @@ import { cn } from '../ui/cn';
 import { AddImageCard } from './AddImageCard';
 import { referenceUse } from './referenceUse';
 
-const sectionHeadingClass = 'text-[11px] font-semibold uppercase tracking-wider text-text-muted';
+const sectionHeadingClass = 'text-xs font-semibold uppercase tracking-wider text-text-muted';
 
 /** Marks a drag as one of these images rather than a file. */
 const IMAGE_DRAG = 'application/x-treatment-image';
@@ -279,7 +279,7 @@ export function TreatmentImageWall({
         </button>
         <span
           title={use.detail}
-          className="absolute left-1 top-1 rounded bg-black/75 px-1.5 text-[11px] font-medium leading-[18px] text-white"
+          className="absolute left-1 top-1 rounded bg-black/75 px-1.5 text-xs font-medium leading-[18px] text-white"
         >
           {index + 1}
           {!sent && ` · ${use.label}`}
@@ -418,11 +418,11 @@ export function TreatmentImageWall({
         {...dropTarget}
         className={cn('px-3 pb-3 pt-2.5 transition', dragOverImages && 'bg-hover')}
       >
-        <h3 className="mb-2 text-xs font-medium leading-4 text-text-primary">
+        <h3 className="mb-2 text-sm font-medium text-text-primary">
           Reference images{images.length > 0 && ` (${images.length})`}
         </h3>
         {list}
-        <p className="mt-2 text-[11px] leading-4 text-text-muted">{REFERENCE_NOTE}</p>
+        <p className="mt-2 text-xs leading-4 text-text-muted">{REFERENCE_NOTE}</p>
         {fileInput}
         {previewDialog}
       </section>

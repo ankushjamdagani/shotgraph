@@ -21,7 +21,7 @@ const looks: Record<string,LightRig> = {
   Studio: {key:{source:'softbox',colorK:5100,hardness:'soft'},keyToFill:3},
 };
 
-const labelClass = 'mb-1 block text-[11px] text-text-muted';
+const labelClass = 'mb-1 block text-xs text-text-muted';
 const inputClass =
   'h-8 w-full rounded-lg border border-subtle bg-canvas px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none';
 
@@ -78,15 +78,15 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold">Light rig</h4>
-          <p className="text-[11px] text-text-muted">{place ? `${place.name} lighting` : 'Scene lighting'} · {shotCount ?? 'All'} {shotCount === 1 ? 'shot' : 'shots'}{place && !shotCount ? ' there' : ''}</p>
+          <p className="text-xs text-text-muted">{place ? `${place.name} lighting` : 'Scene lighting'} · {shotCount ?? 'All'} {shotCount === 1 ? 'shot' : 'shots'}{place && !shotCount ? ' there' : ''}</p>
         </div>
         {rig ? (
-          <button type="button" onClick={() => setDraft(undefined)} className="text-[11px] text-text-muted hover:text-text-primary">
+          <button type="button" onClick={() => setDraft(undefined)} className="text-xs text-text-muted hover:text-text-primary">
             {shotCount ? "Revert to default lighting" : "Remove rig"}
           </button>
         ) : (
           <button type="button" onClick={() => setDraft(structuredClone(DEFAULT_LIGHT_RIG))}
-            className="rounded-lg border border-subtle px-2.5 py-1 text-[11px] hover:bg-card">
+            className="rounded-lg border border-subtle px-2.5 py-1 text-xs hover:bg-card">
             {shotCount ? "Customize lighting" : "Add rig"}
           </button>
         )}
@@ -107,7 +107,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
               <option value="hard">Hard</option>
             </select>
           </label>
-          <label className="flex h-8 items-center gap-2 self-end text-[11px] text-text-muted">
+          <label className="flex h-8 items-center gap-2 self-end text-xs text-text-muted">
             <input type="checkbox" aria-label={shotCount?"Sun":"No sun"} checked={shotCount?!!rig.sun:!rig.sun}
               onChange={(e) => {
                 const { sun: _old, ...rest } = rig;
@@ -188,11 +188,11 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
       {dirty && (
         <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-subtle bg-surface py-2">
           <button type="button" disabled={saving} onClick={() => setDraft(null)}
-            className="h-7 rounded-lg border border-subtle px-2.5 text-[11px] text-text-muted hover:text-text-primary disabled:opacity-40">
+            className="h-7 rounded-lg border border-subtle px-2.5 text-xs text-text-muted hover:text-text-primary disabled:opacity-40">
             {shotCount ? "Discard" : "Cancel"}
           </button>
           <button type="button" disabled={saving} onClick={() => void save()}
-            className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-[11px] font-medium text-surface disabled:opacity-40">
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-xs font-medium text-surface disabled:opacity-40">
             {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
             {error?'Retry':'Apply'}
           </button>

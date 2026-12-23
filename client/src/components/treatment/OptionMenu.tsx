@@ -106,7 +106,7 @@ export function OptionMenu({
           role="combobox"
           aria-haspopup="listbox"
           title={value || undefined}
-          className="flex h-9 w-full min-w-0 items-center justify-between gap-3 text-left text-[13px] font-medium text-text-primary outline-none focus-visible:ring-1 focus-visible:ring-focus"
+          className="flex h-9 w-full min-w-0 items-center justify-between gap-3 text-left text-sm font-medium text-text-primary outline-none focus-visible:ring-1 focus-visible:ring-focus"
         >
           <span className="truncate">{value || 'Not set'}</span>
           <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />

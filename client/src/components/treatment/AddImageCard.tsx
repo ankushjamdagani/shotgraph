@@ -66,7 +66,7 @@ export function AddImageCard({
           aria-label="Add image"
           disabled={room <= 0 || (busy && !open)}
           className={cn(
-            'grid aspect-video place-items-center rounded-md border border-dashed border-control bg-surface text-xs text-text-muted outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-text-primary data-[state=open]:text-text-primary',
+            'grid aspect-video place-items-center rounded-md border border-dashed border-control bg-surface text-sm text-text-muted outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-text-primary data-[state=open]:text-text-primary',
             className,
           )}
         >
@@ -130,7 +130,7 @@ export function AddImageCard({
               placeholder="Paste an image link"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
-              className="h-8 text-xs"
+              className="h-8 text-sm"
             />
             <Button type="submit" size="sm" variant="secondary" className="h-8" disabled={!url.trim() || adding}>
               {adding ? <Loader2 className="animate-spin" aria-label="Adding" /> : 'Add'}
@@ -148,7 +148,7 @@ export function AddImageCard({
             disabled={action.loading || action.choosing || !action.options.length}
             onValueChange={(id) => void action.choose(id)}
           >
-            <SelectTrigger aria-label="Image model" className="h-8 w-full min-w-0 text-xs">
+            <SelectTrigger aria-label="Image model" className="h-8 w-full min-w-0 text-sm">
               <span className="truncate">
                 {action.model?.label ?? (action.loading ? 'Loading models…' : 'Choose a model')}
               </span>
@@ -157,7 +157,7 @@ export function AddImageCard({
               {action.options.map((option) => (
                 <SelectItem key={option.id} value={option.id} disabled={!option.available}>
                   {option.label}
-                  <span className="ml-1.5 text-[11px] text-text-muted">
+                  <span className="ml-1.5 text-xs text-text-muted">
                     {option.available
                       ? [option.location === 'local' ? 'Local' : 'Hosted', option.cost].filter(Boolean).join(', ')
                       : option.reason}
@@ -167,11 +167,11 @@ export function AddImageCard({
             </SelectContent>
           </Select>
           {!action.loading && action.unavailableReason && (
-            <p className="mt-1.5 text-[11px] text-text-muted">{action.unavailableReason}</p>
+            <p className="mt-1.5 text-xs text-text-muted">{action.unavailableReason}</p>
           )}
           <div className="mt-2 flex gap-2">
             <Select value={String(wanted)} onValueChange={setCount}>
-              <SelectTrigger aria-label="Number of images" className="h-8 w-16 min-w-0 gap-1 px-2.5 text-xs">
+              <SelectTrigger aria-label="Number of images" className="h-8 w-16 min-w-0 gap-1 px-2.5 text-sm">
                 <span>×{wanted}</span>
               </SelectTrigger>
               <SelectContent>

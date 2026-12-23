@@ -151,7 +151,7 @@ export function ScreenplaySceneNavigator({
               }}
             >
               <span
-                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                   isActive ? 'bg-text-primary text-surface' : 'bg-surface text-text-muted'
                 }`}
               >
@@ -160,7 +160,7 @@ export function ScreenplaySceneNavigator({
               <span className={`truncate text-xs ${isActive ? 'font-semibold' : 'font-medium'}`}>
                 {scene.slugline || `Scene ${i + 1}`}
               </span>
-              <span className="ml-auto shrink-0 text-[11px] tabular-nums text-text-muted">
+              <span className="ml-auto shrink-0 text-xs tabular-nums text-text-muted">
                 {scene.elements.length} {scene.elements.length === 1 ? 'beat' : 'beats'}
               </span>
             </button>

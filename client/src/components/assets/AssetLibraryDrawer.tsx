@@ -525,7 +525,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
 
         <div className="max-h-44 overflow-y-auto space-y-0.5">
           {childFolders.length === 0 ? (
-            <div className="px-2 py-3 text-center text-[11px] text-text-muted">
+            <div className="px-2 py-3 text-center text-xs text-text-muted">
               No subfolders here
             </div>
           ) : (
@@ -740,23 +740,23 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
 
         <div className="min-w-0 space-y-0.5 px-0.5">
           <div className="flex items-center justify-between gap-1">
-            <div className="text-[11px] font-medium text-text-primary truncate">{asset.name}</div>
+            <div className="text-xs font-medium text-text-primary truncate">{asset.name}</div>
             {count > 0 && (
               <span
                 title={`Used in ${count} ${count === 1 ? 'node' : 'nodes'}`}
-                className="inline-flex items-center gap-0.5 text-[10px] text-text-muted shrink-0"
+                className="inline-flex items-center gap-0.5 text-xs text-text-muted shrink-0"
               >
                 <Link2 className="w-2.5 h-2.5" />
                 {count}
               </span>
             )}
           </div>
-          <div className="text-[10px] text-text-muted capitalize flex items-center justify-between gap-1">
+          <div className="text-xs text-text-muted capitalize flex items-center justify-between gap-1">
             <span className="truncate">
               {asset.category}
               {asset.variants.length > 1 ? ` · ${asset.variants.length} looks` : ''}
-              {asset.category === 'character' && scriptUseCount > 0 ? ` · Used in ${scriptUseCount} ${scriptUseCount === 1 ? 'line' : 'lines'}` : ''}
-              {asset.category === 'environment' && scriptUseCount > 0 ? ` · Used in ${scriptUseCount} ${scriptUseCount === 1 ? 'scene' : 'scenes'}` : ''}
+              {asset.category === 'character' && scriptUseCount > 0 ? ` · ${scriptUseCount} ${scriptUseCount === 1 ? 'line' : 'lines'}` : ''}
+              {asset.category === 'environment' && scriptUseCount > 0 ? ` · ${scriptUseCount} ${scriptUseCount === 1 ? 'scene' : 'scenes'}` : ''}
               {showFolderSubtitle && folderLabel ? ` in ${folderLabel}` : ''}
             </span>
             {asset.category === 'character' && asset.voiceProfile?.settings.voiceId && (
@@ -765,7 +765,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                   type="button"
                   onClick={(e) => handlePlaySample(e, asset)}
                   title={playingAssetId === asset.id ? 'Stop sample' : 'Play voice sample'}
-                  className="inline-flex items-center gap-1 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] normal-case text-text-primary hover:border-text-primary shrink-0 transition"
+                  className="inline-flex items-center gap-1 rounded border border-subtle bg-surface px-1.5 py-0.5 text-xs normal-case text-text-primary hover:border-text-primary shrink-0 transition"
                 >
                   {playingAssetId === asset.id ? (
                     <Square className="w-2.5 h-2.5 shrink-0" />
@@ -798,7 +798,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <Layers className="w-4 h-4 text-text-muted" />
           <span className="text-sm font-semibold text-text-primary">Assets</span>
-          <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-text-muted">
+          <span className="rounded-full bg-card px-1.5 py-0.5 text-xs text-text-muted">
             {assets.length}
           </span>
         </div>
@@ -991,7 +991,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
             />
             <button
               type="submit"
-              className="px-2.5 py-1 rounded-md bg-text-primary text-surface hover:opacity-90 text-[11px] font-medium shrink-0"
+              className="px-2.5 py-1 rounded-md bg-text-primary text-surface hover:opacity-90 text-xs font-medium shrink-0"
             >
               Add
             </button>
@@ -1101,7 +1101,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                   </div>
                   <div className="min-w-0 px-0.5">
                     <div className="text-xs font-medium text-text-primary truncate">{entry.name}</div>
-                    <div className="text-[10px] text-text-muted">
+                    <div className="text-xs text-text-muted">
                       {entry.count} {entry.count === 1 ? 'item' : 'items'}
                     </div>
                   </div>
@@ -1170,7 +1170,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
               </button>
             </>
           ) : (
-            <span className="text-[11px] text-text-muted truncate">
+            <span className="text-xs text-text-muted truncate">
               Drag assets onto Story, Scene, or Shot nodes to bind
             </span>
           )}

@@ -195,12 +195,12 @@ export function ShotFramesPanel({
                       : 'Start frame'}
               </span>
               {!showReference && workingTake && workingTake.id === approvedId && (
-                <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-xs font-mono font-semibold text-black">
                   Approved
                 </span>
               )}
               {workingTake && status?.takes?.[workingTake.id] === 'stale' && (
-                <span className="absolute right-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                <span className="absolute right-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-xs font-mono font-semibold text-black">
                   Stale
                 </span>
               )}
@@ -217,7 +217,7 @@ export function ShotFramesPanel({
               )}
               {busy && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                  <span className="inline-flex items-center gap-1.5 rounded bg-surface/95 px-2 py-1 text-[10px] font-mono">
+                  <span className="inline-flex items-center gap-1.5 rounded bg-surface/95 px-2 py-1 text-xs font-mono">
                     <Loader2 className="size-3 animate-spin" />
                     {importing[which] ? 'Importing…' : 'Generating…'}
                   </span>
@@ -342,7 +342,7 @@ export function ShotFramesPanel({
                         setFrameStyle(which, nextStyle as StoryboardFrameStyle)
                       }
                     >
-                      <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                      <div className="px-3 py-1 text-xs font-medium uppercase tracking-wider text-text-muted">
                         Frame style
                       </div>
                       {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
@@ -405,7 +405,7 @@ export function ShotFramesPanel({
                     title={`Take ${index + 1}${isApproved ? ' · Approved' : ''}${isStale ? ' · Stale' : ''}`}
                     onClick={() => void handleSelectTake(which, take.id)}
                     className={cn(
-                      'relative w-16 shrink-0 overflow-hidden rounded border bg-black text-left transition',
+                      'relative w-20 shrink-0 overflow-hidden rounded border bg-black text-left transition',
                       isSelected ? 'border-focus ring-1 ring-focus' : 'border-subtle opacity-80 hover:opacity-100',
                     )}
                   >
@@ -415,10 +415,10 @@ export function ShotFramesPanel({
                     {(isApproved || isStale) && (
                       <div className="flex flex-wrap gap-0.5 bg-surface/90 px-1 py-0.5">
                         {isApproved && (
-                          <span className="rounded bg-emerald-400 px-1 text-[8px] font-semibold text-black">Approved</span>
+                          <span className="rounded bg-emerald-400 px-1 text-xs font-semibold text-black">Approved</span>
                         )}
                         {isStale && (
-                          <span className="rounded bg-amber-400 px-1 text-[8px] font-semibold text-black">Stale</span>
+                          <span className="rounded bg-amber-400 px-1 text-xs font-semibold text-black">Stale</span>
                         )}
                       </div>
                     )}
@@ -459,7 +459,7 @@ export function ShotFramesPanel({
 
       {!active && (
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[13px] font-semibold">Keyframes</h3>
+          <h3 className="text-sm font-semibold">Keyframes</h3>
           {status && approvalStatus !== 'none' && (
             <span className={approvalStatus === 'approved' ? 'text-success' : 'text-warning'}>
               {APPROVAL_STATUS_LABELS[approvalStatus]}

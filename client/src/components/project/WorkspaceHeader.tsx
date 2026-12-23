@@ -181,7 +181,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           >
             <Users aria-hidden="true" className="size-3.5" />
             <span className="hidden min-[1440px]:inline">Cast & Locations</span>
-            {assetCount > 0 && <span className="font-mono text-[11px] tabular-nums">{assetCount}</span>}
+            {assetCount > 0 && <span className="font-mono text-xs tabular-nums">{assetCount}</span>}
           </button>
         )}
         <div className="flex items-center">

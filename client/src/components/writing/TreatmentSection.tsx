@@ -20,8 +20,8 @@ import { TreatmentPicture } from './TreatmentPicture';
 const MAX_COLOURS = 3;
 const MAX_AVOID = 30;
 const FIELD =
-  'block w-full resize-none bg-transparent py-2 text-[13px] font-medium leading-5 text-text-primary placeholder:font-normal placeholder:text-text-muted focus:outline-none';
-const SELECT = 'h-9 w-full min-w-0 border-0 bg-transparent px-0 text-[13px] font-medium';
+  'block w-full resize-none bg-transparent py-2 text-sm font-medium leading-5 text-text-primary placeholder:font-normal placeholder:text-text-muted focus:outline-none';
+const SELECT = 'h-9 w-full min-w-0 border-0 bg-transparent px-0 text-sm font-medium';
 const SMALL_BUTTON =
   'grid h-7 shrink-0 place-items-center rounded border border-control text-xs font-medium transition hover:bg-hover disabled:opacity-50';
 
@@ -172,7 +172,7 @@ export function TreatmentSection({
           {/* Beside the Idea cover, the right edges line up: the cover's width less this box's 12px margin and 1px border. */}
           <div className="relative z-10 m-3 w-full self-center rounded-md bg-surface [@container_(min-width:620px)]:w-[348px] [@container_(min-width:860px)]:w-[calc(clamp(280px,36cqi,420px)-13px)]">
             <div className="flex min-h-11 items-center justify-between gap-3 px-3">
-              <h3 className="truncate text-lg font-semibold tracking-tight">{preset?.name ?? 'No preset'}</h3>
+              <h3 className="truncate text-heading font-semibold tracking-tight">{preset?.name ?? 'No preset'}</h3>
               {saveFailed && (
                 <div role="alert" className="flex shrink-0 items-center gap-2 text-xs text-warning">
                   <span>Not saved</span>
@@ -303,7 +303,7 @@ export function TreatmentSection({
           </div>
 
           {preset ? (
-            <span className="absolute right-3 top-3 rounded bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white">
+            <span className="absolute right-3 top-3 rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white">
               Example
             </span>
           ) : null}

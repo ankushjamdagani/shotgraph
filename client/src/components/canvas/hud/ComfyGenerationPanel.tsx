@@ -162,7 +162,7 @@ export function ComfyGenerationPanel({
           ? trigger
           : null}
       {workflow?.bindings && workflow.bindings.length > 0 && (
-        <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
+        <p className="text-xs text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
       )}
       <Dialog
         open={!!review}

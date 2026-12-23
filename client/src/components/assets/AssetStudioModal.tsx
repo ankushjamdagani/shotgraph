@@ -684,7 +684,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           >
             <ImageIcon className="w-3.5 h-3.5" />
             <span>Visuals</span>
-            <span className="text-[10px] opacity-75">{asset.variants.length}</span>
+            <span className="text-xs opacity-75">{asset.variants.length}</span>
           </button>
 
           {category === 'character' && (
@@ -699,7 +699,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
             >
               <AudioLines className="w-3.5 h-3.5" />
               <span>Voice</span>
-              <span className="text-[10px] opacity-75">
+              <span className="text-xs opacity-75">
                 {asset.voiceVariants?.length ?? (asset.voiceProfile ? 1 : 0)}
               </span>
             </button>
@@ -716,7 +716,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>Usage</span>
-            <span className="text-[10px] opacity-75">{usedInNodes.length}</span>
+            <span className="text-xs opacity-75">{usedInNodes.length}</span>
           </button>
         </div>
 
@@ -846,7 +846,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
 
                 {previewUrl && (
-                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-subtle bg-surface/90 px-1.5 py-0.5 text-[10px] text-text-secondary">
+                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-subtle bg-surface/90 px-1.5 py-0.5 text-xs text-text-secondary">
                     <button
                       type="button"
                       aria-label="Zoom out"
@@ -892,7 +892,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
 
                 {selectedVariant?.media?.width && selectedVariant?.media?.height && (
-                  <span className="absolute bottom-2 right-2 rounded border border-subtle bg-surface/90 px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                  <span className="absolute bottom-2 right-2 rounded border border-subtle bg-surface/90 px-1.5 py-0.5 text-xs font-mono text-text-muted">
                     {selectedVariant.media.width}×{selectedVariant.media.height}
                   </span>
                 )}
@@ -933,14 +933,14 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
               <div className="space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-text-muted">
+                  <span className="text-xs font-medium text-text-muted">
                     Variants & Looks
                   </span>
                   {selectedVariant && selectedVariant.id !== asset.defaultVariantId && (
                     <button
                       type="button"
                       onClick={() => void handleSetDefaultVariant(selectedVariant.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-subtle bg-card px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:border-amber-300/60 transition"
+                      className="inline-flex items-center gap-1 rounded-md border border-subtle bg-card px-2 py-0.5 text-xs font-medium text-amber-300 hover:border-amber-300/60 transition"
                     >
                       <Star className="w-3 h-3" />
                       Use as default
@@ -952,7 +952,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleAddVariant()}
-                    className="shrink-0 w-20 rounded-lg border border-dashed border-subtle hover:border-text-primary bg-card/40 hover:bg-card p-1.5 flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-text-muted hover:text-text-primary transition"
+                    className="shrink-0 w-20 rounded-lg border border-dashed border-subtle hover:border-text-primary bg-card/40 hover:bg-card p-1.5 flex flex-col items-center justify-center gap-1 text-xs font-medium text-text-muted hover:text-text-primary transition"
                   >
                     <Plus className="w-4 h-4" />
                     <span>New Look</span>
@@ -987,7 +987,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[10px] text-text-muted">
+                            <div className="w-full h-full flex items-center justify-center text-xs text-text-muted">
                               Empty
                             </div>
                           )}
@@ -1031,7 +1031,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <div className="flex items-center justify-between gap-1 text-xs">
                           <span className="truncate font-medium">{v.label}</span>
                           {isDefault && <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />}
                         </div>
@@ -1046,14 +1046,14 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
             <div className="md:col-span-6 flex flex-col gap-2.5 min-h-0 overflow-y-auto">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-medium text-text-muted">
+                  <label className="text-xs font-medium text-text-muted">
                     Core Description (shared across variants)
                   </label>
                   <button
                     type="button"
                     disabled={drafting}
                     onClick={() => void handleDraftVisuals()}
-                    className="inline-flex items-center gap-1 text-[11px] text-text-primary hover:underline disabled:opacity-50"
+                    className="inline-flex items-center gap-1 text-xs text-text-primary hover:underline disabled:opacity-50"
                   >
                     <Wand2 className={`w-3 h-3 ${drafting ? 'animate-pulse' : ''}`} />
                     AI refine
@@ -1069,7 +1069,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               </div>
 
               <div>
-                <label htmlFor="asset-variant-name" className="block text-[10px] text-text-muted mb-1">
+                <label htmlFor="asset-variant-name" className="block text-xs text-text-muted mb-1">
                   Variant Name
                 </label>
                 <input
@@ -1084,7 +1084,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] text-text-muted mb-1">Angle / Framing</label>
+                  <label className="block text-xs text-text-muted mb-1">Angle / Framing</label>
                   <DropdownMenu
                     open={openMenu === 'angle'}
                     onOpenChange={(o) => setOpenMenu(o ? 'angle' : null)}
@@ -1117,7 +1117,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] text-text-muted mb-1">Aspect Ratio</label>
+                  <label className="block text-xs text-text-muted mb-1">Aspect Ratio</label>
                   <DropdownMenu
                     open={openMenu === 'ratio'}
                     onOpenChange={(o) => setOpenMenu(o ? 'ratio' : null)}
@@ -1151,7 +1151,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] text-text-muted mb-1">
+                <label className="block text-xs text-text-muted mb-1">
                   Variant Description / Delta (Outfit / Lighting / Mood)
                 </label>
                 <textarea
@@ -1165,7 +1165,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] text-text-muted mb-1">Negative guards</label>
+                  <label className="block text-xs text-text-muted mb-1">Negative guards</label>
                   <textarea
                     rows={2}
                     value={negativeGuards}
@@ -1175,7 +1175,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] text-text-muted mb-1">
+                  <label className="block text-xs text-text-muted mb-1">
                     Additional Prompt
                   </label>
                   <textarea
@@ -1190,7 +1190,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
               {providerId === 'comfyui' && (
                 <div className="space-y-1">
-                  <label className="block text-[10px] text-text-muted">
+                  <label className="block text-xs text-text-muted">
                     ComfyUI Image Workflow
                   </label>
                   {comfyWorkflows.length > 0 ? (
@@ -1234,7 +1234,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
                   {selectedComfyWorkflow?.reference && (
                     <div className="space-y-1 pt-1">
-                      <label className="block text-[10px] text-text-muted">
+                      <label className="block text-xs text-text-muted">
                         Reference Image (required by workflow)
                       </label>
                       {imageReferenceOptions.length > 0 ? (
@@ -1330,11 +1330,11 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                               <span className="truncate">
                                 {p.id === 'external' ? 'Copy Prompt (External)' : m.id ? m.label : `Default · ${m.label}`}
                               </span>
-                              <span className="text-[10px] text-text-muted shrink-0">
+                              <span className="text-xs text-text-muted shrink-0">
                                 {p.label}
                               </span>
                             </div>
-                            {unavailable && <span className="text-[10px] text-text-muted">{p.availability?.reason || 'Unavailable'}</span>}
+                            {unavailable && <span className="text-xs text-text-muted">{p.availability?.reason || 'Unavailable'}</span>}
                           </DropdownMenuRadioItem>
                         ));
                       })}
@@ -1448,7 +1448,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 min-h-0">
             {/* Left Pane: Stories & Scenes Filter */}
             <div className="md:col-span-6 flex flex-col gap-1.5 min-h-0 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5">
-              <div className="px-2 py-1 text-[11px] font-medium text-text-muted">
+              <div className="px-2 py-1 text-xs font-medium text-text-muted">
                 Stories & Scenes
               </div>
               {usedInNodes.length === 0 ? (
@@ -1467,7 +1467,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                     }`}
                   >
                     <span>All Usages</span>
-                    <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                    <span className="rounded bg-card px-1.5 py-0.5 text-xs font-mono text-text-muted">
                       {usedInNodes.length}
                     </span>
                   </button>
@@ -1484,9 +1484,9 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                     >
                       <div className="min-w-0">
                         <div className="truncate">{g.title}</div>
-                        <div className="text-[10px] text-text-muted capitalize">{g.stage}</div>
+                        <div className="text-xs text-text-muted capitalize">{g.stage}</div>
                       </div>
-                      <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-mono text-text-muted shrink-0">
+                      <span className="rounded bg-card px-1.5 py-0.5 text-xs font-mono text-text-muted shrink-0">
                         {g.items.length}
                       </span>
                     </button>
@@ -1521,12 +1521,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                       )}
                       <div className="min-w-0">
                         <p className="font-medium text-text-primary truncate">{node.title}</p>
-                        <p className="text-[11px] text-text-muted capitalize">
+                        <p className="text-xs text-text-muted capitalize">
                           {node.stage} · {source === 'direct' ? 'Direct' : 'Inherited'}
                         </p>
                       </div>
                     </div>
-                    <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-[11px] text-text-muted shrink-0">
+                    <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-xs text-text-muted shrink-0">
                       {variant?.label ?? 'Default'}
                     </span>
                   </div>
@@ -1551,7 +1551,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
             <span>Delete</span>
           </button>
 
-          <span className="text-[11px] text-text-muted truncate">
+          <span className="text-xs text-text-muted truncate">
             {usedInNodes.length > 0
               ? `Bound in ${usedInNodes.length} ${usedInNodes.length === 1 ? 'node' : 'nodes'}`
               : 'Not bound to any scene yet'}

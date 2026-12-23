@@ -14,9 +14,9 @@ import { GenerationFeedback } from '../../ui/generation-feedback';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
 
 const aspectOptions = ASPECT_RATIOS.map((id) => ({ id, label: id }));
-const labelClass = 'block text-[13px] font-medium text-text-muted';
+const labelClass = 'block text-sm font-medium text-text-muted';
 const inputClass =
-  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-[14px] text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
 
 function BoundSceneShotTools({
   project,
@@ -134,7 +134,7 @@ function BoundSceneShotTools({
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[14px] font-medium text-text-primary">
+              <span className="text-sm font-medium text-text-primary">
                 {shotList.draft.plans.length} {shotList.draft.plans.length === 1 ? 'shot' : 'shots'}
               </span>
               <Button
@@ -204,7 +204,7 @@ function BoundSceneShotTools({
         )}
 
         {shotList.generation.error && !shotList.plannerIssueDismissed && (
-          <div role="alert" className="flex items-center gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-[14px]">
+          <div role="alert" className="flex items-center gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-sm">
             <AlertCircle aria-hidden className="size-4 shrink-0 text-danger" />
             <span>{shotList.generation.error}</span>
             <button
@@ -219,7 +219,7 @@ function BoundSceneShotTools({
         )}
 
         {shotList.draft.saveIssue && (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-[14px]">
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-sm">
             <span>{shotList.draft.saveIssue.message}</span>
             <Button
               type="button"

@@ -91,12 +91,12 @@ export function ShotGenerationReview({
       {!hidePlanAction && brief.action && (
         <p className="whitespace-pre-wrap text-text-secondary">{brief.action}</p>
       )}
-      <label htmlFor={`${node.id}-extra-direction`} className="block text-[13px] font-semibold">
+      <label htmlFor={`${node.id}-extra-direction`} className="block text-sm font-semibold">
         Extra direction
       </label>
       <Textarea
         rows={2}
-        className="min-h-16 max-h-48 resize-y text-[13px] leading-5 [field-sizing:content]"
+        className="min-h-16 max-h-48 resize-y text-sm leading-5 [field-sizing:content]"
         placeholder="Anything the plan doesn't say"
         id={`${node.id}-extra-direction`}
         value={fields.extraDirection}

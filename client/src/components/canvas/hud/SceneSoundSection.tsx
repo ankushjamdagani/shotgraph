@@ -181,7 +181,7 @@ export function SceneSoundSection(props: SceneSoundSectionProps) {
       if (title.trim() && !disabled) void add();
     }}>
       <input aria-label="Sound item name" placeholder="Name a new sound" maxLength={200} value={title}
-        onChange={(event) => setTitle(event.target.value)} className="h-7 min-w-0 flex-1 rounded-md border border-subtle bg-surface px-2 text-xs" />
+        onChange={(event) => setTitle(event.target.value)} className="h-7 min-w-0 flex-1 rounded-md border border-subtle bg-surface px-2 text-sm" />
       <Button size="sm" variant="primary" disabled={disabled || !title.trim()} type="submit">Add sound</Button>
     </form>
   }>
@@ -503,7 +503,7 @@ function SoundItemEditor({
                 type="button"
                 onClick={() => setDurationSec(sec)}
                 className={cn(
-                  'rounded-md px-2 py-1 text-[11px] font-mono border transition',
+                  'rounded-md px-2 py-1 text-xs font-mono border transition',
                   durationSec === sec
                     ? 'border-primary bg-primary/15 text-text-primary'
                     : 'border-subtle bg-surface text-text-muted hover:text-text-primary',
@@ -549,7 +549,7 @@ function SoundItemEditor({
       {/* Takes List */}
       {spec.takes.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-[11px] font-medium text-text-muted uppercase tracking-wider">
+          <p className="text-xs font-medium text-text-muted uppercase tracking-wider">
             Takes ({spec.takes.length})
           </p>
           <ul className="divide-y divide-subtle rounded-lg bg-card px-2">
@@ -584,8 +584,8 @@ function SoundItemEditor({
                     </span>
                     <span className="truncate font-medium" title={take.label}>{take.label}</span>
                     <Badge>{take.origin}</Badge>
-                    <span className="ml-auto shrink-0 text-[11px] tabular-nums text-text-muted">{take.durationSec.toFixed(1)}s</span>
-                    <span className="w-12 shrink-0 text-right text-[11px] text-text-muted">
+                    <span className="ml-auto shrink-0 text-xs tabular-nums text-text-muted">{take.durationSec.toFixed(1)}s</span>
+                    <span className="w-12 shrink-0 text-right text-xs text-text-muted">
                       {isSelected ? 'Selected' : 'Select'}
                     </span>
                   </button>
@@ -618,7 +618,7 @@ function SoundItemEditor({
             type="button"
             onClick={() => stage('loop', !loop)}
             className={cn(
-              'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition',
+              'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition',
               loop
                 ? 'border-primary bg-primary/15 text-text-primary'
                 : 'border-subtle bg-surface text-text-muted',
@@ -630,7 +630,7 @@ function SoundItemEditor({
         </div>
 
         <label className="block space-y-1">
-          <div className="flex justify-between text-[11px] text-text-muted">
+          <div className="flex justify-between text-xs text-text-muted">
             <span>Gain</span>
             <span className="font-mono">{gainDb > 0 ? `+${gainDb}` : gainDb} dB</span>
           </div>
@@ -645,7 +645,7 @@ function SoundItemEditor({
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           <label className="space-y-1">
             <span className="text-text-muted">Fade in</span>
             <input

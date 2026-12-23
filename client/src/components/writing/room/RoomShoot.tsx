@@ -316,7 +316,7 @@ export function RoomShoot({
       fields={
         <>
           <fieldset className="space-y-2">
-            <legend className="text-[13px] font-semibold">Make it with</legend>
+            <legend className="text-sm font-semibold">Make it with</legend>
             <div className="grid grid-cols-3 gap-1 rounded-md border border-control bg-surface p-1">
               {(
                 [
@@ -344,7 +344,7 @@ export function RoomShoot({
 
           <section aria-label="Guided by" className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[13px] font-semibold">Guided by</h3>
+              <h3 className="text-sm font-semibold">Guided by</h3>
               <Button size="sm" variant="quiet" onClick={() => setBundleOpen((v) => !v)}>
                 {bundleOpen ? 'Hide what the model receives' : 'What the model receives'}
               </Button>

@@ -31,7 +31,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
   return (
       <div className="space-y-3 border-t border-subtle px-3 py-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-text-muted">
+          <span className="text-xs text-text-muted">
             Provider:{' '}
             <span className="font-mono text-text-primary">
               {modelLabel}
@@ -67,7 +67,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
             role="status"
             className="space-y-2 rounded-md border border-subtle bg-card/60 p-2.5"
           >
-            <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted">
+            <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
               <span className="flex items-center gap-1.5 text-text-primary">
                 <Loader2 className="size-3 animate-spin" aria-hidden="true" />
                 {ssePhase === 'parsing'
@@ -79,7 +79,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
               <span className="font-mono tabular-nums">{elapsed}s</span>
             </div>
             {sseStreamPreview && (
-              <pre className="max-h-20 overflow-hidden whitespace-pre-wrap break-words rounded border border-subtle bg-surface/60 p-2 font-mono text-[10px] text-text-muted">
+              <pre className="max-h-20 overflow-hidden whitespace-pre-wrap break-words rounded border border-subtle bg-surface/60 p-2 font-mono text-xs text-text-muted">
                 {sseStreamPreview}
               </pre>
             )}
@@ -89,7 +89,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
         {problem && !isGenerating && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-2.5 text-[11px]"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-2.5 text-xs"
           >
             <span className="min-w-0 flex-1 break-words text-red-300">{problem}</span>
             <Button
@@ -120,7 +120,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
                     aria-checked={active}
                     onClick={() => setSelectedId(dir.id)}
                     className={cn(
-                      'rounded-md border px-2.5 py-1 text-left text-[11px] font-medium transition-colors',
+                      'rounded-md border px-2.5 py-1 text-left text-xs font-medium transition-colors',
                       active
                         ? 'border-focus bg-hover text-text-primary'
                         : 'border-subtle bg-card/40 text-text-muted hover:border-focus/60 hover:text-text-primary',
@@ -141,7 +141,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
                   {selectedDirection.title}
                 </h4>
                 {selectedDirection.angle && (
-                  <span className="shrink-0 rounded-full border border-subtle bg-surface px-2 py-0.5 text-[10px] text-text-muted">
+                  <span className="shrink-0 rounded-full border border-subtle bg-surface px-2 py-0.5 text-xs text-text-muted">
                     {selectedDirection.angle}
                   </span>
                 )}
@@ -152,7 +152,7 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ onChoose, ...s
               </p>
 
               {(selectedDirection.tension || selectedDirection.payoff) && (
-                <div className="space-y-1 border-t border-subtle pt-2 text-[11px] text-text-muted">
+                <div className="space-y-1 border-t border-subtle pt-2 text-xs text-text-muted">
                   {selectedDirection.tension && (
                     <p>
                       <span className="font-medium text-text-primary">Tension: </span>

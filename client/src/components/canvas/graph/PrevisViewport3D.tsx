@@ -537,7 +537,7 @@ export function PrevisViewport3D({
 
         {/* Optical Viewfinder or God View Telemetry Overlay */}
         {showOverlay && (
-          <div className="absolute inset-0 pointer-events-none p-2.5 flex flex-col justify-between font-mono text-[9px] select-none">
+          <div className="absolute inset-0 pointer-events-none p-2.5 flex flex-col justify-between font-mono text-xs select-none">
             {/* Top telemetry bar */}
             {!fill && <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 whitespace-nowrap bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-300">

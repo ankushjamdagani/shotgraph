@@ -21,6 +21,19 @@ Use Radix primitives for keyboard behavior, focus management, menus and dialogs.
 
 Use Plus Jakarta Sans for UI and JetBrains Mono for technical data and ASCII. Use a 4px spacing rhythm with 2px adjustments inside compact controls. Standard UI text is 14px; supporting metadata and compact controls are 12px. The welcome heading scales from 30px to 48px. Important content must remain readable rather than shrinking to fit.
 
+In the Linear writing sections, size follows what the text is, not which section it is in. ESLint rejects other sizes there and in the parts Linear shares with Nodes (the list is in `eslint.config.mjs`).
+
+| Role | Class | Size | Use for |
+|---|---|---|---|
+| Film title | `text-film` | 32–48px | The project title in Idea, nowhere else. The only size that scales with width |
+| Section title | `text-section` | 28px | The Story title |
+| Heading | `text-heading` | 20px | A group's heading, the current question, a look's name |
+| Writing | `text-writing` | 17px | Everything written for the film: brief, premise, answers, angle, synopsis, feel, pace, screenplay, what a shot shows |
+| Interface | `text-sm` | 14px | Labels, fields, buttons, options, notices, scene cards, section navigation |
+| Small | `text-xs` | 12px | Times, counts, hints, shot names, card actions. Nothing is smaller, except a scene card's heading while its row collapses |
+
+For more emphasis use weight or colour, not another size. Placeholders match the text that replaces them. The screenplay stays in Courier at the writing size.
+
 | Element | Approved value |
 | --- | --- |
 | Small / standard / large controls | 28 / 34 / 40px, including icon buttons |

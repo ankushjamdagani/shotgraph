@@ -1545,7 +1545,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 title: 'Edit',
                 need: need('edit'),
                 variantControl: flowModel.combinedCut.length > 0 && (
-                  <div className="flex items-center justify-between text-[11px] text-text-muted">
+                  <div className="flex items-center justify-between text-xs text-text-muted">
                     <span>{flowModel.combinedCut.length} clips</span>
                     <span className="font-mono tabular-nums">
                       {flowModel.totalCutDurationSec.toFixed(1)}s
@@ -2194,13 +2194,13 @@ function WritingLeftPanel({
                     aria-current={active ? 'location' : undefined}
                     aria-description={section.need}
                     onClick={() => onSelectSection(section.id)}
-                    className="w-full rounded-md text-left text-[13px] font-medium text-text-muted transition-[color,font-size] duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:text-[15px] group-data-[open]/nav:font-semibold group-data-[open]/nav:text-text-primary"
+                    className="w-full rounded-md text-left text-sm font-medium text-text-muted transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:font-semibold group-data-[open]/nav:text-text-primary"
                   >
                     {section.title}
                   </button>
                 </h2>
                 {section.need && (
-                  <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-[11px] text-text-muted">
+                  <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted">
                     {section.need}
                     <Lock className="size-3" />
                   </span>
@@ -2293,7 +2293,7 @@ function ScriptNoticeReminder({
             onJump();
           }
         }}
-        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 font-mono text-[11px] font-medium tabular-nums transition focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
+        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 font-mono text-xs font-medium tabular-nums transition focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
           isWarning
             ? 'border-warning/35 bg-warning/15 text-warning hover:bg-warning/25'
             : 'border-subtle bg-card text-text-muted hover:bg-hover hover:text-text-primary'

@@ -58,7 +58,7 @@ export const FilmStrip: React.FC<{
                 aria-label={`Go to scene ${scene.index + 1}, ${title}`}
                 onClick={() => onSelectScene(scene.index)}
                 className={cn(
-                  'mb-1 flex w-0 min-w-full items-center gap-1.5 rounded text-left text-[11px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus',
+                  'mb-1 flex w-0 min-w-full items-center gap-1.5 rounded text-left text-xs focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus',
                   here ? 'text-text-primary' : 'text-text-muted',
                 )}
               >

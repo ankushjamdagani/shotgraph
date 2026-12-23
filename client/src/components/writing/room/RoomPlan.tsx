@@ -189,7 +189,7 @@ export function RoomPlan({
               rows={3}
               maxLength={2000}
               className={
-                field + " resize-none text-base [field-sizing:content]"
+                field + " resize-none text-writing [field-sizing:content]"
               }
               value={plan.action}
               onChange={(e) => patch({ action: e.target.value })}

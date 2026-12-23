@@ -234,7 +234,7 @@ export function ShotFloatingHud({
         <div className="flex items-center gap-3">
           <Camera aria-hidden className="size-4 shrink-0 text-text-secondary" />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[15px] leading-5 font-semibold" title={node.title}>
+            <h2 className="truncate text-sm font-semibold" title={node.title}>
               {node.title}
             </h2>
           </div>
@@ -543,7 +543,7 @@ export function ShotFloatingHud({
                   aria-expanded={inputsOpen}
                   aria-controls="shot-inputs"
                   aria-label="Visual inputs"
-                  className="flex w-full items-center gap-2 text-[13px] font-medium hover:text-text-secondary"
+                  className="flex w-full items-center gap-2 text-sm font-medium hover:text-text-secondary"
                   onClick={() => setInputsOpen(!inputsOpen)}
                 >
                   <ChevronRight aria-hidden className={`size-4 text-text-secondary ${inputsOpen ? 'rotate-90' : ''}`} />
@@ -574,7 +574,7 @@ export function ShotFloatingHud({
                 </button>
               )}
               <div id="shot-inputs" hidden={!frame && !inputsOpen}>
-                {frame && <h3 className="text-[13px] font-semibold">Frame options</h3>}
+                {frame && <h3 className="text-sm font-semibold">Frame options</h3>}
                 <ShotFramesPanel
                   project={project}
                   node={node}
@@ -593,7 +593,7 @@ export function ShotFloatingHud({
 
                 {!frame && refs.length > 0 && (
                   <section className="space-y-2 pt-3">
-                    <h3 className="text-[13px] font-semibold">Subjects</h3>
+                    <h3 className="text-sm font-semibold">Subjects</h3>
                     <div className="flex gap-2 overflow-x-auto">
                       {refs.map((r) => (
                         <button

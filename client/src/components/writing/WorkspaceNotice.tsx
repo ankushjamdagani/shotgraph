@@ -45,7 +45,7 @@ export const WorkspaceNotice: React.FC<WorkspaceNoticeProps> = ({
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {badge ? (
           <span
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${BADGE_CLASSES[tone]}`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${BADGE_CLASSES[tone]}`}
           >
             <Icon className="size-3 shrink-0" aria-hidden="true" />
             <span>{badge}</span>

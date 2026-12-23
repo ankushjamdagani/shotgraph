@@ -215,21 +215,21 @@ export function LookShiftSection({
     return (
       <div className="space-y-1.5 rounded-lg border border-subtle bg-card p-2.5">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={controlId} className="text-[11px] font-medium text-text-primary">
+          <label htmlFor={controlId} className="text-xs font-medium text-text-primary">
             {meta?.label ?? key}
           </label>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleCancelEditor}
-              className="text-[11px] text-text-muted hover:text-text-primary"
+              className="text-xs text-text-muted hover:text-text-primary"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => setEditorDraft(null)}
-              className="text-[11px] font-medium text-text-primary hover:underline"
+              className="text-xs font-medium text-text-primary hover:underline"
             >
               Done
             </button>
@@ -290,7 +290,7 @@ export function LookShiftSection({
           />
         )}
 
-        <div className="text-[11px] text-text-muted">
+        <div className="text-xs text-text-muted">
           Inherited: {formatFieldValue(key, inheritedVal)}
         </div>
       </div>
@@ -300,7 +300,7 @@ export function LookShiftSection({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="block text-[13px] font-medium text-text-muted">Look changes</span>
+        <span className="block text-sm font-medium text-text-muted">Look changes</span>
         {linkedTreatment && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -384,7 +384,7 @@ export function LookShiftSection({
           )}
 
           {hasVisualLookShift(lookShift) && (
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs text-text-muted">
               Reference images are not sent for this scene while its look is shifted.
             </p>
           )}

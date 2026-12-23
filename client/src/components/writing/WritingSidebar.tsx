@@ -32,12 +32,12 @@ const stickyHeaderClass =
   'sticky top-0 z-10 border-b border-subtle bg-surface/95 px-3.5 py-2.5';
 
 const sectionButtonClass = (active: boolean) =>
-  `flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left text-[13px] font-semibold tracking-[-0.01em] transition-colors duration-fast ease-studio focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
+  `flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left text-sm font-semibold tracking-[-0.01em] transition-colors duration-fast ease-studio focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
     active ? 'text-text-primary' : 'text-text-muted hover:text-text-primary'
   }`;
 
 const itemButtonClass = (active: boolean) =>
-  `flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors duration-fast ease-studio focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
+  `flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors duration-fast ease-studio focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ${
     active
       ? 'bg-card font-medium text-text-primary'
       : 'text-text-muted hover:bg-row-hover hover:text-text-primary'
@@ -186,7 +186,7 @@ const OutlineContent: React.FC<
                 <span>Screenplay</span>
                 {isScriptStale && (
                   <span
-                    className="rounded-md bg-warning/12 px-1.5 py-0.5 text-[11px] font-medium text-warning"
+                    className="rounded-md bg-warning/12 px-1.5 py-0.5 text-xs font-medium text-warning"
                     title="Story changed since this screenplay was drafted"
                   >
                     Stale
@@ -229,7 +229,7 @@ const OutlineContent: React.FC<
                         className={itemButtonClass(isCurrentScene)}
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <span className="w-5 shrink-0 font-mono text-[11px] tabular-nums text-text-muted">
+                          <span className="w-5 shrink-0 font-mono text-xs tabular-nums text-text-muted">
                             {indexLabel}
                           </span>
                           <span

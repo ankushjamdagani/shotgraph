@@ -263,11 +263,11 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-text-primary truncate">{project.name}</span>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-mono bg-app text-text-muted border border-subtle shrink-0">
+              <span className="px-1.5 py-0.2 rounded text-xs font-mono bg-app text-text-muted border border-subtle shrink-0">
                 {project.aspectRatio}
               </span>
             </div>
-            <div className="text-[10px] font-mono text-text-muted mt-0.5 flex items-center gap-1.5">
+            <div className="text-xs font-mono text-text-muted mt-0.5 flex items-center gap-1.5">
               <span>{totalDuration}s</span>
               <span className="text-subtle">•</span>
               <span>{project.scenes.length} scenes</span>
@@ -280,12 +280,12 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
             <ProjectSaveIcon view={saveView} className="mt-0.5" />
             <div className="min-w-0 flex-1">
               <div className="font-medium text-text-primary">{saveView.label}</div>
-              {saveView.detail && <div className="mt-0.5 break-words text-[11px] text-text-muted">{saveView.detail}</div>}
+              {saveView.detail && <div className="mt-0.5 break-words text-xs text-text-muted">{saveView.detail}</div>}
               {saveAction && (
                 <button
                   type="button"
                   onClick={() => leaveMenu(saveAction.run)}
-                  className="mt-1 text-[11px] font-medium text-text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
+                  className="mt-1 text-xs font-medium text-text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   {saveAction.label}
                 </button>
@@ -305,7 +305,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <Edit2 className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Rename Project</span>
             </div>
-            <span className="text-[10px] font-mono text-text-muted">F2</span>
+            <span className="text-xs font-mono text-text-muted">F2</span>
           </button>
 
           {/* Action: New Project (Genesis) */}
@@ -318,7 +318,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
                 <Plus className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
                 <span>New Project</span>
               </div>
-              <span className="text-[10px] font-mono text-text-muted">⌘N</span>
+              <span className="text-xs font-mono text-text-muted">⌘N</span>
             </button>
           )}
 
@@ -331,7 +331,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <Copy className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Duplicate Project</span>
             </div>
-            <span className="text-[10px] font-mono text-text-muted">⌘D</span>
+            <span className="text-xs font-mono text-text-muted">⌘D</span>
           </button>
 
           <button type="button" onClick={() => leaveMenu(onSaveAs)}
@@ -348,7 +348,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <Film className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Export…</span>
             </div>
-            <span className="text-[10px] font-mono text-text-muted">⌘E</span>
+            <span className="text-xs font-mono text-text-muted">⌘E</span>
           </button>
 
           {/* Action 4: Project Settings */}
@@ -360,7 +360,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <Settings className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Settings</span>
             </div>
-            <span className="text-[10px] font-mono text-text-muted">⌘,</span>
+            <span className="text-xs font-mono text-text-muted">⌘,</span>
           </button>
 
           <div className="w-full h-[1px] bg-subtle my-1" />
@@ -385,7 +385,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
             {/* Submenu for Recent Projects */}
             {isSubmenuOpen && (
               <div className="absolute left-full top-0 ml-1 w-64 bg-surface border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
-                <div className="px-2.5 py-1 text-[9px] font-mono uppercase tracking-wider font-semibold text-text-muted border-b border-subtle">
+                <div className="px-2.5 py-1 text-xs font-mono uppercase tracking-wider font-semibold text-text-muted border-b border-subtle">
                   Recent Projects
                 </div>
                 {recentProjects.length > 0 ? (
@@ -398,13 +398,13 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
                       <span className="font-semibold truncate group-hover:text-accent-primary transition-colors">
                         {rec.name}
                       </span>
-                      <span className="text-[10px] font-mono text-text-muted">
+                      <span className="text-xs font-mono text-text-muted">
                         {rec.aspectRatio} • {rec.targetDurationSec}s
                       </span>
                     </button>
                   ))
                 ) : (
-                  <div className="px-2.5 py-2 text-[11px] text-text-muted italic">No recent projects</div>
+                  <div className="px-2.5 py-2 text-xs text-text-muted italic">No recent projects</div>
                 )}
 
                 <div className="w-full h-[1px] bg-subtle my-1" />
@@ -417,7 +417,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
                     <LayoutGrid className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
                     <span>View All Projects</span>
                   </div>
-                  <span className="text-[10px] font-mono text-text-muted">⌘O</span>
+                  <span className="text-xs font-mono text-text-muted">⌘O</span>
                 </button>
               </div>
             )}

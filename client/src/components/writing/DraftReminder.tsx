@@ -46,7 +46,7 @@ export function DraftReminder({
         onClick={() => setOpen((v) => !v)}
         className={
           compact
-            ? 'inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-control bg-card px-1.5 font-mono text-[11px] font-medium tabular-nums text-text-primary transition hover:border-text-primary/40 hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus'
+            ? 'inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-control bg-card px-1.5 font-mono text-xs font-medium tabular-nums text-text-primary transition hover:border-text-primary/40 hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus'
             : 'inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-200 transition hover:bg-sky-500/20 focus-visible:outline-2 focus-visible:outline-focus'
         }
       >

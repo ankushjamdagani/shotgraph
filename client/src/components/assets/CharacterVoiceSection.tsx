@@ -468,7 +468,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
               <span className="text-text-muted">({selectedPresetMeta.label})</span>
             </div>
             {selectedVoiceMeta?.description && (
-              <p className="text-[11px] text-text-muted">{selectedVoiceMeta.description}</p>
+              <p className="text-xs text-text-muted">{selectedVoiceMeta.description}</p>
             )}
           </div>
 
@@ -568,14 +568,14 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
         {/* Voice Variants Strip */}
         <div className="space-y-1.5 shrink-0">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-text-muted">Voice Variants</span>
+            <span className="text-xs font-medium text-text-muted">Voice Variants</span>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1">
             <button
               type="button"
               disabled={busy !== null}
               onClick={() => void handleAddVoiceVariant()}
-              className="shrink-0 w-24 rounded-lg border border-dashed border-subtle hover:border-text-primary bg-card/40 hover:bg-card p-1.5 flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-text-muted hover:text-text-primary transition"
+              className="shrink-0 w-24 rounded-lg border border-dashed border-subtle hover:border-text-primary bg-card/40 hover:bg-card p-1.5 flex flex-col items-center justify-center gap-1 text-xs font-medium text-text-muted hover:text-text-primary transition"
             >
               <Plus className="w-4 h-4" />
               <span>New Voice</span>
@@ -603,7 +603,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="inline-flex items-center gap-1 text-[10px] text-text-muted truncate">
+                    <span className="inline-flex items-center gap-1 text-xs text-text-muted truncate">
                       <AudioLines className="w-3 h-3 shrink-0" />
                       <span className="truncate">{v.settings.voiceId}</span>
                     </span>
@@ -647,7 +647,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                  <div className="flex items-center justify-between gap-1 text-xs">
                     <span className="truncate font-medium text-text-primary">{v.label}</span>
                     {isDefault && <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />}
                   </div>
@@ -662,7 +662,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
       <div className="md:col-span-6 flex flex-col justify-between gap-3 min-h-0 overflow-y-auto">
         <div className="space-y-3">
           <div className="space-y-1">
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-xs font-medium text-text-muted">
               Voice Variant Name
             </label>
             <input
@@ -703,7 +703,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="space-y-1">
-              <label className="block text-[10px] font-medium text-text-muted">Voice Actor</label>
+              <label className="block text-xs font-medium text-text-muted">Voice Actor</label>
               <DropdownMenu
                 open={openMenu === 'actor'}
                 onOpenChange={(o) => setOpenMenu(o ? 'actor' : null)}
@@ -716,7 +716,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                     <div className="min-w-0">
                       <div className="truncate font-medium">{voiceTitle}</div>
                       {selectedVoiceMeta && (selectedVoiceMeta.description || selectedVoiceMeta.genderHint) && (
-                        <div className="truncate text-[10px] text-text-muted">
+                        <div className="truncate text-xs text-text-muted">
                           {[selectedVoiceMeta.description, selectedVoiceMeta.genderHint]
                             .filter(Boolean)
                             .join(', ')}
@@ -747,13 +747,13 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                               <div className="flex items-center gap-1.5">
                                 <span className="font-medium">{label}</span>
                                 {v.genderHint && (
-                                  <span className="rounded border border-subtle bg-card px-1.5 py-0.5 text-[9px] text-text-muted">
+                                  <span className="rounded border border-subtle bg-card px-1.5 py-0.5 text-xs text-text-muted">
                                     {v.genderHint}
                                   </span>
                                 )}
                               </div>
                               {v.description && (
-                                <p className="text-[10px] text-text-muted">{v.description}</p>
+                                <p className="text-xs text-text-muted">{v.description}</p>
                               )}
                             </div>
                           </DropdownMenuRadioItem>
@@ -766,7 +766,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
             </div>
 
             {supportsDirection && <div className="space-y-1">
-              <label className="block text-[10px] font-medium text-text-muted">Emotion / Delivery</label>
+              <label className="block text-xs font-medium text-text-muted">Emotion / Delivery</label>
               <DropdownMenu
                 open={openMenu === 'emotion'}
                 onOpenChange={(o) => setOpenMenu(o ? 'emotion' : null)}
@@ -778,7 +778,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="truncate font-medium">{selectedPresetMeta.label}</div>
-                      <div className="truncate text-[10px] text-text-muted">
+                      <div className="truncate text-xs text-text-muted">
                         {selectedPresetMeta.hint}
                       </div>
                     </div>
@@ -804,7 +804,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-medium">{p.label}</div>
-                          <p className="text-[10px] text-text-muted">{p.hint}</p>
+                          <p className="text-xs text-text-muted">{p.hint}</p>
                         </div>
                       </DropdownMenuRadioItem>
                     ))}
@@ -815,7 +815,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-text-primary">
+            <label className="block text-xs font-medium text-text-primary">
               Audition Test Line
             </label>
             <textarea
@@ -828,7 +828,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
           </div>
 
           {supportsDirection && <div className="space-y-1">
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-xs font-medium text-text-muted">
               Vocal Direction
             </label>
             <input

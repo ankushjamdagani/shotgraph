@@ -539,7 +539,7 @@ export const WritingSelectionToolbar: React.FC<WritingSelectionToolbarProps> = (
                 title={`Convert to ${label}`}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleScriptElementKind(kind)}
-                className={`rounded-full px-2 py-1 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
+                className={`rounded-full px-2 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
                   active
                     ? 'bg-zinc-700 text-white'
                     : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'

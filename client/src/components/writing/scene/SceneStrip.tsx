@@ -11,11 +11,11 @@ import type { SceneFlowEntry } from '../pipelineFlowModel';
 import { approvedShotCount, previousSceneNode, soundSummary } from './sceneFields';
 import { useSceneFields } from './useSceneFields';
 
-const labelClass = 'block text-[13px] font-medium text-text-muted';
+const labelClass = 'block text-sm font-medium text-text-muted';
 const inputClass =
-  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-[14px] text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
 const textareaClass =
-  'w-full [field-sizing:content] min-h-16 resize-y rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-[14px] leading-relaxed text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full [field-sizing:content] min-h-16 resize-y rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
 
 function BoundSceneStrip({
   project,
@@ -65,7 +65,7 @@ function BoundSceneStrip({
     <div className="space-y-4">
       {/* Only these fields are part of what a camera approval was given for. */}
       {approvedCount > 0 && (
-        <p className="text-[13px] text-text-muted">
+        <p className="text-xs text-text-muted">
           {approvedCount === 1
             ? 'Changing the weather, lamps, start or end marks 1 approved shot for review.'
             : `Changing the weather, lamps, start or end marks ${approvedCount} approved shots for review.`}
@@ -79,14 +79,14 @@ function BoundSceneStrip({
             <button
               type="button"
               onClick={() => onEditInScript(scene.index)}
-              className="text-[13px] font-medium text-text-secondary transition hover:text-text-primary"
+              className="text-sm font-medium text-text-secondary transition hover:text-text-primary"
             >
               Edit in script
             </button>
           </div>
-          <div className="rounded-lg border border-subtle bg-card/50 px-3 py-2 text-[14px] text-text-primary">
+          <div className="rounded-lg border border-subtle bg-card/50 px-3 py-2 text-sm text-text-primary">
             <p className="font-medium">{scene.scriptScene.slugline || `Scene ${scene.index + 1}`}</p>
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-[13px] text-text-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-text-muted">
               {location && (
                 <button
                   type="button"
@@ -106,7 +106,7 @@ function BoundSceneStrip({
               )}
             </div>
             {location?.coreDescription && (
-              <p className="mt-1.5 text-[13px] leading-relaxed text-text-muted">
+              <p className="mt-1.5 text-xs leading-relaxed text-text-muted">
                 {location.coreDescription}
               </p>
             )}
@@ -123,7 +123,7 @@ function BoundSceneStrip({
               <button
                 type="button"
                 onClick={() => patchContinuity({ enteringState: carriedIn })}
-                className="text-[13px] font-medium text-text-primary hover:underline"
+                className="text-sm font-medium text-text-primary hover:underline"
               >
                 Use from previous scene
               </button>
@@ -138,7 +138,7 @@ function BoundSceneStrip({
             className={textareaClass}
           />
           {carriedIn && draft.continuity.enteringState.trim() !== carriedIn && (
-            <p className="text-[13px] text-text-muted">
+            <p className="text-xs text-text-muted">
               Previous scene ends with: <span className="text-text-secondary">{carriedIn}</span>
             </p>
           )}
@@ -187,7 +187,7 @@ function BoundSceneStrip({
             type="button"
             aria-expanded={soundOpen}
             onClick={() => setSoundOpen((open) => !open)}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-left text-[14px] text-text-primary transition hover:border-control"
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-left text-sm text-text-primary transition hover:border-control"
           >
             <span className="min-w-0 flex-1 truncate">{summary}</span>
             <ChevronDown
@@ -202,7 +202,7 @@ function BoundSceneStrip({
           <label htmlFor={`scene-length-${node.id}`} className={labelClass}>
             Target length
           </label>
-          <div className="flex items-center gap-2 rounded-lg border border-subtle bg-card px-3 py-1.5 text-[14px]">
+          <div className="flex items-center gap-2 rounded-lg border border-subtle bg-card px-3 py-1.5 text-sm">
             <input
               id={`scene-length-${node.id}`}
               type="number"
@@ -224,9 +224,9 @@ function BoundSceneStrip({
                   setDurationText(String(draft.targetDurationSec));
                 }
               }}
-              className="w-16 bg-transparent font-mono text-[14px] text-text-primary focus:outline-none"
+              className="w-16 bg-transparent font-mono text-sm text-text-primary focus:outline-none"
             />
-            <span className="text-[13px] text-text-muted">s</span>
+            <span className="text-xs text-text-muted">s</span>
           </div>
         </div>
 
@@ -265,7 +265,7 @@ function BoundSceneStrip({
       </div>
 
       {saveError && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-[14px] text-text-primary">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-sm text-text-primary">
           <span>{saveError}</span>
           <Button size="sm" variant="secondary" disabled={isSaving} onClick={() => void save()}>
             Retry
@@ -309,7 +309,7 @@ export function SceneStrip({
           onOpenAsset={onOpenAsset}
         />
       ) : (
-        <p className="text-[14px] text-text-muted">Save the screenplay to set up this scene.</p>
+        <p className="text-sm text-text-muted">Save the screenplay to set up this scene.</p>
       )}
     </section>
   );

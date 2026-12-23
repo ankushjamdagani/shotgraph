@@ -402,7 +402,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
                           <span className="text-xs font-medium text-text-primary">
                             {suggestion.title}
                           </span>
-                          <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] text-text-muted">
+                          <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-xs text-text-muted">
                             {suggestion.targetField}
                           </span>
                         </div>

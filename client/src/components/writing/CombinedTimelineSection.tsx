@@ -61,9 +61,9 @@ export const CombinedTimelineSection: React.FC<CombinedTimelineSectionProps> = (
   return (
     <div ref={hostRef} data-art-exclusion className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-[15px] font-semibold text-text-primary">
+        <h2 className="text-heading font-semibold text-text-primary">
           The cut
-          <span className="ml-3 text-[13px] font-normal tabular-nums text-text-muted">
+          <span className="ml-3 text-xs font-normal tabular-nums text-text-muted">
             {flowModel.totalCutDurationSec.toFixed(1)}s of {targetRuntimeSec(project)}s, {flowModel.readyShots} of{' '}
             {flowModel.totalShots} takes ready
           </span>
