@@ -28,7 +28,7 @@ async function openEmpty(page: Page, request: APIRequestContext, scratch: string
   const nav = page.getByRole('complementary', { name: 'Writing sections' });
   const main = page.getByRole('main', { name: 'Writing document' });
   const toEnd = () => main.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-  return { stages, click, nav, toEnd };
+  return { projectId: project.id as string, stages, click, nav, toEnd };
 }
 
 test('Treatment comes before the story, once the premise is written, and is optional', async ({ page, request, scratch }) => {
@@ -46,11 +46,12 @@ test('Treatment comes before the story, once the premise is written, and is opti
   await treatment.click();
   await expect(start).toBeInViewport();
   // The story is still the next step to write.
-  await expect(page.getByRole('button', { name: 'Continue to story', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Write from scratch', exact: true })).toBeVisible();
   await click('Start treatment');
-  await expect(page.getByRole('textbox', { name: 'Look in your words', exact: true })).toBeVisible();
-  await expect(page.getByLabel(/^Opening: /)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to script', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Look details', exact: true })).toBeVisible();
+  // The story it hangs on is still blank, so it still asks how to start.
+  await expect(page.getByRole('button', { name: 'Generate story', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate script', exact: true })).toBeHidden();
   expect(await stages()).toEqual(['ideation', 'story', 'treatment']);
   const order = await page.locator('[data-section]').evaluateAll((sections) => sections.map((el) => (el as HTMLElement).dataset.section));
   expect(order).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'edit']);
@@ -69,7 +70,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect(step('Edit')).toHaveAccessibleDescription('Needs a shot');
 
   // Too early: it says what is missing, goes there, and saves nothing.
-  await click('Continue to story');
+  await click('Write from scratch');
   await expect(page.getByRole('alert')).toContainText('Write a full sentence first');
   await expect(premise).toBeFocused();
   await step('Edit').click();
@@ -78,11 +79,11 @@ test('each step opens only once the one before it is written', async ({ page, re
   expect(await stages()).toEqual([]);
 
   await premise.fill('A keeper.');
-  await click('Continue to story');
+  await click('Write from scratch');
   await expect(page.getByText('2 of 8 words')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Draft with AI' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate story', exact: true })).toBeDisabled();
   await premise.fill(PREMISE);
-  await click('Continue to story');
+  await click('Write from scratch');
   const synopsis = page.getByLabel(/^Opening: /);
   await expect(synopsis).toBeFocused();
   await expect(step('Story')).toHaveAccessibleDescription('');
@@ -90,22 +91,19 @@ test('each step opens only once the one before it is written', async ({ page, re
 
   // The end of the page shows the next step, not an empty screen.
   await toEnd();
-  await expect(page.getByRole('button', { name: 'Continue to script', exact: true })).toBeInViewport();
-  await click('Continue to script');
+  await expect(page.getByRole('button', { name: 'Write from scratch', exact: true })).toBeInViewport();
+  await click('Write from scratch');
   await expect(page.getByRole('alert')).toContainText('Write a few sentences first');
   await expect(synopsis).toBeFocused();
   expect(await stages()).toEqual(['ideation']);
 
   await synopsis.fill(SYNOPSIS);
-  await click('Continue to script');
+  await click('Write from scratch');
   const names = await nav.locator('[data-nav-section]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.navSection));
   expect(names).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'previs', 'takes', 'edit']);
-  await toEnd();
-  await expect(page.getByRole('button', { name: 'Add first scene', exact: true })).toBeInViewport();
   expect(await stages()).toEqual(['ideation', 'story']);
 
   // A new scene is not scolded for being empty until its fields are left.
-  await click('Add first scene');
   const heading = page.getByLabel('Scene heading', { exact: true });
   await expect(heading).toBeFocused();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -113,6 +111,9 @@ test('each step opens only once the one before it is written', async ({ page, re
   await page.getByLabel('Action line 1', { exact: true }).click();
   await expect(page.getByText(/Replace the placeholder location/).first()).toBeVisible();
   await expect(page.getByText(/empty action line/)).toHaveCount(0);
+  // Coming back to it takes the warning away until it is left again.
+  await heading.click();
+  await expect(page.getByText(/Replace the placeholder location/)).toHaveCount(0);
   await expect(step('Scenes')).toHaveAccessibleDescription('Needs a written scene');
   await heading.fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns. Far out, a light answers.');
@@ -137,10 +138,9 @@ test('each step opens only once the one before it is written', async ({ page, re
 test('a shot is described before its camera is set up', async ({ page, request, scratch }) => {
   const { click, nav } = await openEmpty(page, request, scratch);
   await page.getByLabel('Premise', { exact: true }).fill(PREMISE);
-  await click('Continue to story');
+  await click('Write from scratch');
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
-  await click('Continue to script');
-  await click('Add first scene');
+  await click('Write from scratch');
   await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns.');
   const step = (name: string) => nav.getByRole('button', { name, exact: true });
@@ -183,10 +183,66 @@ test('an answer counts towards the words that open the story', async ({ page, re
   const premise = page.getByLabel('Premise', { exact: true });
   await premise.fill('A warm loaf waits.');
   await expect(page.getByText('4 of 8 words')).toBeVisible();
-  await click('Explore idea');
+  await click('Sharpen idea');
   await click(options[0]);
   await expect(page.getByText(/of 8 words/)).toHaveCount(0);
-  await click('Continue to story');
+  await click('Write from scratch');
   await expect(page.getByLabel(/^Opening: /)).toBeFocused();
   expect(await written(premise)).toBe('A warm loaf waits.');
+});
+
+test('a script shows its controls while it is written, and every scene can be deleted', async ({ page, request, scratch }) => {
+  const { projectId, click } = await openEmpty(page, request, scratch);
+  const saved = async () => {
+    const project = await (await request.get('/api/projects/' + projectId)).json();
+    return project.nodes[project.activeScriptId]?.artifacts?.scenes?.length;
+  };
+  await page.getByLabel('Premise', { exact: true }).fill(PREMISE);
+  await click('Write from scratch');
+  await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
+  await click('Write from scratch');
+  await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
+  const line = page.getByLabel('Action line 1', { exact: true });
+  await line.fill('The lamp turns.');
+  await expect.poll(saved).toBe(1);
+
+  // One scene fills the page beside its card, and the next can be added without looking for the button.
+  const scene = page.locator('[data-scene-index="0"]');
+  const card = page.getByRole('navigation', { name: 'Scene blocks' }).locator('[data-scene-card="0"]');
+  const height = async (el: Locator) => (await el.boundingBox())!.height;
+  await expect.poll(async () => Math.abs((await height(scene)) - (await height(card)))).toBeLessThan(4);
+  await expect(page.getByRole('button', { name: 'Add scene', exact: true })).toHaveCSS('opacity', '1');
+
+  // Writing a line shows what can be done with it, without pointing at it.
+  const next = page.getByRole('button', { name: 'Insert cue at position 2' });
+  const remove = page.getByRole('button', { name: 'Delete beat 1', exact: true });
+  await line.focus();
+  await page.mouse.move(0, 0);
+  await expect(next.locator('..')).toHaveCSS('opacity', '1');
+  await expect(remove).toHaveCSS('opacity', '1');
+  await line.blur();
+  await expect(next.locator('..')).toHaveCSS('opacity', '0');
+
+  await line.focus();
+  await next.click();
+  await expect(page.getByLabel('Cue 2', { exact: true })).toBeFocused();
+  await click('Delete beat 2');
+  await expect(page.getByLabel('Cue 2', { exact: true })).toHaveCount(0);
+
+  // A line's label changes what kind of line it is, keeps its words, and goes on to what is missing.
+  await click('Type of beat 1: Action');
+  await page.getByRole('menuitemradio', { name: 'Dialogue', exact: true }).click();
+  await expect(page.getByLabel('Character name 1', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Dialogue line 1', { exact: true })).toHaveValue('The lamp turns.');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await click('Type of beat 1: Dialogue');
+  await page.getByRole('menuitemradio', { name: 'Action', exact: true }).click();
+  await expect(line).toBeFocused();
+  await expect(line).toHaveValue('The lamp turns.');
+
+  await click('Delete scene 1');
+  await expect(page.getByRole('button', { name: 'Add first scene', exact: true })).toBeVisible();
+  await expect.poll(saved).toBe(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Generate script', exact: true })).toBeVisible();
 });

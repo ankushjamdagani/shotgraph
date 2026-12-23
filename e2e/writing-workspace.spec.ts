@@ -120,21 +120,28 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expect(
     page.getByRole('button', { name: /Ask questions|Explore possibilities|logline/i }),
   ).toHaveCount(0);
-  await click('Explore idea');
+  await click('Sharpen idea');
   await expect(page.getByText(questions[0])).toBeVisible();
   await click('More options');
   await expect(page.getByText('The gears melt.', { exact: false })).toBeVisible();
-  const answers = page.getByRole('region', { name: 'Idea exploration' });
-  const row = (question: string) => answers.getByRole('listitem').filter({ hasText: question });
+  const answers = page.getByRole('region', { name: 'Idea questions' });
+  const said = (question: string) => answers.getByRole('button', { name: 'Change: ' + question });
+  const opened = page.getByRole('dialog');
   await page.getByRole('button', { name: choices[1] }).click();
-  await expect(row(questions[0])).toContainText(choices[1]);
+  await expect(said(questions[0])).toContainText(choices[1]);
   await expectProse(premise, original);
   await expect(page.getByText(questions[1])).toBeVisible();
-  await click('Write my own');
   await page.getByLabel('Your answer').fill('The hands disappear.');
-  await click('Add answer');
+  await click('Save answer');
   await expect(page.getByText(questions[2])).toBeVisible();
-  await click('Skip question');
+  // A deleted question can be brought back. Once deleted it is not asked again.
+  await click('Delete: ' + questions[2]);
+  const asked = answers.getByRole('heading', { name: questions[2] });
+  await expect(asked).toHaveCount(0);
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click();
+  await expect(asked).toBeVisible();
+  await click('Delete: ' + questions[2]);
+  await click('Next question');
   await expect(page.getByText(questions[3])).toBeVisible();
   expect(requests.at(-1)?.premise).toBe(original);
   expect(requests.at(-1)?.history[1].answer).toBe('The hands disappear.');
@@ -147,13 +154,16 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
       json: { reviews: [{ index: 1, status: 'revise', reason: 'The clock has stopped.', suggestion: replacement }] },
     }),
   );
-  await row(questions[0]).getByRole('button', { name: 'Change: ' + questions[0] }).click();
-  await row(questions[0]).getByRole('button', { name: choices[0] }).click();
-  await expect(row(questions[0])).toContainText(choices[0]);
-  await expect(row(questions[1])).toContainText(replacement);
+  await said(questions[0]).click();
+  await opened.getByRole('button', { name: choices[0] }).click();
+  await expect(said(questions[0])).toContainText(choices[0]);
+  await said(questions[1]).click();
+  await expect(opened).toContainText('The clock has stopped.');
+  await expect(opened).toContainText(replacement);
   await click('Use revision');
-  await expect(row(questions[1])).toContainText(replacement);
-  await expect(row(questions[1])).not.toContainText('The clock has stopped.');
+  await expect(said(questions[1])).toContainText(replacement);
+  await expect(opened).not.toContainText('The clock has stopped.');
+  await page.keyboard.press('Escape');
 
   // Editing the premise asks about the answers, and undoing the edit takes the question back.
   const notice = page.getByText('You changed the premise. Do these answers still fit?');
@@ -188,7 +198,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('01-idea');
 
   // 3. Switch to Story, write a synopsis, and autosave
-  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await page.getByRole('button', { name: /^Suggest: / }).last().click();
   await page.getByRole('button', { name: 'Previous suggestion' }).click();
@@ -200,8 +210,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await captureStage('02-story');
 
   // 4. Switch to Script, add first scene, edit slugline & action, and autosave
-  await page.getByRole('button', { name: 'Continue to script', exact: true }).click();
-  await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
+  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await page.getByLabel('Scene heading', { exact: true }).fill('INT. WATCH WORKSHOP - NIGHT');
   await page
     .getByLabel('Action line 1', { exact: true })
@@ -221,7 +230,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     'page',
   );
 
-  await expect(page.getByText(questions[0])).toBeVisible();
+  await expect(said(questions[0])).toContainText(choices[0]);
   await expect(page.getByText(questions[3])).toBeVisible();
   // 6. Assert persistence via server API after delay (catches late autosave overwrites)
   await page.waitForTimeout(1200);
@@ -366,11 +375,10 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
 
   // Drafting the screenplay requires a synopsis
   await premise.fill('A cartographer maps an island that vanishes every night.');
-  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
-  const draftScript = sections.getByRole('button', { name: 'Draft screenplay', exact: true });
+  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
+  const draftScript = page.getByRole('button', { name: 'Generate script', exact: true });
   await expect(page.getByLabel(/^Opening: /)).toBeVisible();
-  await expect(draftScript).toHaveCount(0);
+  await expect(draftScript).toBeDisabled();
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect(draftScript).toBeEnabled();
 
@@ -384,6 +392,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await setBrief(storyBrief, 'Genre', 'Comedy');
   await story.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(story).toContainText('Same brief as the idea, except for comedy.');
+  // The text and the brief were saved together, as one story.
+  await expect(page.getByRole('group', { name: 'Story variants' }).getByRole('button', { name: /^Open story / })).toHaveCount(1);
   await expect(ideaBrief).toContainText('mystery');
   await setBrief(ideaBrief, 'Genre', 'Adventure');
   await expect(ideaBrief).toContainText('adventure');
@@ -393,9 +403,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(story.getByRole('button', { name: 'Structure: a slow burn' })).toBeVisible();
   await expectProse(page.getByLabel(/^Opening: /), SYNOPSIS);
 
-  // Continue to script and add first scene
-  await page.getByRole('button', { name: 'Continue to script', exact: true }).click();
-  await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
+  // Writing the script from scratch opens it on its first scene
+  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await expect(page.getByLabel('Scene heading', { exact: true })).toBeVisible();
 });
 
@@ -429,18 +438,17 @@ test('one document branches a passage, compares, previews and activates without 
   );
   await page.goto('/projects/new');
   await page.getByLabel('Idea', { exact: true }).fill('Arthur boards the last train home with a stolen letter.');
-  await page.getByLabel('Project name', { exact: true }).fill('Writing branches ' + Date.now());
+  await page.getByLabel('Project name', { exact: true }).fill(`Writing branches ${Date.now()} ${test.info().parallelIndex}`);
   const created = page.waitForResponse((r) => r.url().endsWith('/api/projects/create'));
   await click('Start Writing');
   const { project } = await (await created).json();
   const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
   const premise = page.getByLabel('Premise', { exact: true });
   await expectProse(premise, 'Arthur boards the last train home with a stolen letter.');
-  await click('Continue to story');
+  await click('Write from scratch');
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
-  await click('Continue to script');
-  await click('Add first scene');
+  await click('Write from scratch');
   await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
   await page.getByLabel('Action line 1').fill('He waits.');
   await expect
@@ -480,7 +488,7 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(reminder).toHaveCount(0);
   await expectProse(premise, 'Before sunrise');
   expect((await snapshot()).activeScriptId).toBe(before.activeScriptId);
-  await click('Explore idea');
+  await click('Sharpen idea');
   await expect(page.getByText(branchQuestion)).toBeVisible();
   await expect
     .poll(async () =>
@@ -514,13 +522,17 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
   await click('New screenplay');
-  await page.getByLabel('Screenplay name').fill('Silent version');
-  await click('Create screenplay');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(scripts.getByRole('button', { name: 'Open screenplay Script 2' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Generate script', exact: true })).toBeEnabled();
+  await click('Actions for Script 2');
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('Rename Script 2').fill('Silent version');
+  await page.keyboard.press('Enter');
   await expect(scripts.getByRole('button', { name: 'Open screenplay Silent version' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(page.getByRole('button', { name: 'Add first scene' })).toBeVisible();
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
   await click('Open story Story 1');
   await expect(scripts.getByText('Silent version')).toHaveCount(0);
@@ -531,17 +543,17 @@ test('one document branches a passage, compares, previews and activates without 
     'aria-pressed',
     'true',
   );
-  await expect(page.locator('[data-writing-editor="story"]')).not.toContainText('Explore story directions');
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
   await click('New story');
-  await click('Explore story directions');
-  await expect(page.getByRole('button', {name: 'Generate directions'})).toBeVisible();
-  await click('Back to new story');
-  await click('Write from scratch');
-  await page.getByLabel('Story name').fill('The warning');
-  await click('Create story');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(scripts).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Continue to script', exact: true })).toBeVisible();
+  // This idea's premise is too short to write a story from, which stops only the generating.
+  await expect(page.getByRole('button', { name: 'Generate story', exact: true })).toBeDisabled();
+  await expect(page.getByText('2 of 8 words in the premise')).toBeVisible();
+  await click('Actions for Story 3');
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('Rename Story 3').fill('The warning');
+  await page.keyboard.press('Enter');
   if (process.env.WRITE_CAPTURE) {
     await page.setViewportSize({ width: 1053, height: 768 });
     await stories.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -554,12 +566,14 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
-  await click('New story');
-  await click('Duplicate current story');
-  await page.getByLabel('Draft name', { exact: true }).fill('Alternate ending');
-  const variation = page.getByRole('dialog', {name:'Name variant'});
-  await expect(variation.getByLabel('Genre')).toHaveCount(0);
-  await click('Save variation');
+  // A screenplay is called Dawn too, and its list may still be closing.
+  await stories.getByRole('button', { name: 'Actions for Dawn', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(stories.getByRole('button', { name: 'Open story Dawn copy' })).toHaveAttribute('aria-pressed', 'true');
+  await stories.getByRole('button', { name: 'Actions for Dawn copy', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('Rename Dawn copy').fill('Alternate ending');
+  await page.keyboard.press('Enter');
   await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -602,12 +616,28 @@ test('one document branches a passage, compares, previews and activates without 
   );
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
   await click('New story');
-  await click('Explore story directions');
-  await click('Generate directions');
-  await click('Use this direction');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await click('Write from scratch');
+  const suggested = page.getByRole('region', { name: 'Suggested stories' });
+  await suggested.getByRole('button', { name: /^(Suggest stories|More stories|Refresh for .*)$/ }).click();
+  await suggested.getByRole('button', { name: /The long walk/ }).click();
+  await click('Use this story');
   await expectProse(page.getByLabel(/^Opening: /), synopsis);
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
+
+  // Deleting says what goes with it, and leaves the other stories alone.
+  await click('Actions for Alternate ending');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText(/This also deletes 1 screenplay and 1 scene/);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toBeVisible();
+  await click('Actions for Alternate ending');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await confirm.getByRole('button', { name: 'Delete' }).click();
+  await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveCount(0);
+  const left = await snapshot();
+  expect(left.activeStoryId).toBe(active.activeStoryId);
+  expect(left.nodes[active.activeStoryId]).toBeDefined();
 });
 
 test('screenplay keeps unfinished lines, previews AI changes and reorders scenes', async ({
@@ -639,11 +669,10 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
   await click('Start Writing');
   const { project } = await (await created).json();
   const snapshot = async () => (await request.get('/api/projects/' + project.id)).json();
-  await click('Continue to story');
+  await click('Write from scratch');
   await page.getByLabel(/^Opening: /).fill(SYNOPSIS);
   await expect.poll(async () => (await snapshot()).activeStoryId).toBeTruthy();
-  await click('Continue to script');
-  await click('Add first scene');
+  await click('Write from scratch');
   await page.getByLabel('Scene heading').fill('EXT. PLATFORM - NIGHT');
   const first = page.getByLabel('Action line 1').first();
   await first.fill('A train arrives.');

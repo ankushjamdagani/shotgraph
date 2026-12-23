@@ -1208,7 +1208,14 @@ server.post('/api/projects/:id/graph-deletion', async (req, reply) => {
   if (impact.blocker) return reply.code(409).send({ success: false, error: impact.blocker, impact });
   if (!impact.nodes.length) return reply.code(409).send({ success: false, error: 'Select nodes to delete.' });
   const beforeTreatment = captureShotTreatment(project);
+  const activeStory = project.nodes[project.activeStoryId ?? ''];
   applyGraphDeletion(project, impact);
+  // Deleting the active story hands over to the newest one left, as deleting the active script does.
+  if (activeStory && !project.activeStoryId) {
+    const next = Object.values(project.nodes)
+      .filter((node) => node.stage === 'story' && node.parentId === activeStory.parentId).at(-1);
+    if (next) activateNodeVariant(project, next.id);
+  }
   markTreatmentChanges(project, beforeTreatment);
   let failed: string[] = [];
   await ProjectService.saveProject(project, action === 'trash' ? async () => {

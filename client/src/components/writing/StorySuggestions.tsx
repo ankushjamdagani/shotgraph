@@ -32,7 +32,8 @@ export function StorySuggestions({ suggestions, shown, own, written, onShow }: {
     go();
   };
   return (
-    <section ref={list} aria-label="Suggested stories" aria-busy={isGenerating} className="-ml-3 min-w-0">
+    // As tall as its three rows from the start: they load as the story first saves, and would push what is below from under a click.
+    <section ref={list} aria-label="Suggested stories" aria-busy={isGenerating} className="-ml-3 min-h-64 min-w-0">
       <h3 className="px-3 pb-1.5 pt-2 text-sm font-medium">{written ? 'Suggested stories' : 'Start from a suggested story'}</h3>
       {stories.map((story) => {
         const on = shown === story;

@@ -37,7 +37,7 @@ for (const layout of ['above', 'under'] as const) {
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
     await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
     const story = page.locator('[data-writing-editor="story"]');
-    if (!(await story.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+    if (!(await story.isVisible())) await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
     const opening = page.getByLabel(/^Opening: /);
     const middle = page.getByLabel(/^Middle: /);
     const ending = page.getByLabel(/^Ending: /);
@@ -167,7 +167,7 @@ test('a branch made from the middle edits the middle', async ({ page, request, p
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
   const middle = page.getByLabel(/^Middle: /);
-  if (!(await middle.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  if (!(await middle.isVisible())) await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await page.getByLabel(/^Opening: /).fill(OPENING);
   await middle.fill('She waits.');
   await middle.press('ControlOrMeta+a');
@@ -189,7 +189,7 @@ test('a suggested story opens beside a started one', async ({ page, request, pro
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
   const opening = page.getByLabel(/^Opening: /);
-  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await opening.fill('Mara waits.');
   await page.getByLabel(/^Middle: /).fill('');
   await page.getByRole('region', { name: 'Suggested stories' }).getByRole('button', { name: 'Two Loaves' }).click();
@@ -209,7 +209,7 @@ test('a changed idea is a quiet button on the story', async ({ page, project }) 
   const premise = page.getByLabel('Premise', { exact: true });
   await premise.fill('A night baker finds one loaf still warm, though the ovens are cold.');
   const opening = page.getByLabel(/^Opening: /);
-  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await opening.fill('Mara waits.');
   const changed = page.locator('[data-writing-editor="story"]').getByRole('button', { name: 'Idea changed' });
   await page.waitForTimeout(2500);
@@ -225,7 +225,7 @@ test('text put back while its last change is still being saved stays as the writ
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
   const opening = page.getByLabel(/^Opening: /);
-  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  if (!(await opening.isVisible())) await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await page.getByLabel(/^Middle: /).fill('');
   await opening.fill('Mara waits.');
   const stored = async () => {

@@ -16,7 +16,7 @@ async function startFilm(page: Page, name: string): Promise<string> {
   const created = page.waitForResponse((res) => res.url().endsWith('/api/projects/create') && res.ok());
   await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   const { project } = await (await created).json();
-  await page.getByRole('button', { name: 'Continue to story', exact: true }).click();
+  await page.getByRole('button', { name: 'Write from scratch', exact: true }).click();
   await page.getByLabel(/^Opening: /).fill(
     'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.',
   );
@@ -159,7 +159,7 @@ test('Feel and Pace belong to the Story, and suggestions float over the page', a
 
   await startTreatment(page);
   const treatment = page.getByRole('region', { name: 'Treatment', exact: true });
-  await expect(treatment.getByRole('textbox', { name: 'Look in your words', exact: true })).toBeVisible();
+  await expect(treatment.getByRole('textbox', { name: 'Look details', exact: true })).toBeVisible();
   await expect(treatment.getByRole('textbox', { name: 'Feel', exact: true })).toHaveCount(0);
 });
 
@@ -168,7 +168,7 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const grain = section.getByRole('combobox', { name: 'Grain', exact: true });
-  const words = section.getByRole('textbox', { name: 'Look in your words', exact: true });
+  const words = section.getByRole('textbox', { name: 'Look details', exact: true });
   const blackAndWhite = section.getByRole('button', { name: 'Black and white', exact: true });
   const look = section.getByRole('group', { name: 'Look', exact: true });
   const pickGrain = async (level: string) => {
@@ -212,7 +212,7 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
   await startFilm(page, 'Slow saves');
   await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
-  const words = section.getByRole('textbox', { name: 'Look in your words', exact: true });
+  const words = section.getByRole('textbox', { name: 'Look details', exact: true });
   const first = treatmentSaved(page);
   await words.fill('Faded');
   await first;

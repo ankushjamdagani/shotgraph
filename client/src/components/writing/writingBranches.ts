@@ -10,7 +10,7 @@ export interface WritingDraft {
   active: boolean;
 }
 
-function label(node?: VersionNode) {
+export function customLabel(node?: VersionNode) {
   const name = node?.versionLabel?.trim();
   return name && !/^(?:v\d+(?:\.\d+)*|Variant [A-Z]+)$/i.test(name) ? name : undefined;
 }
@@ -49,7 +49,7 @@ export function writingHierarchy(
     const scripts = (children.get(story.id) ?? []).map((script, j): WritingVariant => {
       const scenes = script.artifacts.scenes ?? [];
       const name =
-        label(script) ?? (script.title && script.title !== 'Script' ? script.title : 'Screenplay ' + (j + 1));
+        customLabel(script) ?? (script.title && script.title !== 'Script' ? script.title : 'Screenplay ' + (j + 1));
       return {
         id: script.id,
         storyId: story.id,
@@ -71,7 +71,7 @@ export function writingHierarchy(
       scriptId: preferred?.id,
       scripts,
       name: unique(
-        label(story) || (story.title && story.title !== 'Story' ? story.title : 'Story ' + (i + 1)),
+        customLabel(story) || (story.title && story.title !== 'Story' ? story.title : 'Story ' + (i + 1)),
         storyNames,
       ),
       active: story.id === project.activeStoryId,

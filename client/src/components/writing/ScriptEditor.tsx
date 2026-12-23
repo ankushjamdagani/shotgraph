@@ -73,6 +73,9 @@ interface ScriptEditorProps {
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
+  /** Adds the first scene to an empty script as it opens. `onStarted` says that is done. */
+  startBlank?: boolean;
+  onStarted?: () => void;
 }
 
 const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
@@ -101,6 +104,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
   onDraftNoticeChange,
+  startBlank,
+  onStarted,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
     () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
@@ -170,24 +175,36 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   );
   // Fields added a moment ago are still being filled in, so their gaps are not pointed out until they are left.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  /** The line or heading being written in, which is not faulted until it is left. */
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const validationIssues = useMemo(
-    () => allIssues.filter((issue) => !fresh.has(issueKey(issue, scenes))),
-    [allIssues, fresh, scenes],
+    () =>
+      allIssues.filter((issue) => {
+        const key = issueKey(issue, scenes);
+        return key !== editingKey && !fresh.has(key);
+      }),
+    [allIssues, editingKey, fresh, scenes],
   );
   const shownIssue = validationIssues[0];
   const stillWriting = allIssues.length > 0 && validationIssues.length === 0;
   const markFresh = (...keys: string[]) => setFresh((prev) => new Set([...prev, ...keys]));
+  const fieldKey = (field: EventTarget) => {
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return undefined;
+    return field.id.startsWith('slugline-')
+      ? field.id
+      : field.closest<HTMLElement>('[data-script-element-id]')?.dataset.scriptElementId;
+  };
+  const enterField = (event: React.FocusEvent) => setEditingKey(fieldKey(event.target) ?? null);
   const leaveField = (event: React.FocusEvent) => {
     // Switching windows is not leaving the field.
-    if (!document.hasFocus() || !(event.target instanceof HTMLElement)) return;
-    const key = event.target.id.startsWith('slugline-')
-      ? event.target.id
-      : event.target.closest<HTMLElement>('[data-script-element-id]')?.dataset.scriptElementId;
-    if (!key || !fresh.has(key)) return;
+    if (!document.hasFocus()) return;
+    const key = fieldKey(event.target);
+    if (!key) return;
     // Moving between the parts of one line, such as a name and its dialogue, stays in it.
     const next = event.relatedTarget instanceof Element ? event.relatedTarget.closest<HTMLElement>('[data-script-element-id]') : null;
     if (next?.dataset.scriptElementId === key) return;
-    setFresh((prev) => new Set([...prev].filter((item) => item !== key)));
+    setEditingKey(null);
+    if (fresh.has(key)) setFresh((prev) => new Set([...prev].filter((item) => item !== key)));
   };
   const unresolvedAssets = useMemo(
     () => collectUnresolvedAssets(scenes, project.assets),
@@ -572,6 +589,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   const addScene = () => insertSceneAt(scenes.length);
+
+  useEffect(() => {
+    // Once this script's own draft is loaded, so a kept one is not written over.
+    if (!startBlank || loadedId !== storageId) return;
+    if (scenesRef.current.length === 0) insertSceneAt(0);
+    onStarted?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startBlank, loadedId, storageId]);
 
   const moveScene = (from: number, to: number) => {
     if (from === to || to < 0 || to >= scenes.length) return;
@@ -968,6 +993,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         <div className="relative w-full">
           <div
             data-writing-editor="script"
+            onFocusCapture={enterField}
             onBlurCapture={leaveField}
             className="group/doc relative w-full"
           >

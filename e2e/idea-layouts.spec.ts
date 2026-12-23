@@ -6,7 +6,10 @@ const options = ['Her old teacher.', 'A boy upstairs.', 'The new owner.'];
 
 for (const layout of ['poster', 'card'] as const) {
   test(`the ${layout} layout keeps answers out of the premise and sends them to the story`, async ({ page, project }) => {
-    await page.addInitScript((value) => localStorage.setItem('shotgraph:idea-layout', value), layout);
+    await page.addInitScript((value) => {
+      localStorage.setItem('shotgraph:idea-layout', value);
+      if (value === 'card') localStorage.setItem('shotgraph:idea-questions', 'notes');
+    }, layout);
     await page.route('**/ai/models?output=*', (route) => route.fulfill({
       json: { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] },
     }));
@@ -18,12 +21,16 @@ for (const layout of ['poster', 'card'] as const) {
     const premise = page.getByLabel('Premise', { exact: true });
     await premise.fill('A baker finds a warm loaf.');
 
-    await page.getByRole('button', { name: 'Add cover', exact: true }).click();
+    const addCover = page.getByRole('button', { name: 'Add cover', exact: true });
+    const emptyBox = await addCover.locator('..').boundingBox();
+    await addCover.click();
     await page.getByRole('button', { name: 'Dusk', exact: true }).click();
     const cover = page.getByTestId('idea-cover');
     await expect(cover).toBeVisible();
     const [coverBox, titleBox, premiseBox] = await Promise.all(
       [cover, page.getByLabel('Project title', { exact: true }), premise].map((part) => part.boundingBox()));
+    expect(coverBox!.width).toBeCloseTo(emptyBox!.width, 0);
+    expect(coverBox!.height).toBeCloseTo(emptyBox!.height, 0);
     if (layout === 'poster') {
       expect(coverBox!.height / coverBox!.width).toBeCloseTo(1.5, 1);
       expect(titleBox!.x).toBeGreaterThan(coverBox!.x + coverBox!.width);
@@ -38,10 +45,11 @@ for (const layout of ['poster', 'card'] as const) {
     await page.getByRole('textbox', { name: 'Genre' }).click();
     await page.keyboard.press('Escape');
 
-    await page.getByRole('button', { name: 'Explore idea', exact: true }).click();
+    await page.getByRole('button', { name: 'Sharpen idea', exact: true }).click();
     await page.getByRole('button', { name: options[1], exact: true }).click();
-    const answers = page.getByRole('region', { name: 'Idea exploration' });
-    await expect(answers.getByRole('listitem')).toContainText(options[1]);
+    const answers = page.getByRole('region', { name: 'Idea questions' });
+    // The poster runs with answers as prose (the default), the card with answers as notes.
+    await expect(answers.getByRole('button', { name: `Change: ${question}` })).toContainText(options[1]);
     await expect(answers.getByRole('heading', { name: 'How does it end?' })).toBeVisible();
     await expectProse(premise, 'A baker finds a warm loaf.');
 
@@ -57,7 +65,7 @@ for (const layout of ['poster', 'card'] as const) {
 
     const sent = page.waitForRequest((request) => request.url().endsWith('/api/skills/execute'));
     await page.route('**/api/skills/execute', (route) => route.fulfill({ json: { success: true } }));
-    await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Develop story' }).click();
+    await page.getByRole('button', { name: 'Generate story', exact: true }).click();
     expect((await sent).postDataJSON().input.idea).toMatchObject({
       pitch: 'A baker finds a cold loaf.',
       answers: [{ question, answer: options[1] }],
