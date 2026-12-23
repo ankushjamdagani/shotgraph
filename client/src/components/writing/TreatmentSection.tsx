@@ -7,13 +7,13 @@ import type { FilmProject, VersionNode } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
 import type { ProjectJob } from '../activity/projectJobs';
 import { LIGHTING_SUGGESTIONS, NEGATIVE_GUARD_SUGGESTIONS } from '../canvas/hud/directionSuggestions';
-import { paletteFromPixels } from '../treatment/imagePalette';
+import { sampleImagePalette } from '../treatment/imagePalette';
 import { GrainSelect, HazeSelect } from '../treatment/TreatmentFieldInputs';
 import { OptionMenu } from '../treatment/OptionMenu';
 import { TreatmentImageWall } from '../treatment/TreatmentImageWall';
 import { useTreatmentEditor } from '../treatment/useTreatmentEditor';
 import { cn } from '../ui/cn';
-import { lookImage } from '../ui/mood-visuals';
+import { lookExample } from '../ui/mood-visuals';
 import { AutoGrowTextarea } from './IdeaEditor';
 import { TreatmentPicture } from './TreatmentPicture';
 
@@ -27,24 +27,6 @@ const SMALL_BUTTON =
 
 const formatLevel = (value: string) => value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ');
 const sameColours = (a: LookFields['palette'], b: LookFields['palette']) => JSON.stringify(a) === JSON.stringify(b);
-
-async function sampleImagePalette(src: string): Promise<string[]> {
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('Could not load image'));
-    img.src = src;
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = 48;
-  canvas.height = 27;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return [];
-  ctx.drawImage(img, 0, 0, 48, 27);
-  const { data } = ctx.getImageData(0, 0, 48, 27);
-  return paletteFromPixels(data);
-}
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   const Label = htmlFor ? 'label' : 'span';
@@ -90,7 +72,7 @@ export function TreatmentSection({
   const change = (fields: Partial<LookFields>) => setDraft((prev) => ({ ...prev, ...fields }));
 
   const { genre } = effectiveBrief(project, storyNode);
-  const exampleSrc = (lookId: string) => `/look-previews/${lookImage(lookId, genre)}`;
+  const exampleSrc = (lookId: string) => lookExample(lookId, genre);
   const preset = lookPreset(draft.lookPresetId);
   const images = treatmentNode.images ?? [];
   // The look is what this section chooses, so its example leads; without one, the film's first reference image does.

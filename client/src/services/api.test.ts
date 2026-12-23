@@ -91,6 +91,19 @@ describe('project mutation transport', () => {
     expect(decisionRequired(error)).toHaveLength(1);
     expect((await apiFetch('/api/projects/decide-test', { method: 'PATCH', body: '{}' })).ok).toBe(true);
   });
+  it('leaves a conflict to a caller that rebuilds its change', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/session' ? json({ token: 'test-token' }) : json({ error: 'Changed elsewhere' }, 409)));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await expect(apiFetch('/api/projects/rebase-test', { method: 'PATCH', rebases: true, body: '{}' })).rejects.toMatchObject({ status: 409 });
+    const state = projectSaveState('rebase-test');
+    await state.waitForWrites();
+    expect(state.getSnapshot().status).toBe('saved');
+    state.register('text', { dirty: () => true, valid: () => true, save: async () => true, rebases: true });
+    expect(state.canRebase()).toBe(true);
+    state.register('form', { dirty: () => true, valid: () => true, save: async () => true });
+    expect(state.canRebase()).toBe(false);
+  });
   it('does not count an executing generation job as a pending authoring write', async () => {
     let finish!: () => void;
     const gate = new Promise<void>(resolve => { finish = resolve; });

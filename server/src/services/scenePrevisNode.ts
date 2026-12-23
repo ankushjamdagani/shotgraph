@@ -51,6 +51,7 @@ export function ensurePrevisShot(
   options: { aspectRatio?: string } = {},
 ): PrevisShot {
   previs.previsShots ??= {};
+  delete panel.noCamera;
   const existing = previs.previsShots[panel.id];
   if (existing) return existing;
   previs.previsShots[panel.id] = seedPrevisShot(panel, options.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio);

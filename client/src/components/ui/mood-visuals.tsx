@@ -41,6 +41,9 @@ export function genreKey(text?: string): string {
   return 'default';
 }
 
+/** Address of a look's example picture for a genre. */
+export const lookExample = (lookId: string, genre?: string) => `/look-previews/${lookImage(lookId, genre)}`;
+
 /** Path under `/look-previews/` of a look's still for a genre. */
 export function lookImage(lookSlug: string, genre?: string) {
   return `looks/${genreKey(genre)}/${lookSlug}.jpg`;

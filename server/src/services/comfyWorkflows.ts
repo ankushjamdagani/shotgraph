@@ -76,6 +76,8 @@ export type MediaJob = {
   seed?: number;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed';
   startedAt: number;
+  /** When its media arrived here. */
+  finishedAt?: number;
   endpoint?: string;
   phase?: 'queued' | 'running' | 'unknown';
   promptId?: string;
@@ -718,6 +720,7 @@ export async function getMediaJob(project: FilmProject, id: string) {
         });
         job.media = relative;
         job.status = 'complete';
+        job.finishedAt = Date.now();
       }
     }
     await writeJson(path, job);

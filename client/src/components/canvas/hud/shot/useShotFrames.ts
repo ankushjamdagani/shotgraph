@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import type { StyleConflict, StyleConflictSource } from '../../../../../../server/src/domain/styleConflicts';
-import { apiFetch } from '../../../../services/api';
+import { ApiError, apiFetch, decisionRequired } from '../../../../services/api';
 import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { parseImageModelId, useAiAction } from '../../../ai/useAiAction';
@@ -361,20 +361,17 @@ export function useShotFrames({
         ),
       });
       const result = await response.json().catch(() => ({}));
-      if (response.status === 409 && result.code === 'style_conflict') {
-        setStyleConflict({
-          startFrameId: startFrameId!,
-          endFrameId,
-          conflicts: result.conflicts ?? [],
-          source: result.source,
-        });
-        return;
-      }
       if (!response.ok) throw new Error(result.error || 'Could not update frame approval.');
       if (approved) onApproved?.();
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
     } catch (err) {
+      const conflicts = decisionRequired<StyleConflict>(err);
+      if (conflicts) {
+        const { source } = (err as ApiError).body as { source: StyleConflictSource };
+        setStyleConflict({ startFrameId: startFrameId!, endFrameId, conflicts, source });
+        return;
+      }
       toast.error(err instanceof Error ? err.message : 'Could not update frame approval.');
     } finally {
       if (mountedRef.current) setApproving(false);

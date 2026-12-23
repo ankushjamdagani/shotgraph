@@ -180,7 +180,6 @@ export function SceneFloatingHud({
     scene: node,
     parentScript,
     linkedScriptScene,
-    productionSceneName: scene?.name,
     targetDurationSec: draft.targetDurationSec,
     lookShiftDraft: draft.lookShift,
     isLookShiftDirty,

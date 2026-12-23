@@ -42,6 +42,9 @@ export function RoomPlan({
   plan,
   controller,
   camera,
+  hasCamera,
+  noCamera,
+  busy,
   flush,
   buildError,
   onOwnScene,
@@ -53,6 +56,11 @@ export function RoomPlan({
   controller: ReturnType<typeof useShotListController>;
   buildError?: string;
   camera: () => void;
+  /** The shot already has one to open. */
+  hasCamera: boolean;
+  /** Absent once a camera is approved. */
+  noCamera?: () => void;
+  busy: boolean;
   flush: () => Promise<boolean>;
   onOwnScene: (project: FilmProject, sceneNodeId: string) => void;
 }) {
@@ -370,8 +378,15 @@ export function RoomPlan({
             </p>
           )}
           <Button className="w-full" disabled={building} onClick={camera}>
-            {building ? "Building the set…" : "Set up the camera"}
+            {building ? "Building the set…" : hasCamera ? "Go to the camera" : "Set up the camera"}
           </Button>
+          {plan.noCamera ? (
+            <p className="text-center text-xs text-text-muted">This shot is made without a camera.</p>
+          ) : noCamera && (
+            <Button className="w-full" variant="ghost" disabled={busy || building} onClick={noCamera}>
+              No camera needed
+            </Button>
+          )}
         </>
       }
     />

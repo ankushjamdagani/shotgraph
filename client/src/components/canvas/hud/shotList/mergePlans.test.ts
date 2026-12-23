@@ -56,4 +56,10 @@ describe('mergePlans', () => {
     expect(plans[0]).toMatchObject({ frame, linkedShotId: 's', action: 'Snow.' });
     expect(conflicts).toEqual([]);
   });
+
+  it('keeps "no camera", and takes its removal from the server', () => {
+    const still = { ...a, noCamera: true as const };
+    expect(mergePlans([a], [still], [a]).plans[0].noCamera).toBe(true);
+    expect(mergePlans([still], [{ ...still, action: 'Snow.' }], [a]).plans[0]).not.toHaveProperty('noCamera');
+  });
 });

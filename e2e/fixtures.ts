@@ -9,7 +9,7 @@ import { createWriteStream } from 'node:fs';
 /**
  * Each Playwright worker runs its own API server and Vite client with its own STUDIO_HOME, so spec files run in
  * parallel without sharing ports, registries or provider settings. Worker 0 keeps the historical ports; worker N adds
- * 1000 × N. Mock providers a spec starts (ComfyUI, the voice/Gemini mock) listen on `ports.comfy` / `ports.voice`.
+ * 1000 × N. `STUDIO_E2E_PORT_SHIFT` moves them all, for a run beside another checkout's. Mock providers a spec starts (ComfyUI, the voice/Gemini mock) listen on `ports.comfy` / `ports.voice`.
  */
 export type WorkerPorts = { api: number; client: number; comfy: number; voice: number };
 
@@ -46,7 +46,7 @@ export const test = base.extend<{
     workerServers: void;
 }>({
     ports: [async ({}, use, workerInfo) => {
-        const offset = 1000 * workerInfo.parallelIndex + Number(process.env.STUDIO_E2E_PORT_SHIFT ?? 0);
+        const offset = Number(process.env.STUDIO_E2E_PORT_SHIFT || 0) + 1000 * workerInfo.parallelIndex;
         await use({ api: 3131 + offset, client: 3100 + offset, comfy: 3198 + offset, voice: 3199 + offset });
     }, { scope: 'worker' }],
     workerServers: [async ({ ports }, use, workerInfo) => {

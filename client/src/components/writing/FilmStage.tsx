@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, Plus, Volume2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, PenLine, Plus, Settings2, Volume2, X } from 'lucide-react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
@@ -7,7 +7,6 @@ import { MentionText, NameLink, SceneFaces } from '../cast/castLinks';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import {
-  shotProgress,
   type PipelineFlowModel,
   type SceneFlowEntry,
   type SceneRailStation,
@@ -15,8 +14,15 @@ import {
 } from './pipelineFlowModel';
 import { prefersReducedMotion } from './roomMorph';
 import { RAIL_FROM, railWidth } from './pageGrid';
+import { DescribeShot } from './DescribeShot';
+import { CardTool, SceneActions } from './scene/SceneActions';
+import { shotTools } from './scene/ShotActions';
+import { sceneReach, type SceneStep } from './sceneSteps';
+import type { StageActions } from './useStageActions';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { ShotPicture } from './ShotFrame';
+import { shotStatus } from './shotStatus';
+import { useDraftStills } from './useDraftStills';
 import {
   STAGE,
   captionHeight,
@@ -44,18 +50,30 @@ export interface RoomTarget {
   step: SceneRailStation;
 }
 
+/** What opens over the frames: the scene's settings, or its shot list. */
+type ScenePanel = 'settings' | 'shots';
+interface OpenScene {
+  panel?: ScenePanel;
+  focusDirection?: boolean;
+}
+
 export interface FilmStageHandle {
   /** Brings one scene into focus, on the step already showing when the stage is on screen. */
   showScene: (index: number, behavior?: ScrollBehavior) => void;
-  openScene: (index: number, options?: { focusDirection?: boolean }) => void;
+  openScene: (index: number, options?: OpenScene) => void;
+  /** Brings one shot into view in a step, ready to work on. Without a shot, the scene. */
+  showShot: (index: number, step: SceneStep, planId?: string) => void;
   goTo: (step: StageStep, behavior?: ScrollBehavior) => void;
 }
 
 interface FilmStageProps {
   project: FilmProject;
   flowModel: PipelineFlowModel;
-  /** Nothing is planned yet, so the scroll ends at the scenes. */
-  shotsOnly?: boolean;
+  /** The timeline is open, so the frames close up into it at the end. */
+  withEdit: boolean;
+  actions: StageActions;
+  /** The stage is what is being looked at, so it may draw cameras that are still drafts. */
+  active?: boolean;
   scrollRef: React.RefObject<HTMLElement | null>;
   /** Zero-height element at the top of the script. The script puts its scene cards there; the stage places them. */
   railHost: HTMLElement | null;
@@ -69,9 +87,12 @@ interface FilmStageProps {
   dimmed?: ReadonlySet<string>;
   renderScene?: (
     scene: SceneFlowEntry,
-    options: { focusDirection: boolean; onClose: () => void },
+    options: { panel: ScenePanel; focusDirection: boolean; onClose: () => void },
   ) => React.ReactNode;
 }
+
+/** Room under the rows for the line about scenes that are not in this step yet. */
+const WAITING_LINE = 28;
 
 /** Height of the film strip along the bottom edge, which the stage stays clear of. */
 const FILM_STRIP = 76;
@@ -119,7 +140,7 @@ function fitCard(el: HTMLElement | null | undefined, height: number) {
   const title = mix(8, 14, clamp01((height - 10) / 30));
   el?.style.setProperty('--title', `${title.toFixed(1)}px`);
   el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
-  el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 64 ? '2' : '1');
+  el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 100 || (height >= 64 && height < 84) ? '2' : '1');
   // What the heading and the actions leave; the note goes first when that is less than a line.
   const spare = height - (height >= 110 ? 125 : 104);
   const faces = spare >= FACES_ROW;
@@ -128,7 +149,7 @@ function fitCard(el: HTMLElement | null | undefined, height: number) {
   el?.style.setProperty('--note', lines > 0 ? '1' : '0');
   el?.style.setProperty('--note-lines', String(Math.max(1, lines)));
   el?.toggleAttribute('data-tight', lines < 1);
-  el?.toggleAttribute('data-thin', height < 92);
+  el?.toggleAttribute('data-thin', height < 84);
 }
 
 function show(el: HTMLElement | null | undefined, opacity: number) {
@@ -143,6 +164,8 @@ function SceneCard({
   expanded,
   settingsOpen,
   previs,
+  actions,
+  wide,
   onToggle,
   onToggleSettings,
   onOpenScript,
@@ -152,6 +175,10 @@ function SceneCard({
   settingsOpen: boolean;
   /** Which of the scene's previs versions is showing, while there is a choice. */
   previs?: { shown: number; of: number; onNext: () => void };
+  /** What can be done with the scene in this step. */
+  actions?: React.ReactNode;
+  /** Its smaller actions have room for their names. */
+  wide: boolean;
   /** Absent where a card is too narrow to read in; it then leads to the script. */
   onToggle?: () => void;
   onToggleSettings?: () => void;
@@ -217,24 +244,24 @@ function SceneCard({
       )}
       {onToggle && (
         <div className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
-          <button
-            type="button"
-            aria-label={`Edit scene ${number} in the script`}
+          {actions}
+          <CardTool
+            wide={wide && !actions}
+            icon={<PenLine className="size-4" aria-hidden="true" />}
+            label="Edit script"
+            name={`Edit scene ${number} in the script`}
             onClick={onOpenScript}
-            className={CARD_ACTION}
-          >
-            Edit script
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </button>
+          />
           <button
             type="button"
             data-scene-settings-trigger
             aria-label={`Scene settings for scene ${number}`}
+            title="Scene settings"
             aria-expanded={settingsOpen}
             onClick={onToggleSettings}
             className={CARD_ACTION}
           >
-            Scene settings
+            {wide && !actions ? 'Scene settings' : <Settings2 className="size-4" aria-hidden="true" />}
           </button>
           {previs && (
             <button
@@ -296,6 +323,8 @@ interface FrameParts {
   take?: HTMLElement | null;
   best?: HTMLElement | null;
   caption?: HTMLElement | null;
+  describe?: HTMLElement | null;
+  tools?: HTMLElement | null;
 }
 
 /**
@@ -306,7 +335,9 @@ interface FrameParts {
 export function FilmStage({
   project,
   flowModel,
-  shotsOnly = false,
+  withEdit,
+  actions,
+  active = true,
   scrollRef,
   railHost,
   ref,
@@ -330,13 +361,14 @@ export function FilmStage({
   const pans = useRef<number[]>([]);
   const frames = useRef<FrameParts[]>([]);
   const lanesRef = useRef<HTMLDivElement>(null);
+  const waitingRef = useRef<HTMLDivElement>(null);
   const magnified = useRef<{ scene: number; at: number; arrived: boolean } | null>(null);
   const drawRef = useRef<() => void>(() => {});
   const [size, setSize] = useState({ width: 0, height: 0, beside: false });
   const [step, setStep] = useState<StageStep>('shots');
   // The one scene whose card is open on its script, and how far each card has opened.
   const [expanded, setExpanded] = useState<number | null>(null);
-  const [openSceneState, setOpenSceneState] = useState<{ index: number; focusDirection: boolean } | null>(null);
+  const [openSceneState, setOpenSceneState] = useState<{ index: number; panel: ScenePanel; focusDirection: boolean } | null>(null);
   const suppressCutCloseRef = useRef(false);
   const openingRef = useRef(0);
   const expandedRef = useRef(expanded);
@@ -360,19 +392,18 @@ export function FilmStage({
     );
   }, [scenes, combinedCut]);
 
-  const madePrevis = scenes.some((scene) => scene.shots.some((shot) => shot.dots.previs));
-  const madeTakes = scenes.some((scene) => scene.shots.some((shot) => shot.dots.take || shot.dots.keyframe));
+  const drafts = useDraftStills(project, flowModel, active);
+  const reach = useMemo(() => scenes.map(sceneReach), [scenes]);
   const { width, height, beside } = size;
   // The stage pins under the last screen of the script, so shots fill the space as it leaves.
   const overlap = beside ? height : 0;
   const lead = beside ? height : Math.round(height * 0.5);
-  const plan = useMemo(
-    () => {
-      const full = planStage(scenes.length, { previs: madePrevis, takes: madeTakes }, lead);
-      return shotsOnly ? { ...full, length: full.spans.shots.to + STAGE.hold } : full;
-    },
-    [scenes.length, lead, madePrevis, madeTakes, shotsOnly],
-  );
+  const plan = useMemo(() => {
+    const among = (...steps: SceneStep[]) => reach.flatMap((step, i) => (step && steps.includes(step) ? [i] : []));
+    return planStage(scenes.length, { previs: among('previs', 'takes'), takes: among('takes'), cut: withEdit }, lead);
+  }, [scenes.length, reach, withEdit, lead]);
+  /** Scenes that have not come as far as the step on screen. */
+  const waiting = step === 'previs' || step === 'takes' ? scenes.filter((_, i) => !plan.scenes[step].includes(i)) : [];
   const lanes = (['dialogue', 'cue'] as const).filter((kind) =>
     clips.some((clip) => clip.shot?.beats.some((beat) => beat.kind === kind)),
   );
@@ -421,7 +452,11 @@ export function FilmStage({
       // Distance of the stage below the top of the page; zero or less once it is pinned.
       const offset = onPage ? outer.getBoundingClientRect().top - top : Number.POSITIVE_INFINITY;
       const moment = stageAt(plan, -offset);
-      const { progress } = moment;
+      const { progress, presence } = moment;
+      // The line about scenes still on their way has the foot of the stage to itself.
+      const kept = presence.reduce((sum, p) => sum + p, 0) / Math.max(1, scenes.length);
+      const foot = WAITING_LINE * clamp01((1 - kept) * scenes.length) * (1 - clamp01(progress.cut * 5));
+      const rowsHeight = height - foot;
 
       // The script's own cards stay until it has left; the stage's take over in the same places.
       const handed = !beside || offset <= -overlap;
@@ -457,7 +492,7 @@ export function FilmStage({
         return next;
       });
       if (!settled) schedule();
-      const rows = stageRows(scenes.length, height, focus, opened.current.map(ease));
+      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence);
       // One unbroken list, so neighbours share a border.
       const slots = rows.map((row, i): Rect => ({
         x: 0,
@@ -470,7 +505,10 @@ export function FilmStage({
         return still ? Math.round(t) : t;
       };
       const sweep = (name: 'previs' | 'takes', clip: Clip) => {
-        const t = sweepAt(progress[name], clip.scene.index, clip.order, scenes.length);
+        const inStep = plan.scenes[name];
+        const rank = inStep.indexOf(clip.scene.index);
+        if (rank < 0) return 0;
+        const t = sweepAt(progress[name], rank, clip.order, inStep.length);
         return still ? Math.round(t) : t;
       };
 
@@ -510,7 +548,13 @@ export function FilmStage({
         // Thin rows have no room for a header over their frames, so theirs comes back on the strip.
         const t = cutAt(i);
         const crowded = rows[i].h < 70 ? clamp01(Math.abs(t - 0.5) / 0.4) : 1;
-        show(box, (handed ? 1 : 0) * crowded);
+        show(box, (handed ? 1 : 0) * crowded * presence[i]);
+        if (box) {
+          const round = (edge: boolean) => (edge ? '12px' : '0');
+          const top = round(presence.findIndex((p) => p > 0.5) === i);
+          const bottom = round(presence.map((p) => p > 0.5).lastIndexOf(true) === i);
+          box.style.borderRadius = `${top} ${top} ${bottom} ${bottom}`;
+        }
       });
 
       // The same for every scene, planned or not, so all frames are one size.
@@ -541,7 +585,7 @@ export function FilmStage({
         if (shelf) shelf.style.visibility = arrival(first) > 0 ? 'visible' : 'hidden';
         const pager = pagers.current[i];
         place(pager, { x: view.x, y: rows[i].y, w: view.w, h: last.h });
-        show(pager, loose || rows[i].h < STAGE.minRow || content <= view.w + 1 ? 0 : arrived);
+        show(pager, loose || rows[i].h < Math.min(STAGE.minRow, 84) || content <= view.w + 1 ? 0 : arrived * presence[i]);
         pager?.toggleAttribute('data-before', pan > 4);
         pager?.toggleAttribute('data-after', content - view.w - pan > 4);
         return { origin, pan: loose ? pan : 0, seen: pan, end: Math.min(content - pan, view.w), arrived, arrival };
@@ -574,7 +618,14 @@ export function FilmStage({
         parts.frame.style.clipPath =
           before + after > 0 ? `inset(0 ${(after * 100).toFixed(1)}% 0 ${(before * 100).toFixed(1)}%)` : '';
         parts.frame.toggleAttribute('data-tiny', rect.w < 56);
-        show(parts.frame, shown);
+        show(parts.frame, shown * presence[i]);
+        // A portrait frame is narrow, so its field is taller.
+        const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
+        place(parts.describe, { x: rect.x + 6, y: rect.y + rect.h - field - 6, w: rect.w - 12, h: field });
+        place(parts.tools, { x: rect.x + 6, y: rect.y + rect.h - 6, w: rect.w - 12, h: 0 });
+        parts.tools?.toggleAttribute('data-narrow', rect.w < 96);
+        show(parts.tools, rect.w < 40 || rect.h < 70 || cut > 0 ? 0 : shown * presence[i]);
+        show(parts.describe, rect.w < 96 || rect.h < 90 || progress.previs > 0 || cut > 0 ? 0 : shown);
         const wipe = (el: HTMLElement | null | undefined, t: number) => {
           if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
         };
@@ -585,13 +636,15 @@ export function FilmStage({
         const room = captionHeight(row.h, captionLines);
         place(parts.caption, { x: rect.x, y: rect.y + rect.h + 4, w: rect.w, h: Math.max(0, room - 4) });
         parts.caption?.toggleAttribute('data-wide', rect.w > 180);
-        show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(cut * 5), before + after > 0 ? 0 : 1));
+        show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(cut * 5), before + after > 0 ? 0 : 1, presence[i]));
         if (clip.order === clip.count - 1) {
           const end = ends.current[i];
           place(end, { x: view.x + rowEnd + 12, y: slot.y, w: STAGE.endWidth - 14, h: slot.h });
-          show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(cut * 5)));
+          show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(cut * 5), presence[i]));
         }
       });
+      place(waitingRef.current, { x: view.x, y: rowsHeight, w: view.w, h: WAITING_LINE });
+      show(waitingRef.current, foot > WAITING_LINE * 0.9 ? 1 : 0);
       if (lanesRef.current) show(lanesRef.current, clamp01((progress.cut - 0.8) / 0.2));
 
       setStep(moment.step);
@@ -666,11 +719,41 @@ export function FilmStage({
       if (!scroller || !outer) return;
       const now = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
       const { shots, cut } = plan.spans;
-      const at = now >= shots.to && now <= cut.from ? now : shots.to + STAGE.hold / 2;
+      const last = withEdit ? cut.from : plan.length;
+      const here = now >= shots.to && now <= last && stageAt(plan, now).presence[index] > 0.9;
+      const at = here ? now : shots.to + STAGE.hold / 2;
       magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
       drawRef.current();
     },
-    [plan, scrollRef, scrollToStage],
+    [plan, withEdit, scrollRef, scrollToStage],
+  );
+
+  const showShot = useCallback(
+    (index: number, target: SceneStep, planId?: string) => {
+      const { to } = plan.spans[target];
+      const present = target === 'shots' || plan.scenes[target].includes(index);
+      const at = present ? to + STAGE.hold / 2 : plan.spans.shots.to + STAGE.hold / 2;
+      magnified.current = { scene: index, at: scrollToStage(at, still ? 'instant' : 'smooth'), arrived: false };
+      drawRef.current();
+      if (!planId) return;
+      const lane = shelves.current[index];
+      const frame = lane?.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(planId)}"]`)?.closest<HTMLElement>('button');
+      if (!lane || !frame) return;
+      const seen = lane.getBoundingClientRect();
+      const box = frame.getBoundingClientRect();
+      lane.scrollLeft += Math.min(0, box.left - seen.left - GUTTER) + Math.max(0, box.right - seen.right + BLEED);
+      // A hidden field cannot take focus, so wait until its step has arrived.
+      const until = performance.now() + 1500;
+      const settle = () => {
+        const field = lane.querySelector<HTMLElement>(`[data-describe="${CSS.escape(planId)}"] textarea`);
+        const wanted = field && target === 'shots' ? field : frame;
+        const arrived = getComputedStyle(wanted).visibility === 'visible' && magnified.current?.arrived !== false;
+        if (arrived || performance.now() > until) wanted.focus({ preventScroll: true });
+        else requestAnimationFrame(settle);
+      };
+      requestAnimationFrame(settle);
+    },
+    [plan, scrollToStage, still],
   );
 
   const closeScene = useCallback(
@@ -691,7 +774,7 @@ export function FilmStage({
   );
 
   const openScene = useCallback(
-    async (index: number, options?: { focusDirection?: boolean }) => {
+    async (index: number, options?: OpenScene) => {
       const token = ++openingRef.current;
       if (openSceneState !== null && openSceneState.index !== index) {
         if (onFlushScene && !(await onFlushScene())) return;
@@ -703,6 +786,7 @@ export function FilmStage({
       showScene(index);
       setOpenSceneState({
         index,
+        panel: options?.panel ?? 'settings',
         focusDirection: Boolean(options?.focusDirection),
       });
     },
@@ -726,18 +810,26 @@ export function FilmStage({
       openScene: (index, options) => {
         void openScene(index, options);
       },
+      showShot,
       goTo,
     }),
-    [showScene, openScene, goTo],
+    [showScene, openScene, showShot, goTo],
   );
 
   const open = (clip: Clip, from: HTMLElement | null) => {
     if (!clip.shot) {
-      void openScene(clip.scene.index, { focusDirection: true });
+      void actions.planShots([clip.scene]);
       return;
     }
+    // A frame opens on the step it shows. With nothing made there yet, it opens where the next work is.
+    const { layers, rehearsalState } = clip.shot;
+    const empty = (step === 'previs' && !layers.previs && rehearsalState === 'none') || (step === 'takes' && !layers.take);
     onOpenRoom(
-      { sceneIndex: clip.scene.index, planId: clip.shot.plan?.id ?? null, step: ROOM_STEP[step] },
+      {
+        sceneIndex: clip.scene.index,
+        planId: clip.shot.plan?.id ?? null,
+        step: empty ? shotStatus(clip.shot).step : ROOM_STEP[step],
+      },
       from,
     );
   };
@@ -755,14 +847,16 @@ export function FilmStage({
         className={cn(
           CARD,
           'absolute top-0 transition-colors duration-fast hover:bg-surface',
-          i === 0 && 'rounded-t-xl',
-          i === scenes.length - 1 && 'rounded-b-xl',
         )}
       >
         <SceneCard
           scene={scenes[i]}
           expanded={expanded === i && readable}
-          settingsOpen={openSceneState?.index === i}
+          settingsOpen={openSceneState?.index === i && openSceneState.panel === 'settings'}
+          wide={boxWidth >= 380}
+          actions={
+            step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} wide={boxWidth >= 380} actions={actions} /> : undefined
+          }
           previs={
             step === 'previs' && versions.length > 1
               ? {
@@ -774,7 +868,7 @@ export function FilmStage({
           }
           onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}
           onToggleSettings={() => {
-            if (openSceneState?.index === i) {
+            if (openSceneState?.index === i && openSceneState.panel === 'settings') {
               void closeScene();
             } else {
               void openScene(i);
@@ -794,7 +888,7 @@ export function FilmStage({
       style={{ height: height + plan.length, marginTop: -overlap }}
     >
       {/* Where each step has fully arrived, for the left navigation to follow. */}
-      {!shotsOnly && ([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => (
+      {([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => plan.spans[id].to > plan.spans[id].from && (
         <div
           key={id}
           data-step-anchor={section}
@@ -838,9 +932,17 @@ export function FilmStage({
                         key={clip.id}
                         project={project}
                         clip={clip}
+                        draftStill={drafts[clip.shot?.plan?.id ?? '']}
                         stacked={step === 'previs' && versions.length > 1}
                         dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
                         parts={(frames.current[k] ??= {})}
+                        describing={step === 'shots'}
+                        tools={
+                          clip.shot && step !== 'cut' && (step === 'shots' || plan.scenes[step].includes(i))
+                            ? shotTools({ scene, shot: clip.shot, order: clip.order, step, actions, onOpen: () => open(clip, null) })
+                            : null
+                        }
+                        onDescribe={(planId, text) => actions.describe(scene, planId, text)}
                         onOpen={(from) => open(clip, from)}
                       />
                     ),
@@ -881,15 +983,40 @@ export function FilmStage({
                   className="pointer-events-auto absolute left-0 top-0 flex flex-col items-start justify-center gap-1.5 text-xs text-text-muted"
                 >
                   {step === 'shots' && scene.shots.length > 0 && unheard.length > 0 && (
-                    <span title={`Dialogue and sound no shot covers yet:\n${unheard.map(beatText).join('\n')}`}>
-                      {unheard.length} script {unheard.length === 1 ? 'line has' : 'lines have'} no shot
-                    </span>
+                    <>
+                      <span title={`Dialogue and sound no shot covers yet:\n${unheard.map(beatText).join('\n')}`}>
+                        {unheard.length} script {unheard.length === 1 ? 'line has' : 'lines have'} no shot
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void actions.addShot(scene, unheard)}
+                        className="rounded text-left text-text-primary underline decoration-white/30 underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
+                      >
+                        Add a shot for {unheard.length === 1 ? 'it' : 'them'}
+                      </button>
+                    </>
                   )}
                 </div>
               </li>
             );
           })}
         </ol>
+
+        <div ref={waitingRef} className="pointer-events-auto absolute left-0 top-0 flex items-center">
+          {waiting.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const first = waiting[0].index;
+                showShot(first, step === 'takes' && reach[first] === 'previs' ? 'previs' : 'shots');
+              }}
+              className="rounded text-xs text-text-muted transition-colors duration-fast hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
+            >
+              {waiting.length} more {waiting.length === 1 ? 'scene is' : 'scenes are'} still{' '}
+              {step === 'takes' && waiting.every((scene) => reach[scene.index] === 'previs') ? 'in Previs' : 'being planned'}
+            </button>
+          )}
+        </div>
 
         {/* Dialogue and sound settle under the picture once it is one strip. */}
         <div ref={lanesRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
@@ -925,6 +1052,7 @@ export function FilmStage({
           const activeScene = scenes[openSceneState.index];
           const readableCards = boxWidth >= 190 && step !== 'cut';
           const content = renderScene(activeScene, {
+            panel: openSceneState.panel,
             focusDirection: openSceneState.focusDirection,
             onClose: () => void closeScene(true),
           });
@@ -932,7 +1060,7 @@ export function FilmStage({
           return (
             <div
               role="group"
-              aria-label={`Scene ${activeScene.index + 1} settings`}
+              aria-label={openSceneState.panel === 'shots' ? `Shots of scene ${activeScene.index + 1}` : `Scene ${activeScene.index + 1} settings`}
               onKeyDown={(e) => {
                 // A menu inside the panel closes on its own Escape.
                 if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -969,6 +1097,8 @@ export function FilmStage({
   );
 }
 
+const BADGE = 'absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white';
+
 function NoPicture({ children }: { children: React.ReactNode }) {
   return (
     <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-xs leading-[1.35] text-text-muted">
@@ -980,42 +1110,66 @@ function NoPicture({ children }: { children: React.ReactNode }) {
 function ClipFrame({
   project,
   clip,
+  draftStill,
   stacked,
   dimmed,
   parts,
+  describing,
+  tools,
+  onDescribe,
   onOpen,
 }: {
   project: FilmProject;
   clip: Clip;
+  /** Its camera as it is set up now, while nobody has approved it. */
+  draftStill?: string;
   /** Other previs versions lie behind this one. */
   stacked: boolean;
   dimmed?: boolean;
   parts: FrameParts;
+  /** A shot without a description can be described right here. */
+  describing: boolean;
+  /** What can be done to the shot in this step, over the foot of its frame. */
+  tools: React.ReactNode;
+  onDescribe: (planId: string, text: string) => Promise<boolean>;
   onOpen: (from: HTMLElement | null) => void;
 }) {
   const { shot, scene, order } = clip;
+  const [editing, setEditing] = useState(false);
   const frameClass =
     'pointer-events-auto absolute left-0 top-0 rounded-md text-left focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus';
   if (!shot) {
+    const { planning } = scene;
+    const working = planning?.state === 'working';
+    const again = planning ? 'Try again' : 'Plan the shots';
     return (
       <button
         ref={(el) => {
           parts.frame = el;
         }}
         type="button"
+        disabled={working}
         onClick={(e) => onOpen(e.currentTarget)}
-        aria-label={`Plan the shots for scene ${scene.index + 1}`}
+        aria-label={working ? `Planning the shots for scene ${scene.index + 1}` : `Plan the shots for scene ${scene.index + 1}`}
+        title={planning?.error}
         className={cn(
           frameClass,
-          'group flex items-center justify-center gap-1.5 overflow-hidden border border-dashed border-control text-xs text-text-muted hover:text-text-primary',
+          'group flex flex-col items-center justify-center gap-1.5 overflow-hidden border border-dashed border-control px-3 text-center text-xs text-text-muted hover:text-text-primary',
         )}
       >
-        <Plus className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate group-data-[tiny]:hidden">Plan the shots</span>
+        {planning?.error && <span className="line-clamp-2 text-warning group-data-[tiny]:hidden">{planning.error}</span>}
+        <span className="flex max-w-full items-center gap-1.5">
+          {working ? (
+            <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span className="truncate group-data-[tiny]:hidden">{working ? 'Planning the shots…' : again}</span>
+        </span>
       </button>
     );
   }
-  const progress = shotProgress(shot);
+  const progress = shotStatus(shot);
   const heard = shot.beats.filter(isHeard);
   const { previs, take } = shot.layers;
   const layer = 'absolute inset-0 size-full bg-black object-cover';
@@ -1040,7 +1194,7 @@ function ClipFrame({
           className={cn('absolute inset-0 block overflow-hidden rounded-md bg-black transition-opacity duration-normal', dimmed && 'opacity-25')}
         >
           <ShotPicture project={project} shot={shot.layers.shot ?? shot} className={layer} />
-          {/* Each step covers the one before with its own work, or says there is none yet. */}
+          {/* Each step covers the one before with its own work, or says what comes next. */}
           <span
             ref={(el) => {
               parts.previs = el;
@@ -1048,7 +1202,16 @@ function ClipFrame({
             data-layer="previs"
             className="absolute inset-0 block"
           >
-            {previs ? <ShotPicture project={project} shot={previs} className={layer} /> : <NoPicture>No previs yet</NoPicture>}
+            {previs ? (
+              <ShotPicture project={project} shot={previs} className={layer} />
+            ) : draftStill ? (
+              <>
+                <ShotPicture project={project} shot={{ schematicUrl: draftStill }} className={layer} />
+                <span className={BADGE}>Draft</span>
+              </>
+            ) : (
+              <NoPicture>{progress.label}</NoPicture>
+            )}
           </span>
           <span
             ref={(el) => {
@@ -1057,10 +1220,10 @@ function ClipFrame({
             data-layer="take"
             className="absolute inset-0 block"
           >
-            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>No take yet</NoPicture>}
+            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>{progress.label}</NoPicture>}
             {take && !shot.dots.take && (
-              <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white">
-                Keyframe
+              <span className={BADGE}>
+                {shot.dots.keyframe ? 'Keyframe' : 'Not approved'}
               </span>
             )}
           </span>
@@ -1077,6 +1240,33 @@ function ClipFrame({
           <span className="absolute inset-0 rounded-md ring-1 ring-inset ring-white/15 transition-shadow duration-normal group-hover:ring-white/50" />
         </span>
       </button>
+      {tools && (
+        <div
+          ref={(el) => {
+            parts.tools = el;
+          }}
+          className="group/tools pointer-events-auto absolute left-0 top-0"
+        >
+          {/* Grows up from the foot of the frame. */}
+          <div className="absolute inset-x-0 bottom-0 flex justify-start">{tools}</div>
+        </div>
+      )}
+      {shot.plan && (editing || (describing && !shot.plan.action.trim())) && (
+        <div
+          ref={(el) => {
+            parts.describe = el;
+          }}
+          data-describe={shot.plan.id}
+          className="pointer-events-auto absolute left-0 top-0"
+        >
+          <DescribeShot
+            label={`Describe shot ${order + 1} of scene ${scene.index + 1}`}
+            action={shot.plan.action}
+            onSave={(text) => onDescribe(shot.plan!.id, text)}
+            onEditing={setEditing}
+          />
+        </div>
+      )}
       <span
         ref={(el) => {
           parts.caption = el;

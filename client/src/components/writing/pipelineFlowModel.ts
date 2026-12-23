@@ -7,7 +7,7 @@ import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../types';
-import type { ProjectJob } from '../activity/projectJobs';
+import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 import {
   indexShotTakes,
   jobForNode,
@@ -20,6 +20,43 @@ import { resolveSceneNodeForScriptScene } from './writingUtils';
 export type SceneRailStation = 'plan' | 'previs' | 'shots';
 
 export type BestCutLayer = PictureLayer | 'slate';
+
+/** One scene's or shot's part of a batch: still being made, or why it failed. */
+export interface PartWork {
+  state: 'working' | 'failed';
+  error?: string;
+  /** The batch it is part of, to stop it. */
+  jobId?: string;
+}
+
+/** Reads the newest batch that holds this scene or shot. */
+function partWork(jobs: readonly ProjectJob[], registry: ProjectJob['registry'], nodeId: string, planId?: string): PartWork | undefined {
+  let newest: { startedAt: number; work?: PartWork } | undefined;
+  for (const job of jobs) {
+    if (job.registry !== registry || (newest && newest.startedAt >= job.startedAt)) continue;
+    const item = job.items?.find((part) => part.nodeId === nodeId && part.planId === planId);
+    if (!item) continue;
+    const working = isActiveProjectJob(job) && (item.status === 'queued' || item.status === 'running');
+    newest = {
+      startedAt: job.startedAt,
+      work: working ? { state: 'working', jobId: job.id } : item.status === 'failed' ? { state: 'failed', error: item.error } : undefined,
+    };
+  }
+  return newest?.work;
+}
+
+/** A frame that failed is remembered on its shot, so it still says why after the batch is gone. */
+function frameWork(jobs: readonly ProjectJob[], sceneId: string, planId: string, shot: VersionNode | undefined): PartWork | undefined {
+  const batch = partWork(jobs, 'plan', sceneId, planId);
+  const error = shot?.keyframes?.errors?.start ?? shot?.keyframes?.errors?.end;
+  return batch?.state === 'working' ? batch : error ? { state: 'failed', error } : undefined;
+}
+
+/** The frame a shot is working with: the one picked, otherwise the newest. */
+export function workingFrame(shot: VersionNode | undefined, which: 'start' | 'end' = 'start') {
+  const frames = shot?.keyframes?.takes?.filter((frame) => frame.kind === 'keyframe' && (frame.which ?? 'start') === which) ?? [];
+  return frames.find((frame) => frame.id === shot?.keyframes?.selection?.[`${which}FrameId`]) ?? frames.at(-1);
+}
 
 export interface SceneShotEntry {
   id: string;
@@ -36,6 +73,13 @@ export interface SceneShotEntry {
   schematicUrl?: string;
   /** What each production step shows in this shot's frame; a missing step has no picture. */
   layers: Record<'shot' | 'previs' | 'take', { previewPath?: string; schematicUrl?: string } | undefined>;
+  /** At least one start or end frame has been made, approved or not. */
+  hasFrames: boolean;
+  /** Its camera is being set up in the background, or that failed. */
+  cameraJob?: PartWork;
+  /** The same for its frames, and for the takes made of the whole scene. */
+  frameJob?: PartWork;
+  takeJob?: PartWork;
   /** The script lines, sounds and actions this shot covers. */
   beats: ScriptBeat[];
   dots: {
@@ -58,6 +102,8 @@ export interface SceneFlowEntry {
   plans: ShotPlan[];
   cutPlans: ShotPlan[];
   shots: SceneShotEntry[];
+  /** Its shots are being drafted in the background, or that failed. */
+  planning?: PartWork;
   /** Spoken lines and cues in the script that no shot covers yet. */
   uncoveredBeats: ScriptBeat[];
   plannedDurationSec: number;
@@ -126,10 +172,12 @@ function resolveLayers(
   const camera = previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   const shoot =
     layerPicture(project.nodes, sceneNode, plan, 'take') ?? layerPicture(project.nodes, sceneNode, plan, 'keyframe');
+  // A frame nobody has approved still shows, so that it can be approved where it is.
+  const waiting = workingFrame(project.nodes[plan.linkedShotId ?? ''])?.mediaUrl;
   return {
     shot: planned.kind === 'schematic' ? { schematicUrl: planned.url } : { previewPath: planned.file },
     previs: camera ? { previewPath: camera } : undefined,
-    take: shoot ? { previewPath: shoot.file } : undefined,
+    take: shoot ? { previewPath: shoot.file } : waiting ? { previewPath: waiting } : undefined,
   };
 }
 
@@ -144,24 +192,6 @@ function resolveRehearsalState(
     return currentGenerationRehearsal(project, previsNode, planId) ? 'approved' : 'stale';
   }
   return record?.changes || record?.camera ? 'draft' : 'none';
-}
-
-/** Where a shot stands, in words, and the room step where its next piece of work happens. */
-export function shotProgress(shot: SceneShotEntry): {
-  label: string;
-  step: SceneRailStation;
-  tone: 'idle' | 'active' | 'warning' | 'done';
-} {
-  const failed = shot.status.state === 'failed';
-  if (shot.status.state === 'running') return { label: shot.status.label, step: 'shots', tone: 'active' };
-  if (failed) return { label: shot.status.label, step: 'shots', tone: 'warning' };
-  if (shot.dots.take) return { label: 'Take ready', step: 'shots', tone: 'done' };
-  if (shot.rehearsalState === 'stale') return { label: 'Camera needs review', step: 'previs', tone: 'warning' };
-  if (shot.dots.keyframe) return { label: 'Keyframe ready', step: 'shots', tone: 'active' };
-  if (shot.rehearsalState === 'approved') return { label: 'Camera approved', step: 'shots', tone: 'active' };
-  if (shot.shotNode) return { label: 'Ready to shoot', step: 'shots', tone: 'active' };
-  if (shot.rehearsalState === 'draft') return { label: 'Camera in draft', step: 'previs', tone: 'active' };
-  return { label: shot.dots.sketch ? 'Sketched' : 'Planned', step: 'plan', tone: 'idle' };
 }
 
 /**
@@ -209,7 +239,7 @@ export function buildPipelineFlowModel(
 
           const hasSketch = Boolean(layerPicture(project.nodes, sceneNode, plan, 'sketch'));
           const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
-          const hasPrevis = rehearsalState === 'approved' || Boolean(previsNode?.previsShots?.[plan.id]?.camera);
+          const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
           const hasKeyframe = Boolean(layerPicture(project.nodes, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
             ? (takesByShot.get(shotNode.id) ?? usableShotTakes(project, shotNode.id))
@@ -236,10 +266,14 @@ export function buildPipelineFlowModel(
             status,
             durationSec,
             rehearsalState,
+            cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
+            frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
+            takeJob: hasTake ? undefined : partWork(jobs, 'take-batch', sceneNode.id, plan.id),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
             layers: resolveLayers(project, sceneNode, plan, previsNode),
+            hasFrames: Boolean(workingFrame(shotNode)),
             beats: beatsForPanel(plan, scriptScene.elements ?? []),
             dots: {
               sketch: hasSketch,
@@ -269,6 +303,7 @@ export function buildPipelineFlowModel(
       plans,
       cutPlans,
       shots,
+      planning: sceneNode && shots.length === 0 ? partWork(jobs, 'shot-plan', sceneNode.id) : undefined,
       uncoveredBeats: (scriptScene.elements ?? []).filter(
         (beat) => (beat.kind === 'dialogue' || beat.kind === 'cue') && !coveredBeatIds.has(beat.id),
       ),

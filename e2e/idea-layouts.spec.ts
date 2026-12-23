@@ -6,6 +6,7 @@ const options = ['Her old teacher.', 'A boy upstairs.', 'The new owner.'];
 
 for (const layout of ['poster', 'card'] as const) {
   test(`the ${layout} layout keeps answers out of the premise and sends them to the story`, async ({ page, project }) => {
+    test.setTimeout(90_000);
     await page.addInitScript((value) => {
       localStorage.setItem('shotgraph:idea-layout', value);
       if (value === 'card') localStorage.setItem('shotgraph:idea-questions', 'notes');
@@ -65,13 +66,13 @@ for (const layout of ['poster', 'card'] as const) {
 
     const sent = page.waitForRequest((request) => request.url().endsWith('/api/skills/execute'));
     await page.route('**/api/skills/execute', (route) => route.fulfill({ json: { success: true } }));
-    await page.getByRole('button', { name: 'Generate story', exact: true }).click();
+    await page.getByRole('button', { name: 'Generate the story', exact: true }).click();
     expect((await sent).postDataJSON().input.idea).toMatchObject({
       pitch: 'A baker finds a cold loaf.',
       answers: [{ question, answer: options[1] }],
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 }

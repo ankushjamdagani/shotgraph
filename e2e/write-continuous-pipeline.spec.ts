@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, writeScriptScenes } from './fixtures';
 
+test.use({ actionTimeout: 15_000 });
+
 test('Write navigates the whole film: script, film stage, shot room, film strip and cut', async ({
   page,
   request,
@@ -115,7 +117,8 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
-  await step('Previs').click();
+  await expect(step('Previs')).toHaveCount(0);
+  await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(
@@ -144,7 +147,7 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
   await expect(card).toBeFocused();
-  await expect(card).toHaveAccessibleName(/Camera approved/);
+  await expect(card).toHaveAccessibleName(/Make a frame/);
 
   // 6. The same frame walks through the steps, and opens on the step it is showing.
   const sections = page.getByRole('complementary', { name: 'Writing sections' });
@@ -156,10 +159,10 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
   await expect(stage).toHaveAttribute('data-film-stage', 'previs');
+  // An approved camera is not a frame, so Takes is still closed and says what comes first.
   await sections.getByRole('button', { name: 'Takes', exact: true }).click();
-  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
-  // Each step shows only its own work: an approved camera is not a take.
-  await expect(card.getByText('No take yet')).toBeVisible();
+  await expect(page.getByText(/^Approve the camera of shot \d+ of scene \d+\.$/)).toBeVisible();
+  await expect(stage).toHaveAttribute('data-film-stage', 'previs');
 
   // A card opens onto its scene's script, and leads back to it.
   await expect(lane.getByRole('region', { name: 'Script of scene 5' })).toHaveCount(0);

@@ -15,11 +15,9 @@ import {
   Clapperboard,
   LayoutGrid,
   Lightbulb,
-  Lock,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Scissors,
   ScrollText,
   type LucideIcon,
@@ -46,7 +44,8 @@ import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
 import { FilmStrip } from './FilmStrip';
-import { StepStart } from './StepStart';
+import { StepEnd } from './StepEnd';
+import { suggestedTreatment } from './suggestedLook';
 import { clearScriptDraft, loadScriptDraft } from './scriptDraftStorage';
 import {
   countWords,
@@ -57,9 +56,14 @@ import {
   premiseReady,
   STEP_NEEDS,
   SYNOPSIS_WORDS,
-  synopsisReady,
+  storyGap,
+  storyWords,
   type LockableStep,
+  type StoryParts,
 } from './stepChecks';
+import { collectScriptDraftIssues } from './scriptDraftValidation';
+import { cameraSettled, sceneGap, sceneReach } from './sceneSteps';
+import { useStageActions } from './useStageActions';
 import { SceneShotTools } from './scene/SceneShotTools';
 import { SceneStrip } from './scene/SceneStrip';
 import { morphRoom } from './roomMorph';
@@ -86,7 +90,7 @@ import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/
 import { effectiveTreatment, storyTone } from '../../../../server/src/domain/treatment';
 import { describeTreatment } from '../../../../server/src/domain/treatmentPrompt';
 import { scriptCharacters } from '../../utils/scriptCharacters';
-import { addToMiddle } from './storyShape';
+import { addToMiddle, splitSynopsis } from './storyShape';
 import type { StoryDirectionChoice } from './useStoryDirections';
 
 interface WritingWorkspaceProps {
@@ -202,23 +206,39 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   });
 
   const [selection, setSelection] = useState<SelectionState | null>(null);
-  const [opened, setOpened] = useState({ story: false, script: false, treatment: false });
+  const [opened, setOpened] = useState({ story: false, script: false });
   /** Asks the script's editor to add its first scene as it opens. */
   const [startScript, setStartScript] = useState(false);
-  /** The gate that was tried before its words were there. */
-  const [gateError, setGateError] = useState<'story' | 'script' | null>(null);
-  /** The premise and synopsis as they are typed, for the word counts. */
-  const [typed, setTyped] = useState<{ premise?: string; synopsis?: string }>({});
+  /** The story comes next, without a treatment. */
+  const [treatmentSkipped, setTreatmentSkipped] = useState(false);
+  /** The step someone tried to leave before it was finished. */
+  const [leftEarly, setLeftEarly] = useState<'idea' | 'story' | null>(null);
+  /** What the script still needed when someone tried to plan its shots. */
+  const [scriptTodo, setScriptTodo] = useState<string>();
+  /** Asks the timeline to play the film from the start. */
+  const [watch, setWatch] = useState<{ play: true }>();
+  /** How to start the shots, once a script still being saved has reached the page. */
+  const [startShots, setStartShots] = useState<'plan' | 'write' | null>(null);
+  /** Why the last try to make the next step's content failed. */
+  const [stepFailed, setStepFailed] = useState<{ step: 'story' | 'script'; reason: string } | null>(null);
+  /** The premise and story as they are typed. */
+  const [typed, setTyped] = useState<{ premise?: string; story?: StoryParts }>({});
   const typedPremise = useCallback((premise: string) => setTyped((prev) => ({ ...prev, premise })), []);
-  const typedSynopsis = useCallback((synopsis: string) => setTyped((prev) => ({ ...prev, synopsis })), []);
+  const typedStory = useCallback((story: StoryParts) => setTyped((prev) => ({ ...prev, story })), []);
   const typedFor = useRef(chain.activeStory?.id);
   useEffect(() => {
     const before = typedFor.current;
     typedFor.current = chain.activeStory?.id;
     // A first save only gives the story being typed its id.
-    if (before && before !== chain.activeStory?.id) setTyped((prev) => ({ ...prev, synopsis: undefined }));
+    if (before && before !== chain.activeStory?.id) setTyped((prev) => ({ ...prev, story: undefined }));
   }, [chain.activeStory?.id]);
   const scroll = useRef<HTMLElement>(null);
+  /** Brings the action that makes `step` into view. */
+  const showEnd = (step: string) => {
+    const end = scroll.current?.querySelector(`[data-step-end~="${step}"]`);
+    end?.scrollIntoView({ block: 'center' });
+    end?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+  };
   const jump = async (section: PageSection, target?: string | (() => void)) => {
     // Leaving a room unmounts its panels, so their edits are saved first.
     if (room && !(await flushBeforeSwitch())) return;
@@ -232,7 +252,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         target();
         return;
       }
-      const root = scroll.current?.querySelector('[data-section="' + section + '"]');
+      const root = scroll.current?.querySelector<HTMLElement>('[data-section="' + section + '"]');
+      // A blank version has no section yet: it starts from the action that fills it.
+      if (root?.hidden) return showEnd(section);
       ((target && root?.querySelector(target)) || root)?.scrollIntoView({ block: 'start' });
     });
   };
@@ -263,6 +285,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [navCollapsed]);
   const jumpToScene = (index: number) => {
+    // Until its shots are planned, a scene is only in the script.
+    if (!steps.scene) return jumpToScript(index);
     setScriptSceneIdx(index);
     void jump('scene', () => stage.current?.showScene(index));
   };
@@ -272,57 +296,91 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   };
   const planScene = (index: number) => {
     setScriptSceneIdx(index);
-    void jump('scene', () => stage.current?.openScene(index, { focusDirection: true }));
+    if (!steps.scene) return void jump('script', () => showEnd('scene'));
+    void jump('scene', () => stage.current?.openScene(index, { panel: 'shots', focusDirection: true }));
   };
-  /** The step just opened, until the page has shown it. */
-  const arriving = useRef<'story' | 'story-suggestions' | 'script' | 'treatment' | null>(null);
+  /** The step just opened or filled, until the page has shown it. */
+  const arriving = useRef<'story' | 'story-written' | 'story-suggestions' | 'script' | 'script-written' | null>(null);
   const arrive = () => {
     const step = arriving.current;
-    if (!step) return;
+    const section = step?.startsWith('story') ? 'story' : 'script';
+    if (!step || scroll.current?.querySelector<HTMLElement>(`[data-section="${section}"]`)?.hidden) return;
     arriving.current = null;
     if (step === 'story-suggestions') {
       void jump('story', 'section[aria-label="Suggested stories"]');
       return;
     }
-    void jump(step, () => {
-      scroll.current?.querySelector(`[data-section="${step}"]`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    void jump(section, () => {
+      scroll.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
       // Scrolls on by itself where the field would still be out of sight.
       if (step === 'story') document.getElementById('write-story-opening')?.focus();
     });
   };
   // Its editor has to be on the page before there is anywhere to go.
-  useEffect(arrive, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** Opens a step once what it builds on is written; otherwise says what is missing and goes there. */
-  const passGate = async (step: 'story' | 'script' | 'treatment') => {
-    // Read as typed: a save that just finished may not have reached the page yet.
-    const ready =
-      step === 'script' ? synopsisReady(typed.synopsis ?? synopsis) : premiseReady(typed.premise ?? premise);
-    if (!ready) {
-      setGateError(step === 'script' ? 'script' : 'story');
-      const field = document.getElementById(step === 'script' ? 'write-story-opening' : 'write-idea-premise');
-      field?.scrollIntoView({ block: 'center' });
-      field?.focus({ preventScroll: true });
-      return;
-    }
-    setGateError(null);
+  useEffect(arrive);
+  /** What the Idea or Story still needs, read as typed: a save that just finished may not have reached the page yet. */
+  const gapIn = (step: 'idea' | 'story') => {
+    if (step === 'story') return storyGap(typed.story ?? savedStory);
+    return premiseReady(typed.premise ?? premise) ? undefined : { field: 'write-idea-premise', todo: STEP_NEEDS.story.todo };
+  };
+  /** Goes to what an unfinished step still needs. Returns whether there was anything. */
+  const showGap = (step: 'idea' | 'story') => {
+    const gap = gapIn(step);
+    setLeftEarly(gap ? step : null);
+    if (!gap) return false;
+    const field = document.getElementById(gap.field);
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+    return true;
+  };
+  /** Goes to what the script still needs before its shots can be planned. Returns whether there was anything. */
+  const showScriptGap = () => {
+    // Read as typed: a scene that is not finished is kept in the browser, not in the project.
+    const typedScenes = loadScriptDraft(projectRef.current.id, scriptDraftKey)?.scenes ?? activeScriptScenes;
+    const issue = typedScenes.length ? collectScriptDraftIssues(typedScenes)[0] : { reason: STEP_NEEDS.scene.todo, sceneIndex: 0 };
+    setScriptTodo(issue?.reason);
+    if (!issue) return false;
+    const scene = scroll.current?.querySelector<HTMLElement>(`article[data-scene-index="${issue.sceneIndex}"], [data-section="script"] [data-scene-index="${issue.sceneIndex}"]`);
+    const element = 'elementId' in issue && issue.elementId
+      ? scene?.querySelector<HTMLElement>(`[data-script-element-id="${CSS.escape(issue.elementId)}"][aria-invalid="true"], [data-script-element-id="${CSS.escape(issue.elementId)}"]`)
+      : undefined;
+    const field = element ?? scene?.querySelector<HTMLElement>('input, textarea, button') ?? undefined;
+    (field ?? scene)?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+    return true;
+  };
+  /** Opens the story or script to be written by hand. */
+  const writeStep = async (step: 'story' | 'script', arrival: 'story' | 'story-suggestions' | 'script' = step) => {
+    // A second story or script can be started from any idea, so only the first waits for the step before it.
+    const another = step === 'story' ? chain.stories.length > 1 : Boolean(chain.activeScript);
+    if (!another && showGap(step === 'story' ? 'idea' : 'story')) return;
     if (!(await flushBeforeSwitch())) return;
+    setLeftEarly(null);
+    setStepFailed(null);
     if (step === 'script') setStartScript(true);
-    arriving.current = step;
+    arriving.current = arrival;
     setOpened((prev) => ({ ...prev, [step]: true }));
-    if (steps[step]) arrive();
   };
   const jumpToSection = (id: PanelSectionId) => {
     if (id !== 'idea' && !steps[id]) {
       const first = firstClosed(id, steps);
-      if (first === 'story') {
-        return premiseReady(typed.premise ?? premise) ? void jump('story') : void passGate('story');
+      if (first === 'story' || first === 'treatment' || first === 'script') {
+        if (showGap(first === 'script' ? 'story' : 'idea')) return;
+        return void jump(activeSection, () => showEnd(first));
       }
-      if (first === 'script') {
-        return synopsisReady(typed.synopsis ?? synopsis) ? void jump('script') : void passGate('script');
+      if (first === 'scene') {
+        return void jump('script', () => {
+          if (!showScriptGap()) showEnd('scene');
+        });
       }
-      if (first === 'treatment') return void passGate('treatment');
-      toast.info(STEP_NEEDS[first].todo);
-      return void jump(first === 'scene' ? 'script' : 'scene');
+      // The first scene that could move on says what it still needs, or offers its next step.
+      const step = first === 'takes' ? 'previs' : 'shots';
+      const behind = flowModel.scenes.filter((scene) => step === 'shots' || sceneReach(scene) !== 'shots');
+      const scene = behind.find((entry) => sceneGap(entry, step)) ?? behind[0];
+      return void jump('scene', () => {
+        if (scene && sceneGap(scene, step)) stageActions.showGap(scene, step);
+        else if (scene) stageActions.showScene(scene, step);
+      });
     }
     // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its strip lands.
     const step = PANEL_STEPS[id];
@@ -392,7 +450,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setScriptSceneIdx(scene ?? 0);
     setPartnerExpanded(false);
     setSelection(null);
-    setOpened({ story: false, script: false, treatment: false });
+    setOpened({ story: false, script: false });
     setStartScript(false);
     jump(section, scene === undefined ? undefined : '[data-scene-index="' + scene + '"]');
   };
@@ -633,19 +691,27 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
   };
 
-  const handleCreateTreatment = async () => {
+  /** `suggest` starts it from a look that suits the brief. Another version starts blank. */
+  const handleCreateTreatment = async (suggest = false) => {
     if (!(await flushBeforeSwitch())) return;
     setSwitchingTreatment(true);
     try {
       const targetStory = await ensureStoryNode();
       if (!targetStory) return;
       const latest = projectRef.current;
+      const treatment = suggest
+        ? await suggestedTreatment(effectiveBrief(latest, targetStory), resolveAncestorIdea(latest, targetStory)?.artifacts.pitch)
+        : undefined;
       const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
         `/api/projects/${latest.id}/nodes`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
+          body: JSON.stringify({
+            stage: 'treatment',
+            title: 'Treatment',
+            ...(treatment && { treatment }),
+          }),
         },
       );
       commitProjectUpdate(created.project);
@@ -686,7 +752,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setSelectedScriptId(stage === 'script' ? created.id : null);
     setPartnerExpanded(false);
     setScriptSceneIdx(0);
-    setOpened({ story: false, script: false, treatment: false });
+    setOpened({ story: false, script: false });
     setStartScript(false);
     jump(stage);
   };
@@ -842,12 +908,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       setSelectedStoryId(null);
       setSelectedScriptId(null);
       setScriptSceneIdx(0);
-      setOpened({ story: false, script: false, treatment: false });
+      setOpened({ story: false, script: false });
       setStartScript(false);
     } else if (stage === 'script' && scriptId === variant.id) {
       setSelectedScriptId(null);
       setScriptSceneIdx(0);
-      setOpened({ story: false, script: false, treatment: false });
+      setOpened({ story: false, script: false });
       setStartScript(false);
     }
   };
@@ -915,6 +981,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   };
 
   const handleDevelopStory = async (ideaNodeId: string) => {
+    setStepFailed(null);
     setDevelopingStory(true);
     try {
       const latestProject = projectRef.current;
@@ -929,7 +996,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       }
       const engine = textModelEngine(storyAction.model?.id);
       if (!storyAction.ready || !engine) {
-        toast.warning(storyAction.unavailableReason || 'Choose a text model to develop story.');
+        setStepFailed({ step: 'story', reason: storyAction.unavailableReason || 'Choose a text model to write the story.' });
         return;
       }
       const latestChain = resolveWritingChain(latestProject, latestIdea.id, selectedStoryId);
@@ -972,17 +1039,19 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             },
           }),
         });
+        if (!gen.success) throw new Error(gen.error || 'Could not write the story.');
+        arriving.current = 'story-written';
         if (gen.project) commitProjectUpdate(gen.project);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Could not develop story');
+        setStepFailed({ step: 'story', reason: err instanceof Error ? err.message : 'Could not write the story.' });
       }
-      jump('story');
     } finally {
       setDevelopingStory(false);
     }
   };
 
   const handleDraftScript = async (storyNodeId: string) => {
+    setStepFailed(null);
     setDraftingScript(true);
     try {
       const latestProject = projectRef.current;
@@ -991,13 +1060,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const latestChain = resolveWritingChain(latestProject, selectedIdeaId, latestStory.id, selectedScriptId);
 
       const synopsis = storySynopsis(latestStory).trim();
-      if (!synopsisReady(synopsis)) {
-        toast.warning(STEP_NEEDS.script.todo);
-        return;
-      }
       const engine = textModelEngine(scriptAction.model?.id);
       if (!scriptAction.ready || !engine) {
-        toast.warning(scriptAction.unavailableReason || 'Choose a text model to draft script.');
+        setStepFailed({ step: 'script', reason: scriptAction.unavailableReason || 'Choose a text model to write the script.' });
         return;
       }
 
@@ -1070,12 +1135,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             },
           }),
         });
+        if (!gen.success) throw new Error(gen.error || 'Could not write the script.');
+        arriving.current = 'script-written';
+        setScriptSceneIdx(0);
         if (gen.project) commitProjectUpdate(gen.project);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Could not draft script');
+        setStepFailed({ step: 'script', reason: err instanceof Error ? err.message : 'Could not write the script.' });
       }
-      jump('script');
-      setScriptSceneIdx(0);
     } finally {
       setDraftingScript(false);
     }
@@ -1334,6 +1400,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [project, chain.activeScript, projectJobs],
   );
 
+  const stageActions = useStageActions({
+    project,
+    latest: projectRef,
+    flowModel,
+    stage,
+    onUpdateProject: commitProjectUpdate,
+    onFlush: flushBeforeSwitch,
+    onOpenShot: (scene, planId) => void openRoom({ sceneIndex: scene.index, planId, step: 'shots' }),
+    onEdit: () => void jumpToSection('edit'),
+  });
+
   const activeSceneSpeakers = useMemo(() => {
     if (!activeScriptScene) return [];
     const seen = new Map<string, { id: string; name: string }>();
@@ -1444,13 +1521,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const premise = withAnswers(chain.activeIdea?.artifacts.pitch, chain.activeIdea?.artifacts.ideaTurns);
   const synopsis = storySynopsis(chain.activeStory);
-  const steps = openSteps({
-    ...filmFacts(project, flowModel),
-    premise,
-    hasStory: Boolean(chain.activeStory) || opened.story,
-    hasTreatment: allTreatments.length > 0 || opened.treatment,
-    hasScript: Boolean(chain.activeScript) || opened.script,
-  });
   const storyBlank =
     !chain.activeStory ||
     (!hasStoryContent(chain.activeStory) &&
@@ -1468,13 +1538,87 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   if (scriptId && !scriptBlank) written.add(scriptId);
   const showStoryStart = storyBlank && !opened.story && !written.has(storyId ?? '');
   const showScriptStart = scriptBlank && !opened.script && !written.has(scriptId ?? '');
-  /** What the navigation says beside a closed step. A step that only waits to be opened needs nothing. */
+  const steps = openSteps({
+    ...filmFacts(project, flowModel),
+    hasStory: !showStoryStart,
+    hasTreatment: Boolean(chain.treatment),
+    hasScript: !showScriptStart,
+  });
+  const savedStory: StoryParts = {
+    ...splitSynopsis(synopsis, chain.activeStory?.artifacts.structure ?? 'three_act'),
+    ending: chain.activeStory?.artifacts.payoff ?? chain.activeIdea?.artifacts.payoff ?? '',
+  };
+  const ideaGap = gapIn('idea');
+  const scriptGap = gapIn('story');
+  const scriptReady =
+    activeScriptScenes.length > 0 && !scriptDraftNotice && collectScriptDraftIssues(activeScriptScenes).length === 0;
+  const beginShots = async (how: 'plan' | 'write') => {
+    if (showScriptGap()) return;
+    if (await flushBeforeSwitch()) setStartShots(how);
+  };
+  useEffect(() => {
+    // What is saved is what gets planned, so this waits for the scenes and not for a draft kept in the browser.
+    if (!startShots || !flowModel.scenes.length || flowModel.scenes.some((scene) => !scene.sceneNode)) return;
+    setStartShots(null);
+    if (startShots === 'plan') void stageActions.planShots(flowModel.scenes);
+    else void stageActions.addShot(flowModel.scenes[0]);
+  });
+  const planningFilm = startShots === 'plan' || stageActions.busy.size > 0;
+  /** Planning failed for every scene, so there is still no Scenes step to say so in. */
+  const planFailed = stageActions.planError ?? flowModel.scenes.find((scene) => scene.planning?.state === 'failed')?.planning?.error;
+  /** Why a closed step is closed. One that only waits for its button needs nothing. */
   const need = (step: LockableStep) => {
     if (steps[step]) return undefined;
-    if ((step === 'story' || step === 'treatment') && premiseReady(premise)) return undefined;
-    if (step === 'script' && steps.story && synopsisReady(synopsis)) return undefined;
+    if ((step === 'story' || step === 'treatment') && !ideaGap) return undefined;
+    if (step === 'script' && steps.story && !scriptGap) return undefined;
+    if (step === 'scene' && steps.script && scriptReady) return undefined;
     return STEP_NEEDS[step].short;
   };
+  const setTreatment = {
+    label: 'Set the treatment',
+    onClick: () => {
+      if (!showGap('idea')) void handleCreateTreatment(true);
+    },
+  };
+  const storyNext = Boolean(chain.treatment || treatmentSkipped || storyCard);
+  const endMessage = (step: 'idea' | 'story', next: 'story' | 'script') =>
+    stepFailed?.step === next ? stepFailed.reason : leftEarly === step ? gapIn(step)?.todo : undefined;
+  /** Ends the Idea, or the Treatment once there is one. */
+  const beforeStory = showStoryStart && (
+    <StepEnd
+      to={chain.treatment ? 'story' : 'treatment story'}
+      anchor={storyCard && 'story'}
+      ready={!ideaGap}
+      progress={`${countWords(typed.premise ?? premise)} of ${PREMISE_WORDS} words in the premise`}
+      working={developingStory ? 'Writing the story…' : switchingTreatment ? 'Setting the treatment…' : undefined}
+      message={endMessage('idea', 'story')}
+      failed={stepFailed?.step === 'story'}
+      primary={
+        storyNext
+          ? {
+              label: 'Generate the story',
+              onClick: () => {
+                if (showGap('idea')) return;
+                void (async () => {
+                  if (!(await flushBeforeSwitch())) return;
+                  const idea = chain.activeIdea ?? (await ensureIdeaNode());
+                  if (idea) await handleDevelopStory(idea.id);
+                })();
+              },
+            }
+          : setTreatment
+      }
+      others={
+        storyNext
+          ? [
+              { label: 'Write it myself', onClick: () => void writeStep('story') },
+              { label: 'Pick a suggested story', onClick: () => void writeStep('story', 'story-suggestions') },
+              ...(chain.treatment ? [] : [setTreatment]),
+            ]
+          : [{ label: 'Skip to the story', onClick: () => { if (!showGap('idea')) setTreatmentSkipped(true); } }]
+      }
+    />
+  );
   // The page of a new project starts where the writing does.
   useEffect(() => {
     if (Object.keys(projectRef.current.nodes).length === 0) {
@@ -1594,6 +1738,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         >
           <WritingLeftPanel
             scrollRef={scroll}
+            hidden={Boolean(room)}
             collapsed={navCollapsed}
             onCollapse={collapseNav}
             activeSection={
@@ -1609,7 +1754,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'treatment',
                 title: 'Treatment',
                 need: need('treatment'),
-                variantControl: steps.treatment && (
+                closed: !steps.treatment,
+                variantControl: allTreatments.length > 0 && (
                   <TreatmentVariants
                     treatments={allTreatments}
                     currentId={chain.treatment?.id}
@@ -1623,6 +1769,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'story',
                 title: 'Story',
                 need: need('story'),
+                closed: !steps.story,
                 variantControl: (storyCard || opened.story) && (
                   <VariantCards
                     stage="story"
@@ -1653,6 +1800,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'script',
                 title: 'Script',
                 need: need('script'),
+                closed: !steps.script,
                 variantControl: storyCard && scriptCard && (
                   <VariantCards
                     stage="script"
@@ -1718,25 +1866,31 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id,
                 title: { scene: 'Scenes', previs: 'Previs', takes: 'Takes' }[id],
                 need: need(id),
+                closed: !steps[id],
                 variantControl: steps[id] && flowModel.scenes.length > 0 && (
                   <ol
                     className="relative -mx-2"
                   >
-                    {flowModel.scenes.map((scene) => (
+                    {flowModel.scenes.filter((scene) => {
+                      const reach = sceneReach(scene);
+                      return id === 'scene' || reach === 'takes' || (id === 'previs' && reach === 'previs');
+                    }).map((scene) => (
                       <li key={scene.scriptScene.id}>
                         <button
                           type="button"
-                          onClick={() => jumpToScene(scene.index)}
+                          onClick={() =>
+                            void jump('scene', () => stage.current?.showShot(scene.index, id === 'scene' ? 'shots' : id))
+                          }
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text-muted transition-colors duration-fast hover:bg-white/[0.07] hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
                         >
                           <span className="w-4 shrink-0 font-mono tabular-nums">{scene.index + 1}</span>
                           <span className="min-w-0 flex-1 truncate">{scene.scriptScene.slugline}</span>
                           <span
                             className="shrink-0 font-mono tabular-nums"
-                            title={{ scene: 'Shots', previs: 'Shots with a previs', takes: 'Shots with a keyframe or take' }[id]}
+                            title={{ scene: 'Shots', previs: 'Shots with their camera settled', takes: 'Shots with a take in the film' }[id]}
                           >
-                            {id === 'previs' && `${scene.shots.filter((shot) => shot.layers.previs).length}/`}
-                            {id === 'takes' && `${scene.shots.filter((shot) => shot.layers.take).length}/`}
+                            {id === 'previs' && `${scene.shots.filter(cameraSettled).length}/`}
+                            {id === 'takes' && `${scene.readyTakeCount}/`}
                             {scene.shots.length}
                           </span>
                         </button>
@@ -1749,6 +1903,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 id: 'edit',
                 title: 'Edit',
                 need: need('edit'),
+                closed: !steps.edit,
                 variantControl: flowModel.combinedCut.length > 0 && (
                   <div className="flex items-center justify-between text-xs text-text-muted">
                     <span>{flowModel.combinedCut.length} clips</span>
@@ -1784,6 +1939,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 onEnsureIdeaNode={ensureIdeaNode}
                 onFlushSave={flushBeforeSwitch}
               />
+              {!chain.treatment && (
+                <div className="pb-6 pt-8 lg:pb-8">
+                  {beforeStory || (
+                    <StepEnd
+                      to="treatment"
+                      ready={!ideaGap}
+                      working={switchingTreatment ? 'Setting the treatment…' : undefined}
+                      others={[setTreatment]}
+                    />
+                  )}
+                </div>
+              )}
             </section>
 
             {/* 02 · TREATMENT */}
@@ -1797,27 +1964,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             >
               <div className="border-t border-subtle" />
               <div className="py-6 lg:py-8">
-                {!chain.treatment ? (
-                  <div data-art-exclusion className={PAGE_FLUSH}>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        aria-label="Start treatment"
-                        disabled={switchingTreatment}
-                        onClick={() => void handleCreateTreatment()}
-                        className="rounded-xl border border-subtle bg-card px-5 py-4 text-left hover:border-control hover:bg-hover disabled:opacity-60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
-                      >
-                        <span className="flex items-center gap-2 text-sm font-medium">
-                          <Plus size={15} />
-                          Start treatment
-                        </span>
-                        <span className="mt-2 block text-sm text-text-muted">
-                          Set the look, light, palette, and reference images.
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
+                {chain.treatment && (
+                  <>
                   <TreatmentSection
                     key={chain.treatment.id}
                     project={project}
@@ -1827,6 +1975,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onUpdateProject={commitProjectUpdate}
                     onEnsureLinked={ensureTreatmentLinked}
                   />
+                  {beforeStory && <div className="pt-8">{beforeStory}</div>}
+                  </>
                 )}
               </div>
             </section>
@@ -1837,47 +1987,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               aria-label="Story"
               onFocusCapture={() => setActiveSection('story')}
               onPointerDownCapture={() => setActiveSection('story')}
-              // A blank variant is the end of the page: this lets it reach the top, where its list has room to open.
-              className={showStoryStart && chain.activeStory ? 'min-h-[calc(100vh-7rem)] w-full' : 'w-full'}
+              hidden={showStoryStart}
+              // The last section on the page can still reach the top, where its list has room to open.
+              className={showScriptStart ? 'min-h-[calc(100vh-7rem)] w-full' : 'w-full'}
             >
               <div className="border-t border-subtle" />
               <div className="py-6 lg:py-8">
-                {showStoryStart ? (
-                  <StepStart
-                    step="story"
-                    words={countWords(typed.premise ?? premise)}
-                    needed={PREMISE_WORDS}
-                    error={gateError === 'story' ? STEP_NEEDS.story.todo : undefined}
-                    busy={developingStory}
-                    onWrite={() => {
-                      if (chain.activeStory) {
-                        void (async () => {
-                          if (!(await flushBeforeSwitch())) return;
-                          setGateError(null);
-                          arriving.current = 'story';
-                          setOpened((prev) => ({ ...prev, story: true }));
-                        })();
-                        return;
-                      }
-                      void passGate('story');
-                    }}
-                    onGenerate={() => {
-                      void (async () => {
-                        if (!(await flushBeforeSwitch())) return;
-                        const idea = chain.activeIdea ?? (await ensureIdeaNode());
-                        if (idea) await handleDevelopStory(idea.id);
-                      })();
-                    }}
-                    onSuggestions={() => {
-                      void (async () => {
-                        if (!(await flushBeforeSwitch())) return;
-                        setGateError(null);
-                        arriving.current = 'story-suggestions';
-                        setOpened((prev) => ({ ...prev, story: true }));
-                      })();
-                    }}
-                  />
-                ) : (
+                {!showStoryStart && (
                   <>
                   {!premiseReady(premise) && chain.activeStory && (
                     <p data-art-exclusion className={`${PAGE_FLUSH} text-sm text-text-muted`}>
@@ -1885,7 +2001,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     </p>
                   )}
                   <StoryEditor
-                    onTyped={typedSynopsis}
+                    onTyped={typedStory}
                     onChooseDirection={handleCreateStoryFromDirection}
                     storyTitles={chain.stories.map((story) => story.title)}
                     notice={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
@@ -1897,6 +2013,30 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onUpdateProject={commitProjectUpdate}
                     onEnsureStoryNode={ensureStoryNode}
                   />
+                  {showScriptStart && (
+                    <StepEnd
+                      to="script"
+                      anchor={scriptCard && 'script'}
+                      className="pt-10"
+                      ready={!scriptGap}
+                      progress={`${storyWords(typed.story ?? savedStory)} of ${SYNOPSIS_WORDS} words`}
+                      working={draftingScript ? 'Writing the script…' : undefined}
+                      message={endMessage('story', 'script')}
+                      failed={stepFailed?.step === 'script'}
+                      primary={{
+                        label: 'Generate the script',
+                        onClick: () => {
+                          if (showGap('story')) return;
+                          void (async () => {
+                            if (!(await flushBeforeSwitch())) return;
+                            const story = chain.activeStory ?? (await ensureStoryNode());
+                            if (story) await handleDraftScript(story.id);
+                          })();
+                        },
+                      }}
+                      others={[{ label: 'Write it myself', onClick: () => void writeStep('script') }]}
+                    />
+                  )}
                   </>
                 )}
               </div>
@@ -1906,45 +2046,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             <section
               data-section="script"
               aria-label="Screenplay"
-              hidden={!(chain.activeScript || !showStoryStart)}
+              hidden={showScriptStart}
               onFocusCapture={() => setActiveSection('script')}
               onPointerDownCapture={() => setActiveSection('script')}
-              className={`relative w-full ${showScriptStart && chain.activeScript ? 'min-h-[calc(100vh-7rem)]' : ''}`}
+              className="relative w-full"
             >
               <div className="border-t border-subtle" />
               {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
                   starts as far from the top as the cards stay when they stick. */}
               <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
-              <div className={`pt-6 pb-6 lg:pb-8 ${showScriptStart ? '' : PAGE_GRID}`}>
-                {showScriptStart ? (
-                  <StepStart
-                    step="script"
-                    words={countWords(typed.synopsis ?? synopsis)}
-                    needed={SYNOPSIS_WORDS}
-                    error={gateError === 'script' ? STEP_NEEDS.script.todo : undefined}
-                    busy={draftingScript}
-                    onWrite={() => {
-                      if (chain.activeScript) {
-                        void (async () => {
-                          if (!(await flushBeforeSwitch())) return;
-                          setGateError(null);
-                          setStartScript(true);
-                          arriving.current = 'script';
-                          setOpened((prev) => ({ ...prev, script: true }));
-                        })();
-                        return;
-                      }
-                      void passGate('script');
-                    }}
-                    onGenerate={() => {
-                      void (async () => {
-                        if (!(await flushBeforeSwitch())) return;
-                        const story = chain.activeStory ?? (await ensureStoryNode());
-                        if (story) await handleDraftScript(story.id);
-                      })();
-                    }}
-                  />
-                ) : (
+              <div className={`pt-6 pb-6 lg:pb-8 ${PAGE_GRID}`}>
+                {!showScriptStart && (
                   <ScriptEditor
                     key={chain.activeStory?.id}
                     story={chain.activeStory}
@@ -1960,6 +2072,26 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
                     onStarted={() => setStartScript(false)}
+                  />
+                )}
+                {!showScriptStart && !steps.scene && (
+                  <StepEnd
+                    to="scene"
+                    className="pb-10"
+                    ready={scriptReady}
+                    working={planningFilm ? 'Planning the shots…' : undefined}
+                    message={planFailed ?? (scriptReady ? undefined : scriptTodo)}
+                    failed={Boolean(planFailed)}
+                    primary={{
+                      label: 'Plan the shots',
+                      onClick: () => void beginShots('plan'),
+                    }}
+                    others={[
+                      {
+                        label: 'Write it myself',
+                        onClick: () => void beginShots('write'),
+                      },
+                    ]}
                   />
                 )}
               </div>
@@ -1980,7 +2112,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 <FilmStage
                   ref={stage}
                   project={project}
-                  shotsOnly={!steps.edit}
+                  withEdit={steps.edit}
+                  actions={stageActions}
+                  active={!room}
                   flowModel={flowModel}
                   scrollRef={scroll}
                   railHost={railHost}
@@ -1990,26 +2124,27 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onChoosePrevis={(id) => void choosePrevis(id)}
                   onFlushScene={flushBeforeSwitch}
                   dimmed={dimmedPlans}
-                  renderScene={(scene, { focusDirection }) =>
-                    room ? null : (
-                      <div key={scene.sceneNode?.id ?? scene.scriptScene.id} className="space-y-6">
-                        <SceneShotTools
-                          project={project}
-                          scriptNode={chain.activeScript}
-                          scene={scene}
-                          autoFocusDirection={focusDirection}
-                          onUpdateProject={commitProjectUpdate}
-                        />
-                        <SceneStrip
-                          project={project}
-                          scriptNode={chain.activeScript}
-                          scriptScenes={activeScriptScenes}
-                          scene={scene}
-                          onUpdateProject={commitProjectUpdate}
-                          onEditInScript={jumpToScript}
-                          onOpenAsset={openAssetPanel}
-                        />
-                      </div>
+                  renderScene={(scene, { panel, focusDirection }) =>
+                    room ? null : panel === 'shots' ? (
+                      <SceneShotTools
+                        key={scene.sceneNode?.id ?? scene.scriptScene.id}
+                        project={project}
+                        scriptNode={chain.activeScript}
+                        scene={scene}
+                        autoFocusDirection={focusDirection}
+                        onUpdateProject={commitProjectUpdate}
+                      />
+                    ) : (
+                      <SceneStrip
+                        key={scene.sceneNode?.id ?? scene.scriptScene.id}
+                        project={project}
+                        scriptNode={chain.activeScript}
+                        scriptScenes={activeScriptScenes}
+                        scene={scene}
+                        onUpdateProject={commitProjectUpdate}
+                        onEditInScript={jumpToScript}
+                        onOpenAsset={openAssetPanel}
+                      />
                     )
                   }
                 />
@@ -2027,11 +2162,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             >
               <div className="border-t border-subtle" />
               <div className="py-8 lg:py-10">
-                {/* Opening the editor saves a cut, so it waits for a shot. */}
+                {/* Opening the editor saves a cut, so it waits for a planned scene. */}
                 {steps.edit && <CombinedTimelineSection
                   project={project}
                   flowModel={flowModel}
                   forceActivate={timelineActivated || activeSection === 'edit'}
+                  request={watch}
                   onUpdateProject={commitProjectUpdate}
                   onInspectSource={(nodeId, beatId) => {
                     const node = project.nodes[nodeId];
@@ -2106,8 +2242,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
-          canSetCameras={steps.previs}
-          canShoot={steps.takes}
           onMediaDrop={onMediaDrop}
           onPlanScene={planScene}
           sceneStrip={
@@ -2165,6 +2299,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onOpenRoom={(target, from) => void openRoom(target, from)}
           onPlanScene={planScene}
           onSelectScene={jumpToScene}
+          onWatch={
+            steps.edit && !room
+              ? () => {
+                  setWatch({ play: true });
+                  void jump('edit', () => stage.current?.goTo('cut'));
+                }
+              : undefined
+          }
         />
       )}
       </div>
@@ -2223,6 +2365,8 @@ interface WritingPanelSection {
   title: string;
   /** Set while the step is closed: what it waits for. */
   need?: string;
+  /** Not reached yet: listed, but faded. */
+  closed?: boolean;
   variantControl?: React.ReactNode;
   alerts?: React.ReactNode;
 }
@@ -2289,6 +2433,7 @@ const NAV_ROW = 42;
  */
 function WritingLeftPanel({
   scrollRef,
+  hidden,
   collapsed,
   onCollapse,
   activeSection,
@@ -2296,6 +2441,8 @@ function WritingLeftPanel({
   sections,
 }: {
   scrollRef: React.RefObject<HTMLElement | null>;
+  /** Keeps its place under the shot room, which covers the page but not this panel's layer. */
+  hidden: boolean;
   /** Down to a strip of icons. */
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
@@ -2328,20 +2475,30 @@ function WritingLeftPanel({
       }
       const frame = nav.getBoundingClientRect();
       const needs = bodies.map((body) => body?.scrollHeight ?? 0);
-      const tops: number[] = [];
-      rows.forEach((row, k) => {
+      const contents = rows.map((row) => {
         const id = row.dataset.navSection;
-        const content = Array.from(
+        return Array.from(
           scroller.querySelectorAll<HTMLElement>(`[data-step-anchor="${id}"], [data-section="${id}"]`),
         ).find((el) => el.getClientRects().length > 0);
-        const rest = frame.height - (rows.length - k) * NAV_ROW;
-        const level = content ? content.getBoundingClientRect().top - frame.top : rest;
-        // On a page too short to bring the section in use to the top, its details still get their space.
+      });
+      const wanted = rows.map((row, k) => {
+        const content = contents[k];
+        if (!content) return undefined;
+        const level = content.getBoundingClientRect().top - frame.top;
+        // On a page too short to bring the section in use to the top, its details still get their space. So does the
+        // list of versions while a blank one is open.
         const kept =
-          content && row.querySelector('[aria-current]')
+          row.querySelector('[aria-current]') || content.dataset.stepEnd
             ? Math.min(needs[k], Math.max(0, frame.height - level) * 2)
             : 0;
-        tops.push(k === 0 ? 0 : Math.max(k * NAV_ROW, tops[k - 1] + NAV_ROW, Math.min(rest - kept, level)));
+        return Math.min(frame.height - (rows.length - k) * NAV_ROW - kept, level);
+      });
+      const tops: number[] = [];
+      rows.forEach((_, k) => {
+        // A step not on the page rides just above the next one that is, or waits at the foot of the list.
+        const next = wanted.findIndex((top, i) => i >= k && top !== undefined);
+        const top = next < 0 ? frame.height - (rows.length - k) * NAV_ROW : wanted[next]! - (next - k) * NAV_ROW;
+        tops.push(k === 0 ? 0 : Math.max(k * NAV_ROW, tops[k - 1] + NAV_ROW, top));
       });
       rows.forEach((row, k) => {
         const room = Math.max(0, (tops[k + 1] ?? frame.height) - tops[k] - NAV_ROW);
@@ -2350,7 +2507,7 @@ function WritingLeftPanel({
         const body = bodies[k];
         if (!body) return;
         body.style.maxHeight = `${room.toFixed(1)}px`;
-        body.style.visibility = room > 8 ? 'visible' : 'hidden';
+        body.style.visibility = room > 8 ? '' : 'hidden';
         // Menus inside may hang out of a section that has all the space it needs.
         body.style.overflowY = needs[k] <= room + 1 ? 'visible' : 'auto';
       });
@@ -2376,7 +2533,7 @@ function WritingLeftPanel({
 
   return (
     // Above the page beside it, because its menus open over the text.
-    <aside data-art-exclusion aria-label="Writing sections" className="relative lg:sticky lg:top-6 lg:z-20 lg:self-start">
+    <aside data-art-exclusion aria-label="Writing sections" className={`relative lg:sticky lg:top-6 lg:z-20 lg:self-start ${hidden ? 'invisible' : ''}`}>
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -2401,12 +2558,9 @@ function WritingLeftPanel({
                 aria-description={section.need}
                 title={section.need ? `${section.title}: ${section.need.toLowerCase()}` : section.title}
                 onClick={() => onSelectSection(section.id)}
-                className={`relative flex size-9 items-center justify-center ${ICON_BUTTON} ${active ? 'bg-white/[0.07] !text-text-primary' : ''}`}
+                className={`relative flex size-9 items-center justify-center ${ICON_BUTTON} ${active ? 'bg-white/[0.07]' : ''} ${section.closed ? '' : '!text-text-primary'}`}
               >
                 <Icon className="size-4" aria-hidden="true" />
-                {section.need && (
-                  <Lock className="absolute bottom-1 right-1 size-2.5" aria-hidden="true" />
-                )}
                 {section.alerts && (
                   <span role="img" className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" aria-label="Alert" />
                 )}
@@ -2432,17 +2586,12 @@ function WritingLeftPanel({
                     aria-current={active ? 'location' : undefined}
                     aria-description={section.need}
                     onClick={() => onSelectSection(section.id)}
-                    className="w-full rounded-md text-left text-sm font-medium text-text-muted transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:font-semibold group-data-[open]/nav:text-text-primary"
+                    title={section.need}
+                    className={`w-full rounded-md text-left text-sm font-medium ${section.closed ? 'text-text-muted' : 'text-text-primary'} transition-colors duration-fast ease-studio hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus group-data-[open]/nav:font-semibold`}
                   >
                     {section.title}
                   </button>
                 </h2>
-                {section.need && (
-                  <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted">
-                    {section.need}
-                    <Lock className="size-3" />
-                  </span>
-                )}
                 {section.alerts && (
                   <>
                     <span

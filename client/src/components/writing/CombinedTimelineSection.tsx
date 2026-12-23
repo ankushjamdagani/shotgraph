@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, Film, Play } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import type { FilmProject } from '../../types';
+import type { TimelineRequest } from '../canvas/workingCuts';
 import { TimelineEditorWorkspace } from '../timeline/TimelineEditorWorkspace';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from './pipelineFlowModel';
@@ -10,6 +11,8 @@ interface CombinedTimelineSectionProps {
   project: FilmProject;
   flowModel: PipelineFlowModel;
   forceActivate?: boolean;
+  /** Asks the player to start. */
+  request?: TimelineRequest;
   onUpdateProject: (updated: FilmProject) => void;
   onInspectSource: (nodeId: string, beatId?: string) => void;
   onOpenExport: () => void;
@@ -19,6 +22,7 @@ export const CombinedTimelineSection: React.FC<CombinedTimelineSectionProps> = (
   project,
   flowModel,
   forceActivate = false,
+  request,
   onUpdateProject,
   onInspectSource,
   onOpenExport,
@@ -64,8 +68,10 @@ export const CombinedTimelineSection: React.FC<CombinedTimelineSectionProps> = (
         <h2 className="text-heading font-semibold text-text-primary">
           The cut
           <span className="ml-3 text-xs font-normal tabular-nums text-text-muted">
-            {flowModel.totalCutDurationSec.toFixed(1)}s of {targetRuntimeSec(project)}s, {flowModel.readyShots} of{' '}
-            {flowModel.totalShots} takes ready
+            {Math.round(flowModel.totalCutDurationSec)} s of {targetRuntimeSec(project)} s ·{' '}
+            {flowModel.readyShots === flowModel.totalShots
+              ? 'every shot has a take'
+              : `${flowModel.readyShots} of ${flowModel.totalShots} shots have takes`}
           </span>
         </h2>
 
@@ -106,6 +112,7 @@ export const CombinedTimelineSection: React.FC<CombinedTimelineSectionProps> = (
             <TimelineEditorWorkspace
               key={editorId ?? 'empty'}
               standalone
+              request={request}
               project={project}
               node={activeTimelineNode}
               onUpdateProject={onUpdateProject}

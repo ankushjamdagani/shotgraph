@@ -33,6 +33,8 @@ export type ApiRequestInit = RequestInit & {
      * changed that list. `revision` is the version the body was made from.
      */
     prepare?: () => { body: string; revision: number };
+    /** The caller answers a revision conflict itself by rebuilding its change, so the project is not marked as in conflict. */
+    rebases?: boolean;
 };
 export class ApiError extends Error {
     constructor(
@@ -99,7 +101,7 @@ function isAuthoringWrite(url: string, method: string) {
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
-    const { errorToast = true, action, prepare, ...requestInit } = init;
+    const { errorToast = true, action, prepare, rebases = false, ...requestInit } = init;
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
@@ -178,6 +180,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             // Nothing was saved and the caller asks the user; the project is not in conflict.
             if (decisionRequired(error)) throw error;
+            if (rebases && error instanceof ApiError && error.status === 409 && !state?.getSnapshot().error) throw error;
             if (state) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null

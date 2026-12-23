@@ -45,6 +45,9 @@ function keysFor(shot: VersionNode): ShotKeyframes {
   return shot.keyframes ??= { takes: [], selection: {} };
 }
 
+/** Frames being made or waiting for it, as `project/shot/end`. A batch leaves them to the job that has them. */
+const claimed = new Map<string, number>();
+
 function batchPlan(project: FilmProject, sceneId: string, input: Batch) {
   const board = project.nodes[sceneId];
   if (board?.stage !== 'scene') fail('Scene not found.', 404);
@@ -141,7 +144,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         castSignature: shotCastSignature(fresh, shot),
       };
     }, { historyLabel: input.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
-    if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', ...conflict });
+    if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', needsDecision: conflict.conflicts, ...conflict });
     return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
   });
 
@@ -211,19 +214,32 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     const provider = await resolveProvider(deps, input.providerId);
     const snapshot = multiple ? await ProjectService.mutateProject(projectRoot, fresh => {
       const { panels } = batchPlan(fresh, nodeId, input);
-      if (!panels.some(p => p.willCreateShot)) return false;
+      let changed = false;
       for (const row of panels) {
-        const found = planById(fresh.nodes, nodeId, row.planId)!;
-        if (!found.shot) createShot(fresh, found.planOwner, found.plan);
+        const { shot, plan, planOwner } = planById(fresh.nodes, nodeId, row.planId)!;
+        if (!shot) {
+          createShot(fresh, planOwner, plan);
+          changed = true;
+          continue;
+        }
+        // A frame is drawn against the newest approved camera, never the one the Shot happened to hold.
+        const rehearsal = row.ends.length ? shotRehearsalState(fresh, shot) : undefined;
+        if (rehearsal?.kind !== 'update_available') continue;
+        adoptRehearsal(fresh, shot, { previs: fresh.nodes[rehearsal.previsId], planId: rehearsal.planId });
+        changed = true;
       }
+      if (!changed) return false;
     }) : project;
     const concurrent = findStoryboardJob(key);
     if (concurrent) return concurrent;
     const { panels, skipped } = multiple ? batchPlan(snapshot, nodeId, input)
       : { panels: [{ shotId: nodeId, ends: [input.which] }], skipped: 0 };
-    const tasks = panels.flatMap(row => row.ends.map(which => ({
-      ...target(snapshot, row.shotId!), which, fingerprint: shotFingerprint(snapshot, row.shotId!),
-    })));
+    const claim = (shotId: string, which: KeyframeEnd) => `${id}/${shotId}/${which}`;
+    const tasks = panels.flatMap(row => row.ends
+      .filter(which => !multiple || !claimed.has(claim(row.shotId!, which)))
+      .map(which => ({ ...target(snapshot, row.shotId!), which, fingerprint: shotFingerprint(snapshot, row.shotId!) })));
+    const claims = tasks.map(task => claim(task.shot.id, task.which));
+    for (const key of claims) claimed.set(key, (claimed.get(key) ?? 0) + 1);
     const now = new Date().toISOString();
     const { providerId, modelId, workflowId, style, aspectRatio } = input;
     const job: KeyframeJob = {
@@ -231,10 +247,14 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       status: 'queued', createdAt: now, updatedAt: now, traceId: currentTraceId(), requestId: input.requestId,
       which: input.which, options: { providerId, modelId, workflowId, style, aspectRatio },
       counts: { skipped, failed: 0, completed: 0, stale: 0 },
+      ...(multiple ? { items: [...new Set(tasks.map(task => task.plan.id))].map(planId => ({ nodeId, planId, status: 'queued' as const })) } : {}),
     };
-    registerKeyframeJob(job, key, async signal => {
+    const run = async (signal: AbortSignal) => {
       for (const { shot, plan, planOwner, which, fingerprint } of tasks) {
         if (signal.aborted) return;
+        const item = job.items?.find(entry => entry.planId === plan.id);
+        if (item && item.status !== 'failed') item.status = 'running';
+        emitJobChange(id);
         try {
           const frame = await generateFrame({
             projectRoot, project: snapshot, node: planOwner, panel: plan, provider,
@@ -243,11 +263,14 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
           if (signal.aborted) return;
           const { stale } = await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint });
           job.counts[stale ? 'stale' : 'completed']++;
+          // The last of a shot's frames settles it, unless one failed.
+          if (item && item.status !== 'failed' && tasks.filter(task => task.plan.id === plan.id).at(-1)?.which === which) item.status = 'done';
           if (!multiple) { job.frameId = frame.id; job.stale = stale; }
         } catch (error) {
           if (signal.aborted) return;
           job.counts.failed++;
           job.error = (error as Error).message;
+          if (item) Object.assign(item, { status: 'failed', error: job.error });
           await updateShotFrame(projectRoot, shot.id, which, { error: job.error }).catch(() => undefined);
           await recordFailedAttemptSafely(projectRoot, { attemptId: job.id + '-' + shot.id + '-' + which,
             kind: 'frame', nodeId: shot.id, ref: { planId: plan.id, which }, traceId: job.traceId,
@@ -256,7 +279,13 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         job.updatedAt = new Date().toISOString();
         emitJobChange(id);
       }
-    });
+    };
+    registerKeyframeJob(job, key, signal => run(signal).finally(() => {
+      for (const key of claims) {
+        const left = claimed.get(key)! - 1;
+        if (left) claimed.set(key, left); else claimed.delete(key);
+      }
+    }));
     return job;
   }
 

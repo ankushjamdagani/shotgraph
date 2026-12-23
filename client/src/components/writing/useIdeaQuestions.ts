@@ -114,13 +114,15 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
       'Automatic review failed. Your change is saved. Check the marked answers.',
     );
 
-  // The follow-up starts once the answer is part of the editor's draft.
-  const next = useRef<'question' | 'review' | null>(null);
+  // The follow-up starts once the answer is part of the editor's draft. An effect of an earlier render can still run
+  // after the answer was given, and would ask with the old turns.
+  const next = useRef<{ step: 'question' | 'review'; turns: string } | null>(null);
   useEffect(() => {
-    const step = next.current;
+    if (!next.current || next.current.turns !== JSON.stringify(turns)) return;
+    const { step } = next.current;
     next.current = null;
     if (step === 'question') request();
-    if (step === 'review') review();
+    else review();
   });
 
   const answer = (index: number, text: string) => {
@@ -130,8 +132,8 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     const current = open && index === turns.length - 1;
     if (!current && turns[index].answer === value) return;
     const revised = reviseIdeaAnswer(turns, index, value);
-    if (current) next.current = 'question';
-    else if (revised.some((turn) => turn.review?.status === 'pending')) next.current = 'review';
+    const follow = current ? 'question' : revised.some((turn) => turn.review?.status === 'pending') ? 'review' : null;
+    next.current = follow && { step: follow, turns: JSON.stringify(revised) };
     onChange(revised);
   };
 
@@ -140,7 +142,7 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     if (pending.current) return;
     const before = turns;
     const revised = reviseIdeaAnswer(turns, index);
-    if (revised.some((turn) => turn.review?.status === 'pending')) next.current = 'review';
+    next.current = revised.some((turn) => turn.review?.status === 'pending') ? { step: 'review', turns: JSON.stringify(revised) } : null;
     onChange(revised);
     if (undoToast.current !== undefined) toast.dismiss(undoToast.current);
     undoToast.current = toast.success(before[index].question, 'Question deleted', 6500, {

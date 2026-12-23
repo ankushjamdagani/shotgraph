@@ -115,6 +115,8 @@ interface StoryboardBatchJob extends StoryboardJobBase {
 export interface KeyframeJob extends StoryboardJobBase {
   kind: 'keyframe' | 'keyframe-batch';
   counts: { completed: number; failed: number; skipped: number; stale: number };
+  /** A batch: where each shot of the Scene stands. */
+  items?: Array<{ nodeId: string; planId: string; status: 'queued' | 'running' | 'done' | 'skipped' | 'failed'; error?: string }>;
   frameId?: string;
   stale?: boolean;
   which?: 'start' | 'end' | 'both';

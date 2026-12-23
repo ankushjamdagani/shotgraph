@@ -322,6 +322,8 @@ describe('previsBatch', () => {
     const finalJob = await waitForPrevisBatchJob(job.id);
     expect(finalJob?.panels.map(panel => panel.status)).toEqual(['skipped', 'done', 'skipped']);
     expect(finalJob?.panels[0]?.reason).toBe('spec.skips_previs');
+    const saved = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
+    expect(saved.nodes.node_scene!.shotList!.map(panel => Boolean(panel.noCamera))).toEqual([true, false, true]);
     expect(generateLayout).toHaveBeenCalledTimes(1);
   });
 });

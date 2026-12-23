@@ -9,7 +9,7 @@ const ids = (plans: ShotPlan[]) => plans.map((plan) => plan.id);
 
 describe('shot room', () => {
   it('uses the draft for Plan and prioritizes review over an existing take', () => {
-    const entry = { rehearsalState: 'stale', dots: { take: true }, status: { state: 'failed' } } as SceneShotEntry;
+    const entry = { rehearsalState: 'stale', dots: { take: true }, status: { state: 'failed' }, shotNode: { sourceRehearsal: {} } } as unknown as SceneShotEntry;
     expect(stepDot('plan', undefined, shot)).toBe('done');
     expect(stepDot('plan', entry, { ...shot, action: ' ' })).toBe('empty');
     expect(stepDot('plan', entry, { ...shot, shotType: undefined })).toBe('empty');

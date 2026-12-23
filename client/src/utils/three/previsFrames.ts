@@ -29,8 +29,9 @@ export function renderRehearsalStills(
     context?: RehearsalSnapshot['context'];
   },
   transform: ShowTransform = 'aces_filmic',
+  { longEdge, startOnly = false }: { longEdge?: number; startOnly?: boolean } = {},
 ): PrevisStills {
-  const { width, height } = stillSize(rehearsal.aspectRatio);
+  const { width, height } = stillSize(rehearsal.aspectRatio, longEdge);
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   let post: ReturnType<typeof createPrevisPost>;
@@ -57,7 +58,7 @@ export function renderRehearsalStills(
       return renderer.domElement.toDataURL('image/png');
     };
     const startBase64 = capture(0);
-    const endBase64 = !shot.path && shot.cameraMovement === 'static' && !rehearsal.blocking?.objects.some(object => object.motion || object.endPosition)
+    const endBase64 = startOnly || !shot.path && shot.cameraMovement === 'static' && !rehearsal.blocking?.objects.some(object => object.motion || object.endPosition)
       ? undefined : capture(durationSec);
     return { startBase64, ...(endBase64 ? { endBase64 } : {}) };
   } finally {

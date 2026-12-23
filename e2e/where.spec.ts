@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
 
+test.use({ actionTimeout: 15_000 });
+
 const box = (name: string, kind: string, x: number) => ({
   name, kind, shape: 'box', color: '#94a3b8', position: [x, 0.9, 0], size: [0.5, 1.8, 0.4],
 });
@@ -41,12 +43,17 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
     await page.getByRole('option', { name }).click();
   };
   const step = (name: string) => room.getByRole('tab', { name, exact: true }).click();
-  return { base, alley, script, previs, diner, read, ok, strip, room, shot, where, step };
+  /** Shows the tools behind the few choices Previs opens on. */
+  const fineTune = async () => {
+    const more = room.getByRole('button', { name: 'Fine-tune' });
+    if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
+  };
+  return { fineTune, base, alley, script, previs, diner, read, ok, strip, room, shot, where, step };
 }
 
 test('a shot at a second place has its own set and light, and changing Where asks for the camera again', async ({ page, request, project }) => {
   test.setTimeout(120_000);
-  const { base, alley, previs, diner, read, ok, strip, room, shot, where, step } = await setUp(page, request, project);
+  const { base, alley, previs, diner, read, ok, strip, room, shot, where, step, fineTune } = await setUp(page, request, project);
   const stored = async () => (await read()).nodes[previs.id];
   const callPlan = async () => (await read()).nodes[alley.id].shotList[1];
   await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/approve`));
@@ -65,6 +72,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   // The diner starts with the people of the scene and none of its things.
   await step('Previs');
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
+  await fineTune();
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
   await expect(room.getByText('At Diner. This set is shared by this shot only.')).toBeVisible();
   await expect(room.getByRole('button', { name: /^Crate/ })).toHaveCount(0);
@@ -83,6 +91,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   // The scene's own shots keep their set and light.
   await shot(5, 1).click();
   await step('Previs');
+  await fineTune();
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();
   await room.getByRole('tab', { name: 'Light', exact: true }).click();

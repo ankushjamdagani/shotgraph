@@ -1,5 +1,6 @@
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel } from './pipelineFlowModel';
+import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
 export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
@@ -18,47 +19,60 @@ export function countWords(text: string | undefined): number {
 }
 
 export const premiseReady = (premise: string | undefined) => countWords(premise) >= PREMISE_WORDS;
-export const synopsisReady = (synopsis: string | undefined) => countWords(synopsis) >= SYNOPSIS_WORDS;
+
+export interface StoryParts {
+  opening: string;
+  middle: string;
+  ending: string;
+}
+
+/** The first thing a story still needs before a script can be made from it, and the field to write it in. */
+export function storyGap({ opening, middle, ending }: StoryParts): { field: string; todo: string } | undefined {
+  if (!countWords(opening)) return { field: 'write-story-opening', todo: 'Write how the story starts.' };
+  if (!countWords(middle)) return { field: 'write-story-middle', todo: 'Write what gets harder in the middle.' };
+  if (!countWords(ending)) return { field: 'write-story-payoff', todo: 'Write how the story ends.' };
+  const words = storyWords({ opening, middle, ending });
+  if (words >= SYNOPSIS_WORDS) return undefined;
+  return { field: 'write-story-middle', todo: `Write a little more: ${words} of ${SYNOPSIS_WORDS} words so far.` };
+}
+
+export const storyWords = (parts: StoryParts) => countWords([parts.opening, parts.middle, parts.ending].join('\n'));
 
 /** What a closed step waits for: short for the navigation, and as a sentence that says what to do. */
 export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> = {
   story: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
   treatment: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
-  script: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
-  scene: { short: 'Needs a written scene', todo: 'Write one scene first, with a location and a line.' },
-  previs: { short: 'Needs a described shot', todo: 'Plan a shot first and describe what it shows.' },
-  takes: { short: 'Needs an approved camera', todo: 'Approve a camera in Previs first.' },
-  edit: { short: 'Needs a shot', todo: 'Plan a shot first.' },
+  script: { short: 'Needs a story', todo: 'Write the story first: how it starts, what gets harder and how it ends.' },
+  scene: { short: 'Needs a written script', todo: 'Write one scene first, with a location and a line.' },
+  previs: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
+  takes: { short: 'Needs a scene with cameras', todo: 'Approve the cameras of a scene first.' },
+  edit: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
 };
 
 export interface StepFacts {
-  premise?: string;
   hasStory: boolean;
   hasTreatment: boolean;
   hasScript: boolean;
-  sceneCount: number;
-  shotCount: number;
-  hasDescribedShot: boolean;
-  hasPrevis: boolean;
-  hasApprovedCamera: boolean;
-  hasShoot: boolean;
+  /** How far each scene has come. */
+  reach: ReadonlyArray<SceneStep | null>;
+  /** At least one scene has every shot described and every line covered. */
+  hasPlannedScene: boolean;
   hasCut: boolean;
 }
 
 /**
- * Which steps are open. Each needs the work before it, but a step that already holds work stays open, so
- * shortening a premise never hides a story.
+ * Which steps are open: those that hold work. Shortening a premise never hides a story.
  */
 export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
   return {
-    // Optional, so it opens beside the story instead of standing in its way.
-    treatment: premiseReady(facts.premise) || facts.hasTreatment || facts.hasStory,
+    // Optional, so nothing waits for it.
+    treatment: facts.hasTreatment,
     story: facts.hasStory,
     script: facts.hasScript,
-    scene: facts.hasScript && facts.sceneCount > 0,
-    previs: facts.hasDescribedShot || facts.hasPrevis,
-    takes: facts.hasApprovedCamera || facts.hasShoot,
-    edit: facts.shotCount > 0 || facts.hasCut,
+    scene: facts.hasScript && facts.reach.some(Boolean),
+    previs: facts.reach.some((step) => step === 'previs' || step === 'takes'),
+    takes: facts.reach.includes('takes'),
+    edit: facts.hasPlannedScene || facts.hasCut,
   };
 }
 
@@ -73,21 +87,17 @@ export function firstClosed(step: LockableStep, open: Record<LockableStep, boole
     takes: ['story', 'script', 'scene', 'previs'],
     edit: ['story', 'script', 'scene'],
   };
-  return path[step].find((before) => !open[before]) ?? step;
+  // A step that was never needed, such as the story of an imported script, does not hold up what follows it.
+  const reached = path[step].map((before) => open[before]).lastIndexOf(true);
+  return path[step][reached + 1] ?? step;
 }
 
-/** The facts about shots and the cut, read from the page's model of the film. */
+/** The facts about scenes and the cut, read from the page's model of the film. */
 export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
-  const shots = model.scenes.flatMap((scene) => scene.shots);
   const cut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   return {
-    sceneCount: model.scenes.length,
-    shotCount: shots.length,
-    hasDescribedShot: shots.some((shot) => Boolean(shot.plan?.action?.trim())),
-    // Every scene comes with an empty previs, so only a camera someone worked on counts.
-    hasPrevis: shots.some((shot) => shot.dots.previs || shot.rehearsalState !== 'none'),
-    hasApprovedCamera: shots.some((shot) => shot.rehearsalState === 'approved' || shot.rehearsalState === 'stale'),
-    hasShoot: shots.some((shot) => Boolean(shot.shotNode || shot.layers.take)),
+    reach: model.scenes.map(sceneReach),
+    hasPlannedScene: model.scenes.some((scene) => !sceneGap(scene, 'shots')),
     hasCut: Boolean(cut && (cut.sequence.length || cut.layers.length)),
   };
 }

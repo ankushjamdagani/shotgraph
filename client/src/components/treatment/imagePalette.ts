@@ -48,3 +48,22 @@ export function paletteFromPixels(data: ArrayLike<number>): string[] {
     (rgb) => '#' + rgb.map((n) => n.toString(16).padStart(2, '0')).join(''),
   );
 }
+
+/** The main colours of a picture the page can load. */
+export async function sampleImagePalette(src: string): Promise<string[]> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Could not load image'));
+    img.src = src;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 27;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+  ctx.drawImage(img, 0, 0, 48, 27);
+  const { data } = ctx.getImageData(0, 0, 48, 27);
+  return paletteFromPixels(data);
+}

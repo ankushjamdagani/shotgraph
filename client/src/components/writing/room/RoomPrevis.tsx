@@ -10,6 +10,7 @@ export interface RoomPrevisProps {
   initialTab?: string;
   tabRequestId?: number;
   onGoToShoot: () => void;
+  onNoCamera: () => void;
 }
 
 export function RoomPrevis({ planId, ...props }: RoomPrevisProps) {
