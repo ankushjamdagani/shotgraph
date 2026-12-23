@@ -57,8 +57,8 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 | Field | Note |
 |---|---|
 | Angle | One line: what makes this variant different. Shown on the card. |
-| Synopsis | |
-| Ending payoff | |
+| Synopsis | How it starts, an empty line, then what gets harder. Linear shows it as Opening and Middle. It stops before the ending. |
+| Ending | What happens last (`payoff`). Prompts that need the whole story get both (`storyText`). |
 | Structure | One pick (3-act, slow burn, twist reveal, loop…). It's a generation hint; plot pacing is folded in. |
 | Cast proposals | Characters proposed by this variant. They become Assets when a Script is written from it, matched by name with a merge prompt. |
 
@@ -142,7 +142,7 @@ The two workspaces are Linear and Nodes (the canvas), under one shared header. T
 
 The brief is a sentence under the Idea's title whose words are edited in place. A Story says how it differs from that brief, with Reset. Treatment is its own section between Story and Script, picture first. None of them opens a dialog.
 
-Idea, Story and Treatment start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll. The Idea is on trial in two layouts, a poster beside the text (default) and a title card over two columns. In development a Leva panel switches them (`useIdeaLayout.ts`). When one is chosen, delete the other, the panel and the `leva` dependency.
+Idea, Story and Treatment start at the page's left edge, with labels above their fields (`pageGrid.ts`). Only Script has a left column: its scene cards start at that same edge, with the script text beside them. Text never moves sideways on scroll. The Idea is on trial in two layouts, a poster beside the text (default) and a title card over two columns. In development a Leva panel switches them (`useIdeaLayout.ts`). The Story is on trial in two layouts as well: its tension curve above the three parts (default), or the parts standing on the curve (`useStoryLayout.ts`), switched in the same panel. The curve draws the structure, not the text, and is never sent to a model. When a layout is chosen, delete the other; with the last choice, delete the panel and the `leva` dependency.
 
 Words that can be edited inside a sentence (the brief, a Story's structure) have a faint tint. Their choices float under the word, so opening one never moves the page.
 
