@@ -54,6 +54,19 @@ function makeProject(id = 'proj_1', revision = 1): FilmProject {
 const REMOTE_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+it('a copied look keeps its own fields and images', async () => {
+  const project = makeProject();
+  const original = project.nodes.node_treatment_a;
+  original.images = [{ id: 'img_1', path: 'assets/treatment/a.png', source: 'uploaded', createdAt: '2026-12-01T00:00:00.000Z' }];
+  const copy = await ProjectService.buildVariant(project, original.id, '');
+  expect(copy.treatment).toEqual(original.treatment);
+  expect(copy.images).toEqual(original.images);
+  copy.images!.pop();
+  copy.treatment!.lookWords = 'Changed';
+  expect(original.images).toHaveLength(1);
+  expect(original.treatment!.lookWords).toBe('Warm 35mm');
+});
+
 describe('treatment routes (production handlers)', () => {
   let projects: Record<string, FilmProject>;
   let app: FastifyInstance;

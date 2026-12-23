@@ -11,7 +11,7 @@ function makeTreatmentNode(overrides: Partial<VersionNode> = {}): VersionNode {
     id: 'tr_1',
     parentId: null,
     stage: 'treatment',
-    title: 'Treatment',
+    title: 'Look',
     versionLabel: 'v1.0',
     prompt: '',
     modelEngine: 'external',

@@ -19,7 +19,7 @@ test('a node HUD links to the trace of its last generation', async ({ page, requ
   });
   expect(patched.ok(), await patched.text()).toBeTruthy();
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');
@@ -44,7 +44,7 @@ test('the Shot HUD links the selected take to the trace that generated it', asyn
   });
   expect(patched.ok(), await patched.text()).toBeTruthy();
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
@@ -85,7 +85,7 @@ test('applying a generated Idea draft records traceHistory, syncs footer & popov
     await route.continue();
   });
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');
@@ -181,7 +181,7 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
       }], roomRes.project.revision);
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();
 
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const finder = page.getByRole('textbox', { name: 'Find node' });
     await finder.fill(script.title); await finder.press('Enter'); await finder.press('Escape');
@@ -221,7 +221,7 @@ test('Generations popover lists generated and manual-edit rows with ratings for 
   });
   expect(step2.ok(), await step2.text()).toBeTruthy();
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');

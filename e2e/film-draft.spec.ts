@@ -32,7 +32,7 @@ test('one film timeline grows from screenplay placeholders and shares the previe
     // The sample scenes and their shots go; each new script scene gets its own Scene node.
     removedScenes: Object.fromEntries(script.artifacts.scenes.map((item: { id: string }) => [item.id, 'delete'])) });
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const preview = page.getByRole('region', { name: 'Assembly preview' });
   const timeline = page.getByRole('region', { name: 'Assembly timeline' });
   await expect(page.getByRole('button', { name: /^(Draft|Working Cut)$/ })).toHaveCount(0);
@@ -113,7 +113,7 @@ test('screenplay revisions retire only untouched projections and preserve editor
 });
 
 test('editing panels drag between docks, split, tab and restore their layout', async ({ page, project }, testInfo) => {
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const preview = page.getByRole('region', { name: 'Assembly preview' });
   const timeline = page.getByRole('region', { name: 'Assembly timeline' });
   const resizeRight = page.getByRole('separator', { name: 'Resize right dock' });

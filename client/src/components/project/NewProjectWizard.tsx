@@ -44,7 +44,6 @@ import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine, RenderStyle } from '../../types';
 import { treatmentText } from '../../../../server/src/domain/styleTreatment';
 import { inferAspectRatio } from '../../utils/inferAspectRatio';
-import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
 const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1:v8';
 
@@ -266,9 +265,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const [selectedFps, setSelectedFps] = useState<number>(
     () => initialDraft?.selectedFps || 24,
   );
-  const [selectedMode, setSelectedMode] = useState<ProjectMode>(
-    () => initialDraft?.selectedMode || 'narrative_film',
-  );
+  const [selectedKind, setSelectedKind] = useState<string>(() => initialDraft?.selectedKind || '');
+  const [selectedStyle, setSelectedStyle] = useState<string>(() => initialDraft?.selectedStyle || '');
   const [selectedGenre, setSelectedGenre] = useState<string>(
     () => initialDraft?.selectedGenre || '',
   );
@@ -408,7 +406,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const deriveInputText = treatmentText(lookText, selectedMood, customMoodText);
 
   const [stylePresets, setStylePresets] = useState<StylePresetSummary[]>([]);
-  const styleRequest = JSON.stringify({ text: deriveInputText, mode: selectedMode });
+  const styleRequest = JSON.stringify({ text: deriveInputText, style: selectedStyle.trim() || undefined });
   const [styleResult, setStyleResult] = useState<{ request: string; presetId: string; renderStyle: RenderStyle } | null>(null);
   const derivedStyle = styleResult?.request === styleRequest ? styleResult : null;
   const [isResolvingStyle, setIsResolvingStyle] = useState(false);
@@ -434,7 +432,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
 
   useEffect(() => {
     setPresetOverrideId(null);
-  }, [primaryAesthetic, deriveInputText, selectedMode]);
+  }, [primaryAesthetic, deriveInputText, selectedStyle]);
 
   useEffect(() => {
     if (isAddMode || !guidedMode) return;
@@ -503,7 +501,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         selectedAspect,
         selectedDuration,
         selectedFps,
-        selectedMode,
+        selectedKind,
+        selectedStyle,
         selectedGenre,
         selectedTone,
         selectedPacing,
@@ -540,7 +539,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     selectedAspect,
     selectedDuration,
     selectedFps,
-    selectedMode,
+    selectedKind,
+    selectedStyle,
     selectedGenre,
     selectedTone,
     selectedPacing,
@@ -1132,7 +1132,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
             ideaArtifacts: nextIdeaArtifacts,
             targetDurationSec: selectedDuration,
             projectIntent: {
-              mode: selectedMode,
+              ...(selectedKind.trim() ? { kind: selectedKind.trim() } : {}),
+              ...(selectedStyle.trim() ? { style: selectedStyle.trim() } : {}),
               ...(selectedGenre.trim() ? { genre: selectedGenre.trim() } : {}),
               language: 'en',
             },
@@ -1163,7 +1164,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
           fps: selectedFps,
           targetDurationSec: selectedDuration,
           projectIntent: {
-            mode: selectedMode,
+            ...(selectedKind.trim() ? { kind: selectedKind.trim() } : {}),
+            ...(selectedStyle.trim() ? { style: selectedStyle.trim() } : {}),
             ...(selectedGenre.trim() ? { genre: selectedGenre.trim() } : {}),
             language: 'en',
           },
@@ -2157,8 +2159,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                               onDurationChange={setSelectedDuration}
                               fps={selectedFps}
                               onFpsChange={setSelectedFps}
-                              projectMode={selectedMode}
-                              onProjectModeChange={setSelectedMode}
+                              kind={selectedKind}
+                              onKindChange={setSelectedKind}
+                              style={selectedStyle}
+                              onStyleChange={setSelectedStyle}
                               notes={customSpecs}
                               onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
                               references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}

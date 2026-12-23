@@ -27,18 +27,21 @@ async function openWritten(page: Page, request: APIRequestContext, scratch: stri
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns.');
   const read = async () => (await request.get(base)).json();
   const scriptOf = (project: any) => (Object.values(project.nodes) as any[]).find((node) => node.stage === 'script');
-  await expect.poll(async () => Boolean(scriptOf(await read()))).toBe(true);
+  await expect.poll(async () => scriptOf(await read())?.artifacts?.scenes?.[0]?.elements?.[0]?.description).toBe('The lamp turns.');
+  // A draft still kept in the browser would come back as a conflict with the scenes written below.
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('studio.write.scriptDraft')))).toEqual([]);
   // The blank scene the script starts with makes way for three written ones.
   await page.goto('about:blank');
   const script = scriptOf(await read());
   const names = ['lamp', 'stairs', 'shore'];
   const nodes = await writeScriptScenes(request, base, script.id, names.map((name) => ({ id: `sc_${name}`, name: `Someone waits at the ${name}.` })));
   const latest = scriptOf(await read());
-  const blank = latest.artifacts.scenes.filter((scene: any) => !scene.id.startsWith('sc_')).map((scene: any) => [scene.id, 'delete']);
+  const written = (scene: any) => names.some((name) => scene.id === `sc_${name}`);
+  const blank = latest.artifacts.scenes.filter((scene: any) => !written(scene)).map((scene: any) => [scene.id, 'delete']);
   if (blank.length) {
     const kept = await request.patch(`${base}/nodes/${script.id}`, {
       data: {
-        artifacts: { ...latest.artifacts, scenes: latest.artifacts.scenes.filter((scene: any) => scene.id.startsWith('sc_')) },
+        artifacts: { ...latest.artifacts, scenes: latest.artifacts.scenes.filter(written) },
         removedScenes: Object.fromEntries(blank),
       },
     });
@@ -69,7 +72,8 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
     await film.save(1, [plan('stairs-1', 'She climbs the stairs.')]);
   });
   await film.open();
-  await expect(film.step('Scenes')).toHaveAccessibleDescription('Needs a written script');
+  // The script is written, so Scenes only waits for its button.
+  await expect(film.step('Scenes')).toHaveAccessibleDescription('');
   await expect(page.getByRole('region', { name: 'Scenes', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Watch the film' })).toHaveCount(0);
 

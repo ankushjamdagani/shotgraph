@@ -17,7 +17,7 @@ test('source loading protects drafts, ignores superseded reads and recovers miss
   expect(imported.ok(), await imported.text()).toBeTruthy();
   const { project: saved } = await imported.json();
   let sourceRoot = path.join(scratch, saved.nodes[node.id].artifacts.metadata.motionSourceRoot);
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openCodeTake(page, 'node_shot_01', node.title);
   await page.getByText('Source project', { exact: true }).click();
   const connection = await page.context().newCDPSession(page);
@@ -61,7 +61,7 @@ test('cold reload waits for the real timeline preview before enabling playback',
   const connection = await page.context().newCDPSession(page);
   await connection.send('Network.enable');
   await connection.send('Network.emulateNetworkConditions', { offline: false, latency: 700, downloadThroughput: 1000000, uploadThroughput: 1000000 });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const play = page.getByRole('button', { name: 'Play', exact: true });
   await expect(play).toBeDisabled();
   await expect(play).toBeEnabled({ timeout: 30000 });

@@ -772,7 +772,7 @@ function SpatialDirectorCanvasInner({
       const title =
         story?.title ??
         (stage === "treatment"
-          ? "Treatment"
+          ? "Look"
           : stage === "script"
                   ? "New Script"
                   : stage === "shot"
@@ -1320,7 +1320,7 @@ function SpatialDirectorCanvasInner({
       }
       if (source?.stage === "treatment") {
         if (!target || target.stage !== "story") {
-          toast.warning("Connect a Treatment to a Story.");
+          toast.warning("Connect a Look to a Story.");
           return;
         }
         const existing = Object.values(project.edges ?? {}).find(
@@ -1898,13 +1898,13 @@ function SpatialDirectorCanvasInner({
           source: edge.sourceNodeId,
           ...(edge.type === "treatment"
             ? {
-                label: "Treatment",
+                label: "Look",
                 labelBgPadding: [5, 3],
                 labelBgBorderRadius: 3,
                 labelStyle: { fill: "var(--text-primary)" },
                 labelBgStyle: { fill: "var(--bg-surface)" },
                 data: {
-                  relationship: "Treatment reference",
+                  relationship: "Look reference",
                 },
                 reconnectable: false,
               }

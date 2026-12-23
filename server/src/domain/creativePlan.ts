@@ -131,7 +131,8 @@ export interface ResolvedCreativePlan {
     musicDuckingDb?: number;
   };
   projectIntent: {
-    mode: string;
+    kind?: string;
+    style?: string;
     genre?: string;
     language: string;
   };
@@ -347,9 +348,10 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   ];
 
   const disabled = new Set((input.guardOverrides?.disabledExclusions ?? []).map((s) => s.toLowerCase()));
-  const mode = input.brief?.mode ?? 'narrative_film';
+  const { kind, style } = input.brief ?? {};
   const allowed = styleAllows(tokens, {
-    mode,
+    kind,
+    style,
     styleText,
     guardOverrides: input.guardOverrides,
   });
@@ -434,7 +436,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
         typeof tokens.audioRules?.musicDuckingDb === 'number' ? tokens.audioRules.musicDuckingDb : undefined,
     },
     projectIntent: {
-      mode,
+      kind,
+      style,
       genre: input.brief?.genre,
       language: input.brief?.language ?? 'en',
     },

@@ -183,7 +183,8 @@ export interface CreativeSkillConstraints {
   allowRimLight?: boolean;
   grain?: 'none' | 'subtle' | 'moderate' | 'heavy';
   styleGuideMd?: string;
-  projectMode?: string;
+  /** Drawn or built rather than filmed. */
+  animated?: boolean;
 }
 
 /**
@@ -257,7 +258,7 @@ export function enrichPromptWithCreativeSkills(
 
   if (skillIdsToUse.includes('take-one')) {
     addClause('character reference cues carried across coverage');
-    if (constraints.projectMode !== 'animation') {
+    if (!constraints.animated) {
       addClause('natural surface and skin micro-texture');
     }
     // Lighting words come from the Treatment only.

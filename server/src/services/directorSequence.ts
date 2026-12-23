@@ -73,7 +73,7 @@ export function markTreatmentChanges(project: FilmProject, before: Record<string
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'source.motion')) {
       take.isStale = true;
-      take.staleReason = 'Inherited Treatment or Scene look shift changed.';
+      take.staleReason = 'Inherited Look or Scene look shift changed.';
     }
   }
 }

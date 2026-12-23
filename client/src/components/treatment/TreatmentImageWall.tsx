@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
+import { ArrowLeft, ArrowRight, Info, Loader2, Trash2 } from 'lucide-react';
 import {
   MAX_STYLE_REFERENCES,
   MAX_TREATMENT_IMAGES,
   type TreatmentImage,
 } from '../../../../server/src/domain/treatment';
-import { apiJson } from '../../services/api';
+import { apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService.js';
 import type { FilmProject, VersionNode } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
@@ -17,6 +17,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  Tooltip,
 } from '../ui';
 import { cn } from '../ui/cn';
 import { AddImageCard } from './AddImageCard';
@@ -29,8 +30,8 @@ const IMAGE_DRAG = 'application/x-treatment-image';
 
 const REFERENCE_NOTE = `Order sets priority. Up to ${MAX_STYLE_REFERENCES} go to assets, keyframes and video, after cast, places and props.`;
 
-/** Every card on the page is this wide, filled or empty: two to a row on a phone, fixed beside each other otherwise. */
-const PAGE_CARD = 'w-[calc(50%-4px)] shrink-0 [@container_(min-width:620px)]:w-[136px]';
+/** On the page, images hang from the lower edge of the look: two to a row on a phone, all one width otherwise. */
+const PAGE_CARD = 'w-[calc(50%-4px)] shrink-0 rounded-t-none border-t-0 [@container_(min-width:620px)]:w-[136px]';
 
 export function TreatmentImageWall({
   node,
@@ -39,7 +40,7 @@ export function TreatmentImageWall({
   onUpdateProject,
   flushDraft,
   projectRef,
-  columns,
+  page,
 }: {
   node: VersionNode;
   project: FilmProject;
@@ -47,7 +48,8 @@ export function TreatmentImageWall({
   onUpdateProject: (project: FilmProject) => void;
   flushDraft: () => Promise<boolean>;
   projectRef?: RefObject<FilmProject>;
-  columns: 'panel' | 'page';
+  /** Lays the parts out on the page: a field for the look's list, and the images to hang under it. A panel stacks them. */
+  page?: (parts: { field: ReactNode; row: ReactNode }) => ReactNode;
 }) {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [dragOverImages, setDragOverImages] = useState(false);
@@ -62,7 +64,8 @@ export function TreatmentImageWall({
 
   const ownProjectRef = useRef(project);
   ownProjectRef.current = project;
-  const latestRevision = () => (projectRef?.current ?? ownProjectRef.current).revision ?? 0;
+  // A save that just finished may not have reached the page yet.
+  const latestRevision = () => Math.max(projectRevision(project.id), (projectRef?.current ?? ownProjectRef.current).revision ?? 0);
 
   const imagesAction = useAiAction(project, 'treatment.images', onUpdateProject);
   const nodeJob = jobForNode(project, projectJobs, node.id);
@@ -89,14 +92,12 @@ export function TreatmentImageWall({
     setUploadingImages(true);
     try {
       if (!(await flushDraft())) return false;
-      let currentRevision = latestRevision();
       for (const makeBody of bodies) {
         const data = await apiJson<{ project?: FilmProject }>(
           `/api/projects/${project.id}/treatment/${node.id}/images`,
-          { method: 'POST', errorToast: false, ...makeBody(currentRevision) },
+          { method: 'POST', errorToast: false, ...makeBody(latestRevision()) },
         );
         if (data.project) {
-          currentRevision = data.project.revision ?? currentRevision;
           if (projectRef) projectRef.current = data.project;
           else ownProjectRef.current = data.project;
           onUpdateProject(data.project);
@@ -133,8 +134,10 @@ export function TreatmentImageWall({
     );
 
   const handleImagesDrop = (event: DragEvent<HTMLElement>) => {
-    event.preventDefault();
     setDragOverImages(false);
+    // The Add image box takes its own drops, and passes them on to here.
+    if (event.defaultPrevented) return;
+    event.preventDefault();
     if (event.dataTransfer.files?.length) {
       void uploadImageFiles(event.dataTransfer.files);
     }
@@ -260,7 +263,7 @@ export function TreatmentImageWall({
         }}
         className={cn(
           'group/image relative overflow-hidden rounded-md border bg-card transition',
-          columns === 'page' && PAGE_CARD,
+          page && PAGE_CARD,
           dropIndex === index ? 'border-focus' : 'border-subtle',
         )}
       >
@@ -272,7 +275,7 @@ export function TreatmentImageWall({
         >
           <img
             src={resolveMediaPreviewSrc(project.id, image.path)}
-            alt={image.name ?? 'Treatment image'}
+            alt={image.name ?? 'Look image'}
             draggable={false}
             className={cn('aspect-video w-full object-cover', !sent && 'opacity-40')}
           />
@@ -330,11 +333,7 @@ export function TreatmentImageWall({
       onFiles={(files) => void uploadImageFiles(files)}
       onUrl={addImageFromUrl}
       onGenerate={(count) => void handleGenerateImages(count)}
-      className={
-        columns === 'page'
-          ? cn(PAGE_CARD, 'sticky right-0 z-10 shadow-[-8px_0_0_0_var(--bg-surface)]')
-          : 'w-full'
-      }
+      small={Boolean(page)}
     />
   );
   const fileInput = (
@@ -356,7 +355,7 @@ export function TreatmentImageWall({
         key={`pending-${idx}`}
         className={cn(
           'flex aspect-video items-center justify-center rounded-md border border-subtle bg-card text-text-muted',
-          columns === 'page' && cn(PAGE_CARD, 'self-start'),
+          page && cn(PAGE_CARD, 'self-start'),
         )}
       >
         <Loader2 className="size-4 animate-spin" />
@@ -375,7 +374,7 @@ export function TreatmentImageWall({
     <Dialog open={Boolean(previewImage)} onOpenChange={(open) => !open && setPreviewImage(null)}>
       <DialogContent className="max-w-3xl">
         <div className="space-y-1">
-          <DialogTitle>{previewImage?.name || 'Treatment image'}</DialogTitle>
+          <DialogTitle>{previewImage?.name || 'Look image'}</DialogTitle>
           {previewImage?.modelId && (
             <DialogDescription className="font-mono text-xs">{previewImage.modelId}</DialogDescription>
           )}
@@ -384,7 +383,7 @@ export function TreatmentImageWall({
           <div className="space-y-3">
             <img
               src={resolveMediaPreviewSrc(project.id, previewImage.path)}
-              alt={previewImage.name ?? 'Treatment image full preview'}
+              alt={previewImage.name ?? 'Look image full preview'}
               className="aspect-video w-full rounded-md border border-subtle bg-black object-contain"
             />
             {previewImage.prompt && (
@@ -401,28 +400,40 @@ export function TreatmentImageWall({
       ref={listRef}
       role="group"
       aria-label="Reference images in order"
-      {...(columns === 'page' ? { tabIndex: 0 } : {})}
-      className={columns === 'page' ? 'flex gap-2 overflow-x-auto [scrollbar-width:thin]' : 'grid grid-cols-2 gap-2'}
+      {...(page ? { tabIndex: 0 } : {})}
+      className={page ? 'flex gap-2 overflow-x-auto [scrollbar-width:thin]' : 'grid grid-cols-2 gap-2'}
     >
       {images.map(renderImage)}
       {pendingTiles}
-      {addCard}
+      {!page && addCard}
     </div>
   );
 
-  if (columns === 'page') {
+  if (page) {
+    const field = (
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <span className="flex items-center whitespace-nowrap text-sm font-medium">
+          {images.length ? `${Math.min(MAX_STYLE_REFERENCES, images.length)} of ${images.length} sent` : 'None yet'}
+          <Tooltip label={REFERENCE_NOTE}>
+            <button
+              type="button"
+              aria-label="How reference images are used"
+              className="grid size-6 shrink-0 place-items-center rounded text-text-muted transition hover:text-text-primary"
+            >
+              <Info aria-hidden="true" className="size-3.5" />
+            </button>
+          </Tooltip>
+        </span>
+        {addCard}
+      </div>
+    );
     return (
       <section
         ref={wallRef}
-        aria-label="Reference images"
         {...dropTarget}
-        className={cn('px-3 pb-3 pt-2.5 transition', dragOverImages && 'bg-hover')}
+        className={cn('rounded-lg', dragOverImages && 'outline outline-2 outline-focus')}
       >
-        <h3 className="mb-2 text-sm font-medium text-text-primary">
-          Reference images{images.length > 0 && ` (${images.length})`}
-        </h3>
-        {list}
-        <p className="mt-2 text-xs leading-4 text-text-muted">{REFERENCE_NOTE}</p>
+        {page({ field, row: (images.length > 0 || isGeneratingImages) && <div className="px-3">{list}</div> })}
         {fileInput}
         {previewDialog}
       </section>

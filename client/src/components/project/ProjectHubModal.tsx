@@ -46,7 +46,7 @@ import {
   LayoutGrid,
   List,
   ArrowUpRight,
-  PenLine,
+  Network,
 } from 'lucide-react';
 import { ProjectRegistryEntry, FilmProject } from '../../types';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer';
@@ -561,7 +561,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     }
   };
 
-  const handleOpenProject = async (idOrPath: string, workspace: 'linear' | 'nodes' = 'nodes') => {
+  const handleOpenProject = async (idOrPath: string, workspace: 'linear' | 'nodes' = 'linear') => {
     setIsLoading(true);
     setErrorMsg('');
     try {
@@ -768,17 +768,17 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           <Trash2 />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Open in Linear">
+      <Tooltip label="Open in Nodes">
         <Button
           variant="ghost"
           size="sm"
-          aria-label={`Open ${p.name} in Linear`}
+          aria-label={`Open ${p.name} in Nodes`}
           onClick={() => {
-            void handleOpenProject(p.id, 'linear');
+            void handleOpenProject(p.id, 'nodes');
           }}
         >
-          <PenLine className="size-3.5" />
-          Write
+          <Network className="size-3.5" />
+          Nodes
         </Button>
       </Tooltip>
       {list && (

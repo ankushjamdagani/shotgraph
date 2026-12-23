@@ -471,7 +471,7 @@ function App() {
     ++loadSequence.current;
     projectRef.current = newProject;
     setProject(newProject);
-    setActiveWorkspace(options?.workspace ?? 'nodes');
+    setActiveWorkspace(options?.workspace ?? 'linear');
     const firstNode = Object.keys(newProject.nodes)[0] || null;
     setSelectedNodeId(firstNode);
     setIsNewProjectOpen(false);

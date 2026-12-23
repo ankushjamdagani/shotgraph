@@ -13,7 +13,7 @@ test('the Shot’s ★ take plays in the film timeline and previews', async ({ p
   });
   expect(imported.ok(), await imported.text()).toBeTruthy();
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   await expect(hud.getByRole('tablist')).toHaveCount(0);

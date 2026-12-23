@@ -13,7 +13,7 @@ for (const runtime of ['web', 'remotion']) {
     // A code take lives in its Shot's Takes, which shows what it is set up as.
     const card = page.getByTestId('code-take-info');
     const focus = async () => {
-      await page.goto('/?projectId=' + project.id);
+      await page.goto('/?projectId=' + project.id + '&workspace=nodes');
       await openShotTake(page, 'node_shot_01', node.title);
     };
     await focus();

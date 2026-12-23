@@ -15,7 +15,7 @@ test('selecting history moves backward and forward, persists the current marker,
   const saved = await (await request.get(base + '/history')).json();
   const later = saved.entries.find((entry: { revision: number }) => entry.revision === updated.project.revision);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const footer = page.getByRole('contentinfo', { name: 'Project status' });
   await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Project history' });
@@ -49,7 +49,7 @@ test('a historical version opens as a separate project from its secondary action
   await request.patch(base, { data: { name: 'Keep current direction', revision: opened.revision } });
   let copy: { id: string; projectRoot: string } | undefined;
   try {
-    await page.goto('/?projectId=' + project.id);
+    await page.goto('/?projectId=' + project.id + '&workspace=nodes');
     await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('dialog', { name: 'Project history' });
     const row = history.locator('li').filter({ has: page.locator(`[data-history-id="${first.savePoint.id}"]`) });
@@ -77,7 +77,7 @@ test('a failed move leaves the current item selected and allows retry', async ({
   const opened = await openedProject(request, project.id);
   const first = await (await request.post(base + '/save', { data: { revision: opened.revision } })).json();
   await request.patch(base, { data: { name: 'Retain this project', revision: opened.revision } });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Project history' });
   const { currentEntryId } = await (await request.get(base + '/history')).json();
@@ -98,7 +98,7 @@ test('moving back preserves the latest open editor draft before applying the sel
   const first = await (await request.post(base + '/save', { data: { revision: opened.revision } })).json();
   await request.patch(base, { data: { name: 'A later direction', revision: opened.revision } });
   const idea = Object.values(project.nodes as Record<string, { id: string; title: string; stage: string; artifacts: { pitch?: string } }>).find(node => node.stage === 'ideation')!;
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter');

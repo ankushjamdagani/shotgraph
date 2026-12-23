@@ -185,7 +185,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
           source: 'treatmentImage' as const,
           treatmentNodeId: styleResult.treatmentNodeId!,
           imageId: frame.id,
-          name: `Treatment image ${i + 1}`,
+          name: `Look image ${i + 1}`,
           url: frame.path,
           role: 'style' as const,
         };

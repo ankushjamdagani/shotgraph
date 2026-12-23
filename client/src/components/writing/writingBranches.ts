@@ -1,6 +1,7 @@
 import type { FilmProject, VersionNode } from '../../types';
 import { answersText } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
+import { lookPreset } from '../../../../server/src/domain/lookPresets';
 
 export interface WritingDraft {
   id: string;
@@ -19,6 +20,25 @@ export interface WritingVariant extends WritingDraft {
   detail: string;
   summary: string;
   scripts: WritingVariant[];
+}
+
+/** A look is called what the writer named it, else the preset it uses, else its own words. */
+export function lookVariants(looks: readonly VersionNode[], currentId?: string): WritingVariant[] {
+  const names = new Set<string>();
+  return looks.map((look): WritingVariant => {
+    const title = look.title?.trim();
+    const presetId = look.treatment?.lookPresetId;
+    const base =
+      customLabel(look) ||
+      (title && !/^Look(?: \(Variant [A-Z]+\))?$/.test(title) ? title : undefined) ||
+      (presetId && (lookPreset(presetId)?.name ?? presetId)) ||
+      look.treatment?.lookWords?.trim() ||
+      'Look';
+    let name = base;
+    for (let i = 2; names.has(name.toLowerCase()); i++) name = `${base} (${i})`;
+    names.add(name.toLowerCase());
+    return { id: look.id, name, active: look.id === currentId, scripts: [], detail: '', summary: '' };
+  });
 }
 
 /** Stable creation order keeps cards in place when the production choice changes. */

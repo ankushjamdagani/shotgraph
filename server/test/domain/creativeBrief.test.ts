@@ -57,7 +57,7 @@ describe('effective brief', () => {
   });
 
   it('refuses retired and production fields', () => {
-    for (const invalid of [{ mood: 'Quiet' }, { tone: 'Dry' }, { audience: 'All' }, { constraints: 'x' }, { fps: 24 }, { durationSec: 0 }, { language: 'x' }]) {
+    for (const invalid of [{ tone: 'Dry' }, { audience: 'All' }, { constraints: 'x' }, { fps: 24 }, { durationSec: 0 }, { language: 'x' }]) {
       expect(creativeBriefSchema.safeParse(invalid).success).toBe(false);
     }
   });

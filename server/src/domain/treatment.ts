@@ -26,8 +26,14 @@ export const TREATMENT_FIELDS = Object.keys(treatmentFieldsSchema.shape) as (key
 export const lookFieldsSchema = treatmentFieldsSchema.omit({ feel: true, pace: true });
 export type LookFields = z.infer<typeof lookFieldsSchema>;
 
-export function storyTone(story?: { artifacts?: { feel?: string; pace?: string } }): Pick<TreatmentFields, 'feel' | 'pace'> {
-  const feel = story?.artifacts?.feel?.trim();
+type WithMood = { creativeBrief?: { mood?: string } };
+
+/** How the film feels and moves. A Story without a Feel of its own takes the mood of its brief, then the Idea's. */
+export function storyTone(
+  story?: WithMood & { artifacts?: { feel?: string; pace?: string } },
+  idea?: WithMood,
+): Pick<TreatmentFields, 'feel' | 'pace'> {
+  const feel = story?.artifacts?.feel?.trim() || story?.creativeBrief?.mood?.trim() || idea?.creativeBrief?.mood?.trim();
   const pace = story?.artifacts?.pace?.trim();
   return {
     ...(feel ? { feel } : {}),
@@ -164,7 +170,7 @@ function resolveTreatment(
 
   let resolved: TreatmentFields = {};
 
-  resolved = apply(resolved, storyTone(storyNode), {
+  resolved = apply(resolved, storyTone(storyNode, resolveAncestorIdea(project, storyNode)), {
     via: 'story',
     nodeId: storyNode.id,
     forNodeId: storyNode.id,

@@ -55,7 +55,7 @@ test('cut versions copy, switch and delete from the timeline dropdown, and survi
     expect(changed.ok(), await changed.text()).toBeTruthy();
     const complete = await snapshot();
     expect(timelineScenes(complete.timelines[originalId])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
-    await page.goto('/?projectId=' + project.id);
+    await page.goto('/?projectId=' + project.id + '&workspace=nodes');
     await expect(page.getByRole('combobox', { name: 'Active Video' })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('slider', { name: 'Timeline playhead' })).toHaveAttribute('aria-valuemax', '2');

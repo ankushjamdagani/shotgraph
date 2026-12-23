@@ -116,7 +116,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
+          body: JSON.stringify({ stage: 'treatment', title: 'Look' }),
         },
       );
       const linked = await apiJson<{ project: FilmProject }>(
@@ -134,7 +134,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       onUpdateProject(linked.project);
       onOpenNode?.(created.node.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add Treatment');
+      toast.error(error instanceof Error ? error.message : 'Failed to add Look');
     } finally {
       setAddingTreatment(false);
     }
@@ -736,9 +736,9 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
 
             <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-3 py-2">
               <div className="min-w-0">
-                <div className={fieldLabelClass}>Treatment</div>
+                <div className={fieldLabelClass}>Look</div>
                 <div className="truncate text-xs text-text-primary">
-                  {linkedTreatment ? (linkedTreatment.title || 'Treatment') : 'None linked'}
+                  {linkedTreatment ? (linkedTreatment.title || 'Look') : 'None linked'}
                 </div>
               </div>
               {linkedTreatment ? (
@@ -760,7 +760,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                   onClick={() => void handleAddTreatment()}
                 >
                   <Plus className="size-3" />
-                  Add Treatment
+                  Add Look
                 </Button>
               )}
             </div>

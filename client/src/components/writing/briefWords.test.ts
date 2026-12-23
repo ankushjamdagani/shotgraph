@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleFor, briefWords, parseBriefField, parseRuntime, runtimeWords, storyDifferences } from './briefWords';
+import { articleFor, briefWords, clockWords, hasRule, parseBriefField, parseRuntime, runtimeWords, stepRuntime, storyDifferences, toggleRule } from './briefWords';
 
 describe('brief wording', () => {
   it('reads runtimes the way people type them', () => {
@@ -12,11 +12,17 @@ describe('brief wording', () => {
       .toEqual(['12.5-second', '30-second', '60-second', '90-second', '3-minute', '120-minute']);
     for (const sec of [12.5, 30, 60, 90, 180, 7200]) expect(parseRuntime(runtimeWords(sec))).toBe(sec);
   });
-  it('writes formats and genres inside a sentence', () => {
-    expect(briefWords('mode', 'music_video')).toBe('music video');
+  it('writes kinds, styles and genres inside a sentence', () => {
+    expect(briefWords('kind', 'Music video')).toBe('music video');
+    expect(briefWords('style', '2D cartoon')).toBe('2D cartoon');
     expect(briefWords('genre', 'Dry comedy')).toBe('dry comedy');
     expect(briefWords('genre', 'LGBTQ romance')).toBe('LGBTQ romance');
     expect(briefWords('language', 'Hindi')).toBe('Hindi');
+  });
+  it('steps the length by more as it grows', () => {
+    expect([undefined, 5, 30, 32, 60, 180].map((sec) => stepRuntime(sec, 1))).toEqual([30, 10, 35, 35, 75, 240]);
+    expect([5, 30, 32, 60, 180, 240].map((sec) => stepRuntime(sec, -1))).toEqual([5, 25, 30, 55, 165, 180]);
+    for (const sec of [5, 45, 90, 5400]) expect(parseRuntime(clockWords(sec))).toBe(sec);
   });
   it('picks the article', () => {
     expect(['30-second', '80-second', '8-second', '11-second', '18-second', 'animation', 'mystery'].map(articleFor))
@@ -26,10 +32,18 @@ describe('brief wording', () => {
     expect(storyDifferences({ durationSec: 30, genre: 'Mystery' }, { durationSec: 60, genre: 'Mystery', rules: 'One location' }))
       .toEqual(['durationSec', 'rules']);
   });
+  it('adds and removes rules without touching the others', () => {
+    expect(toggleRule('', 'No dialogue')).toBe('No dialogue');
+    expect(toggleRule('Shot in one take', 'No dialogue')).toBe('Shot in one take, No dialogue');
+    expect(toggleRule('no dialogue, Shot in one take', 'No dialogue')).toBe('Shot in one take');
+    expect(hasRule('One location,\nno dialogue', 'No dialogue')).toBe(true);
+    expect(hasRule('No dialogue at night', 'No dialogue')).toBe(false);
+  });
   it('checks values before they are saved', () => {
     expect(parseBriefField('genre', '  ')).toEqual({});
     expect(parseBriefField('durationSec', 'soon').error).toMatch(/45 seconds/);
     expect(parseBriefField('language', 'x').error).toBeTruthy();
-    expect(parseBriefField('mode', 'narrative_film')).toEqual({ value: 'narrative_film' });
+    expect(parseBriefField('kind', 'Tone poem')).toEqual({ value: 'Tone poem' });
+    expect(parseBriefField('style', ' anime ')).toEqual({ value: 'Anime' });
   });
 });

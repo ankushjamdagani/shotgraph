@@ -60,7 +60,7 @@ export function TreatmentFloatingHud({
             <div className="flex size-6 items-center justify-center rounded-md border border-subtle bg-card text-text-primary">
               <Palette className="size-3.5" />
             </div>
-            <span className="text-xs font-semibold text-text-primary">Treatment</span>
+            <span className="text-xs font-semibold text-text-primary">Look</span>
             {saveFailed && (
               <span className="flex items-center gap-1.5 text-[11px] text-warning">
                 Not saved
@@ -78,7 +78,7 @@ export function TreatmentFloatingHud({
             type="button"
             onClick={handleCopy}
             className="rounded-md p-1 text-text-muted transition hover:bg-card hover:text-text-primary"
-            title={copied ? 'Copied' : 'Copy Treatment'}
+            title={copied ? 'Copied' : 'Copy Look'}
           >
             {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
           </button>
@@ -200,7 +200,6 @@ export function TreatmentFloatingHud({
           onUpdateProject={onUpdateProject}
           flushDraft={flushDraft}
           projectRef={projectRef}
-          columns="panel"
         />
       </div>
     </div>

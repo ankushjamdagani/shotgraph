@@ -24,7 +24,7 @@ test('a code take plays natively in the timeline without a render, reloads, prev
   let current = await state();
   expect(current.nodes[node.id].artifacts.mediaUrl).toBeUndefined();
   await request.patch(`${base}/timelines/${videoId}`, { data: { revision: current.revision, document: { ...current.timelines[videoId], sequence: [], layers: [] } } });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Add Take: Birthday code take', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');

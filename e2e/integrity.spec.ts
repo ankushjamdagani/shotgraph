@@ -16,7 +16,7 @@ test('unknown IDs do not initialize projects and stale settings are rejected', a
     expect((await request.patch(`/api/projects/${project.id}/nodes/${idea.id}`, { data: { creativeBrief: { durationSec: -1 } } })).status()).toBe(400);
 });
 test('export failure stays an error and sends the visible project', async ({ page, project }) => {
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     // Readiness passes here, so the export reaches the server and its failure is what the user sees.
     await page.route('**/export-status*', (route) => route.fulfill({ json: { success: true, cutId: project.activeWorkingCutId,
         readiness: { offline: { warnings: [] }, master: { warnings: [] } }, history: [] } }));
@@ -31,7 +31,7 @@ test('export failure stays an error and sends the visible project', async ({ pag
     await expect(popover.getByRole('list', { name: 'Export history' })).toHaveCount(0);
 });
 test('settings trap focus, close with Escape, and persist model commands', async ({ page, project, request }) => {
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await openProjectSettings(page);
     const dialog = page.getByRole('dialog', { name: 'Project Settings' });
     await expect(dialog).toBeVisible();
@@ -49,7 +49,7 @@ test('settings trap focus, close with Escape, and persist model commands', async
 });
 test('mobile has a reachable review flow', async ({ page, project }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect(page.getByText('Review your active cut here.', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: /^1\. / })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -70,7 +70,7 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
     expect(placed.ok(), await placed.text()).toBeTruthy();
     const patch = await request.patch(`/api/projects/${project.id}`, { data: { name: 'Film & "friends"' } });
     expect(patch.ok()).toBeTruthy();
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0.2);

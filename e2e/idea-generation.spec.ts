@@ -8,7 +8,7 @@ const idea = {
 
 async function openIdea(page: any, project: any) {
   const node = Object.values(project.nodes).find((entry: any) => entry.stage === 'ideation') as any;
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(node.title); await find.press('Enter'); await find.press('Escape');

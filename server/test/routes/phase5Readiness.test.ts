@@ -115,7 +115,7 @@ describe('Phase 5 entry points', () => {
       ...clay, id: 'clay-script', stage: 'script' as const, parentId: clay.id, title: 'Clay script', artifacts: {},
     };
     project.nodes[script.id] = script;
-    Object.values(project.nodes).find((n) => n.stage === 'ideation')!.creativeBrief = { mode: 'animation' };
+    Object.values(project.nodes).find((n) => n.stage === 'ideation')!.creativeBrief = { style: '3D animation' };
     project.nodes.treatment_loc = {
       ...clay,
       id: 'treatment_loc',

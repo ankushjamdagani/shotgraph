@@ -10,7 +10,7 @@ test('moves save status into a thin footer and exposes an updating durable histo
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, services: body.services.map((service: object) => ({ ...service, health: 'up' })) } });
   });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const header = page.locator('header.studio-header');
   await expect(header.getByRole('button', { name: 'Save project', exact: true })).toHaveCount(0);
   const footer = page.getByRole('contentinfo', { name: 'Project status' });
@@ -74,7 +74,7 @@ test('Save as flushes edits, creates a named independent project, and opens it',
   const destination = scratch + '-copy';
   let copyId: string | undefined;
   try {
-    await page.goto('/?projectId=' + project.id);
+    await page.goto('/?projectId=' + project.id + '&workspace=nodes');
     await page.getByRole('button', { name: project.name, exact: true }).click();
     await page.getByRole('button', { name: 'Save as…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Save project as' });
@@ -97,7 +97,7 @@ test('Save as flushes edits, creates a named independent project, and opens it',
 });
 
 test('Save as reports an existing destination and preserves its inputs', async ({ page, project, scratch }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await page.getByRole('button', { name: 'Save as…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Save project as' });
@@ -110,7 +110,7 @@ test('Save as reports an existing destination and preserves its inputs', async (
 
 
 test('AI Providers uses the same tab styling and icon treatment as the other settings tabs', async ({ page, project }, info) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   const settings = page.getByRole('dialog', { name: 'Project Settings', exact: true });
   const general = settings.getByRole('button', { name: 'General Specs', exact: true });

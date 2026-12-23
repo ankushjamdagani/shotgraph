@@ -2,29 +2,21 @@ import { useCallback, useState } from 'react';
 
 /** `poster` is C6 on the design canvas, `card` is C2. */
 export type IdeaLayout = 'poster' | 'card';
+/** `rows` is 10F with 11 + 12 on the design canvas, `deck` is 11E and `paragraph` is 11O with the box of 11R. */
+export type AnswersLayout = 'rows' | 'deck' | 'paragraph';
 export const IDEA_LAYOUT_KEY = 'shotgraph:idea-layout';
+export const ANSWERS_LAYOUT_KEY = 'shotgraph:idea-answers';
 
-/** Both layouts are on trial, so the choice exists only in development. A build shows the poster. */
-export function useIdeaLayout() {
-  const [layout, setLayout] = useState<IdeaLayout>(() =>
-    import.meta.env.DEV && localStorage.getItem(IDEA_LAYOUT_KEY) === 'card' ? 'card' : 'poster');
-  const change = useCallback((next: IdeaLayout) => {
-    localStorage.setItem(IDEA_LAYOUT_KEY, next);
+/** Layouts on trial can be chosen only in development. A build shows the usual one. */
+function useTrial<T extends string>(key: string, usual: T, others: readonly T[]) {
+  const [layout, setLayout] = useState<T>(() =>
+    (import.meta.env.DEV && others.find((other) => other === localStorage.getItem(key))) || usual);
+  const change = useCallback((next: T) => {
+    localStorage.setItem(key, next);
     setLayout(next);
-  }, []);
+  }, [key]);
   return [layout, change] as const;
 }
 
-/** `prose` reads answers on from the premise, `notes` lists them under their questions. A build shows prose. */
-export type IdeaQuestionsLayout = 'prose' | 'notes';
-export const IDEA_QUESTIONS_KEY = 'shotgraph:idea-questions';
-
-export function useIdeaQuestionsLayout() {
-  const [layout, setLayout] = useState<IdeaQuestionsLayout>(() =>
-    import.meta.env.DEV && localStorage.getItem(IDEA_QUESTIONS_KEY) === 'notes' ? 'notes' : 'prose');
-  const change = useCallback((next: IdeaQuestionsLayout) => {
-    localStorage.setItem(IDEA_QUESTIONS_KEY, next);
-    setLayout(next);
-  }, []);
-  return [layout, change] as const;
-}
+export const useIdeaLayout = () => useTrial<IdeaLayout>(IDEA_LAYOUT_KEY, 'poster', ['card']);
+export const useAnswersLayout = () => useTrial<AnswersLayout>(ANSWERS_LAYOUT_KEY, 'rows', ['deck', 'paragraph']);

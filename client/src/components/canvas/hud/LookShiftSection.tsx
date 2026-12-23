@@ -1,3 +1,4 @@
+import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 import { useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { LOOK_PRESETS, lookPreset } from '../../../../../server/src/domain/lookPresets';
@@ -121,7 +122,7 @@ export function LookShiftSection({
       )
     : undefined;
   const linkedTreatment = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
-  const inherited: TreatmentFields = { ...storyTone(storyNode), ...(linkedTreatment?.treatment ?? {}) };
+  const inherited: TreatmentFields = { ...storyTone(storyNode, resolveAncestorIdea<NonNullable<typeof storyNode>>(project, storyNode)), ...(linkedTreatment?.treatment ?? {}) };
 
   const activeKeys = (Object.keys(lookShift) as TreatmentFieldKey[]).filter(
     (key) => lookShift[key] !== undefined,
@@ -136,7 +137,7 @@ export function LookShiftSection({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
+          body: JSON.stringify({ stage: 'treatment', title: 'Look' }),
         },
       );
       const linked = await apiJson<{ project: FilmProject }>(
@@ -153,7 +154,7 @@ export function LookShiftSection({
       );
       onUpdateProject(linked.project);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to create Treatment');
+      toast.error(error instanceof Error ? error.message : 'Failed to create Look');
     } finally {
       setCreatingTreatment(false);
     }
@@ -323,7 +324,7 @@ export function LookShiftSection({
       {!linkedTreatment ? (
         <div className="space-y-2 rounded-lg border border-subtle bg-card p-3">
           <p className="text-xs text-text-muted">
-            Connect a Treatment to the Story to shift its look.
+            Connect a Look to the Story to change it for this scene.
           </p>
           {storyNode && (
             <Button
@@ -334,7 +335,7 @@ export function LookShiftSection({
               onClick={() => void handleAddAndLinkTreatment()}
             >
               <Plus className="size-3" />
-              Add Treatment
+              Add Look
             </Button>
           )}
         </div>
@@ -376,7 +377,7 @@ export function LookShiftSection({
             </div>
           ) : (
             <p className="text-xs text-text-muted">
-              Inheriting Story Treatment
+              Inheriting the Story’s look
               {inherited.feel || inherited.lookPresetId || inherited.lookWords
                 ? `: ${[inherited.feel, lookPreset(inherited.lookPresetId)?.name, inherited.lookWords].filter(Boolean).join(' · ')}`
                 : '.'}

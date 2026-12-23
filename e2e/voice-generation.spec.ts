@@ -43,7 +43,7 @@ test('scene Voice: two takes per line, a concurrent edit mid-generation survives
       }], roomRes.project.revision);
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();
 
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const finder = page.getByRole('textbox', { name: 'Find node' });

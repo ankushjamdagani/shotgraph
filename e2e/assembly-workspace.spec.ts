@@ -102,7 +102,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
     request,
     scratch,
   );
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await expect(
     page.getByRole('button', { name: 'Select Platform', exact: true }),
   ).toBeVisible();
@@ -308,7 +308,7 @@ test('failed edits remain recoverable and overruns save with warnings while deli
     request,
     scratch,
   );
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const trim = page.getByRole('slider', {
     name: 'Trim Platform end',
     exact: true,

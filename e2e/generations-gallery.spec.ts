@@ -53,7 +53,7 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
     const sizeAfter = (await (await request.get(`${base}/storage`)).json()).storage.total;
     expect(sizeAfter).toBeGreaterThan(sizeBefore);
 
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     const sizeChip = page.getByRole('button', { name: /^Project size \d/ });
     await expect(sizeChip).toBeVisible({ timeout: 15000 });
 

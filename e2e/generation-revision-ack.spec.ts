@@ -20,7 +20,7 @@ test('Idea generation acknowledges its saved revision before adding Story withou
     const { project: committed } = await saved.json(); committedRevision = committed.revision;
     await route.fulfill({ json: { success: true, project: committed, result: { idea: { logLine: 'Happy birthday, my friend and wife.', dramaticQuestion: 'Will it land?' } } } });
   });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const inspector = await hud(page, idea.id, idea.title);
   await inspector.getByRole('button', { name: 'Sharpen Idea', exact: true }).click();
   await expect(inspector).toContainText('Happy birthday, my friend and wife.');

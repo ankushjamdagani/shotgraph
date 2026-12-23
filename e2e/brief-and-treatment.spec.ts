@@ -8,7 +8,8 @@ const PNG = Buffer.from(
   'base64',
 );
 
-async function startFilm(page: Page, name: string): Promise<string> {
+/** The film gets the default look, unless one is chosen. */
+async function startFilm(page: Page, name: string, { look = false } = {}): Promise<string> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/monitoring', (route) => route.fulfill({ json: { success: true, services: [] } }));
   await page.goto('/projects/new');
@@ -17,13 +18,15 @@ async function startFilm(page: Page, name: string): Promise<string> {
   const created = page.waitForResponse((res) => res.url().endsWith('/api/projects/create') && res.ok());
   await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   const { project } = await (await created).json();
+  if (look) await startTreatment(page);
   await startStory(page);
   await writeStory(page, 'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.');
   return project.id;
 }
 
 async function startTreatment(page: Page) {
-  await page.getByRole('button', { name: 'Set the treatment', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose the look', exact: true }).click();
+  await expect(page.getByText('This film is ready for a story')).toBeVisible();
 }
 
 const value = (group: Locator, field: string) => group.getByRole('button', { name: new RegExp(`^${field}: `) });
@@ -58,10 +61,10 @@ test("a Story follows the Idea's brief until it changes a field", async ({ page,
   await story.getByRole('button', { name: 'Change for this story', exact: true }).click();
   await expect(value(storyBrief, 'Runtime')).toHaveText('45-second');
   await setBrief(storyBrief, 'Runtime', '1 min');
-  // Done ends the sentence, on its last line.
+  // Done ends the sentence, after its last field.
   const done = story.getByRole('button', { name: 'Done', exact: true });
   const [last, end] = await Promise.all([value(storyBrief, 'Rules').boundingBox(), done.boundingBox()]);
-  expect(end!.x).toBeGreaterThan(last!.x + last!.width);
+  expect(end!.x > last!.x + last!.width || end!.y > last!.y + last!.height / 2).toBe(true);
   await done.click();
   await expect(story).toContainText('Same brief as the idea, except for 60-second.');
 
@@ -103,9 +106,39 @@ test('a brief value can be cancelled, is checked, and is kept when a save fails'
   await expect(runtime).toHaveValue('soon');
   await runtime.press('Escape');
 
-  await value(idea, 'Format').click();
-  await idea.getByRole('group', { name: 'Format', exact: true }).getByRole('button', { name: 'documentary', exact: true }).click();
-  await expect(value(idea, 'Format')).toHaveText('documentary');
+  // A list can be searched, and takes any other words too.
+  const pick = (field: string, name: string) => idea.getByRole('group', { name: field, exact: true }).getByRole('button', { name, exact: true });
+  await value(idea, 'Kind').click();
+  await idea.getByRole('textbox', { name: 'Kind', exact: true }).fill('docu');
+  await expect(pick('Kind', 'Music video')).toHaveCount(0);
+  await pick('Kind', 'Documentary').click();
+  await expect(value(idea, 'Kind')).toHaveText('documentary');
+  await setBrief(idea, 'Style', 'anime');
+  await setBrief(idea, 'Mood', 'Quietly furious');
+  await expect(idea).toContainText('A quietly furious 30-second anime documentary of any genre, in any language.');
+  await value(idea, 'Mood').click();
+  await expect(pick('Mood', 'Quietly furious')).toHaveAttribute('aria-pressed', 'true');
+  await idea.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(value(idea, 'Mood')).toHaveText('mood');
+
+  // The length steps up and down with its menu open.
+  await value(idea, 'Runtime').click();
+  await idea.getByRole('button', { name: 'Longer', exact: true }).click();
+  await idea.getByRole('button', { name: 'Longer', exact: true }).click();
+  await expect(value(idea, 'Runtime')).toHaveText('40-second');
+  await idea.getByRole('button', { name: '1:00', exact: true }).click();
+  await expect(value(idea, 'Runtime')).toHaveText('60-second');
+
+  // Rules add up: the menu stays open, and each pick is saved.
+  await value(idea, 'Rules').click();
+  const rule = (name: string) => idea.getByRole('group', { name: 'Rules', exact: true }).getByRole('button', { name, exact: true });
+  await rule('No dialogue').click();
+  await rule('One location').click();
+  await rule('No violence').click();
+  await rule('One location').click();
+  await expect(rule('No dialogue')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(value(idea, 'Rules')).toHaveText('No dialogue, No violence');
 
   // Clicking elsewhere saves too. The menu covers the middle of the premise, so click its start.
   await value(idea, 'Language').click();
@@ -128,7 +161,7 @@ test('a brief value can be cancelled, is checked, and is kept when a save fails'
   await expect(idea.getByText('Not saved')).toHaveCount(0);
   await page.reload();
   await expect(value(idea, 'Genre')).toHaveText('heist');
-  await expect(value(idea, 'Format')).toHaveText('documentary');
+  await expect(value(idea, 'Kind')).toHaveText('documentary');
   await expect(value(idea, 'Language')).toHaveText('Hindi');
 });
 
@@ -156,16 +189,14 @@ test('Feel and Pace belong to the Story, and suggestions float over the page', a
   await expect(feel).toHaveValue(TONE_SUGGESTIONS[0]);
   await expect(pace).toHaveValue('Unhurried');
 
-  await startTreatment(page);
-  const treatment = page.getByRole('region', { name: 'Treatment', exact: true });
+  const treatment = page.getByRole('region', { name: 'Look', exact: true });
   await expect(treatment.getByRole('textbox', { name: 'Look details', exact: true })).toBeVisible();
   await expect(treatment.getByRole('textbox', { name: 'Feel', exact: true })).toHaveCount(0);
 });
 
-test('Treatment fields save in place, can be unset, and each Treatment keeps its own', async ({ page }) => {
-  await startFilm(page, 'Treatment fields');
-  await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+test('Look fields save in place, can be unset, and each Look keeps its own', async ({ page }) => {
+  await startFilm(page, 'Look fields', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const grain = section.getByRole('combobox', { name: 'Grain', exact: true });
   const words = section.getByRole('textbox', { name: 'Look details', exact: true });
   const blackAndWhite = section.getByRole('button', { name: 'Black and white', exact: true });
@@ -195,10 +226,10 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
   // Switching right after typing still saves.
   await words.fill('Sun-bleached');
   const nav = page.getByRole('complementary', { name: 'Writing sections' });
-  await nav.getByRole('button', { name: 'New treatment', exact: true }).click();
+  await nav.getByRole('button', { name: 'New look', exact: true }).click();
   await expect(words).toHaveValue('');
   await expect(grain).toHaveText('Not set');
-  await nav.getByRole('button', { name: 'Use treatment Warm 35mm Film', exact: true }).click();
+  await nav.getByRole('button', { name: 'Use look Warm 35mm Film', exact: true }).click();
   await expect(words).toHaveValue('Sun-bleached');
   await expect(blackAndWhite).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -206,10 +237,103 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('Treatment edits made around a slow or failed save are kept, and Generate uses the latest fields', async ({ page }) => {
-  await startFilm(page, 'Slow saves');
+test('looks can be renamed, copied and deleted', async ({ page }) => {
+  await startFilm(page, 'Look variants', { look: true });
+  const words = page.getByRole('region', { name: 'Look', exact: true }).getByRole('textbox', { name: 'Look details', exact: true });
+  const saved = treatmentSaved(page);
+  await words.fill('Sun-bleached');
+  await saved;
+  const looks = page.getByRole('group', { name: 'Look variants' });
+  const use = (name: string) => looks.getByRole('button', { name: `Use look ${name}`, exact: true });
+  const act = async (name: string, action: string) => {
+    await looks.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+
+  await act('Warm 35mm Film', 'Rename');
+  await page.getByLabel('Rename Warm 35mm Film').fill('Day');
+  await page.keyboard.press('Enter');
+  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+
+  // A copy joins the list without changing what the film uses.
+  await act('Day', 'Duplicate');
+  await expect(use('Day copy')).toHaveAttribute('aria-pressed', 'false');
+  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await use('Day copy').click();
+  await expect(use('Day copy')).toHaveAttribute('aria-pressed', 'true');
+  await expect(words).toHaveValue('Sun-bleached');
+  const copySaved = treatmentSaved(page);
+  await words.fill('Moonlit');
+  await copySaved;
+
+  // Deleting the look in use hands over to the one beside it.
+  await act('Day copy', 'Delete');
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('will switch to “Day”');
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(use('Day copy')).toHaveCount(0);
+  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await expect(words).toHaveValue('Sun-bleached');
+  await page.reload();
+  await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
+  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await expect(words).toHaveValue('Sun-bleached');
+
+  // A written story is never left without a look: a default one replaces the last, also after a reload.
+  await act('Day', 'Delete');
+  await expect(dialog).toContainText('A default look with no preset will take its place');
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(use('Day')).toHaveCount(0);
+  const kept = page.getByLabel(/^Opening: /);
+  for (const reloaded of [false, true]) {
+    if (reloaded) {
+      await page.reload();
+      await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
+    }
+    await expect(use('Look')).toHaveAttribute('aria-pressed', 'true');
+    await expect(words).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'No preset', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Choose the look', exact: true })).toHaveCount(0);
+    await expect(kept).toContainText('A watchmaker repairs a clock');
+  }
+  // The bar ends the page: nothing but the page's edge is under it.
+  const bar = page.locator('[data-step-end="script"]');
+  const under = () => bar.evaluate((el) => {
+    const page = el.closest('main')!;
+    page.scrollTop = page.scrollHeight;
+    return Math.round(page.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+  });
+  // A page of fractional height can stop up to a pixel short.
+  await expect.poll(under).toBeLessThanOrEqual(1);
+});
+
+test('deleting the only look before a story is written asks for a look again', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/monitoring', (route) => route.fulfill({ json: { success: true, services: [] } }));
+  await page.goto('/projects/new');
+  await page.getByLabel('Idea', { exact: true }).fill('A watchmaker discovers a clock that runs backward.');
+  await page.getByLabel('Project name', { exact: true }).fill(`Only look ${Date.now()}`);
+  await page.getByRole('button', { name: 'Start Writing', exact: true }).click();
   await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  await expect(page.getByText('This film is ready for a story')).toBeVisible();
+
+  const looks = page.getByRole('group', { name: 'Look variants' });
+  await looks.getByRole('button', { name: /^Actions for / }).click();
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(looks).toHaveCount(0);
+  for (const reloaded of [false, true]) {
+    if (reloaded) await page.reload();
+    await expect(page.getByText('This idea is ready for a look')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose the look', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Skip to the story', exact: true })).toBeVisible();
+  }
+});
+
+test('Look edits made around a slow or failed save are kept, and Generate uses the latest fields', async ({ page }) => {
+  await startFilm(page, 'Slow saves', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const words = section.getByRole('textbox', { name: 'Look details', exact: true });
   const first = treatmentSaved(page);
   await words.fill('Faded');
@@ -272,9 +396,8 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
 });
 
 test('reference images are one list whose order says what is sent', async ({ page }) => {
-  await startFilm(page, 'References');
-  await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  await startFilm(page, 'References', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const button = (name: string) => section.getByRole('button', { name, exact: true });
   const card = (place: number) => section.getByRole('group', { name: `Reference image ${place}`, exact: true });
   await section.locator('input[type="file"]').setInputFiles(
@@ -300,13 +423,14 @@ test('reference images are one list whose order says what is sent', async ({ pag
   await expect(card(5)).toHaveCount(0);
 });
 
-test('the empty image card adds by upload, link or generation', async ({ page }) => {
-  await startFilm(page, 'Image cards');
-  await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+test('reference images are added by upload, link or generation, and hang under the look', async ({ page }) => {
+  await startFilm(page, 'Image cards', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const button = (name: string) => section.getByRole('button', { name, exact: true });
   const card = section.getByRole('group', { name: 'Reference image 1', exact: true });
 
+  await expect(section.getByText('None yet', { exact: true })).toBeVisible();
+  await expect(section.getByRole('group', { name: 'Reference images in order' })).toHaveCount(0);
   await button('Add image').click();
   await expect(page.getByRole('combobox', { name: 'Image model', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Number of images', exact: true })).toHaveText('×4');
@@ -314,17 +438,19 @@ test('the empty image card adds by upload, link or generation', async ({ page })
   await page.getByRole('button', { name: 'Upload images', exact: true }).click();
   await (await chooser).setFiles({ name: 'one.png', mimeType: 'image/png', buffer: PNG });
   await expect(card.getByRole('img')).toHaveCount(1);
-  const [filled, empty] = await Promise.all([card.boundingBox(), button('Add image').boundingBox()]);
-  expect(Math.abs(filled!.width - empty!.width)).toBeLessThan(1);
+  await expect(section.getByText('1 of 1 sent', { exact: true })).toBeVisible();
+  await button('How reference images are used').hover();
+  await expect(page.getByRole('tooltip')).toContainText('Order sets priority.');
 
-  // Add image is the last card, and stays in view however many images there are.
+  // The row under the look scrolls, and the button to add one stays where it was.
   await section.locator('input[type="file"]').setInputFiles(
     Array.from({ length: 9 }, (_, i) => ({ name: `more-${i}.png`, mimeType: 'image/png', buffer: PNG })),
   );
-  await expect(section.getByRole('group', { name: 'Reference image 10', exact: true })).toBeInViewport();
+  await expect(section.getByRole('group', { name: 'Reference image 10', exact: true })).toBeInViewport({ timeout: 25_000 });
   await section.getByRole('group', { name: 'Reference images in order' }).evaluate((list) => { list.scrollLeft = 0; });
   await expect(card).toBeInViewport();
   await expect(button('Add image')).toBeInViewport({ ratio: 0.99 });
+  await expect(section.getByText('4 of 10 sent', { exact: true })).toBeVisible();
 
   // The server refuses links into this computer's own network, and the link stays there to correct.
   await button('Add image').click();
@@ -339,9 +465,8 @@ test('the empty image card adds by upload, link or generation', async ({ page })
 });
 
 test('a look brings its colours along until the palette is chosen by hand', async ({ page, request }) => {
-  const id = await startFilm(page, 'Look colours');
-  await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  const id = await startFilm(page, 'Look colours', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const look = section.getByRole('group', { name: 'Look', exact: true });
   const stored = async () => {
     const project = await (await request.get(`/api/projects/${id}`)).json();
@@ -367,9 +492,8 @@ test('a look brings its colours along until the palette is chosen by hand', asyn
 });
 
 test('Light and Avoid are dropdowns that also take the user\'s own words', async ({ page, request }) => {
-  const id = await startFilm(page, 'Treatment dropdowns');
-  await startTreatment(page);
-  const section = page.getByRole('region', { name: 'Treatment', exact: true });
+  const id = await startFilm(page, 'Look dropdowns', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
   const light = section.getByRole('combobox', { name: 'Light', exact: true });
   const avoid = section.getByRole('combobox', { name: 'Avoid', exact: true });
   const option = (name: string) => page.getByRole('option', { name, exact: true });

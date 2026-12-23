@@ -45,7 +45,7 @@ test('Export is a project action, not a node: creating an Export node is refused
 });
 
 test('Shot HUD imports a Video Take owned by its Shot', async ({ page, project }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
   const newVariation = hud.getByRole('button', { name: 'New variation', exact: true });
   if (await newVariation.count()) await newVariation.click();
@@ -66,7 +66,7 @@ test('Motion source editor persists settings and source code', async ({ page, re
   const current = await (await request.get(base)).json();
   const imported = await request.post(`${base}/nodes/${node.id}/motion/import`, { data: { revision: current.revision, sourcePath: source, composition: { runtime: 'web', entry: 'index.html', exportName: 'default', compositionId: 'Main', durationSec: 3, fps: 30, width: 160, height: 90, parameters: {} } } });
   expect(imported.ok(), await imported.text()).toBeTruthy();
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openCodeTake(page, 'node_shot_01', node.title);
   const workspace = page.getByTestId('motion-workspace');
   await workspace.getByLabel('Duration (seconds)', { exact: true }).fill('4');
@@ -88,7 +88,7 @@ test('Motion source editor persists settings and source code', async ({ page, re
 });
 
 test('Export writes an actual source folder', async ({ page, request, project }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const popover = page.getByRole('dialog', { name: 'Export' });
   await popover.getByRole('radio', { name: 'Source package' }).click();
@@ -118,7 +118,7 @@ test('a Shot’s ★ take plays in every one of its placements', async ({ page, 
   ];
   const update = await request.patch(`${base}/timelines/${cutId}`, { data: { revision: current.revision, document: doc } });
   expect(update.ok(), await update.text()).toBeTruthy();
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
   await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
   await expect(hud.getByRole('combobox', { name: 'Timeline placement' })).toHaveCount(0);

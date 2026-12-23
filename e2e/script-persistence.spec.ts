@@ -31,7 +31,7 @@ test('a drafted screenplay is reviewable, saves on Apply and survives reopening'
     await button.focus(); await button.press('Enter');
     return page.getByRole('region', { name: 'Selected node inspector' });
   }
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   let hud = await open();
   await hud.getByRole('button', { name: 'Draft from Story', exact: true }).click();
   await expect.poll(() => captured).toMatchObject({ skillId: 'skill-screenplay-writer', targetNodeId: script.id, autoAttach: false });

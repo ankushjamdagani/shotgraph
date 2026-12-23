@@ -118,7 +118,7 @@ test('node families retain independent branches and show only the selected upstr
   current = await snapshot();
   const cutId = current.activeWorkingCutId;
   expect(timelineScenes(current.timelines[cutId])[0].shots[0].videoTakeId).toBe(take.id);
-  await page.goto('/?projectId=' + p.id);
+  await page.goto('/?projectId=' + p.id + '&workspace=nodes');
   const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
   await expect(shotCard.getByRole('button', { name: 'Create variant', exact: true })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });

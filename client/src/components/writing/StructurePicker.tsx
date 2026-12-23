@@ -7,7 +7,7 @@ export function StructurePicker({ value, onChange }: { value: StoryStructure; on
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={`Structure: ${STORY_SHAPES[value].told}`} className={`${EDITABLE_WORD} text-text-primary`}>
+        <button type="button" aria-label={`Structure: ${STORY_SHAPES[value].told}`} className={EDITABLE_WORD}>
           {STORY_SHAPES[value].told}
         </button>
       </DropdownMenuTrigger>

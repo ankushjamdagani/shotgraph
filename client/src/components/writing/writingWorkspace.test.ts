@@ -1,4 +1,4 @@
-import { writingHierarchy, draftSections } from './writingBranches';
+import { lookVariants, writingHierarchy, draftSections } from './writingBranches';
 import { replacePassage } from '../../../../server/src/domain/writing';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
@@ -164,5 +164,20 @@ describe('writing drafts', () => {
     const edit = { field: 'notes' as const, start: 4, original: 'day', replacement: 'night' };
     expect(replacePassage('day day', edit)).toBe('day night');
     expect(() => replacePassage('day dawn', edit)).toThrow(/changed/);
+  });
+});
+
+describe('lookVariants', () => {
+  it('uses the given name first, then the preset, then the words, and never repeats one', () => {
+    const look = (id: string, title: string, treatment = {}) => makeNode({ id, stage: 'treatment', title, treatment });
+    const names = lookVariants([
+      look('a', 'Look', { lookPresetId: 'missing' }),
+      look('b', 'Night version', { lookPresetId: 'missing' }),
+      look('c', 'Look (Variant B)', { lookWords: 'Sun-bleached' }),
+      look('d', 'Look'),
+      look('e', 'Look'),
+    ], 'b');
+    expect(names.map((item) => item.name)).toEqual(['missing', 'Night version', 'Sun-bleached', 'Look', 'Look (2)']);
+    expect(names.filter((item) => item.active).map((item) => item.id)).toEqual(['b']);
   });
 });

@@ -408,7 +408,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         storyContext,
         ...(storyCharacters.length ? { characters: storyCharacters } : {}),
         title: project.name,
-        mode: brief.mode ?? 'narrative_film',
         genre: brief.genre || '',
         language: brief.language || 'en',
         targetDurationSec: targetSec,

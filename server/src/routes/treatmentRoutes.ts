@@ -1,3 +1,4 @@
+import { resolveAncestorIdea } from '../domain/idea.js';
 import { storyText } from '../domain/story.js';
 import { describeTreatment } from '../domain/treatmentPrompt.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -5,6 +6,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
   MAX_TREATMENT_IMAGES,
+  storyTone,
   treatmentFieldsSchema,
   type TreatmentImage,
 } from '../domain/treatment.js';
@@ -62,7 +64,7 @@ function linkedStoryForTreatment(project: FilmProject, nodeId: string) {
     storyNode?.prompt ||
     ''
   ).trim().slice(0, 600);
-  const feel = storyNode?.artifacts?.feel?.trim() || undefined;
+  const { feel } = storyTone(storyNode, storyNode && resolveAncestorIdea(project, storyNode));
   return { storyId: storyNode?.id ?? '', storySummary, feel };
 }
 
@@ -89,7 +91,7 @@ export function buildTreatmentImagePrompt(project: FilmProject, node: VersionNod
   const moment = STYLE_FRAME_MOMENTS[momentIndex % STYLE_FRAME_MOMENTS.length];
   return [
     'Lookdev still for this film.',
-    treatmentText ? `Treatment: ${treatmentText}.` : '',
+    treatmentText ? `Look: ${treatmentText}.` : '',
     storySummary ? `Story: ${storySummary}.` : '',
     moment,
     'cinematic still, no text, no borders, no collage',
@@ -112,7 +114,7 @@ export function assertTreatmentPatchStage(
   nodePatch: { treatment?: unknown; lookShift?: unknown },
 ): { statusCode: number; error: string } | undefined {
   if (nodePatch.treatment !== undefined && existing?.stage !== 'treatment') {
-    return { statusCode: 422, error: 'Treatment fields belong to a Treatment node.' };
+    return { statusCode: 422, error: 'Look fields belong to a Look node.' };
   }
   if (nodePatch.lookShift !== undefined && existing?.stage !== 'scene') {
     return { statusCode: 422, error: 'Look shift belongs to a Scene node.' };
@@ -131,7 +133,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const source = project.nodes[treatmentId];
     const destination = project.nodes[storyId];
     if (!source || source.stage !== 'treatment' || !destination || destination.stage !== 'story') {
-      return reply.code(400).send({ success: false, error: 'Connect a Treatment to a Story.' });
+      return reply.code(400).send({ success: false, error: 'Connect a Look to a Story.' });
     }
     if (revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project changed. Review the connection again.' });
@@ -140,7 +142,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       (edge) => edge.type === 'treatment' && edge.targetNodeId === storyId,
     );
     if (remove && existing?.sourceNodeId !== treatmentId) {
-      return reply.code(409).send({ success: false, error: 'Treatment connection not found for this Story.' });
+      return reply.code(409).send({ success: false, error: 'Look connection not found for this Story.' });
     }
     const before = captureShotTreatment(project);
     project.edges ??= {};
@@ -194,13 +196,13 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       const { project, projectRoot } = await deps.resolveProjectRoot(id);
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
       const node = project.nodes[nodeId];
-      if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-      if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Image belongs to a Treatment node.' });
+      if (!node) return reply.code(404).send({ success: false, error: 'Look node not found.' });
+      if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Image belongs to a Look node.' });
       if (body.revision !== (project.revision ?? 0)) {
         return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
       }
       if ((node.images?.length ?? 0) >= MAX_TREATMENT_IMAGES) {
-        return reply.code(400).send({ success: false, error: `At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.` });
+        return reply.code(400).send({ success: false, error: `At most ${MAX_TREATMENT_IMAGES} look images are allowed.` });
       }
 
       const remote = body.url
@@ -210,7 +212,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
         ?? Buffer.from(body.base64!.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
       const name = body.name ?? remote?.name;
       if (bytes.length > MAX_TREATMENT_IMAGE_BYTES) {
-        return reply.code(413).send({ success: false, error: 'Treatment image exceeds 12 MB.' });
+        return reply.code(413).send({ success: false, error: 'Look image exceeds 12 MB.' });
       }
 
       let persisted: Awaited<ReturnType<typeof persistTreatmentImage>>;
@@ -244,16 +246,16 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
             fail('Project revision conflict.', 409);
           }
           const target = fresh.nodes[nodeId];
-          if (!target) fail('Treatment node not found.', 404);
-          if (target.stage !== 'treatment') fail('Image belongs to a Treatment node.', 400);
+          if (!target) fail('Look node not found.', 404);
+          if (target.stage !== 'treatment') fail('Image belongs to a Look node.', 400);
           target.images ??= [];
           if (target.images.length >= MAX_TREATMENT_IMAGES) {
-            fail(`At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.`, 400);
+            fail(`At most ${MAX_TREATMENT_IMAGES} look images are allowed.`, 400);
           }
           const before = captureShotTreatment(fresh);
           target.images.push(image);
           markTreatmentChanges(fresh, before);
-        }, { historyLabel: 'Added treatment image' });
+        }, { historyLabel: 'Added look image' });
       } catch (err) {
         await deleteTreatmentImageIfUnreferenced(projectRoot, project, persisted.relPath);
         throw err;
@@ -285,12 +287,12 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
-    if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
+    if (!node) return reply.code(404).send({ success: false, error: 'Look node not found.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Look node.' });
     if (input.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
-    const limitError = `At most ${MAX_TREATMENT_IMAGES} treatment images are allowed.`;
+    const limitError = `At most ${MAX_TREATMENT_IMAGES} look images are allowed.`;
     if ((node.images?.length ?? 0) + input.count > MAX_TREATMENT_IMAGES) {
       return reply.code(400).send({ success: false, error: limitError });
     }
@@ -402,11 +404,11 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
             const mutated = await ProjectService.mutateProject(projectRoot, (fresh) => {
               const target = fresh.nodes[nodeId];
               if (!target || target.stage !== 'treatment') {
-                stopError = 'Treatment node was deleted during generation.';
+                stopError = 'Look node was deleted during generation.';
                 return false;
               }
               if (imageInputSignature(fresh, target, usedReferenceIds) !== startSignature) {
-                stopError = 'Treatment changed during generation; generate again.';
+                stopError = 'Look changed during generation; generate again.';
                 return false;
               }
               target.images ??= [];
@@ -417,7 +419,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
               const before = captureShotTreatment(fresh);
               target.images.push(frame);
               markTreatmentChanges(fresh, before);
-            }, { historyLabel: 'Generated treatment image' });
+            }, { historyLabel: 'Generated look image' });
 
             if (stopError) {
               await deleteTreatmentImageIfUnreferenced(projectRoot, mutated, persistedPath);
@@ -439,8 +441,8 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
             emitJobChange(id);
             if (
               job.error === limitError ||
-              job.error === 'Treatment node was deleted during generation.' ||
-              job.error === 'Treatment changed during generation; generate again.'
+              job.error === 'Look node was deleted during generation.' ||
+              job.error === 'Look changed during generation; generate again.'
             ) {
               throw err;
             }
@@ -466,27 +468,27 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
-    if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
+    if (!node) return reply.code(404).send({ success: false, error: 'Look node not found.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Look node.' });
     if (body.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
     const existingImage = (node.images ?? []).find((f) => f.id === imageId);
-    if (!existingImage) return reply.code(404).send({ success: false, error: 'Treatment image not found.' });
+    if (!existingImage) return reply.code(404).send({ success: false, error: 'Look image not found.' });
 
     const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
       if (body.revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
       const target = fresh.nodes[nodeId];
-      if (!target) fail('Treatment node not found.', 404);
-      if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
+      if (!target) fail('Look node not found.', 404);
+      if (target.stage !== 'treatment') fail('Images belong to a Look node.', 400);
       const image = target.images?.find((item) => item.id === imageId);
-      if (!image) fail('Treatment image not found.', 404);
+      if (!image) fail('Look image not found.', 404);
       const before = captureShotTreatment(fresh);
       const rest = target.images!.filter((item) => item.id !== imageId);
       rest.splice(body.position, 0, image);
       target.images = rest;
       markTreatmentChanges(fresh, before);
-    }, { historyLabel: 'Reordered treatment images' });
+    }, { historyLabel: 'Reordered look images' });
     return { success: true, project: updated };
   });
 
@@ -496,29 +498,29 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
     const node = project.nodes[nodeId];
-    if (!node) return reply.code(404).send({ success: false, error: 'Treatment node not found.' });
-    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Treatment node.' });
+    if (!node) return reply.code(404).send({ success: false, error: 'Look node not found.' });
+    if (node.stage !== 'treatment') return reply.code(400).send({ success: false, error: 'Images belong to a Look node.' });
     if (revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
     if (!(node.images ?? []).some((f) => f.id === imageId)) {
-      return reply.code(404).send({ success: false, error: 'Treatment image not found.' });
+      return reply.code(404).send({ success: false, error: 'Look image not found.' });
     }
 
     let removedPath: string | undefined;
     const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
       if (revision !== (fresh.revision ?? 0)) fail('Project revision conflict.', 409);
       const target = fresh.nodes[nodeId];
-      if (!target) fail('Treatment node not found.', 404);
-      if (target.stage !== 'treatment') fail('Images belong to a Treatment node.', 400);
+      if (!target) fail('Look node not found.', 404);
+      if (target.stage !== 'treatment') fail('Images belong to a Look node.', 400);
       const list = target.images ?? [];
       const existingImage = list.find((f) => f.id === imageId);
-      if (!existingImage) fail('Treatment image not found.', 404);
+      if (!existingImage) fail('Look image not found.', 404);
       removedPath = existingImage.path;
       const before = captureShotTreatment(fresh);
       target.images = list.filter((f) => f.id !== imageId);
       markTreatmentChanges(fresh, before);
-    }, { historyLabel: 'Deleted treatment image' });
+    }, { historyLabel: 'Deleted look image' });
 
     if (removedPath) {
       await deleteTreatmentImageIfUnreferenced(projectRoot, updated, removedPath);

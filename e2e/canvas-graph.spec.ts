@@ -4,7 +4,7 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
   test('renders canvas nodes, allows selection, and displays playback dock', async ({ page, project, request }) => {
     page.setDefaultTimeout(9000);
     // 1. Navigate to workspace canvas with known project Vguj34w5
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
 
     await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Spatial Canvas', { exact: true })).toHaveCount(0);
@@ -101,7 +101,7 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
   const { project } = await response.json();
   const base = '/api/projects/' + project.id;
   try {
-    await page.goto('/?projectId=' + project.id);
+    await page.goto('/?projectId=' + project.id + '&workspace=nodes');
     const story = page.locator('[data-node-stage="story"]').filter({ hasText: 'The Annex' });
     const plus = story.getByRole('button', { name: 'Add script', exact: true });
     await expect(plus).toBeVisible();
@@ -175,7 +175,7 @@ test('treatment nodes appear on the canvas and can be found by search', async ({
   expect(created.ok()).toBeTruthy();
   const data = await created.json();
   const node = Object.values(data.project.nodes).find((n:any) => n.id === data.node.id) as any;
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.getByRole('button',{name:'Reset zoom to 100%'}).click();
   const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
   await expect(card).toContainText('Warm 35mm Film');
@@ -221,7 +221,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
   const base = `/api/projects/${project.id}`;
   try {
     await page.setViewportSize({ width: 1440, height: 860 });
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await page.getByRole('button', { name: 'Collapse preview' }).click();
     await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
 

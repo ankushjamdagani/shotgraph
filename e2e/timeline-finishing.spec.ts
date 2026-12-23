@@ -13,7 +13,7 @@ test('reordering transition clips saves valid timing, clears terminal transition
  expect((await request.post(base+'/film-timeline')).ok()).toBeTruthy();
  const film=(await state()).timelines[id];
  const r=await request.patch(base+'/timelines/'+id,{data:{revision:(await state()).revision,document:{...emptyTimeline(project.fps,160,90),filmScriptId:film.filmScriptId,filmSources:film.filmSources,filmEdited:film.filmEdited,sequence:clips}}});expect(r.ok(),await r.text()).toBeTruthy();
- await page.goto('/?projectId='+project.id);
+ await page.goto('/?projectId='+project.id + '&workspace=nodes');
  const a=page.getByRole('button',{name:'Select Reorder A',exact:true}),b=page.getByRole('button',{name:'Select Reorder B',exact:true});
  await b.focus();await b.press('Alt+ArrowRight');
  await expect.poll(async()=>(await state()).timelines[id].sequence.map((c:any)=>c.id)).toEqual(['A','C','B']);

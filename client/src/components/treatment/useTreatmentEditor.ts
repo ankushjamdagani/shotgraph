@@ -108,7 +108,7 @@ export function useTreatmentEditor({
         return true;
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save treatment');
+      toast.error(error instanceof Error ? error.message : 'Failed to save the look');
     }
     setSaveFailed(true);
     return false;

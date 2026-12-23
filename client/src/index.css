@@ -290,10 +290,29 @@ input, textarea { caret-color: var(--accent-primary); }
   }
 }
 
+/* A field inside a sentence. See EDITABLE_WORD. */
+.editable-word {
+  margin-inline: 1px;
+  padding-inline: 1px;
+  color: var(--field-tint);
+  border-bottom: 1px dashed color-mix(in srgb, currentColor 60%, transparent);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+.editable-word[data-unset] { color: var(--text-muted); }
+.editable-word:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  border-bottom-color: currentColor;
+}
+.editable-word[aria-expanded='true'] { background: color-mix(in srgb, currentColor 22%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .editable-word { transition: none; }
+}
+
 /* Words on a cover stay light in every theme, and so does the brief's menu that opens there. */
 .on-cover {
   --text-primary: #ffffff;
   --text-muted: #d6d0ca;
+  --field-tint: #ead9bd;
   --bg-hover: #1e1e1e;
   --bg-surface: #0a0a0a;
   --bg-card: #141414;

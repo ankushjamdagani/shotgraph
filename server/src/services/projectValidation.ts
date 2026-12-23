@@ -133,13 +133,13 @@ export function validateProject(project: FilmProject) {
         if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
             error('Keyframes must belong to a Shot and identify the end of each take.');
         if (node.images !== undefined) {
-            if (node.stage !== 'treatment') error('Images belong to a Treatment node.');
+            if (node.stage !== 'treatment') error('Images belong to a Look node.');
             const prefix = `assets/treatment/${node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}/`;
             const isSafeTreatmentPath = (p: string) =>
                 p.startsWith(prefix) && !p.includes('..') && !path.isAbsolute(p) && !p.includes('\\');
             const parsed = z.array(treatmentImageSchema).max(MAX_TREATMENT_IMAGES).safeParse(node.images);
             if (!parsed.success || parsed.data.some((image) => !isSafeTreatmentPath(image.path))) {
-                error('Treatment images are invalid.');
+                error('Look images are invalid.');
             }
         }
         if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')

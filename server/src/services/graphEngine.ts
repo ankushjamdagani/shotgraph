@@ -88,7 +88,7 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'story':
       inputPorts.in_idea = makePort('in_idea', 'Idea', 'story', 'input', 'urn:vs:story:v1');
-      inputPorts.in_treatment = makePort('in_treatment', 'Treatment', 'style', 'input');
+      inputPorts.in_treatment = makePort('in_treatment', 'Look', 'style', 'input');
       outputPorts.out_story = makePort('out_story', 'Story', 'story', 'output', 'urn:vs:story:v1', true);
       break;
     case 'scene':
@@ -97,7 +97,7 @@ export function getDefaultPortsForType(nodeType: string): {
       break;
 
     case 'treatment':
-      outputPorts.out_treatment = makePort('out_treatment', 'Treatment', 'style', 'output', undefined, true);
+      outputPorts.out_treatment = makePort('out_treatment', 'Look', 'style', 'output', undefined, true);
       break;
 
     case 'story.master_script':

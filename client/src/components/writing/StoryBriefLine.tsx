@@ -47,7 +47,7 @@ export function StoryBriefLine({ structure, idea, own, onSave }: {
               {index > 0 && index === differences.length - 1 && 'and '}
               {/* Keeps the punctuation on the line of its word. */}
               <span className="whitespace-nowrap">
-                <button type="button" className={`max-w-full whitespace-normal text-left [overflow-wrap:anywhere] ${EDITABLE_WORD} text-text-primary`}
+                <button type="button" className={`max-w-full whitespace-normal text-left [overflow-wrap:anywhere] ${EDITABLE_WORD}`}
                   onClick={() => { setExpanded(true); setEditing(field); }}>{briefWords(field, own[field])}</button>
                 {index < differences.length - 2 && ','}
                 {index === differences.length - 1 && '.'}

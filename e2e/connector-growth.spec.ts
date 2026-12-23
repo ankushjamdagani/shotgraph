@@ -23,7 +23,7 @@ test('clicking and dragging the + creates children without warnings, including m
   expect(planned.ok(), await planned.text()).toBeTruthy();
   const failures: string[] = [];
   page.on('response', response => { if (response.url().includes('/api/') && !response.ok()) failures.push(response.url() + ' ' + response.status()); });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await expect(page.locator(`[data-id="${scene.id}"]`)).toBeVisible();
   const findNode = async (title: string) => {
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
@@ -85,7 +85,7 @@ test('clicking and dragging the + creates children without warnings, including m
 
 
 test('every right-edge connection uses a plus in both themes',async({page,project},info)=>{
- await page.goto('/?projectId='+project.id);
+ await page.goto('/?projectId='+project.id + '&workspace=nodes');
  const handles=page.locator('.react-flow__handle-right.source');
  await expect(handles.first()).toBeVisible();
  for(const handle of await handles.all())await expect(handle.locator('svg.lucide-plus')).toHaveCount(1);

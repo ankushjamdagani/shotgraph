@@ -24,7 +24,7 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   });
   expect(retired.status()).toBe(400);
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const finder = page.getByRole('textbox', { name: 'Find node' });
   await finder.fill(scene.title);

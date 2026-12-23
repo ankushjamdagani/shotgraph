@@ -44,7 +44,7 @@ export const graphNodeTypes = {
   motionTake: { label: "Code take", width: 336, icon: Clapperboard },
   take: { label: "Video Take", width: 336, icon: Film },
   asset: { label: "Asset", width: 300, icon: Image },
-  treatment: { label: "Treatment", width: 280, icon: Palette },
+  treatment: { label: "Look", width: 280, icon: Palette },
 } as const;
 
 export type GraphNodeKind = keyof typeof graphNodeTypes;

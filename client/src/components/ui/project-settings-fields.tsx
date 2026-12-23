@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
-import { PROJECT_MODES, type ProjectMode } from '../../../../server/src/domain/screenplay';
+import { KIND_GROUPS, STYLE_GROUPS } from '../../../../server/src/domain/filmForm';
 import { ChoiceGroup } from './choice-group';
 import { Input, Label, Textarea } from './input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
@@ -16,8 +16,10 @@ export function ProjectSettingsFields({
   references,
   fps,
   onFpsChange,
-  projectMode,
-  onProjectModeChange,
+  kind,
+  onKindChange,
+  style,
+  onStyleChange,
   genre,
   onGenreChange,
 }: {
@@ -30,8 +32,10 @@ export function ProjectSettingsFields({
   references?: ReactNode;
   fps?: number;
   onFpsChange?: (value: number) => void;
-  projectMode?: ProjectMode;
-  onProjectModeChange?: (value: ProjectMode) => void;
+  kind?: string;
+  onKindChange?: (value: string) => void;
+  style?: string;
+  onStyleChange?: (value: string) => void;
   genre?: string;
   onGenreChange?: (value: string) => void;
 }) {
@@ -84,8 +88,8 @@ export function ProjectSettingsFields({
                             }))}
                           />
                         </section>
-                        {(onFpsChange || onProjectModeChange || onGenreChange) && (
-                          <section className="grid gap-4 sm:grid-cols-3">
+                        {(onFpsChange || onKindChange || onStyleChange || onGenreChange) && (
+                          <section className="grid gap-4 sm:grid-cols-2">
                             {onFpsChange && (
                               <div className="space-y-2">
                                 <Label htmlFor="project-fps-select">Frame rate</Label>
@@ -103,21 +107,36 @@ export function ProjectSettingsFields({
                                 </Select>
                               </div>
                             )}
-                            {onProjectModeChange && (
+                            {onKindChange && (
                               <div className="space-y-2">
-                                <Label htmlFor="project-mode-select">Project type</Label>
-                                <Select value={projectMode ?? 'narrative_film'} onValueChange={(v) => onProjectModeChange(v as ProjectMode)}>
-                                  <SelectTrigger id="project-mode-select" aria-label="Project work mode">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {PROJECT_MODES.map((m) => (
-                                      <SelectItem key={m} value={m}>
-                                        {m.replace(/_/g, ' ')}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                <Label htmlFor="project-kind-input">Kind</Label>
+                                <Input
+                                  id="project-kind-input"
+                                  list="project-kind-choices"
+                                  maxLength={100}
+                                  value={kind ?? ''}
+                                  onChange={(e) => onKindChange(e.target.value)}
+                                  placeholder="e.g. Short film, Music video"
+                                />
+                                <datalist id="project-kind-choices">
+                                  {KIND_GROUPS.flatMap(({ choices }) => choices).map((choice) => <option key={choice} value={choice} />)}
+                                </datalist>
+                              </div>
+                            )}
+                            {onStyleChange && (
+                              <div className="space-y-2">
+                                <Label htmlFor="project-style-input">Style</Label>
+                                <Input
+                                  id="project-style-input"
+                                  list="project-style-choices"
+                                  maxLength={100}
+                                  value={style ?? ''}
+                                  onChange={(e) => onStyleChange(e.target.value)}
+                                  placeholder="e.g. Live action, Anime"
+                                />
+                                <datalist id="project-style-choices">
+                                  {STYLE_GROUPS.flatMap(({ choices }) => choices).map((choice) => <option key={choice} value={choice} />)}
+                                </datalist>
                               </div>
                             )}
                             {onGenreChange && (

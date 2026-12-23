@@ -57,7 +57,7 @@ export function IdeaCover({ layout, children, title, imageUrl, colorId, busy, on
           {card && <div aria-hidden="true" className="idea-cover-shade absolute inset-0" />}
         </div>
       ) : (
-        <div aria-hidden="true" className="absolute inset-0 rounded-2xl border border-dashed border-control bg-card/40" />
+        <div aria-hidden="true" className="absolute inset-0 rounded-2xl border border-dashed border-control bg-[var(--project-body-background)]" />
       )}
       {children && <div className={cn('relative', hasCover && 'on-cover')}>{children}</div>}
       <Popover open={open} onOpenChange={setOpen}>

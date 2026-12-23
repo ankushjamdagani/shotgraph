@@ -49,6 +49,25 @@ describe('project mutation transport', () => {
     ]);
     expect(seen).toEqual([{ revision: '10', bodyRevision: 10 }, { revision: '11', bodyRevision: 11 }]);
   });
+  it('sends an upload queued behind a save with the revision that save made', async () => {
+    const seen: { header: string | null; form?: unknown }[] = [];
+    let revision = 10;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'upload-test', nodes: {}, revision });
+      seen.push({ header: new Headers(init.headers).get('x-project-revision'), form: init.body instanceof FormData ? init.body.get('revision') : undefined });
+      return json({ project: { id: 'upload-test', nodes: {}, revision: ++revision } });
+    }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/api/projects/upload-test');
+    const form = new FormData();
+    form.append('revision', '10');
+    await Promise.all([
+      apiFetch('/api/projects/upload-test/nodes/a', { method: 'PATCH', body: '{}' }),
+      apiFetch('/api/projects/upload-test/treatment/b/images', { method: 'POST', body: form }),
+    ]);
+    expect(seen).toEqual([{ header: '10', form: undefined }, { header: '11', form: '11' }]);
+  });
   it('makes a prepared body when its turn comes, from what the write before it saved', async () => {
     const seen: [string | null, unknown][] = [];
     let revision = 1;

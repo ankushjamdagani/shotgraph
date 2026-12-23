@@ -131,6 +131,9 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             // Rebase only the revision of a request queued behind our own writes.
             const requestBody = prepared ? prepared.body : tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
                 ? JSON.stringify({ ...body, revision }) : requestInit.body;
+            if (tracked && requestBody instanceof FormData && revision !== undefined && requestBody.get('revision') === String(enqueuedRevision)) {
+                requestBody.set('revision', String(revision));
+            }
             sentBody = requestBody;
             let response = await fetch(url, { ...requestInit, body: requestBody, headers });
             if (response.status === 401) {

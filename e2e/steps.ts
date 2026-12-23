@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
-/** From a written premise to an empty story, without a treatment. */
+/** From a written premise to an empty story. Without a chosen look it gets the default one. */
 export async function startStory(page: Page) {
   const skip = page.getByRole('button', { name: 'Skip to the story', exact: true });
   const write = page.getByRole('button', { name: 'Write it myself', exact: true });

@@ -14,7 +14,7 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import { IdeaAnswers } from './IdeaAnswers';
 import { useIdeaQuestions } from './useIdeaQuestions';
 import { premiseMoved } from './reviseIdeaAnswer';
-import { useIdeaLayout, useIdeaQuestionsLayout, type IdeaQuestionsLayout } from './useIdeaLayout';
+import { useAnswersLayout, useIdeaLayout, type AnswersLayout } from './useIdeaLayout';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
 import { IdeaCover } from './IdeaCover';
 
@@ -123,7 +123,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   ideaNodeRef.current = ideaNode;
 
   const [layout, setLayout] = useIdeaLayout();
-  const [questionsLayout, setQuestionsLayout] = useIdeaQuestionsLayout();
+  const [answersLayout, setAnswersLayout] = useAnswersLayout();
   const brief = effectiveBrief(project, ideaNode);
   const [showContext, setShowContext] = useState(false);
 
@@ -286,7 +286,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             <MarkdownEditor
               id="write-idea-premise"
               label="Premise"
-              rows={questionsLayout === 'prose' && draft.ideaTurns.some((turn) => turn.answer) ? 1 : 3}
+              rows={draft.ideaTurns.some((turn) => turn.answer) ? 1 : 3}
               value={draft.pitch}
               onChange={(pitch) => setDraft((prev) => ({ ...prev, pitch }))}
               placeholder="A story, a scene, a character. What do you have in mind?"
@@ -322,7 +322,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const questions = (
             <IdeaQuestionsPanel
               key={privateStoryId ?? 'active'}
-              layout={questionsLayout}
               project={project}
               onUpdateProject={onUpdateProject}
               premise={draft.pitch}
@@ -339,6 +338,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                 // The first answer is given to the premise as it stands. Later ones don't vouch for earlier ones.
                 answersPremise: prev.ideaTurns.some((turn) => turn.answer) ? prev.answersPremise : prev.pitch,
               }))}
+              layout={answersLayout}
               premiseChanged={premiseMoved(draft.pitch, draft.answersPremise, draft.ideaTurns)}
               onKeepAll={() => setDraft((prev) => ({
                 ...prev,
@@ -349,7 +349,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   );
   return (
     <div data-writing-editor="idea" className="pb-12 text-text-primary">
-      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} questions={questionsLayout} onQuestionsChange={setQuestionsLayout} /></Suspense>}
+      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} answers={answersLayout} onAnswersChange={setAnswersLayout} /></Suspense>}
       {layout === 'card' ? (
         <div data-art-exclusion className="space-y-8">
           <IdeaCover {...cover}>
@@ -379,7 +379,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 };
 
 function IdeaQuestionsPanel({ layout, premiseChanged, onKeepAll, ...options }: Parameters<typeof useIdeaQuestions>[0] & {
-  layout: IdeaQuestionsLayout;
+  layout: AnswersLayout;
   premiseChanged: boolean;
   onKeepAll: () => void;
 }) {

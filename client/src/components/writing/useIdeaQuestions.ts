@@ -38,6 +38,14 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
   const latest = useRef({ turns, onChange });
   latest.current = { turns, onChange };
   const undoToast = useRef<string | number | undefined>(undefined);
+  // False while the Idea itself is being drawn: a question that was already waiting must not scroll the page to it.
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
   useEffect(() => () => {
     pending.current?.abort();
     // Undo belongs to this story's answers, so it leaves with them.
@@ -163,5 +171,5 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     setWork(null);
   };
 
-  return { action, turns, open, work, error, request, answer, remove, keep, stop };
+  return { onPage, action, turns, open, work, error, request, answer, remove, keep, stop };
 }

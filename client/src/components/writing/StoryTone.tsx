@@ -5,11 +5,14 @@ import { AutoGrowTextarea } from './IdeaEditor';
 
 export function StoryTone({
   feel,
+  mood,
   pace,
   onChangeFeel,
   onChangePace,
 }: {
   feel: string;
+  /** The brief's mood, which holds until the story says how it feels. */
+  mood?: string;
   pace: string;
   onChangeFeel: (feel: string) => void;
   onChangePace: (pace: string) => void;
@@ -31,7 +34,7 @@ export function StoryTone({
           onFocus={() => setFeelFocused(true)}
           onBlur={() => setFeelFocused(false)}
           onChange={(e) => onChangeFeel(e.target.value)}
-          placeholder="How should the film feel?"
+          placeholder={mood ? `${mood}, from the brief` : 'How should the film feel?'}
           className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted/50 focus:outline-none"
         />
         {feelFocused && (

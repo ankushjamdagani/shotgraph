@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check } from 'lucide-react';
 import { BRIEF_LABELS, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { apiJson } from '../../services/api';
 import type { FilmProject, VersionNode } from '../../types';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { briefChanges } from './briefChanges';
-import { articleFor, BRIEF_CHOICES, briefWords, parseBriefField, type BriefField } from './briefWords';
+import { ChoiceMenu, RuntimeMenu } from './BriefMenu';
+import { articleFor, briefWords, clockWords, parseBriefField, toggleRule, type BriefField } from './briefWords';
 
 export type SaveBrief = (field: BriefField, value: CreativeBrief[BriefField]) => Promise<boolean>;
 
@@ -59,9 +59,9 @@ export function useBriefSave(
   return { onSave, key: scope.key };
 }
 
-/** Marks words in a sentence as fields: a faint tint that grows on hover. */
+/** Marks words in a sentence as fields: a warm tint and a dashed line under them, and a light fill on hover and while open. */
 export const EDITABLE_WORD =
-  'rounded-md bg-[color-mix(in_srgb,var(--bg-hover)_60%,transparent)] px-1 transition-colors hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none [box-decoration-break:clone]';
+  'editable-word rounded-t focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus [box-decoration-break:clone]';
 
 /** The part of the page that shows `element`: its scroller, within the window. */
 function visibleArea(element: HTMLElement) {
@@ -71,7 +71,7 @@ function visibleArea(element: HTMLElement) {
   return { top: Math.max(0, box?.top ?? 0), bottom: Math.min(window.innerHeight, box?.bottom ?? Infinity) };
 }
 
-const empty = { durationSec: 'any length', genre: 'any genre', mode: 'film', language: 'any language', rules: 'Add a rule' };
+const empty = { durationSec: 'length', mood: 'mood', style: 'style', genre: 'genre', kind: 'film', language: 'any language', rules: 'Add a rule' };
 type Change = { value: CreativeBrief[BriefField]; failed?: boolean };
 
 export function BriefSentence({ value, onSave, label, editing, onEditingChange, inherited, lead: before, onDone }: {
@@ -99,7 +99,10 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
   const pending = useRef(Promise.resolve(true));
   const shown = (key: BriefField) => changes[key] ? changes[key].value : value[key];
   const words = (key: BriefField) => briefWords(key, shown(key));
-  const initial = field === 'mode' ? String(shown(field) ?? '') : field ? words(field) : '';
+  // A list opens unfiltered. The rules and the length are edited as they are.
+  const inBox = (key: BriefField, saved: CreativeBrief[BriefField]) =>
+    key === 'rules' ? String(saved ?? '') : key === 'durationSec' && typeof saved === 'number' ? clockWords(saved) : '';
+  const initial = field ? inBox(field, shown(field)) : '';
   const [draft, setDraft] = useState({ field, original: initial, text: initial, error: '' });
   if (draft.field !== field) {
     // Take a snapshot on opening, even if another save refreshes value while typing.
@@ -129,13 +132,12 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
       menuEl.style.top = `${top}px`;
     };
     positionMenu();
-    if (field === 'mode') {
-      (root?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? root?.querySelector<HTMLElement>('[data-choice]'))?.focus();
-    } else {
-      const input = root?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-      input?.focus();
-      input?.select();
-    }
+    const input = root?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+    input?.focus();
+    input?.select();
+    const picked = menu.current?.querySelector<HTMLElement>('[data-choice][aria-pressed="true"]');
+    const list = picked?.closest<HTMLElement>('[role="group"]');
+    if (picked && list) list.scrollTop = picked.offsetTop - list.clientHeight / 2;
     window.addEventListener('resize', positionMenu);
     return () => window.removeEventListener('resize', positionMenu);
   }, [field]);
@@ -179,6 +181,28 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
     return true;
   }
 
+  /** Saves a choice and closes. */
+  function pick(next: CreativeBrief[BriefField]) {
+    if (!field) return;
+    if (next !== shown(field)) save(field, next);
+    close(true);
+  }
+
+  /** Saves a length and leaves the menu open for the next step. */
+  function stepTo(seconds: number) {
+    setDraft({ field, original: clockWords(seconds), text: clockWords(seconds), error: '' });
+    save('durationSec', seconds);
+  }
+
+  /** Rules add up, so picking one saves it and leaves the menu open for the next. */
+  function pickRule(rule: string) {
+    const parsed = parseBriefField('rules', toggleRule(text, rule));
+    if (parsed.error) return setDraft({ ...draft, error: parsed.error });
+    const next = String(parsed.value ?? '');
+    setDraft({ field, original: next, text: next, error: '' });
+    save('rules', parsed.value);
+  }
+
   // Window blur can fire with or without a corresponding focusout.
   useEffect(() => {
     if (!field) return;
@@ -198,16 +222,23 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
     const openNow = field === key;
     return <button key={key} type="button" data-field={key} aria-label={name + ': ' + (word || 'not set')}
       aria-expanded={openNow}
-      className={`max-w-full whitespace-pre-wrap text-left [overflow-wrap:anywhere] ${EDITABLE_WORD} ${word ? 'text-text-primary' : 'text-text-muted'} ${openNow ? '!bg-hover' : ''}`}
+      className={`max-w-full whitespace-pre-wrap text-left [overflow-wrap:anywhere] ${EDITABLE_WORD}`}
+      data-unset={word ? undefined : ''}
       onClick={() => { if (openNow) commit(text, true); else if (commit()) open(key); }}>
       {word || empty[key]}
     </button>;
   }
 
-  const lead = ['durationSec', 'genre'] as const;
+  const lead = ['mood', 'durationSec', 'style', 'genre'] as const;
   const set = lead.filter(key => words(key));
   const unset = lead.filter(key => !words(key));
-  const Input = field === 'rules' ? 'textarea' : 'input';
+  const unsetInOrder = lead.length === unset.length ? (['durationSec', 'mood', 'style', 'genre'] as const) : unset;
+  const typing = {
+    text,
+    error,
+    onText: (next: string) => setDraft({ ...draft, text: next, error: '' }),
+    onSubmit: () => { commit(text, true); },
+  };
 
   return (
     <div ref={group} role="group" aria-label={label} data-no-selection-toolbar="true"
@@ -224,11 +255,11 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
         }
       }}>
       {before}
-      {/* What is set describes the film; what is not follows it: "A mystery film of any length, in any language." */}
-      {articleFor(words('durationSec') || words('genre') || words('mode') || empty.mode)}{' '}
+      {/* What is set describes the film; what is not follows it: "A mystery film of any length, mood and style, in any language." */}
+      {articleFor(set.map(words)[0] || words('kind') || empty.kind)}{' '}
       {set.map(key => <Fragment key={key}>{part(key)} </Fragment>)}
-      {part('mode')}
-      {unset.map((key, i) => <Fragment key={key}>{i ? ' and ' : ' of '}{part(key)}</Fragment>)}
+      {part('kind')}
+      {unsetInOrder.map((key, i) => <Fragment key={key}>{!i ? ' of any ' : i === unset.length - 1 ? ' and ' : ', '}{part(key)}</Fragment>)}
       {unset.length ? ', in ' : ' in '}{part('language')}. {part('rules')}
       {onDone && <>
         {' '}
@@ -237,38 +268,19 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
       </>}
       {field && (
         <div ref={menu}
-          className="absolute z-30 w-60 max-w-full rounded-lg border border-subtle bg-surface p-1.5 text-sm text-text-primary shadow-dialog">
-          {field !== 'mode' && (
-            <Input aria-label={BRIEF_LABELS[field]} aria-invalid={!!error} value={text}
-              placeholder={field === 'durationSec' ? '45 seconds, 2 min…' : 'Type your own…'}
-              rows={field === 'rules' ? 2 : undefined}
-              className="mb-1.5 w-full resize-none rounded-md border border-subtle bg-card px-2 py-1 text-sm text-text-primary [field-sizing:content] focus:border-focus focus:outline-none"
-              onChange={event => { setDraft({ ...draft, text: event.target.value, error: '' }); }}
-              onKeyDown={event => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing || (field === 'rules' && event.shiftKey)) return;
-                event.preventDefault();
-                commit(text, true);
-              }} />
+          className={`absolute z-30 max-w-full overflow-hidden rounded-lg border border-subtle bg-surface text-sm text-text-primary shadow-dialog ${field === 'durationSec' ? 'w-[290px]' : 'w-[260px]'}`}>
+          {field === 'durationSec' ? (
+            <RuntimeMenu {...typing} value={shown(field) as number | undefined}
+              onStep={stepTo} onPick={pick} />
+          ) : (
+            <ChoiceMenu key={field} {...typing} field={field} value={shown(field) as string | undefined}
+              onPick={choice => (field === 'rules' ? pickRule(choice) : pick(parseBriefField(field, choice).value))} />
           )}
-          {error && <div role="alert" className="mb-1.5 px-1 text-xs text-warning">{error}</div>}
-          <div role="group" aria-label={BRIEF_LABELS[field]} className="flex flex-col">
-            {BRIEF_CHOICES[field].map(choice => {
-              const pressed = parseBriefField(field, choice).value === shown(field);
-              return (
-                <button type="button" key={choice} data-choice aria-pressed={pressed}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-text-muted hover:bg-hover hover:text-text-primary aria-pressed:text-text-primary"
-                  onClick={() => commit(choice, true)}>
-                  <span>{choice.replaceAll('_', ' ')}</span>
-                  {pressed && <Check className="h-3.5 w-3.5 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
           {shown(field) !== undefined && shown(field) !== inherited?.[field] && (
-            <div className="mt-1 border-t border-subtle pt-1">
+            <div className="border-t border-subtle p-1.5">
               <button type="button"
-                className="w-full rounded-md px-2 py-1.5 text-left text-sm text-text-muted hover:bg-hover hover:text-text-primary"
-                onClick={() => commit('', true)}>{inherited?.[field] === undefined ? 'Clear' : `Reset to ${briefWords(field, inherited[field])}`}</button>
+                className="w-full rounded-md px-3 py-1.5 text-left text-sm text-text-muted hover:bg-hover hover:text-text-primary"
+                onClick={() => pick(undefined)}>{inherited?.[field] === undefined ? 'Clear' : `Reset to ${briefWords(field, inherited[field])}`}</button>
             </div>
           )}
         </div>

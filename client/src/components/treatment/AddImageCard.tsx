@@ -16,7 +16,7 @@ import { cn } from '../ui/cn';
 
 const COUNTS = [1, 2, 3, 4, 5, 6];
 
-/** An empty image card. Clicking it offers every way to add an image: upload, link or generation. */
+/** An empty image card, or a small button. Clicking it offers every way to add an image: upload, link or generation. */
 export function AddImageCard({
   busy,
   generating,
@@ -26,7 +26,7 @@ export function AddImageCard({
   onFiles,
   onUrl,
   onGenerate,
-  className,
+  small,
 }: {
   busy: boolean;
   generating: boolean;
@@ -38,7 +38,7 @@ export function AddImageCard({
   /** Resolves true once the image is added; the popover stays open otherwise. */
   onUrl: (url: string) => Promise<boolean>;
   onGenerate: (count: number) => void;
-  className?: string;
+  small?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -66,8 +66,8 @@ export function AddImageCard({
           aria-label="Add image"
           disabled={room <= 0 || (busy && !open)}
           className={cn(
-            'grid aspect-video place-items-center rounded-md border border-dashed border-control bg-surface text-sm text-text-muted outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-text-primary data-[state=open]:text-text-primary',
-            className,
+            'grid place-items-center border border-dashed border-control text-sm outline-none transition hover:border-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 data-[state=open]:border-text-primary data-[state=open]:text-text-primary',
+            small ? 'h-7 shrink-0 rounded px-2 text-text-primary' : 'aspect-video w-full rounded-md bg-surface text-text-muted',
           )}
         >
           <span className="flex items-center gap-1.5">
@@ -76,7 +76,7 @@ export function AddImageCard({
             ) : (
               <Plus className="size-3.5" aria-hidden="true" />
             )}
-            Add image
+            {small ? 'Add' : 'Add image'}
           </span>
         </button>
       </PopoverTrigger>

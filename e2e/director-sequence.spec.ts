@@ -125,7 +125,7 @@ test('a scene owns its shots and each Script variant keeps its own cut', async (
     expect(cut).toContain('name="Bridge creak · Imported 1" lane="-5" offset="68/30s"');
     expect(cut).toContain('name="Wide shot" lane="1" offset="60/30s" start="15/30s" duration="105/30s"');
 
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect(page.getByRole('combobox', { name: 'Video script branch' })).toHaveCount(0);
     await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();

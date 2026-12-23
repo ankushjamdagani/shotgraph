@@ -211,7 +211,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       {/* Active Project Switcher Pill */}
       {isRenaming ? (
         <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-card border border-accent-primary shadow-xs">
-          <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+          <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
           <input
             ref={renameInputRef}
             aria-label="Project name"
@@ -225,7 +225,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               if (e.key === 'Escape') setIsRenaming(false);
             }}
             onBlur={handleCommitRename}
-            className="w-40 bg-transparent text-xs font-semibold text-text-primary focus:outline-none"
+            className="w-40 bg-transparent text-sm font-medium text-text-primary focus:outline-none"
           />
           <button
             onClick={handleCommitRename}
@@ -243,8 +243,8 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           title={`${saveView.label} · Project options`}
           aria-expanded={isOpen}
         >
-          <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
-          <span className="text-xs font-semibold text-text-primary transition min-w-0 flex-1 truncate text-left">
+          <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
+          <span className="text-sm font-medium text-text-primary transition min-w-0 flex-1 truncate text-left">
             {project.name}
           </span>
           <ProjectSaveIcon view={saveView} />
@@ -258,28 +258,28 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
       {/* DaVinci Resolve / macOS Style Dropdown Menu */}
       {isOpen && (
-        <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-60 bg-surface border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
+        <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-64 bg-surface border border-subtle rounded-lg shadow-dialog p-1 z-50 animate-in fade-in zoom-in-95 duration-100">
           {/* Header Info Banner */}
-          <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
+          <div className="px-3 pb-2.5 pt-2 border-b border-subtle">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-text-primary truncate">{project.name}</span>
-              <span className="px-1.5 py-0.2 rounded text-xs font-mono bg-app text-text-muted border border-subtle shrink-0">
+              <span className="text-sm font-medium text-text-primary truncate">{project.name}</span>
+              <span className="shrink-0 text-xs tabular-nums text-text-muted">
                 {project.aspectRatio}
               </span>
             </div>
-            <div className="text-xs font-mono text-text-muted mt-0.5 flex items-center gap-1.5">
+            <div className="text-xs tabular-nums text-text-muted mt-0.5 flex items-center gap-1.5">
               <span>{totalDuration}s</span>
-              <span className="text-subtle">•</span>
+              <span aria-hidden="true">·</span>
               <span>{project.scenes.length} scenes</span>
-              <span className="text-subtle">•</span>
+              <span aria-hidden="true">·</span>
               <span>{Object.keys(project.nodes).length} nodes</span>
             </div>
           </div>
 
-          <div data-testid="project-save-status" className="flex items-start gap-2 border-b border-subtle px-2.5 py-2 text-xs">
+          <div data-testid="project-save-status" className="mb-1 flex items-start gap-2 border-b border-subtle px-3 py-2.5 text-sm">
             <ProjectSaveIcon view={saveView} className="mt-0.5" />
             <div className="min-w-0 flex-1">
-              <div className="font-medium text-text-primary">{saveView.label}</div>
+              <div className="text-text-primary">{saveView.label}</div>
               {saveView.detail && <div className="mt-0.5 break-words text-xs text-text-muted">{saveView.detail}</div>}
               {saveAction && (
                 <button
@@ -299,68 +299,68 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               setIsOpen(false);
               setIsRenaming(true);
             }}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
-              <Edit2 className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+              <Edit2 className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Rename Project</span>
             </div>
-            <span className="text-xs font-mono text-text-muted">F2</span>
+            <span className="text-xs tabular-nums text-text-muted">F2</span>
           </button>
 
           {/* Action: New Project (Genesis) */}
           {onOpenNewProject && (
             <button
               onClick={() => leaveMenu(onOpenNewProject)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
             >
               <div className="flex items-center gap-2">
-                <Plus className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+                <Plus className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
                 <span>New Project</span>
               </div>
-              <span className="text-xs font-mono text-text-muted">⌘N</span>
+              <span className="text-xs tabular-nums text-text-muted">⌘N</span>
             </button>
           )}
 
           {/* Action 2: Duplicate Project */}
           <button
             onClick={handleDuplicate}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
-              <Copy className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+              <Copy className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Duplicate Project</span>
             </div>
-            <span className="text-xs font-mono text-text-muted">⌘D</span>
+            <span className="text-xs tabular-nums text-text-muted">⌘D</span>
           </button>
 
           <button type="button" onClick={() => leaveMenu(onSaveAs)}
-            className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-text-primary hover:bg-subtle">
-            <Save aria-hidden="true" className="size-3.5 text-text-muted" /><span>Save as…</span>
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-text-primary hover:bg-hover">
+            <Save aria-hidden="true" className="size-4 text-text-muted" /><span>Save as…</span>
           </button>
 
           {/* Action 3: Export */}
           <button
             onClick={() => leaveMenu(onOpenExport)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
-              <Film className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+              <Film className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Export…</span>
             </div>
-            <span className="text-xs font-mono text-text-muted">⌘E</span>
+            <span className="text-xs tabular-nums text-text-muted">⌘E</span>
           </button>
 
           {/* Action 4: Project Settings */}
           <button
             onClick={() => leaveMenu(onOpenProjectSettings)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
-              <Settings className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+              <Settings className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
               <span>Settings</span>
             </div>
-            <span className="text-xs font-mono text-text-muted">⌘,</span>
+            <span className="text-xs tabular-nums text-text-muted">⌘,</span>
           </button>
 
           <div className="w-full h-[1px] bg-subtle my-1" />
@@ -373,10 +373,10 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           >
             <button
               onClick={() => setIsSubmenuOpen(!isSubmenuOpen)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group text-left"
             >
               <div className="flex items-center gap-2">
-                <FolderOpen className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+                <FolderOpen className="size-4 text-text-muted group-hover:text-text-primary transition-colors shrink-0" />
                 <span>Open Recent</span>
               </div>
               <ChevronRight className="w-3 h-3 text-text-muted group-hover:text-text-primary transition-colors" />
@@ -384,8 +384,8 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
             {/* Submenu for Recent Projects */}
             {isSubmenuOpen && (
-              <div className="absolute left-full top-0 ml-1 w-64 bg-surface border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
-                <div className="px-2.5 py-1 text-xs font-mono uppercase tracking-wider font-semibold text-text-muted border-b border-subtle">
+              <div className="absolute left-full top-0 ml-1 w-64 bg-surface border border-subtle rounded-lg shadow-dialog p-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-3 py-2 text-xs text-text-muted">
                   Recent Projects
                 </div>
                 {recentProjects.length > 0 ? (
@@ -393,31 +393,31 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
                     <button
                       key={rec.id}
                       onClick={() => handleOpenRecentProject(rec.id)}
-                      className="w-full text-left px-2.5 py-1.5 rounded-sm text-xs text-text-primary hover:bg-subtle transition-colors group flex flex-col"
+                      className="w-full text-left px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors group flex flex-col"
                     >
-                      <span className="font-semibold truncate group-hover:text-accent-primary transition-colors">
+                      <span className="max-w-full truncate">
                         {rec.name}
                       </span>
-                      <span className="text-xs font-mono text-text-muted">
-                        {rec.aspectRatio} • {rec.targetDurationSec}s
+                      <span className="text-xs tabular-nums text-text-muted">
+                        {rec.aspectRatio} · {rec.targetDurationSec}s
                       </span>
                     </button>
                   ))
                 ) : (
-                  <div className="px-2.5 py-2 text-xs text-text-muted italic">No recent projects</div>
+                  <div className="px-3 py-2 text-sm text-text-muted">No recent projects</div>
                 )}
 
                 <div className="w-full h-[1px] bg-subtle my-1" />
 
                 <button
                   onClick={() => leaveMenu(onOpenProjectsHub)}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-semibold text-text-primary hover:bg-subtle transition-colors text-left group"
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-text-primary hover:bg-hover transition-colors text-left group"
                 >
                   <div className="flex items-center gap-2">
-                    <LayoutGrid className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
+                    <LayoutGrid className="size-4 text-text-muted group-hover:text-text-primary transition-colors" />
                     <span>View All Projects</span>
                   </div>
-                  <span className="text-xs font-mono text-text-muted">⌘O</span>
+                  <span className="text-xs tabular-nums text-text-muted">⌘O</span>
                 </button>
               </div>
             )}
@@ -428,13 +428,13 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           {/* Action 6: Delete Project */}
           <button
             onClick={() => leaveMenu(onDeleteProject)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-danger hover:bg-danger/10 transition-colors text-left"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-danger hover:bg-danger/10 transition-colors text-left"
           >
             <div className="flex items-center gap-2">
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="size-4" />
               <span>Delete Project…</span>
             </div>
-            <span className="text-xs font-mono text-danger">⌘⌫</span>
+            <span className="text-xs tabular-nums text-danger">⌘⌫</span>
           </button>
         </div>
       )}

@@ -117,7 +117,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
         outputNodeId: 'save',
       };
       if (kind === 'video' && useReference) {
-        await page.goto(`/?projectId=${projectId}`);
+        await page.goto(`/?projectId=${projectId}&workspace=nodes`);
         await openProjectSettings(page);
         const settings = page.getByRole('dialog', { name: 'Project Settings' });
         await settings.getByRole('button', { name: 'AI Providers', exact: true }).click();
@@ -152,7 +152,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const reference = await attach(imageJob.id);
     expect(reference.artifacts.mediaUrl).toMatch(/\.png$/);
     const videoWorkflow = await configure('video');
-    await page.goto(`/?projectId=${projectId}`);
+    await page.goto(`/?projectId=${projectId}&workspace=nodes`);
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
     await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
@@ -183,7 +183,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       data: { approved: true, startFrameId: (await imported.json()).frame.id, acknowledgeStyleConflict: true },
     });
     expect(approvedKeys.ok(), await approvedKeys.text()).toBeTruthy();
-    await page.goto(`/?projectId=${projectId}`);
+    await page.goto(`/?projectId=${projectId}&workspace=nodes`);
     await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
 
     const newVariation = hud.getByRole('button', { name: 'New variation', exact: true });
@@ -255,7 +255,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const placements = placed.timelines[placed.activeWorkingCutId].sequence.filter((clip: { shotId?: string }) => clip.shotId === shot.id);
     expect(placements).toHaveLength(1);
     expect(placements[0].sourceId).toBe(saved.id);
-    await page.goto(`/?projectId=${projectId}`);
+    await page.goto(`/?projectId=${projectId}&workspace=nodes`);
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
 
     await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');

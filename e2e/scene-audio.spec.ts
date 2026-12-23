@@ -57,7 +57,7 @@ test('Script has a Draft Read and the Scene Sound section lists cues with takes'
       cancel: () => {},
     } });
   });
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible();
 
   const open = async (node: { id: string; title: string; stage?: string }) => {

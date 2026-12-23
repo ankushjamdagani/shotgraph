@@ -20,7 +20,7 @@ test('Story failure preserves the selected draft and retry uses the dedicated ar
     captured = route.request().postDataJSON();
     await route.fulfill(retry ? { json: { success: true, result: { synopsis: 'The kid and dog escape the curfew together.' } } } : { status: 504, json: { success: false, error: 'Story request exceeded its budget. Retry.', diagnostics: { requestId: 'story-failure', code: 'TIMEOUT' } } });
   });
-  await page.goto('/?projectId=' + project.id); await openHud(page, story.id, story.title);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes'); await openHud(page, story.id, story.title);
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   const angleField = hud.getByLabel('Angle');
   const synopsisField = hud.getByLabel('Synopsis');
@@ -43,7 +43,7 @@ test('Script failure preserves text and displays configured budget diagnostics',
   await request.patch(`/api/projects/${project.id}/nodes/node_scene_01_v1`, { data: { modelEngine: 'antigravity-cli' } });
   expect((await replaceScriptScenes(request, project, project.nodes.node_scene_01_v1, [])).ok()).toBeTruthy();
   await page.route('**/api/skills/execute', route => route.fulfill({ status: 504, json: { success: false, error: 'Script exceeded its configured budget.', diagnostics: { code: 'TIMEOUT', requestId: 'script-timeout', timeoutMs: 300000 } } }));
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const script = project.nodes.node_scene_01_v1; await openHud(page, script.id, script.title);
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   const before = await hud.locator('textarea').evaluateAll(es => es.map(e => (e as HTMLTextAreaElement).value));
@@ -70,7 +70,7 @@ test('A scene added in the Script creates its Scene node with canonical duration
   expect(scene.plannedDurationSec).toBeCloseTo(targetRuntimeSec(data) / scenes.length);
   expect(scene.plannedDurationSec).toBe(data.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec);
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await expect(page.locator(`.react-flow__node[data-id="${scene.id}"]`)).toBeAttached();
   await expect(page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Add scene', exact: true })).toHaveCount(0);
 
@@ -100,7 +100,7 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   const current = await state(), videoId = current.activeWorkingCutId;
   const cleared = await request.patch(`${base}/timelines/${videoId}`, { data: { revision: current.revision, document: { ...current.timelines[videoId], sequence: [], layers: [] } } });
   expect(cleared.ok(), await cleared.text()).toBeTruthy();
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Export' }).getByRole('list', { name: 'Export readiness' })).toContainText('Add Shots or rendered media to the timeline before exporting.');
   await page.keyboard.press('Escape');
@@ -140,7 +140,7 @@ test('Motion actions wait for the generation completion revision refresh', async
     if (route.request().method() === 'GET' && completed) { await gate; await route.fulfill({ json: saved }); }
     else await route.continue();
   });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openCodeTake(page, 'node_shot_01', node.title);
   await page.getByRole('button', { name: 'Generate from Shot', exact: true }).click();
   await expect.poll(() => completed).toBe(true);

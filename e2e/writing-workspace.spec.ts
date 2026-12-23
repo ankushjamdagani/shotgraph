@@ -123,17 +123,23 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   ).toHaveCount(0);
   await click('Sharpen idea');
   await expect(page.getByText(questions[0])).toBeVisible();
-  await click('More options');
-  await expect(page.getByText('The gears melt.', { exact: false })).toBeVisible();
+  // One answer at a time; past the last one, more can be asked for, and the first of those is shown.
+  await click('Next answer');
+  await click('Next answer');
+  await click('More answers');
+  await expect(page.getByRole('button', { name: 'The gears melt.' })).toBeVisible();
+  await click('Previous answer');
+  await click('Previous answer');
   const answers = page.getByRole('region', { name: 'Idea questions' });
   const said = (question: string) => answers.getByRole('button', { name: 'Change: ' + question });
-  const opened = page.getByRole('dialog');
-  await page.getByRole('button', { name: choices[1] }).click();
+  await expect(answers.getByRole('button', { name: choices[1] })).toBeVisible();
+  await click('Use this answer');
   await expect(said(questions[0])).toContainText(choices[1]);
   await expectProse(premise, original);
   await expect(page.getByText(questions[1])).toBeVisible();
+  await click('Write my own');
   await page.getByLabel('Your answer').fill('The hands disappear.');
-  await click('Save answer');
+  await click('Use my answer');
   await expect(page.getByText(questions[2])).toBeVisible();
   // A deleted question can be brought back. Once deleted it is not asked again.
   await click('Delete: ' + questions[2]);
@@ -156,15 +162,16 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     }),
   );
   await said(questions[0]).click();
-  await opened.getByRole('button', { name: choices[0] }).click();
+  const editing = answers.getByRole('group', { name: questions[0] });
+  await expect(editing.getByRole('button', { name: choices[1] })).toBeVisible();
+  await editing.getByRole('button', { name: 'Previous answer' }).click();
+  await editing.getByRole('button', { name: 'Use this answer' }).click();
   await expect(said(questions[0])).toContainText(choices[0]);
-  await said(questions[1]).click();
-  await expect(opened).toContainText('The clock has stopped.');
-  await expect(opened).toContainText(replacement);
+  await expect(answers).toContainText('The clock has stopped.');
+  await expect(answers).toContainText(replacement);
   await click('Use revision');
   await expect(said(questions[1])).toContainText(replacement);
-  await expect(opened).not.toContainText('The clock has stopped.');
-  await page.keyboard.press('Escape');
+  await expect(answers).not.toContainText('The clock has stopped.');
 
   // Editing the premise asks about the answers, and undoing the edit takes the question back.
   const notice = page.getByText('You changed the premise. Do these answers still fit?');
@@ -195,6 +202,11 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await page.getByRole('button', { name: 'Send to writing partner', exact: true }).click();
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Dismiss', exact: true })).toHaveCount(0);
+  // An open partner never covers the way on.
+  const partner = await page.getByRole('complementary', { name: 'Writing partner' }).boundingBox();
+  const wayOn = await page.getByRole('button', { name: 'Skip to the story', exact: true }).boundingBox();
+  expect(partner!.y + partner!.height).toBeLessThanOrEqual(wayOn!.y);
+  await click('Collapse writing partner');
 
   await captureStage('01-idea');
 
@@ -380,7 +392,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await startStory(page);
   const draftScript = page.getByRole('button', { name: 'Generate the script', exact: true });
   await expect(page.getByLabel(/^Opening: /)).toBeVisible();
-  await draftScript.click();
+  await expect(draftScript).toHaveCount(0);
+  await page.getByRole('button', { name: 'Write the story first', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Write how the story starts.');
   await writeStory(page, SYNOPSIS);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -521,7 +534,7 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectProse(premise, 'Before sunrise');
   await expect(page.getByText(branchQuestion)).toBeVisible();
-  await expect(page.getByRole('button', { name: /A photograph/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /A letter/ })).toBeVisible();
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
   await click('New screenplay');
@@ -550,8 +563,8 @@ test('one document branches a passage, compares, previews and activates without 
   await click('New story');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(scripts).toHaveCount(0);
-  // This idea's premise is too short to write a story from, which stops only the generating.
-  await expect(page.getByRole('button', { name: 'Generate the story', exact: true })).toBeVisible();
+  // This idea's premise is too short to write a story from.
+  await expect(page.getByRole('button', { name: 'Choose the story', exact: true })).toHaveCount(0);
   await expect(page.getByText('2 of 8 words in the premise')).toBeVisible();
   await click('Actions for Story 3');
   await page.getByRole('menuitem', { name: 'Rename' }).click();
@@ -622,8 +635,8 @@ test('one document branches a passage, compares, previews and activates without 
   await startStory(page);
   const suggested = page.getByRole('region', { name: 'Suggested stories' });
   await suggested.getByRole('button', { name: /^(Suggest stories|More stories|Refresh for .*)$/ }).click();
-  await suggested.getByRole('button', { name: /The long walk/ }).click();
-  await click('Use this story');
+  await suggested.getByRole('button', { name: 'The long walk', exact: true }).click();
+  await click('Select');
   await expectProse(page.getByLabel(/^Opening: /), synopsis);
   await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
 

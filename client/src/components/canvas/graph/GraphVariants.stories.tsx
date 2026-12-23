@@ -88,7 +88,7 @@ function VariantFamilies() {
         create: () =>
           setOptions((current) => [
             ...current,
-            { id: String(current.length), title: 'Another treatment' },
+            { id: String(current.length), title: 'Another look' },
           ]),
       },
     })),

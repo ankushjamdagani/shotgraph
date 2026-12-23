@@ -5,7 +5,7 @@ import { GraphNodeCard } from './GraphNodeCard';
 import { getDefaultPortsForType } from '../../../utils/graphTopology';
 
 const cases = [
-  ['Idea','ideation'],['Treatment','treatment'],['Story','story'],['Script','script'],
+  ['Idea','ideation'],['Look','treatment'],['Story','story'],['Script','script'],
   ['Scene','scene'],['Shot','shot'],['Previs','previs'],
   ['Video Take','gen.video_take'],['Code take','source.motion'],['Video','editor.video'],
   ['Sound','source.audio'],['Titles','assembly.text'],

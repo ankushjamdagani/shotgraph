@@ -32,7 +32,7 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
     expect(deriveTreatment('Pixar-inspired CG animated feature')).toEqual({ renderStyle: 'stylized_3d' });
     expect(deriveTreatment('hand-drawn 2D anime cel-shaded')).toEqual({ renderStyle: '2d_illustrated' });
     expect(deriveTreatment('tactile stop-motion claymation')).toEqual({ renderStyle: 'stop_motion' });
-    expect(deriveTreatment('', { mode: 'animation' })).toEqual({ renderStyle: 'stylized_3d' });
+    expect(deriveTreatment('', { style: '3D animation' })).toEqual({ renderStyle: 'stylized_3d' });
     expect(deriveTreatment('observational 35mm live action')).toEqual({ renderStyle: 'photographic' });
     expect(deriveTreatment('no 3D animation, pure documentary photography')).toEqual({ renderStyle: 'photographic' });
     expect(deriveTreatment('moody noir chiaroscuro')).toEqual({
@@ -42,13 +42,13 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
   });
 
   it.each(['live action', 'photoreal', 'photographic', 'documentary', '35mm film', '16mm film', 'naturalistic'])(
-    'honors an explicit %s Look in animation mode',
-    look => expect(deriveTreatment(look, { mode: 'animation' }).renderStyle).toBe('photographic'),
+    'honors an explicit %s Look over an animated style',
+    look => expect(deriveTreatment(look, { style: '3D animation' }).renderStyle).toBe('photographic'),
   );
 
   it('prioritizes an explicit Look over treatment words in the mood', () => {
-    expect(deriveTreatment('Warm 35mm Film\nWhimsical illustrated dream', { mode: 'animation' }).renderStyle).toBe('photographic');
-    expect(deriveTreatment('2D Illustrated\nNaturalistic lighting', { mode: 'animation' }).renderStyle).toBe('2d_illustrated');
+    expect(deriveTreatment('Warm 35mm Film\nWhimsical illustrated dream', { style: '3D animation' }).renderStyle).toBe('photographic');
+    expect(deriveTreatment('2D Illustrated\nNaturalistic lighting', { style: '3D animation' }).renderStyle).toBe('2d_illustrated');
   });
 
   it('presetForTreatment maps render styles and look text to valid presets', () => {
@@ -60,15 +60,15 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
 
   it('styleAllows and resolveCreativePlan read tokens.imageTreatment.renderStyle first', () => {
     expect(
-      styleAllows({ imageTreatment: { renderStyle: 'stylized_3d' } }, { mode: 'narrative_film' }).stylizedAnimation,
+      styleAllows({ imageTreatment: { renderStyle: 'stylized_3d' } }, { kind: 'Short film' }).stylizedAnimation,
     ).toBe(true);
     expect(
-      styleAllows({ imageTreatment: { renderStyle: 'photographic' } }, { mode: 'narrative_film' }).stylizedAnimation,
+      styleAllows({ imageTreatment: { renderStyle: 'photographic' } }, { kind: 'Short film' }).stylizedAnimation,
     ).toBe(false);
 
     const stylizedPlan = resolveCreativePlan({
       shotConcept: 'Courier runs across rooftops',
-      brief: { mode: 'narrative_film' },
+      brief: { kind: 'Short film' },
       styleTokens: {
         archetype: 'hyper_clean',
         imageTreatment: { renderStyle: 'stylized_3d', grainIntensity: 0 },

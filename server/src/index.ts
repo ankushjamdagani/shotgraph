@@ -165,7 +165,7 @@ import {
   spotEarshotAudioPlan,
 } from './skills/index.js';
 import { pathFrames } from './domain/previs/camera.js';
-import { ProjectService, projectEvents, FilmProject, type PrevisShot } from './services/projectService.js';
+import { ProjectService, moodOf, projectEvents, FilmProject, type PrevisShot } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
 import {
   preferredDialogueTake,
@@ -516,7 +516,9 @@ server.post('/api/projects/:id/ideas', async (req, reply) => {
       ideaPrompt: body.ideaPrompt,
       ideaArtifacts: body.ideaArtifacts,
       creativeBrief: creativeBriefSchema.parse({
-        ...(body.projectIntent?.mode ? { mode: body.projectIntent.mode } : {}),
+        ...(body.projectIntent?.kind ? { kind: body.projectIntent.kind } : {}),
+        ...(body.projectIntent?.style ? { style: body.projectIntent.style } : {}),
+        ...moodOf(body.genesisConfig),
         ...(body.targetDurationSec ? { durationSec: body.targetDurationSec } : {}),
         ...(body.projectIntent?.genre ? { genre: body.projectIntent.genre } : {}),
         ...(body.projectIntent?.language ? { language: body.projectIntent.language } : {}),
@@ -2347,11 +2349,11 @@ server.get('/api/style-presets', async () => {
 });
 
 server.post('/api/style/derive', async (req) => {
-  const { text, mode } = z.object({
+  const { text, style } = z.object({
     text: z.string(),
-    mode: z.string().optional(),
+    style: z.string().optional(),
   }).strict().parse(req.body ?? {});
-  const { renderStyle } = deriveTreatment(text, mode ? { mode } : undefined);
+  const { renderStyle } = deriveTreatment(text, { style });
   const presetId = presetForTreatment(renderStyle, text);
   return { renderStyle, presetId };
 });

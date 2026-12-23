@@ -144,7 +144,7 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
   it('splits technical artifact guards from overridable artistic guards based on work mode & overrides', () => {
     const animPlan = resolveCreativePlan({
       shotConcept: 'Watercolor robot floating above a paper city with bold title text',
-      brief: { mode: 'animation' },
+      brief: { style: '3D animation' },
       guardOverrides: { allowTextOverlays: true, allowSurrealFloating: true },
     });
     expect(animPlan.creativeExclusions).not.toContain('cartoonish 3D render look');

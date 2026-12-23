@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 
 test.describe('External Production Tool Bridges (DaVinci & Blender)', () => {
   test('the header Export is the only export entry: three formats, no export buttons in the timeline', async ({ page, project }) => {
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect(page.getByTestId('timeline-editor-workspace')).toBeVisible({ timeout: 15000 });
     for (const name of ['Export MP4', 'Export sources', 'DaVinci handoff']) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);

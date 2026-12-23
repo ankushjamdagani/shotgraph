@@ -136,211 +136,215 @@ export function TreatmentSection({
 
   return (
     <div className="w-full px-3 pb-12 pt-5 sm:px-6 [@container_(min-width:620px)]:px-0">
-      <div
-        data-art-exclusion
-        data-writing-editor="treatment"
-        data-no-selection-toolbar="true"
-        className="on-cover w-full overflow-hidden rounded-lg border border-subtle bg-surface text-text-primary"
-      >
-        <div className={cn('relative flex min-h-[320px] flex-wrap', isBw && '[&_img]:grayscale')}>
-          <TreatmentPicture
-            src={pictureSrc}
-            alt={preset?.name ?? images[0]?.name ?? 'Treatment look'}
-            isExample={Boolean(preset)}
-            grain={draft.grain}
-            haze={draft.haze}
-          />
+      <TreatmentImageWall
+        node={treatmentNode}
+        project={project}
+        projectJobs={projectJobs}
+        onUpdateProject={onUpdateProject}
+        flushDraft={flushDraft}
+        projectRef={projectRef}
+        page={({ field, row }) => (
+          <>
+            <div
+              data-art-exclusion
+              data-writing-editor="treatment"
+              data-no-selection-toolbar="true"
+              className="on-cover w-full overflow-hidden rounded-lg border border-subtle bg-surface text-text-primary"
+            >
+              <div className={cn('relative flex min-h-[320px] flex-wrap', isBw && '[&_img]:grayscale')}>
+                <TreatmentPicture
+                  src={pictureSrc}
+                  alt={preset?.name ?? images[0]?.name ?? 'Look'}
+                  isExample={Boolean(preset)}
+                  grain={draft.grain}
+                  haze={draft.haze}
+                />
 
-          {/* Beside the Idea cover, the right edges line up: the cover's width less this box's 12px margin and 1px border. */}
-          <div className="relative z-10 m-3 w-full self-center rounded-md bg-surface [@container_(min-width:620px)]:w-[348px] [@container_(min-width:860px)]:w-[calc(clamp(280px,36cqi,420px)-13px)]">
-            <div className="flex min-h-11 items-center justify-between gap-3 px-3">
-              <h3 className="truncate text-heading font-semibold tracking-tight">{preset?.name ?? 'No preset'}</h3>
-              {saveFailed && (
-                <div role="alert" className="flex shrink-0 items-center gap-2 text-xs text-warning">
-                  <span>Not saved</span>
-                  <button type="button" onClick={() => void retry()} className="underline hover:text-text-primary">
-                    Retry
+                {/* Beside the Idea cover, the right edges line up: the cover's width less this box's 12px margin and 1px border. */}
+                <div className="relative z-10 m-3 w-full self-center rounded-md bg-surface [@container_(min-width:620px)]:w-[348px] [@container_(min-width:860px)]:w-[calc(clamp(280px,36cqi,420px)-13px)]">
+                  <div className="flex min-h-11 items-center justify-between gap-3 px-3">
+                    <h3 className="truncate text-heading font-semibold tracking-tight">{preset?.name ?? 'No preset'}</h3>
+                    {saveFailed && (
+                      <div role="alert" className="flex shrink-0 items-center gap-2 text-xs text-warning">
+                        <span>Not saved</span>
+                        <button type="button" onClick={() => void retry()} className="underline hover:text-text-primary">
+                          Retry
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <Row label="Look details" htmlFor={id('look-words')}>
+                    <AutoGrowTextarea
+                      id={id('look-words')}
+                      rows={1}
+                      maxLength={500}
+                      value={draft.lookWords ?? ''}
+                      onChange={(e) => change({ lookWords: e.target.value })}
+                      placeholder="Such as sun-bleached, hand-held"
+                      className={FIELD}
+                    />
+                  </Row>
+
+                  <Row label="Light" htmlFor={id('light')}>
+                    <OptionMenu
+                      id={id('light')}
+                      label="Light"
+                      options={LIGHTING_SUGGESTIONS}
+                      selected={draft.lighting ? [draft.lighting] : []}
+                      maxLength={500}
+                      onChange={([lighting]) => change({ lighting })}
+                    />
+                  </Row>
+
+                  <Row label="Grain" htmlFor={id('grain')}>
+                    <GrainSelect
+                      id={id('grain')}
+                      className={SELECT}
+                      value={draft.grain}
+                      unsetLabel={fromLook(preset?.fields?.grain)}
+                      onChange={(grain) => change({ grain })}
+                    />
+                  </Row>
+
+                  <Row label="Haze" htmlFor={id('haze')}>
+                    <HazeSelect
+                      id={id('haze')}
+                      className={SELECT}
+                      value={draft.haze}
+                      unsetLabel={fromLook(preset?.fields?.haze)}
+                      onChange={(haze) => change({ haze })}
+                    />
+                  </Row>
+
+                  <Row label="Avoid" htmlFor={id('avoid')}>
+                    <OptionMenu
+                      id={id('avoid')}
+                      label="Avoid"
+                      multiple
+                      options={NEGATIVE_GUARD_SUGGESTIONS}
+                      selected={draft.avoid ?? []}
+                      maxLength={300}
+                      onChange={(avoid) => change({ avoid: avoid.length ? avoid.slice(0, MAX_AVOID) : undefined })}
+                    />
+                  </Row>
+
+                  <Row label="Palette">
+                    <div role="group" aria-label="Palette" className="flex flex-wrap items-center gap-1.5 py-1">
+                      {colours.map((colour, index) => (
+                        <span key={index} className="group relative">
+                          <input
+                            type="color"
+                            aria-label={`Colour ${index + 1}`}
+                            value={colour}
+                            onChange={(e) => setColours(colours.map((old, i) => (i === index ? e.target.value : old)))}
+                            className="block size-7 cursor-pointer rounded border border-subtle bg-transparent p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remove colour ${index + 1}`}
+                            onClick={() => setColours(colours.filter((_, i) => i !== index))}
+                            className="absolute -right-1.5 -top-1.5 grid size-4 place-items-center rounded-full border border-control bg-surface opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                          >
+                            <X className="size-2.5" aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                      {!isBw && colours.length < MAX_COLOURS && (
+                        <button
+                          type="button"
+                          aria-label="Add colour"
+                          title="Add colour"
+                          onClick={() => setColours([...colours, '#888888'])}
+                          className={cn(SMALL_BUTTON, 'w-7 border-dashed')}
+                        >
+                          <Plus className="size-3" aria-hidden="true" />
+                        </button>
+                      )}
+                      {!isBw && pictureSrc && (
+                        <button
+                          type="button"
+                          aria-label="Take from image"
+                          title="Take colours from the picture"
+                          disabled={sampling}
+                          onClick={() => void takeColours()}
+                          className={cn(SMALL_BUTTON, 'w-7')}
+                        >
+                          <Pipette className="size-3" aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-pressed={isBw}
+                        onClick={() => {
+                          setSampleError(null);
+                          change({ palette: isBw ? undefined : BLACK_AND_WHITE });
+                        }}
+                        className={cn(SMALL_BUTTON, 'px-2', isBw && 'bg-text-primary text-surface hover:bg-text-primary')}
+                      >
+                        Black and white
+                      </button>
+                      {sampleError && (
+                        <p role="alert" className="w-full text-xs text-warning">
+                          {sampleError}
+                        </p>
+                      )}
+                    </div>
+                  </Row>
+                  <Row label="References">{field}</Row>
+                </div>
+
+                {preset ? (
+                  <span className="absolute right-3 top-3 rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white">
+                    Example
+                  </span>
+                ) : null}
+
+                <div
+                  ref={stripRef}
+                  role="group"
+                  aria-label="Look"
+                  className="relative flex min-w-0 flex-1 basis-[260px] gap-1 self-end overflow-x-auto p-3 [scrollbar-width:none]"
+                >
+                  {LOOK_PRESETS.map((item) => {
+                    const chosen = draft.lookPresetId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={item.name}
+                        aria-pressed={chosen}
+                        title={item.name}
+                        onClick={() => void pickLook(item)}
+                        className={cn(
+                          'h-[42px] w-[68px] shrink-0 overflow-hidden rounded border-2 bg-black transition focus-visible:outline-offset-0',
+                          chosen ? 'border-white' : 'border-black/70 hover:border-white/60',
+                        )}
+                      >
+                        <img src={exampleSrc(item.id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-label="No preset"
+                    aria-pressed={!draft.lookPresetId}
+                    title="No preset"
+                    onClick={() => void pickLook(undefined)}
+                    className={cn(
+                      'h-[42px] w-[68px] shrink-0 rounded border-2 bg-black/75 text-xs font-medium text-white transition focus-visible:outline-offset-0',
+                      draft.lookPresetId ? 'border-black/70 hover:border-white/60' : 'border-white',
+                    )}
+                  >
+                    None
                   </button>
                 </div>
-              )}
-            </div>
-
-            <Row label="Look details" htmlFor={id('look-words')}>
-              <AutoGrowTextarea
-                id={id('look-words')}
-                rows={1}
-                maxLength={500}
-                value={draft.lookWords ?? ''}
-                onChange={(e) => change({ lookWords: e.target.value })}
-                placeholder="Such as sun-bleached, hand-held"
-                className={FIELD}
-              />
-            </Row>
-
-            <Row label="Light" htmlFor={id('light')}>
-              <OptionMenu
-                id={id('light')}
-                label="Light"
-                options={LIGHTING_SUGGESTIONS}
-                selected={draft.lighting ? [draft.lighting] : []}
-                maxLength={500}
-                onChange={([lighting]) => change({ lighting })}
-              />
-            </Row>
-
-            <Row label="Grain" htmlFor={id('grain')}>
-              <GrainSelect
-                id={id('grain')}
-                className={SELECT}
-                value={draft.grain}
-                unsetLabel={fromLook(preset?.fields?.grain)}
-                onChange={(grain) => change({ grain })}
-              />
-            </Row>
-
-            <Row label="Haze" htmlFor={id('haze')}>
-              <HazeSelect
-                id={id('haze')}
-                className={SELECT}
-                value={draft.haze}
-                unsetLabel={fromLook(preset?.fields?.haze)}
-                onChange={(haze) => change({ haze })}
-              />
-            </Row>
-
-            <Row label="Avoid" htmlFor={id('avoid')}>
-              <OptionMenu
-                id={id('avoid')}
-                label="Avoid"
-                multiple
-                options={NEGATIVE_GUARD_SUGGESTIONS}
-                selected={draft.avoid ?? []}
-                maxLength={300}
-                onChange={(avoid) => change({ avoid: avoid.length ? avoid.slice(0, MAX_AVOID) : undefined })}
-              />
-            </Row>
-
-            <Row label="Palette">
-              <div role="group" aria-label="Palette" className="flex flex-wrap items-center gap-1.5 py-1">
-                {colours.map((colour, index) => (
-                  <span key={index} className="group relative">
-                    <input
-                      type="color"
-                      aria-label={`Colour ${index + 1}`}
-                      value={colour}
-                      onChange={(e) => setColours(colours.map((old, i) => (i === index ? e.target.value : old)))}
-                      className="block size-7 cursor-pointer rounded border border-subtle bg-transparent p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Remove colour ${index + 1}`}
-                      onClick={() => setColours(colours.filter((_, i) => i !== index))}
-                      className="absolute -right-1.5 -top-1.5 grid size-4 place-items-center rounded-full border border-control bg-surface opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                    >
-                      <X className="size-2.5" aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-                {!isBw && colours.length < MAX_COLOURS && (
-                  <button
-                    type="button"
-                    aria-label="Add colour"
-                    title="Add colour"
-                    onClick={() => setColours([...colours, '#888888'])}
-                    className={cn(SMALL_BUTTON, 'w-7 border-dashed')}
-                  >
-                    <Plus className="size-3" aria-hidden="true" />
-                  </button>
-                )}
-                {!isBw && pictureSrc && (
-                  <button
-                    type="button"
-                    aria-label="Take from image"
-                    title="Take colours from the picture"
-                    disabled={sampling}
-                    onClick={() => void takeColours()}
-                    className={cn(SMALL_BUTTON, 'w-7')}
-                  >
-                    <Pipette className="size-3" aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={isBw}
-                  onClick={() => {
-                    setSampleError(null);
-                    change({ palette: isBw ? undefined : BLACK_AND_WHITE });
-                  }}
-                  className={cn(SMALL_BUTTON, 'px-2', isBw && 'bg-text-primary text-surface hover:bg-text-primary')}
-                >
-                  Black and white
-                </button>
-                {sampleError && (
-                  <p role="alert" className="w-full text-xs text-warning">
-                    {sampleError}
-                  </p>
-                )}
               </div>
-            </Row>
-          </div>
-
-          {preset ? (
-            <span className="absolute right-3 top-3 rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white">
-              Example
-            </span>
-          ) : null}
-
-          <div
-            ref={stripRef}
-            role="group"
-            aria-label="Look"
-            className="relative flex min-w-0 flex-1 basis-[260px] gap-1 self-end overflow-x-auto p-3 [scrollbar-width:none]"
-          >
-            {LOOK_PRESETS.map((item) => {
-              const chosen = draft.lookPresetId === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-label={item.name}
-                  aria-pressed={chosen}
-                  title={item.name}
-                  onClick={() => void pickLook(item)}
-                  className={cn(
-                    'h-[42px] w-[68px] shrink-0 overflow-hidden rounded border-2 bg-black transition focus-visible:outline-offset-0',
-                    chosen ? 'border-white' : 'border-black/70 hover:border-white/60',
-                  )}
-                >
-                  <img src={exampleSrc(item.id)} alt="" loading="lazy" className="h-full w-full object-cover" />
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              aria-label="No preset"
-              aria-pressed={!draft.lookPresetId}
-              title="No preset"
-              onClick={() => void pickLook(undefined)}
-              className={cn(
-                'h-[42px] w-[68px] shrink-0 rounded border-2 bg-black/75 text-xs font-medium text-white transition focus-visible:outline-offset-0',
-                draft.lookPresetId ? 'border-black/70 hover:border-white/60' : 'border-white',
-              )}
-            >
-              None
-            </button>
-          </div>
-        </div>
-
-        <TreatmentImageWall
-          node={treatmentNode}
-          project={project}
-          projectJobs={projectJobs}
-          onUpdateProject={onUpdateProject}
-          flushDraft={flushDraft}
-          projectRef={projectRef}
-          columns="page"
-        />
-      </div>
+            </div>
+            {row}
+          </>
+        )}
+      />
     </div>
   );
 }

@@ -65,7 +65,7 @@ export interface StepFacts {
  */
 export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
   return {
-    // Optional, so nothing waits for it.
+    // Skipping it makes a blank one, so nothing waits for it.
     treatment: facts.hasTreatment,
     story: facts.hasStory,
     script: facts.hasScript,

@@ -35,7 +35,7 @@ test('sends a scrubbed GlitchTip envelope on mocked 500 with studio.trace_id and
     }
   });
 
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
 
   let patchHadBody = false;

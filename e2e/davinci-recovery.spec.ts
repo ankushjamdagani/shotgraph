@@ -9,7 +9,7 @@ test('DaVinci export without a timeline names the problem; the Export popover th
     const result = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(result.status()).toBe(422); expect(await result.json()).toMatchObject({ code: 'NO_VIDEO' });
     // Opening the project creates its single film Timeline, so export now has content to work with.
-    await page.goto('/?projectId=' + project.id);
+    await page.goto('/?projectId=' + project.id + '&workspace=nodes');
     await expect.poll(async () => Object.keys((await (await request.get(`/api/projects/${project.id}`)).json()).timelines).length).toBe(1);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const popover = page.getByRole('dialog', { name: 'Export' });

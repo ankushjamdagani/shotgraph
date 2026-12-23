@@ -36,7 +36,7 @@ describe('ProjectService DAG and Folder Management', () => {
 
   it('keeps the brief of a blank project on an empty Idea', async () => {
     const project = await ProjectService.initProject(tempDir, 'Blank with brief', {
-      initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc', targetDurationSec: 60, projectIntent: { mode: 'narrative_film', genre: 'Mystery', language: 'English' },
+      initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc', targetDurationSec: 60, projectIntent: { kind: 'Short film', style: 'Anime', genre: 'Mystery', language: 'English' },
     });
     expect(Object.values(project.nodes).map((node) => node.stage)).toEqual(['ideation']);
     expect(project.nodes.node_idea_01.creativeBrief).toMatchObject({ durationSec: 60, genre: 'Mystery' });

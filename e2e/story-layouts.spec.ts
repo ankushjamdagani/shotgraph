@@ -14,7 +14,9 @@ const others = ['Flour', 'Salt', 'Yeast'].map((title) => ({ title, story: `${tit
 const models = { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] };
 
 for (const layout of ['above', 'under'] as const) {
-  test(`a story is written in three parts with the curve ${layout} the text`, async ({ page, request, project }) => {
+  test(`a story is written in three parts with the curve ${layout} the text`, async ({ page, request, project, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.addInitScript((value) => localStorage.setItem('shotgraph:story-layout', value), layout);
@@ -45,7 +47,7 @@ for (const layout of ['above', 'under'] as const) {
     await opening.fill('');
     await middle.fill('');
     const list = story.getByRole('region', { name: 'Suggested stories' });
-    const card = (title: string) => list.getByRole('button', { name: title });
+    const card = (title: string) => list.getByRole('button', { name: title, exact: true });
 
     // Three stories are there without asking, and are asked for once.
     await list.scrollIntoViewIfNeeded();
@@ -83,10 +85,21 @@ for (const layout of ['above', 'under'] as const) {
     await card('Two Loaves').click();
     await expect(story.getByText(OPENING)).toBeVisible();
     await expect(opening).toBeHidden();
-    await story.getByRole('button', { name: 'Not now' }).click();
+    await story.getByRole('button', { name: 'Copy: Resolution' }).click();
+    await expect.poll(copied).toBe(endings[0]);
+    await expect(story.getByText('Copied', { exact: true })).toBeVisible();
+    await list.getByRole('button', { name: 'Copy story: Two Loaves' }).click();
+    await expect.poll(copied).toBe(['Two Loaves', 'Told by sound', OPENING, MIDDLE, endings[0]].join('\n\n'));
+    // Another set shows its own first story.
+    await list.getByRole('button', { name: 'Next three stories' }).click();
+    await expect(card('Flour')).toHaveAttribute('aria-pressed', 'true');
+    await list.getByRole('button', { name: 'Previous three stories' }).click();
+    await expect(card('Two Loaves')).toHaveAttribute('aria-pressed', 'true');
+    await list.getByRole('button', { name: 'Cancel' }).click();
     await expectProse(opening, /^How does it start\?\s*$/);
+    // Nothing is written yet, so there is nothing to ask.
     await card('Two Loaves').click();
-    await story.getByRole('button', { name: 'Use this story' }).click();
+    await list.getByRole('button', { name: 'Select' }).click();
     await expectProse(opening, OPENING);
     await expectProse(middle, MIDDLE);
     await expectProse(ending, endings[0]);
@@ -108,16 +121,12 @@ for (const layout of ['above', 'under'] as const) {
       expect(second.y + second.height).toBeLessThan(first.y + first.height);
     }
 
-    // A written part offers alternatives, and one part of another story can be taken alone.
+    // A written part offers alternatives.
     await story.getByRole('button', { name: 'Alternatives: Resolution' }).click();
     await story.getByRole('button', { name: 'Previous suggestion' }).click();
     await story.getByRole('button', { name: 'Use this', exact: true }).click();
     await expectProse(ending, endings[2]);
     expect(asked.at(-1)).toMatchObject({ field: 'payoff', context: { story: { middle: MIDDLE } } });
-    await card('The Night Shift').click();
-    await story.getByRole('button', { name: 'Use only this part: Resolution' }).click();
-    await expectProse(ending, endings[1]);
-    await expectProse(opening, OPENING);
     await ending.fill('');
     await expect(ending).toBeFocused();
     await expect(curve).toHaveAttribute('aria-label', /No ending yet/);
@@ -193,8 +202,9 @@ test('a suggested story opens beside a started one', async ({ page, request, pro
   if (!(await opening.isVisible())) await startStory(page);
   await opening.fill('Mara waits.');
   await page.getByLabel(/^Middle: /).fill('');
-  await page.getByRole('region', { name: 'Suggested stories' }).getByRole('button', { name: 'Two Loaves' }).click();
-  await page.getByRole('button', { name: 'Open as new story' }).click();
+  await page.getByRole('region', { name: 'Suggested stories' }).getByRole('button', { name: 'Two Loaves', exact: true }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('button', { name: /^Add as a copy/ }).click();
   await expectProse(opening, OPENING);
   const latest = await (await request.get(`/api/projects/${project.id}`)).json();
   const texts = (Object.values(latest.nodes) as { stage: string; artifacts: { synopsis?: string } }[])
@@ -202,6 +212,34 @@ test('a suggested story opens beside a started one', async ({ page, request, pro
   expect(texts.sort()).toEqual([`${OPENING}\n\n${MIDDLE}`, 'Mara waits.']);
   await page.getByRole('button', { name: 'Go back' }).click();
   await expectProse(opening, 'Mara waits.');
+});
+
+test('a suggested story takes the place of a started one, and can be undone', async ({ page, request, project }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+  await page.route('**/api/ai/story-directions', (route) => route.fulfill({ json: { success: true, directions } }));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
+  const opening = page.getByLabel(/^Opening: /);
+  const ending = page.getByLabel(/^Ending: /);
+  if (!(await opening.isVisible())) await startStory(page);
+  await opening.fill('Mara waits.');
+  await page.getByLabel(/^Middle: /).fill('');
+  await ending.fill('');
+  const title = await page.getByLabel('Story title').inputValue();
+  await page.getByRole('region', { name: 'Suggested stories' }).getByRole('button', { name: 'Two Loaves', exact: true }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('button', { name: /^Update current story/ }).click();
+  await expectProse(opening, OPENING);
+  await expectProse(ending, endings[0]);
+  const stories = async () => {
+    const latest = await (await request.get(`/api/projects/${project.id}`)).json();
+    return (Object.values(latest.nodes) as { stage: string }[]).filter((node) => node.stage === 'story');
+  };
+  expect(await stories()).toHaveLength(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expectProse(opening, 'Mara waits.');
+  await expectProse(ending, /^How does it end\?\s*$/);
+  await expect(page.getByLabel('Story title')).toHaveValue(title);
 });
 
 test('a changed idea is a quiet button on the story', async ({ page, project }) => {

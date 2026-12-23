@@ -2,22 +2,10 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { dialogueVoiceSchema } from './voiceContracts.js';
 
-export const PROJECT_MODES = [
-  'narrative_film',
-  'documentary',
-  'animation',
-  'music_video',
-  'commercial',
-  'motion_graphics',
-  'personal_tribute',
-  'experimental',
-] as const;
-export const projectModeSchema = z.enum(PROJECT_MODES);
-export type ProjectMode = z.infer<typeof projectModeSchema>;
-
 export const projectIntentSchema = z
   .object({
-    mode: projectModeSchema.default('narrative_film'),
+    kind: z.string().trim().max(100).optional(),
+    style: z.string().trim().max(100).optional(),
     genre: z.string().trim().max(100).optional(),
     language: z.string().trim().min(2).max(32).default('en'),
   })

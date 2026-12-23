@@ -73,7 +73,7 @@ test('rendered video takes stay inside Shot and preference does not edit the tim
   expect(updated.timelines).toEqual(before.timelines);
   expect(updated.nodes[shot.id].preferredVideoTakeId).toBe(take.id);
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const card = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
   await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
@@ -89,7 +89,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, second] } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const shots = inspector.getByTestId('previs-shots');
@@ -144,7 +144,7 @@ test('the Previs opens full screen with the scene as a strip of shots and plays 
   const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, last] } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('button', { name: 'Open full screen' }).click();
@@ -177,7 +177,7 @@ test('a Previs variant re-rehearses the Scene and an approved alternative can ta
   const original = project.nodes[previsId].previsShots[planId].approvedRehearsal;
   expect(shot.sourceRehearsal.id).toBe(original.id);
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const branchResponse = page.waitForResponse(response => response.url().endsWith('/api/tree/branch'));
@@ -215,7 +215,7 @@ test('canvas Play all advances through the cut and stops after the final shot', 
   const shotList = [...scene.shotList.map(plan => ({ ...plan, duration: 1 })), last];
   const saved = await request.patch(`/api/projects/${project.id}/nodes/${scene.id}`, { data: { shotList } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const card = page.locator('.react-flow__node[data-id="node_previs_1"]');
   const closing = card.getByRole('button', { name: /Door closes/ });
   await expect(card.locator('header h3')).toHaveText(project.nodes.node_previs_1.title);
@@ -239,7 +239,7 @@ test('virtual camera records a move, edits a key and approves the saved path', a
   const plan = { id: 'pilot-camera', label: 'Pilot camera', duration: 1, action: 'A door opens.', notes: '', shotType: 'MS', lens: '35mm' };
   const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, plan] } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const open = async () => {
     await page.locator('.react-flow__node[data-id="node_previs_1"]').getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
@@ -293,7 +293,7 @@ test('virtual camera records a move, edits a key and approves the saved path', a
 test('draw a camera move on the set and review lighting in the same workspace', async ({ page, request, project }) => {
   const previs = async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes.node_previs_1;
   await page.setViewportSize({ width: 1374, height: 768 });
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await page.locator('.react-flow__node[data-id="node_previs_1"]').getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await inspector.getByRole('button', { name: 'Open full screen' }).click();
@@ -340,7 +340,7 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   expect(saved.ok(), await saved.text()).toBeTruthy();
   const read = async () => (await (await request.get(root)).json()).nodes.node_previs_1;
   const before = await read();
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const panel = page.getByRole('region', { name: 'Selected node inspector' });
   await page.locator('.react-flow__node[data-id="node_previs_1"]').getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await panel.getByRole('button', { name: 'Open full screen' }).click();

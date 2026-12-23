@@ -12,7 +12,7 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   project,
 }) => {
   const base = `/api/projects/${project.id}`;
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
 
   // 1. Checks, in the status bar, reports the project's format and the studio's delivery scope.
   await page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: /^Checks/ }).click();

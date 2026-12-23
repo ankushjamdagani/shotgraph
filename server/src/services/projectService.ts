@@ -39,6 +39,7 @@ import {
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
+import { sellsSomething } from '../domain/filmForm.js';
 import { BLACK_AND_WHITE, lookFieldsSchema, type LookFields, type TreatmentFields, type TreatmentImage } from '../domain/treatment.js';
 import { LOOK_PRESETS } from '../domain/lookPresets.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
@@ -351,6 +352,12 @@ export interface GenesisProjectConfig {
   lookOptions?: Array<{ title: string; description: string }>;
 }
 
+/** The mood chosen in the New Project steps, for the Idea's brief. */
+export function moodOf(config: Pick<GenesisProjectConfig, 'mood' | 'customMood'> | undefined): { mood?: string } {
+  const mood = (config?.customMood || config?.mood)?.trim().slice(0, 100).trim();
+  return mood ? { mood } : {};
+}
+
 export interface ProjectInitOptions {
   draftId?: string;
   aspectRatio?: AspectRatio;
@@ -405,7 +412,8 @@ export function propagateBriefChange(
   flagStoriesOfIdea(project, ideaNodeId, (story) => {
     const written = story.artifacts.synopsis?.trim()
       || Object.values(project.nodes).some((node) => node.stage === 'script' && node.parentId === story.id && node.artifacts.scenes?.length);
-    return written ? changed.filter((field) => !story.creativeBrief?.[field]).map((field) => BRIEF_LABELS[field]) : [];
+    return written ? changed
+      .filter((field) => !story.creativeBrief?.[field] && !(field === 'mood' && story.artifacts.feel?.trim())).map((field) => BRIEF_LABELS[field]) : [];
   });
 }
 
@@ -498,8 +506,7 @@ export class ProjectService {
       options?.targetDurationSec ||
       (options?.preset === 'youtube_16_9' ? 60 : options?.preset === 'ad_1_1' ? 15 : 30);
     const fps = options?.fps || 30;
-    const isCommercialMode =
-      options?.projectIntent?.mode === 'commercial' || options?.projectIntent?.mode === 'motion_graphics';
+    const isCommercialMode = sellsSomething(options?.projectIntent);
 
     // Default scenes tailored to duration and project mode
     const scenes =
@@ -628,7 +635,7 @@ export class ProjectService {
         parentId: null,
         type: 'treatment',
         stage: 'treatment',
-        title: 'Treatment',
+        title: 'Look',
         versionLabel: 'v1.0',
         modelEngine: 'external',
         prompt: '',
@@ -645,7 +652,7 @@ export class ProjectService {
       };
       add('node_idea_01', 'ideation', null, 'Idea Concept & Thesis', { prompt: options?.ideaPrompt ?? name, position: { x: 120, y: 120 } });
       add('node_story_01', 'story', 'node_idea_01', name, { position: { x: 520, y: 120 } });
-      add('node_treatment_01', 'treatment', null, 'Treatment', {
+      add('node_treatment_01', 'treatment', null, 'Look', {
         type: 'treatment',
         treatment: {},
         position: { x: 120, y: 400 },
@@ -711,7 +718,7 @@ export class ProjectService {
         recordInput(
           {
             text: derivationText,
-            mode: options?.projectIntent?.mode,
+            style: options?.projectIntent?.style,
             basePresetId,
           },
           span,
@@ -748,7 +755,9 @@ export class ProjectService {
 
     if (initialNodes.node_idea_01) {
       initialNodes.node_idea_01.creativeBrief = creativeBriefSchema.parse({
-        ...(options?.projectIntent?.mode ? { mode: options.projectIntent.mode } : {}),
+        ...(options?.projectIntent?.kind ? { kind: options.projectIntent.kind } : {}),
+        ...(options?.projectIntent?.style ? { style: options.projectIntent.style } : {}),
+        ...moodOf(options?.genesisConfig),
         durationSec: targetDurationSec,
         ...(options?.projectIntent?.genre ? { genre: options.projectIntent.genre } : {}),
         ...(options?.projectIntent?.language ? { language: options.projectIntent.language } : {}),
@@ -1125,6 +1134,7 @@ export class ProjectService {
     }
     if (parent.stage === 'treatment') {
       newNode.treatment = structuredClone(parent.treatment);
+      newNode.images = structuredClone(parent.images);
     }
     if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
       newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);
@@ -1518,7 +1528,7 @@ export class ProjectService {
           parentId: null,
           stage: 'treatment',
           type: 'treatment',
-          title: 'Treatment',
+          title: 'Look',
           versionLabel: 'v1.0',
           variantFamilyId: treatmentNodeId,
           variantLabel: 'Variant A',

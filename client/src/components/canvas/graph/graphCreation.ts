@@ -1,6 +1,6 @@
 export const rootGraphTypes = [
   { stage: 'ideation', label: 'Idea' },
-  { stage: 'treatment', label: 'Treatment' },
+  { stage: 'treatment', label: 'Look' },
 ] as const;
 
 export const graphChildren: Record<string, { stage: string; label: string }[]> = {

@@ -59,7 +59,7 @@ export type WorkspaceHeaderShared = Omit<
 >;
 
 export const workspaceFromUrl = (): WorkspaceTab =>
-  new URLSearchParams(window.location.search).get('workspace') === 'linear' ? 'linear' : 'nodes';
+  new URLSearchParams(window.location.search).get('workspace') === 'nodes' ? 'nodes' : 'linear';
 
 const TOOL =
   'flex size-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';

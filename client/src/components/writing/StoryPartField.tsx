@@ -8,11 +8,12 @@ import { cn } from '../ui/cn';
 import { MarkdownEditor } from '../ui/markdown-editor';
 import { MarkdownText } from '../ui/markdown-text';
 import { Pager, quietButton } from './StorySuggestions';
+import { useCopied } from './useCopied';
 
 const IDS: Record<Field, string> = { opening: 'write-story-opening', middle: 'write-story-middle', payoff: 'write-story-payoff' };
 
 /** One part of the story. Suggestions for it show in its own place, in the page art's colour, until one is used. */
-export function StoryPartField({ project, field, name, label, value, onChange, onUse, onUndo, placeholder, context, preview, onUsePreview }: {
+export function StoryPartField({ project, field, name, label, value, onChange, onUse, onUndo, placeholder, context, preview }: {
   project: FilmProject;
   field: Field;
   /** What the structure calls this part. */
@@ -29,7 +30,6 @@ export function StoryPartField({ project, field, name, label, value, onChange, o
   context: Record<string, unknown>;
   /** This part of the suggested story being looked at. */
   preview?: string;
-  onUsePreview: () => void;
 }) {
   const action = useAiAction(project, 'story.refine');
   const [open, setOpen] = useState(false);
@@ -92,6 +92,7 @@ export function StoryPartField({ project, field, name, label, value, onChange, o
     setOpen(false);
   };
 
+  const { copied, copy } = useCopied();
   const written = Boolean(value.trim());
   const option = open ? options[pick] : undefined;
   const suggested = preview ?? option;
@@ -106,14 +107,20 @@ export function StoryPartField({ project, field, name, label, value, onChange, o
         <div hidden={suggested !== undefined}>
           <MarkdownEditor id={IDS[field]} label={label} rows={2} value={value} onChange={onChange} placeholder={placeholder} />
         </div>
-        {suggested !== undefined && (
-          <p aria-live="polite" className="story-suggested whitespace-pre-line text-writing"><MarkdownText>{suggested}</MarkdownText></p>
+        {preview && (
+          <button type="button" aria-label={`Copy: ${name}`} onClick={() => copy(preview)}
+            className="story-suggested -mx-2 -my-1 block w-[calc(100%+1rem)] cursor-copy whitespace-pre-line rounded-lg px-2 py-1 text-left text-writing transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none">
+            <MarkdownText>{preview}</MarkdownText>
+          </button>
+        )}
+        {preview === undefined && option !== undefined && (
+          <p aria-live="polite" className="story-suggested whitespace-pre-line text-writing"><MarkdownText>{option}</MarkdownText></p>
         )}
       </div>
       {error && open && <p role="alert" className="mt-1.5 text-sm text-warning">{error}</p>}
       <div className="mt-1.5 flex min-h-10 flex-wrap items-center gap-x-3.5">
         {preview !== undefined ? (
-          <button type="button" aria-label={`Use only this part: ${name}`} onClick={onUsePreview} disabled={!preview} className={quietButton}>Use only this part</button>
+          preview && <span role="status" className="text-sm text-text-muted">{copied ? 'Copied' : 'Click the text to copy it'}</span>
         ) : !open ? (
           <>
             <button ref={toggle} type="button" aria-label={`${written ? 'Alternatives' : 'Suggest'}: ${name}`} onClick={show} className={quietButton}>

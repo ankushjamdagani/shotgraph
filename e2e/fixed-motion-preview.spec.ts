@@ -21,7 +21,7 @@ test('fixed Motion preview keeps composition pixels at multiple dock sizes', asy
   let current = (await imported.json()).project;
   const prepared = await request.post(`${base}/nodes/${node.id}/motion/prepare`, { data: { revision: current.revision } }); expect(prepared.ok()).toBeTruthy();
   await waitJob(request, `${base}/nodes/${node.id}/motion`);
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openCodeTake(page, 'node_shot_01', node.title);
   const frame = page.frameLocator('iframe[title="Motion composition preview"]');
   for (const width of [1720, 1366, 1100]) {

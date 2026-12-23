@@ -109,6 +109,7 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.24);
   --shadow-preview: 0 6px 18px -8px rgba(0, 0, 0, 0.65);
+  --deck-shade: rgba(0, 0, 0, 0.5);
 }
 .theme-paper-ink {
   --danger: #b52f2f;
@@ -124,6 +125,12 @@
   --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.14);
   --shadow-preview: 0 6px 18px -8px rgba(0, 0, 0, 0.22);
 }
+
+/* Words that can be changed inside a sentence. */
+:root { --field-tint: #d8c3a0; }
+.theme-paper-ink,
+.theme-studio-daylight,
+.theme-nordic-light { --field-tint: #7a5a24; --deck-shade: rgba(0, 0, 0, 0.12); }
 
 /* Approved Projects ground: Warm Stock, shared with the framed welcome. */
 :root { --project-body-background: color-mix(in srgb, var(--bg-app), #bda788 5%); }

@@ -6,8 +6,8 @@ import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VariantCards, type DeletePreview } from './VariantCards';
-import { customLabel, draftSections, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
-import { answersText, ideaInput, withAnswers } from '../../../../server/src/domain/idea';
+import { customLabel, draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
+import { answersText, withAnswers } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
 import {
   BookOpen,
@@ -37,15 +37,16 @@ import { WritingSelectionToolbar, type SelectionState } from './WritingSelection
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { TreatmentSection } from './TreatmentSection';
-import { TreatmentVariants } from './TreatmentVariants';
 import { ScriptEditor, type ScriptDraftState } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
+import { cn } from '../ui/cn';
 import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
 import { FilmStrip } from './FilmStrip';
-import { StepEnd } from './StepEnd';
+import { SkippedStep, StepEnd } from './StepEnd';
 import { suggestedTreatment } from './suggestedLook';
+import type { TreatmentFields } from '../../../../server/src/domain/treatment';
 import { clearScriptDraft, loadScriptDraft } from './scriptDraftStorage';
 import {
   countWords,
@@ -176,10 +177,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setCastView(assetId ? { kind: 'card', assetId } : { kind: 'list' });
   }, [setCastView]);
 
-  const [developingStory, setDevelopingStory] = useState(false);
   const [draftingScript, setDraftingScript] = useState(false);
 
-  const storyAction = useAiAction(project, 'story.refine', commitProjectUpdate);
   const scriptAction = useAiAction(project, 'script.write', commitProjectUpdate);
 
   const chain = useMemo(
@@ -209,8 +208,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [opened, setOpened] = useState({ story: false, script: false });
   /** Asks the script's editor to add its first scene as it opens. */
   const [startScript, setStartScript] = useState(false);
-  /** The story comes next, without a treatment. */
-  const [treatmentSkipped, setTreatmentSkipped] = useState(false);
   /** The step someone tried to leave before it was finished. */
   const [leftEarly, setLeftEarly] = useState<'idea' | 'story' | null>(null);
   /** What the script still needed when someone tried to plan its shots. */
@@ -220,7 +217,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   /** How to start the shots, once a script still being saved has reached the page. */
   const [startShots, setStartShots] = useState<'plan' | 'write' | null>(null);
   /** Why the last try to make the next step's content failed. */
-  const [stepFailed, setStepFailed] = useState<{ step: 'story' | 'script'; reason: string } | null>(null);
+  const [stepFailed, setStepFailed] = useState<{ step: 'script'; reason: string } | null>(null);
   /** The premise and story as they are typed. */
   const [typed, setTyped] = useState<{ premise?: string; story?: StoryParts }>({});
   const typedPremise = useCallback((premise: string) => setTyped((prev) => ({ ...prev, premise })), []);
@@ -299,8 +296,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (!steps.scene) return void jump('script', () => showEnd('scene'));
     void jump('scene', () => stage.current?.openScene(index, { panel: 'shots', focusDirection: true }));
   };
+  /** The story section was opened to choose a story, and shows the first suggestion as soon as there is one. */
+  const [choosingStory, setChoosingStory] = useState(false);
+  const storyChoiceShown = useCallback(() => setChoosingStory(false), []);
   /** The step just opened or filled, until the page has shown it. */
-  const arriving = useRef<'story' | 'story-written' | 'story-suggestions' | 'script' | 'script-written' | null>(null);
+  const arriving = useRef<'story' | 'story-suggestions' | 'script' | 'script-written' | null>(null);
   const arrive = () => {
     const step = arriving.current;
     const section = step?.startsWith('story') ? 'story' : 'script';
@@ -359,6 +359,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setStepFailed(null);
     if (step === 'script') setStartScript(true);
     arriving.current = arrival;
+    if (step === 'story') setChoosingStory(arrival === 'story-suggestions');
     setOpened((prev) => ({ ...prev, [step]: true }));
   };
   const jumpToSection = (id: PanelSectionId) => {
@@ -547,7 +548,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             if (linkRes.project) commitProjectUpdate(linkRes.project);
           } catch (err) {
             toast.warning(
-              err instanceof Error ? err.message : 'Created story, but could not attach treatment.',
+              err instanceof Error ? err.message : 'Created story, but could not attach the look.',
             );
           }
         }
@@ -623,7 +624,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, [ensureStoryNode, createNodeForStage, createOnce, selectedIdeaId, selectedStoryId, selectedScriptId]);
 
   const allTreatments = useMemo(() => listStageNodes(project, 'treatment'), [project]);
+  const looks = useMemo(() => lookVariants(allTreatments, chain.treatment?.id), [allTreatments, chain.treatment?.id]);
   const [switchingTreatment, setSwitchingTreatment] = useState(false);
+  const [barShown, setBarShown] = useState(false);
 
   const ensureTreatmentLinked = useCallback(async (): Promise<boolean> => {
     const latest = projectRef.current;
@@ -658,10 +661,20 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       commitProjectUpdate(linked.project);
       return true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to link treatment');
+      toast.error(err instanceof Error ? err.message : 'Failed to link the look');
       return false;
     }
   }, [commitProjectUpdate, ensureStoryNode, selectedIdeaId, selectedScriptId, selectedStoryId]);
+
+  const linkLook = async (treatmentId: string, storyId: string) => {
+    const latest = projectRef.current;
+    const linked = await apiJson<{ project: FilmProject }>(`/api/projects/${latest.id}/treatment-links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: latest.revision ?? 0, treatmentId, storyId }),
+    });
+    commitProjectUpdate(linked.project);
+  };
 
   const handlePickTreatment = async (treatmentId: string) => {
     if (!(await flushBeforeSwitch())) return;
@@ -669,68 +682,44 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     try {
       const targetStory = await ensureStoryNode();
       if (!targetStory) return;
-      const latest = projectRef.current;
-      const linked = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${latest.id}/treatment-links`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: latest.revision ?? 0,
-            treatmentId,
-            storyId: targetStory.id,
-          }),
-        },
-      );
-      commitProjectUpdate(linked.project);
+      await linkLook(treatmentId, targetStory.id);
       void jump('treatment');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to switch treatment');
+      toast.error(err instanceof Error ? err.message : 'Failed to switch the look');
     } finally {
       setSwitchingTreatment(false);
     }
   };
 
-  /** `suggest` starts it from a look that suits the brief. Another version starts blank. */
-  const handleCreateTreatment = async (suggest = false) => {
+  /** Makes a look for these stories. Without `treatment` it is blank, with no preset. */
+  const createLook = async (storyIds: readonly string[], treatment?: TreatmentFields) => {
+    const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
+      `/api/projects/${projectRef.current.id}/nodes`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: 'treatment', title: 'Look', ...(treatment && { treatment }) }),
+      },
+    );
+    commitProjectUpdate(created.project);
+    for (const storyId of storyIds) await linkLook(created.node.id, storyId);
+  };
+
+  /** `suggested` starts it from a look that suits the brief. `skipped` leaves it blank and goes on to the story. */
+  const handleCreateTreatment = async (start: 'blank' | 'suggested' | 'skipped' = 'blank') => {
     if (!(await flushBeforeSwitch())) return;
     setSwitchingTreatment(true);
     try {
       const targetStory = await ensureStoryNode();
       if (!targetStory) return;
       const latest = projectRef.current;
-      const treatment = suggest
+      const treatment = start === 'suggested'
         ? await suggestedTreatment(effectiveBrief(latest, targetStory), resolveAncestorIdea(latest, targetStory)?.artifacts.pitch)
         : undefined;
-      const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
-        `/api/projects/${latest.id}/nodes`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            stage: 'treatment',
-            title: 'Treatment',
-            ...(treatment && { treatment }),
-          }),
-        },
-      );
-      commitProjectUpdate(created.project);
-      const linked = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${latest.id}/treatment-links`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: created.project.revision ?? 0,
-            treatmentId: created.node.id,
-            storyId: targetStory.id,
-          }),
-        },
-      );
-      commitProjectUpdate(linked.project);
-      void jump('treatment');
+      await createLook([targetStory.id], treatment);
+      void jump('treatment', start === 'skipped' ? () => showEnd('story') : undefined);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create treatment');
+      toast.error(err instanceof Error ? err.message : 'Failed to create the look');
     } finally {
       setSwitchingTreatment(false);
     }
@@ -815,55 +804,48 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return res;
   };
 
-  const duplicateVariant = async (variant: WritingVariant, stage: 'story' | 'script') => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    const siblings = stage === 'story' ? hierarchy : (storyCard?.scripts ?? []);
+  const copyNameOf = (variant: WritingVariant, siblings: readonly WritingVariant[]) => {
     const used = new Set(siblings.map((d) => d.name.trim().toLowerCase()));
     const first = `${variant.name} copy`;
-    let copyName = first;
-    if (used.has(copyName.toLowerCase())) {
-      let n = 2;
-      while (used.has(`${first} ${n}`.toLowerCase())) n += 1;
-      copyName = `${first} ${n}`;
+    let name = first;
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${first} ${n}`;
+    return name;
+  };
+
+  const copyNode = async (nodeId: string, name: string): Promise<VersionNode> => {
+    const latest = projectRef.current;
+    const node = latest.nodes[nodeId];
+    if (!node) throw new Error('This variant is no longer in the project.');
+    const json = (method: string, body: unknown) =>
+      ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await apiJson<{ node: VersionNode; project: FilmProject }>(
+      '/api/tree/branch',
+      json('POST', { projectId: latest.id, parentNodeId: node.id, versionLabel: name, prompt: node.prompt ?? '' }),
+    );
+    commitProjectUpdate(res.project);
+    if (res.node.title !== name) {
+      const patched = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${latest.id}/nodes/${res.node.id}`,
+        json('PATCH', customLabel(res.node) ? { title: name, versionLabel: name } : { title: name }),
+      );
+      commitProjectUpdate(patched.project);
     }
+    return res.node;
+  };
+
+  const duplicateVariant = async (variant: WritingVariant, stage: 'story' | 'script') => {
+    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
+    const copyName = copyNameOf(variant, stage === 'story' ? hierarchy : (storyCard?.scripts ?? []));
 
     if (stage === 'story') {
       await branchDraft(copyName, undefined, { storyId: variant.id, scriptId: variant.scriptId });
       return;
     }
 
-    const latest = projectRef.current;
-    const node = latest.nodes[variant.id];
-    if (!node) throw new Error('Screenplay not found.');
-    const res = await apiJson<{ success: boolean; node: VersionNode; project: FilmProject }>(
-      '/api/tree/branch',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId: latest.id,
-          parentNodeId: node.id,
-          versionLabel: copyName,
-          prompt: node.prompt ?? '',
-        }),
-      },
-    );
-    commitProjectUpdate(res.project);
-    setSelectedScriptId(res.node.id);
+    const copy = await copyNode(variant.id, copyName);
+    setSelectedScriptId(copy.id);
     setScriptSceneIdx(0);
     setPartnerExpanded(false);
-    if (res.node.title !== copyName) {
-      const body = customLabel(res.node) ? { title: copyName, versionLabel: copyName } : { title: copyName };
-      const patched = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${latest.id}/nodes/${res.node.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        },
-      );
-      commitProjectUpdate(patched.project);
-    }
   };
 
   const previewDeleteVariant = async (variant: WritingVariant): Promise<DeletePreview> => {
@@ -884,26 +866,66 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return res.impact;
   };
 
+  /** The copy joins the list. The film keeps the look it has, so its frames are not marked as outdated. */
+  const duplicateLook = async (look: WritingVariant) => {
+    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
+    await copyNode(look.id, copyNameOf(look, looks));
+  };
+
+  const storiesWithLook = (lookId: string) =>
+    Object.values(projectRef.current.edges ?? {})
+      .filter((edge) => edge.type === 'treatment' && edge.sourceNodeId === lookId)
+      .map((edge) => edge.targetNodeId);
+  /** The look that takes over from a deleted one: the one after it, else the one before. */
+  const lookAfter = (lookId: string) => {
+    const at = looks.findIndex((look) => look.id === lookId);
+    return looks[at + 1] ?? looks[at - 1];
+  };
+
+  /** A film past its look always has one, so deleting the last leaves a blank one in its place. */
+  const needsLook = (storyIds: readonly string[]) =>
+    storyIds.some((id) => hasStoryContent(projectRef.current.nodes[id]) || (id === storyId && !showStoryStart));
+
+  const previewDeleteLook = async (look: WritingVariant): Promise<DeletePreview> => {
+    const preview = await previewDeleteVariant(look);
+    const stories = storiesWithLook(look.id);
+    if (!stories.length) return preview;
+    const next = lookAfter(look.id);
+    if (next) return { ...preview, note: `The film uses this look and will switch to “${next.name}”.` };
+    return { ...preview, note: needsLook(stories)
+      ? 'The film uses this look. A default look with no preset will take its place. The story and everything after it stay.'
+      : 'The film uses this look. You will choose a new one before the story.' };
+  };
+
+  const deleteLook = async (look: WritingVariant) => {
+    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
+    const stories = storiesWithLook(look.id);
+    const next = lookAfter(look.id);
+    // The replacement comes first, so a failed step never leaves the film without a look.
+    if (next) for (const storyId of stories) await linkLook(next.id, storyId);
+    else if (needsLook(stories)) await createLook(stories);
+    commitProjectUpdate(await removeNode(look.id));
+  };
+
+  const removeNode = async (nodeId: string): Promise<FilmProject> => {
+    const latest = projectRef.current;
+    const res = await apiJson<{ project: FilmProject }>(`/api/projects/${latest.id}/graph-deletion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodeIds: [nodeId], revision: latest.revision ?? 0, action: 'remove' }),
+    });
+    return res.project;
+  };
+
   const deleteVariant = async (variant: WritingVariant, stage: 'story' | 'script') => {
     if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
     const latest = projectRef.current;
     const deletedScriptIds = stage === 'script' ? [variant.id] : variant.scripts.map((s) => s.id);
-    const res = await apiJson<{ success: boolean; project: FilmProject }>(
-      `/api/projects/${latest.id}/graph-deletion`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nodeIds: [variant.id],
-          revision: latest.revision ?? 0,
-          action: 'remove',
-        }),
-      },
-    );
+    const updated = await removeNode(variant.id);
     for (const id of deletedScriptIds) {
       clearScriptDraft(latest.id, id);
     }
-    commitProjectUpdate(res.project);
+    commitProjectUpdate(updated);
     if (stage === 'story' && storyId === variant.id) {
       setSelectedStoryId(null);
       setSelectedScriptId(null);
@@ -937,7 +959,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     handleAskAiSelection('Review the story against this idea and suggest changes. ' + draftSections(project, current)[0]);
   };
 
-  const handleCreateStoryFromDirection = async (direction: StoryDirectionChoice) => {
+  const patchStory = async (id: string, title: string, artifacts: VersionNode['artifacts']) => {
+    const res = await apiJson<{ project?: FilmProject }>(`/api/projects/${projectRef.current.id}/nodes/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, artifacts }),
+    });
+    if (res.project) commitProjectUpdate(res.project);
+  };
+
+  /** Puts a suggested story in the open one, or in a new one beside it. A story nobody has written in is always filled. */
+  const handleCreateStoryFromDirection = async (direction: StoryDirectionChoice, target: 'current' | 'copy') => {
     const saved = await flushBeforeSwitch();
     if (!saved) {
       throw new Error('Could not save current edits before creating a story variant.');
@@ -945,109 +977,42 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     const parentIdea = await ensureIdeaNode();
     // A story nobody has written in yet is the one to fill.
     const active = chain.activeStory && projectRef.current.nodes[chain.activeStory.id];
-    const blank = active && !hasStoryContent(active) && !active.artifacts?.payoff?.trim() ? active : undefined;
-    const created = blank ?? await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
+    const blank = active && !hasStoryContent(active) && !active.artifacts?.payoff?.trim();
+    const filled = active && (blank || target === 'current') ? active : undefined;
+    const created = filled ?? await createNodeForStage('story', parentIdea?.id, direction.title, effectiveBrief(projectRef.current, chain.activeStory ?? parentIdea));
     if (!created) {
       throw new Error('Could not create story variant.');
     }
-    const res = await apiJson<{ success: boolean; project: FilmProject }>(
-      `/api/projects/${projectRef.current.id}/nodes/${created.id}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: direction.title,
-          artifacts: {
-            ...(created.artifacts ?? {}),
-            synopsis: direction.synopsis,
-            ...(direction.payoff ? { payoff: direction.payoff } : {}),
-            ...(direction.angle ? { angle: direction.angle } : {}),
-            structure: active?.artifacts?.structure ?? 'three_act',
-            // The suggestion was written for this feel and pace.
-            ...storyTone(active),
-          },
-        }),
-      },
-    );
-    if (res.project) commitProjectUpdate(res.project);
+    await patchStory(created.id, direction.title, {
+      ...(created.artifacts ?? {}),
+      synopsis: direction.synopsis,
+      payoff: direction.payoff ?? '',
+      angle: direction.angle ?? '',
+      structure: active?.artifacts?.structure ?? 'three_act',
+      // The suggestion was written for this feel and pace.
+      ...storyTone(active),
+    });
+    if (filled) {
+      if (blank) return;
+      toast.success(`“${filled.title}” is now “${direction.title}”.`, undefined, 6000, {
+        label: 'Undo',
+        onClick: () => void (async () => {
+          try {
+            if (!(await flushBeforeSwitch())) return;
+            await patchStory(filled.id, filled.title, { synopsis: '', payoff: '', angle: '', ...(filled.artifacts ?? {}) });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Could not bring the story back.');
+          }
+        })(),
+      });
+      return;
+    }
     setSelectedStoryId(created.id);
     setSelectedScriptId(null);
     setScriptSceneIdx(0);
     jump('story');
-    if (!blank) {
-      toast.success(`Opened “${direction.title}” as a new story. ${active ? `“${active.title}” is kept.` : ''}`.trim(), undefined, 6000,
-        active && { label: 'Go back', onClick: () => setSelectedStoryId(active.id) });
-    }
-  };
-
-  const handleDevelopStory = async (ideaNodeId: string) => {
-    setStepFailed(null);
-    setDevelopingStory(true);
-    try {
-      const latestProject = projectRef.current;
-      const latestIdea =
-        resolveWritingChain(latestProject, ideaNodeId, selectedStoryId, selectedScriptId).activeIdea ??
-        latestProject.nodes[ideaNodeId] ??
-        (await ensureIdeaNode());
-      if (!latestIdea) return;
-      if (!premiseReady(withAnswers(latestIdea.artifacts?.pitch, latestIdea.artifacts?.ideaTurns))) {
-        toast.warning(STEP_NEEDS.story.todo);
-        return;
-      }
-      const engine = textModelEngine(storyAction.model?.id);
-      if (!storyAction.ready || !engine) {
-        setStepFailed({ step: 'story', reason: storyAction.unavailableReason || 'Choose a text model to write the story.' });
-        return;
-      }
-      const latestChain = resolveWritingChain(latestProject, latestIdea.id, selectedStoryId);
-
-      // A story nobody has written in yet is the one to fill.
-      const blank = latestChain.activeStory && !hasStoryContent(latestChain.activeStory) ? latestChain.activeStory : undefined;
-      const storyNode = blank ?? await createNodeForStage(
-        'story',
-        latestIdea.id,
-        `Story ${latestChain.stories.length + 1}`,
-      );
-      if (!storyNode) return;
-      setSelectedStoryId(storyNode.id);
-
-      const brief = effectiveBrief(latestProject, storyNode);
-
-      try {
-        const gen = await apiJson<{
-          success: boolean;
-          result?: { synopsis?: string };
-          project?: FilmProject;
-          error?: string;
-        }>('/api/skills/execute', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            skillId: 'skill-story-arc',
-            projectId: latestProject.id,
-            targetNodeId: storyNode.id,
-            autoAttach: true,
-            modelEngine: engine,
-            modelName: storyAction.model?.modelName,
-            input: {
-              synopsis: '',
-              structure: storyNode.artifacts?.structure ?? 'three_act',
-              creativeBrief: brief,
-              durationSec: targetRuntimeSec(latestProject, storyNode),
-              targetField: 'all',
-              idea: ideaInput(latestIdea),
-            },
-          }),
-        });
-        if (!gen.success) throw new Error(gen.error || 'Could not write the story.');
-        arriving.current = 'story-written';
-        if (gen.project) commitProjectUpdate(gen.project);
-      } catch (err) {
-        setStepFailed({ step: 'story', reason: err instanceof Error ? err.message : 'Could not write the story.' });
-      }
-    } finally {
-      setDevelopingStory(false);
-    }
+    toast.success(`Opened “${direction.title}” as a new story. ${active ? `“${active.title}” is kept.` : ''}`.trim(), undefined, 6000,
+      active && { label: 'Go back', onClick: () => setSelectedStoryId(active.id) });
   };
 
   const handleDraftScript = async (storyNodeId: string) => {
@@ -1128,7 +1093,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               storyContext,
               ...(storyChars.length ? { characters: storyChars } : {}),
               title: latestProject.name,
-              mode: brief.mode ?? 'narrative_film',
               genre: brief.genre || '',
               language: brief.language || 'en',
               targetDurationSec: targetRuntimeSec(latestProject, latestStory),
@@ -1450,8 +1414,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         a.angle ? `Angle: ${a.angle}` : '',
         a.synopsis ? `Synopsis: ${a.synopsis}` : '',
         a.payoff ? `Payoff: ${a.payoff}` : '',
-        describeTreatment(storyTone(chain.activeStory)),
-        treatmentDescription ? `Treatment: ${treatmentDescription}` : '',
+        describeTreatment(storyTone(chain.activeStory, chain.activeIdea)),
+        treatmentDescription ? `Look: ${treatmentDescription}` : '',
       ]
         .filter(Boolean)
         .join('\n')
@@ -1575,47 +1539,52 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return STEP_NEEDS[step].short;
   };
   const setTreatment = {
-    label: 'Set the treatment',
+    label: 'Choose the look',
     onClick: () => {
-      if (!showGap('idea')) void handleCreateTreatment(true);
+      if (!showGap('idea')) void handleCreateTreatment('suggested');
     },
   };
-  const storyNext = Boolean(chain.treatment || treatmentSkipped || storyCard);
+  // Every story has a look. Skipping the choice makes a blank one.
+  const storyNext = Boolean(chain.treatment);
   const endMessage = (step: 'idea' | 'story', next: 'story' | 'script') =>
     stepFailed?.step === next ? stepFailed.reason : leftEarly === step ? gapIn(step)?.todo : undefined;
+  const premiseWords = countWords(typed.premise ?? premise);
+  const answers = chain.activeIdea?.artifacts.ideaTurns?.filter((turn) => turn.answer && !turn.skipped).length ?? 0;
+  const ideaDetail = answers
+    ? `Premise and ${answers} ${answers === 1 ? 'answer' : 'answers'} are enough to start.`
+    : 'The premise is enough to start.';
+  // The last step on the page ends in a bar, so nothing is left under it. A short page still reaches the window's edge.
+  const docked = showStoryStart || showScriptStart || !steps.scene;
+  const ends = (here: boolean) => (here ? 'flex w-full flex-1 flex-col' : 'w-full');
   /** Ends the Idea, or the Treatment once there is one. */
   const beforeStory = showStoryStart && (
     <StepEnd
-      to={chain.treatment ? 'story' : 'treatment story'}
-      anchor={storyCard && 'story'}
+      onShown={setBarShown}
+      to={storyNext ? 'story' : 'treatment story'}
+      anchor={hierarchy.length > 1 ? 'story' : undefined}
+      next={storyNext ? 'Story' : 'Look'}
       ready={!ideaGap}
-      progress={`${countWords(typed.premise ?? premise)} of ${PREMISE_WORDS} words in the premise`}
-      working={developingStory ? 'Writing the story…' : switchingTreatment ? 'Setting the treatment…' : undefined}
+      readyTitle={storyNext ? 'This film is ready for a story' : 'This idea is ready for a look'}
+      readyDetail={storyNext ? undefined : ideaDetail}
+      todo={premiseWords ? `${premiseWords} of ${PREMISE_WORDS} words in the premise` : 'Write a premise first'}
+      // Only the first story waits for the premise, as in `writeStep`.
+      anyway={storyNext && chain.stories.length > 1 ? { label: 'Write it myself', onClick: () => void writeStep('story') } : undefined}
+      working={switchingTreatment ? 'Choosing a look…' : undefined}
       message={endMessage('idea', 'story')}
-      failed={stepFailed?.step === 'story'}
       primary={
         storyNext
           ? {
-              label: 'Generate the story',
+              label: 'Choose the story',
               onClick: () => {
-                if (showGap('idea')) return;
-                void (async () => {
-                  if (!(await flushBeforeSwitch())) return;
-                  const idea = chain.activeIdea ?? (await ensureIdeaNode());
-                  if (idea) await handleDevelopStory(idea.id);
-                })();
+                if (!showGap('idea')) void writeStep('story', 'story-suggestions');
               },
             }
           : setTreatment
       }
       others={
         storyNext
-          ? [
-              { label: 'Write it myself', onClick: () => void writeStep('story') },
-              { label: 'Pick a suggested story', onClick: () => void writeStep('story', 'story-suggestions') },
-              ...(chain.treatment ? [] : [setTreatment]),
-            ]
-          : [{ label: 'Skip to the story', onClick: () => { if (!showGap('idea')) setTreatmentSkipped(true); } }]
+          ? [{ label: 'Write it myself', onClick: () => void writeStep('story') }]
+          : [{ label: 'Skip to the story', onClick: () => { if (!showGap('idea')) void handleCreateTreatment('skipped'); } }]
       }
     />
   );
@@ -1732,7 +1701,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
       >
         <div
-          className={`mx-auto grid w-full max-w-[1640px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:gap-8 ${
+          className={`mx-auto grid w-full max-w-[1640px] grid-cols-1 gap-6 px-4 pt-6 sm:px-6 lg:gap-8 ${docked ? 'min-h-full grid-rows-[auto_1fr] lg:grid-rows-1' : 'pb-6'} ${
             navCollapsed ? 'lg:grid-cols-[36px_minmax(0,1fr)]' : 'lg:grid-cols-[228px_minmax(0,1fr)]'
           }`}
         >
@@ -1752,16 +1721,21 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               },
               {
                 id: 'treatment',
-                title: 'Treatment',
+                title: 'Look',
                 need: need('treatment'),
                 closed: !steps.treatment,
                 variantControl: allTreatments.length > 0 && (
-                  <TreatmentVariants
-                    treatments={allTreatments}
-                    currentId={chain.treatment?.id}
+                  <VariantCards
+                    stage="look"
+                    drafts={looks}
+                    current={looks.find((look) => look.active)}
                     busy={switchingTreatment}
-                    onPick={(id) => void handlePickTreatment(id)}
-                    onCreate={() => void handleCreateTreatment()}
+                    onPick={(look) => void handlePickTreatment(look.id)}
+                    onCreate={() => handleCreateTreatment()}
+                    onRename={renameVariant}
+                    onDuplicate={duplicateLook}
+                    onPreviewDelete={previewDeleteLook}
+                    onDelete={deleteLook}
                   />
                 ),
               },
@@ -1775,7 +1749,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     stage="story"
                     drafts={hierarchy}
                     current={storyCard ? { ...storyCard, scriptId } : undefined}
-                    busy={developingStory || draftingScript}
+                    busy={draftingScript}
                     onPick={(d) => void pickDraft(d, 'story')}
                     onFlush={flushBeforeSwitch}
                     onActivate={activateDraft}
@@ -1806,7 +1780,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     stage="script"
                     drafts={storyCard.scripts}
                     current={scriptCard}
-                    busy={developingStory || draftingScript}
+                    busy={draftingScript}
                     onPick={(d) => void pickDraft(d, 'script')}
                     onFlush={flushBeforeSwitch}
                     onActivate={activateDraft}
@@ -1917,14 +1891,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           />
 
           {/* The room at the end belongs to this column, so the navigation beside it stays put to the last line. */}
-          <div className="writing-column min-w-0 space-y-2 overflow-x-clip pb-28">
+          <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip', docked ? 'flex flex-col' : 'pb-28')}>
             {/* 01 · IDEA */}
             <section
               data-section="idea"
               aria-label="Idea"
               onFocusCapture={() => setActiveSection('idea')}
               onPointerDownCapture={() => setActiveSection('idea')}
-              className="w-full"
+              className={ends(Boolean(beforeStory) && !chain.treatment)}
             >
               <IdeaEditor
                 onTyped={typedPremise}
@@ -1939,33 +1913,24 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 onEnsureIdeaNode={ensureIdeaNode}
                 onFlushSave={flushBeforeSwitch}
               />
-              {!chain.treatment && (
-                <div className="pb-6 pt-8 lg:pb-8">
-                  {beforeStory || (
-                    <StepEnd
-                      to="treatment"
-                      ready={!ideaGap}
-                      working={switchingTreatment ? 'Setting the treatment…' : undefined}
-                      others={[setTreatment]}
-                    />
-                  )}
-                </div>
-              )}
+              {!chain.treatment && (beforeStory || (
+                <SkippedStep to="treatment" action={setTreatment} ready={!ideaGap}
+                  working={switchingTreatment ? 'Choosing a look…' : undefined} />
+              ))}
             </section>
 
             {/* 02 · TREATMENT */}
             <section
               data-section="treatment"
-              aria-label="Treatment"
+              aria-label="Look"
               hidden={!steps.treatment}
               onFocusCapture={() => setActiveSection('treatment')}
               onPointerDownCapture={() => setActiveSection('treatment')}
-              className="w-full"
+              className={ends(Boolean(beforeStory && chain.treatment))}
             >
               <div className="border-t border-subtle" />
               <div className="py-6 lg:py-8">
                 {chain.treatment && (
-                  <>
                   <TreatmentSection
                     key={chain.treatment.id}
                     project={project}
@@ -1975,10 +1940,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onUpdateProject={commitProjectUpdate}
                     onEnsureLinked={ensureTreatmentLinked}
                   />
-                  {beforeStory && <div className="pt-8">{beforeStory}</div>}
-                  </>
                 )}
               </div>
+              {chain.treatment && beforeStory}
             </section>
 
             {/* 03 · STORY */}
@@ -1989,7 +1953,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               onPointerDownCapture={() => setActiveSection('story')}
               hidden={showStoryStart}
               // The last section on the page can still reach the top, where its list has room to open.
-              className={showScriptStart ? 'min-h-[calc(100vh-7rem)] w-full' : 'w-full'}
+              className={cn(ends(!showStoryStart && showScriptStart), showScriptStart && 'min-h-[calc(100vh-7rem)]')}
             >
               <div className="border-t border-subtle" />
               <div className="py-6 lg:py-8">
@@ -2003,6 +1967,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   <StoryEditor
                     onTyped={typedStory}
                     onChooseDirection={handleCreateStoryFromDirection}
+                    choosing={choosingStory}
+                    onChoiceShown={storyChoiceShown}
                     storyTitles={chain.stories.map((story) => story.title)}
                     notice={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
                       <IdeaChanged reason={chain.activeStory.staleReason} onReview={reviewStory} onKeep={() => void keepStory()} />
@@ -2013,33 +1979,36 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onUpdateProject={commitProjectUpdate}
                     onEnsureStoryNode={ensureStoryNode}
                   />
-                  {showScriptStart && (
-                    <StepEnd
-                      to="script"
-                      anchor={scriptCard && 'script'}
-                      className="pt-10"
-                      ready={!scriptGap}
-                      progress={`${storyWords(typed.story ?? savedStory)} of ${SYNOPSIS_WORDS} words`}
-                      working={draftingScript ? 'Writing the script…' : undefined}
-                      message={endMessage('story', 'script')}
-                      failed={stepFailed?.step === 'script'}
-                      primary={{
-                        label: 'Generate the script',
-                        onClick: () => {
-                          if (showGap('story')) return;
-                          void (async () => {
-                            if (!(await flushBeforeSwitch())) return;
-                            const story = chain.activeStory ?? (await ensureStoryNode());
-                            if (story) await handleDraftScript(story.id);
-                          })();
-                        },
-                      }}
-                      others={[{ label: 'Write it myself', onClick: () => void writeStep('script') }]}
-                    />
-                  )}
                   </>
                 )}
               </div>
+              {!showStoryStart && showScriptStart && (
+                <StepEnd
+                  onShown={setBarShown}
+                  to="script"
+                  anchor={storyCard && storyCard.scripts.length > 1 ? 'script' : undefined}
+                  next="Script"
+                  readyTitle="This story is ready for a script"
+                  ready={!scriptGap}
+                  todo={storyWords(typed.story ?? savedStory) ? `${storyWords(typed.story ?? savedStory)} of ${SYNOPSIS_WORDS} words` : 'Write the story first'}
+                  anyway={chain.activeScript ? { label: 'Write it myself', onClick: () => void writeStep('script') } : undefined}
+                  working={draftingScript ? 'Writing the script…' : undefined}
+                  message={endMessage('story', 'script')}
+                  failed={stepFailed?.step === 'script'}
+                  primary={{
+                    label: 'Generate the script',
+                    onClick: () => {
+                      if (showGap('story')) return;
+                      void (async () => {
+                        if (!(await flushBeforeSwitch())) return;
+                        const story = chain.activeStory ?? (await ensureStoryNode());
+                        if (story) await handleDraftScript(story.id);
+                      })();
+                    },
+                  }}
+                  others={[{ label: 'Write it myself', onClick: () => void writeStep('script') }]}
+                />
+              )}
             </section>
 
             {/* 04 · SCREENPLAY */}
@@ -2049,7 +2018,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               hidden={showScriptStart}
               onFocusCapture={() => setActiveSection('script')}
               onPointerDownCapture={() => setActiveSection('script')}
-              className="relative w-full"
+              className={cn('relative', ends(!showScriptStart && !steps.scene))}
             >
               <div className="border-t border-subtle" />
               {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
@@ -2074,27 +2043,30 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onStarted={() => setStartScript(false)}
                   />
                 )}
-                {!showScriptStart && !steps.scene && (
-                  <StepEnd
-                    to="scene"
-                    className="pb-10"
-                    ready={scriptReady}
-                    working={planningFilm ? 'Planning the shots…' : undefined}
-                    message={planFailed ?? (scriptReady ? undefined : scriptTodo)}
-                    failed={Boolean(planFailed)}
-                    primary={{
-                      label: 'Plan the shots',
-                      onClick: () => void beginShots('plan'),
-                    }}
-                    others={[
-                      {
-                        label: 'Write it myself',
-                        onClick: () => void beginShots('write'),
-                      },
-                    ]}
-                  />
-                )}
               </div>
+              {!showScriptStart && !steps.scene && (
+                <StepEnd
+                  onShown={setBarShown}
+                  to="scene"
+                  next="Scenes"
+                  readyTitle="This script is ready for its shots"
+                  todo={'Finish the script first'}
+                  ready={scriptReady}
+                  working={planningFilm ? 'Planning the shots…' : undefined}
+                  message={planFailed ?? (scriptReady ? undefined : scriptTodo)}
+                  failed={Boolean(planFailed)}
+                  primary={{
+                    label: 'Plan the shots',
+                    onClick: () => void beginShots('plan'),
+                  }}
+                  others={[
+                    {
+                      label: 'Write it myself',
+                      onClick: () => void beginShots('write'),
+                    },
+                  ]}
+                />
+              )}
             </section>
 
             {/* 05 · SCENES: one pinned stage; scrolling walks it from shots to previs to takes and into the cut .
@@ -2343,6 +2315,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onInsertSuggestion={handleInsertSuggestion}
         prefillRequest={partnerPrefill}
         raised={showStrip && !stripHidden}
+        aboveBar={barShown}
         hideLauncher={room !== null}
         rightInset={castWidth + castPanelSpace(castView)}
       />
@@ -2486,9 +2459,10 @@ function WritingLeftPanel({
         if (!content) return undefined;
         const level = content.getBoundingClientRect().top - frame.top;
         // On a page too short to bring the section in use to the top, its details still get their space. So does the
-        // list of versions while a blank one is open.
-        const kept =
-          row.querySelector('[aria-current]') || content.dataset.stepEnd
+        // list of versions while a blank one is open, whose bar can lie lower than this list ends.
+        const kept = content.dataset.stepEnd
+          ? needs[k]
+          : row.querySelector('[aria-current]')
             ? Math.min(needs[k], Math.max(0, frame.height - level) * 2)
             : 0;
         return Math.min(frame.height - (rows.length - k) * NAV_ROW - kept, level);

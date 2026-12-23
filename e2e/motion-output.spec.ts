@@ -20,7 +20,7 @@ test('Motion inspects a whole web scene, renders on the same node and feeds Vide
     const description = await (await request.get(base + `/nodes/${node.id}/motion`)).json(); expect(description.job.status, JSON.stringify(description.job)).toBe('complete'); return description;
   };
   await action('prepare');
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openCodeTake(page, 'node_shot_01', 'Whole motion');
   const workspace = page.getByTestId('motion-workspace'); await expect(workspace).toBeVisible();
   await workspace.getByRole('combobox', { name: 'Motion model' }).click();

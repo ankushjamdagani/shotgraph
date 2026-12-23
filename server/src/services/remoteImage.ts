@@ -103,7 +103,7 @@ function requestOnce(url: URL, maxBytes: number, signal: AbortSignal): Promise<{
       let size = 0;
       response.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > maxBytes) return stop(() => reject(fail('Treatment image exceeds 12 MB.', 413)));
+        if (size > maxBytes) return stop(() => reject(fail('Look image exceeds 12 MB.', 413)));
         chunks.push(chunk);
       });
       response.on('end', () => resolve({ bytes: Buffer.concat(chunks) }));

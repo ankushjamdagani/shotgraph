@@ -70,7 +70,7 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   });
   expect(savedPlan2.ok(), await savedPlan2.text()).toBeTruthy();
 
-  await page.goto(`/?projectId=${project.id}`);
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator('header.studio-header').getByRole('button', { name: 'Linear', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
     'aria-current',

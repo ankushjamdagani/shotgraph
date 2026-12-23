@@ -24,10 +24,12 @@ export interface DeletePreview {
   nodes: { id: string; title: string }[];
   sceneIds: string[];
   blocker?: string;
+  /** What else changes when it is gone. */
+  note?: string;
 }
 
 export interface VariantCardsProps {
-  stage: 'story' | 'script';
+  stage: 'look' | 'story' | 'script';
   drafts: WritingVariant[];
   current?: WritingVariant;
   busy?: boolean;
@@ -37,8 +39,9 @@ export interface VariantCardsProps {
   onDuplicate: (draft: WritingVariant) => Promise<void>;
   onPreviewDelete: (draft: WritingVariant) => Promise<DeletePreview>;
   onDelete: (draft: WritingVariant) => Promise<void>;
-  onActivate: () => Promise<void>;
-  onFlush: () => Promise<boolean>;
+  /** A look is active as soon as it is picked, so it needs neither of these. */
+  onActivate?: () => Promise<void>;
+  onFlush?: () => Promise<boolean>;
 }
 
 export function VariantCards({
@@ -123,7 +126,7 @@ export function VariantCards({
     });
 
   const story = stage === 'story';
-  const kind = story ? 'story' : 'screenplay';
+  const kind = stage === 'script' ? 'screenplay' : stage;
 
   const deleteParts: string[] = [];
   if (deleteTarget) {
@@ -138,13 +141,13 @@ export function VariantCards({
   }
   const deleteDescription = deleteTarget?.preview.blocker
     ? deleteTarget.preview.blocker
-    : `${deleteParts.length ? `This also deletes ${deleteParts.join(' and ')}. ` : ''}You can restore it from the project’s history.`;
+    : `${deleteParts.length ? `This also deletes ${deleteParts.join(' and ')}. ` : ''}${deleteTarget?.preview.note ? `${deleteTarget.preview.note} ` : ''}You can restore it from the project’s history.`;
 
   return (
     <div data-art-exclusion className="relative flex flex-col gap-2">
       <div
         role="group"
-        aria-label={story ? 'Story variants' : 'Screenplay variants'}
+        aria-label={{ look: 'Look variants', story: 'Story variants', script: 'Screenplay variants' }[stage]}
         className="flex flex-col gap-1.5"
       >
         <div className="max-h-56 space-y-0.5 overflow-y-auto">
@@ -215,7 +218,7 @@ export function VariantCards({
                 <button
                   type="button"
                   aria-pressed={chosen}
-                  aria-label={'Open ' + kind + ' ' + item.name}
+                  aria-label={(stage === 'look' ? 'Use' : 'Open') + ' ' + kind + ' ' + item.name}
                   disabled={disabled}
                   onClick={() => {
                     if (!chosen) onPick(item);
@@ -236,7 +239,7 @@ export function VariantCards({
                   {/* Under the name, which would have no room beside it. Nothing is said of an empty one. */}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" title={item.name}>{item.name}</span>
-                    {!item.detail.startsWith('0 ') && (
+                    {item.detail && !item.detail.startsWith('0 ') && (
                       <span className="block truncate font-normal text-text-muted">{item.detail}</span>
                     )}
                   </span>
@@ -298,14 +301,14 @@ export function VariantCards({
           })}
         </div>
 
-        {current && !current.active && (
+        {current && !current.active && onActivate && (
           <button
             type="button"
             className="h-control-sm w-full rounded-md border border-success/30 bg-success/12 px-2.5 text-center text-xs font-medium text-success transition-colors duration-fast ease-studio hover:bg-success/20 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
             disabled={disabled}
             onClick={() =>
               void run(async () => {
-                if (await onFlush()) await onActivate();
+                if (!onFlush || (await onFlush())) await onActivate();
               })
             }
           >

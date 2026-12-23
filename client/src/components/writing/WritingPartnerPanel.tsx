@@ -86,6 +86,8 @@ interface WritingPartnerPanelProps {
   prefillRequest?: { id: number; text: string } | null;
   /** Sits above the film strip when it is on screen. */
   raised?: boolean;
+  /** The page ends in the bar of the next step, whose buttons this must not cover. */
+  aboveBar?: boolean;
   /** The open shot room has its own Ask AI button. */
   hideLauncher?: boolean;
   /** What stands along the right edge, for the panel to stay clear of. */
@@ -178,6 +180,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   onInsertSuggestion,
   prefillRequest,
   raised = false,
+  aboveBar,
   hideLauncher = false,
   rightInset = 0,
 }) => {
@@ -314,7 +317,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
     <aside
       aria-label="Writing partner"
       style={rightInset ? { right: rightInset + 16 } : undefined}
-      className={`pointer-events-none fixed right-4 z-30 flex justify-end sm:right-6 ${raised ? 'bottom-[94px]' : 'bottom-4 sm:bottom-6'}`}
+      className={`pointer-events-none fixed right-4 z-30 flex justify-end transition-[bottom] duration-fast motion-reduce:transition-none sm:right-6 ${aboveBar ? 'bottom-[172px] sm:bottom-[116px]' : raised ? 'bottom-[94px]' : 'bottom-4 sm:bottom-6'}`}
     >
       {!expanded ? hideLauncher ? null : (
         <button

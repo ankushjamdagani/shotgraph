@@ -1,3 +1,4 @@
+import { isAnimated } from '../../domain/filmForm.js';
 import { GRAIN_LEVELS, HAZE_LEVELS, treatmentFieldsSchema } from '../../domain/treatment.js';
 import { treatmentPhrases } from '../../domain/treatmentPrompt.js';
 import { cameraBodySchema } from '../../domain/cameraPackage.js';
@@ -44,7 +45,8 @@ export const PromptSynthesizerInputSchema = z.object({
   continuityContext: z.string().optional(),
   projectIntent: z
     .object({
-      mode: z.string().optional(),
+      kind: z.string().optional(),
+      style: z.string().optional(),
       genre: z.string().optional(),
       language: z.string().optional(),
     })
@@ -154,7 +156,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       allowRimLight: plan.allowRimLight,
       grain: plan.treatment.grain,
       styleGuideMd: context.styleGuideMd,
-      projectMode: plan.projectIntent.mode,
+      animated: isAnimated(plan.projectIntent),
     });
     plan.appliedSkillNotes = creativeResult.skillDirectives;
     plan.overriddenDirectives = creativeResult.overriddenDirectives;

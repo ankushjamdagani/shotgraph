@@ -85,7 +85,7 @@ export function useStoryDirections({ project, storyId, ideaId, brief, story }: O
     const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
 
     const storyNode = storyId ? project.nodes[storyId] : undefined;
-    const mood = (story?.feel ?? storyNode?.artifacts?.feel)?.trim() || undefined;
+    const mood = (story?.feel ?? storyNode?.artifacts?.feel)?.trim() || brief.mood;
     const pacing = (story?.pace ?? storyNode?.artifacts?.pace)?.trim() || undefined;
     const structure = story?.structure ?? storyNode?.artifacts?.structure ?? 'three_act';
 

@@ -158,7 +158,7 @@ export async function listProjectJobs(
       ...(job.traceId ? { traceId: job.traceId } : {}),
       ...('counts' in job ? { kind: job.kind, counts: job.counts, ...('items' in job && job.items ? { items: job.items } : {}) } : {}),
       title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.planIds.length})`
-        : job.kind === 'treatment-images' ? 'Treatment images'
+        : job.kind === 'treatment-images' ? 'Look images'
         : job.kind === 'keyframe' ? 'Shot keyframe' : 'Shot keyframe batch',
     });
   }

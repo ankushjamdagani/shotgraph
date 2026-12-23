@@ -733,10 +733,10 @@ describe('treatmentReferences and generation wiring', () => {
     expect(built.bundle).toBeDefined();
     const styleRefs = built.bundle!.images.references.filter((r) => r.source === 'treatmentImage');
     expect(styleRefs).toEqual([
-      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_1', name: 'Treatment image 1', url: 'assets/treatment/t1/style-frame_1.png', role: 'style' },
-      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_unapproved', name: 'Treatment image 2', url: 'assets/treatment/t1/style-frame_u.png', role: 'style' },
-      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_2', name: 'Treatment image 3', url: 'assets/treatment/t1/style-frame_2.png', role: 'style' },
-      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_3', name: 'Treatment image 4', url: 'assets/treatment/t1/style-frame_3.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_1', name: 'Look image 1', url: 'assets/treatment/t1/style-frame_1.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_unapproved', name: 'Look image 2', url: 'assets/treatment/t1/style-frame_u.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_2', name: 'Look image 3', url: 'assets/treatment/t1/style-frame_2.png', role: 'style' },
+      { source: 'treatmentImage', treatmentNodeId: 'treatment_1', imageId: 'sf_3', name: 'Look image 4', url: 'assets/treatment/t1/style-frame_3.png', role: 'style' },
     ]);
     const firstStyleIndex = built.bundle!.images.references.findIndex((r) => r.source === 'treatmentImage');
     expect(built.bundle!.provenance[`images.references[${firstStyleIndex}]`]).toEqual({

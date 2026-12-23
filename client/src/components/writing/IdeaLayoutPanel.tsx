@@ -1,29 +1,29 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Leva, useControls } from 'leva';
-import type { IdeaLayout, IdeaQuestionsLayout } from './useIdeaLayout';
+import type { AnswersLayout, IdeaLayout } from './useIdeaLayout';
 
 /** Development only: switches the Idea between the layouts on trial. */
-export default function IdeaLayoutPanel({ layout, onChange, questions, onQuestionsChange }: {
+export default function IdeaLayoutPanel({ layout, onChange, answers, onAnswersChange }: {
   layout: IdeaLayout;
   onChange: (next: IdeaLayout) => void;
-  questions: IdeaQuestionsLayout;
-  onQuestionsChange: (next: IdeaQuestionsLayout) => void;
+  answers: AnswersLayout;
+  onAnswersChange: (next: AnswersLayout) => void;
 }) {
-  const { ideaLayout, ideaQuestions } = useControls({
+  const { ideaLayout, answersLayout } = useControls({
     ideaLayout: {
       label: 'Idea',
       value: layout,
       options: { 'C6 Poster': 'poster', 'C2 Title card': 'card' } as Record<string, IdeaLayout>,
     },
-    ideaQuestions: {
+    answersLayout: {
       label: 'Questions',
-      value: questions,
-      options: { 'C Prose': 'prose', 'A Notes': 'notes' } as Record<string, IdeaQuestionsLayout>,
+      value: answers,
+      options: { 'Rows': 'rows', '11E Deck': 'deck', '11R Paragraph': 'paragraph' } as Record<string, AnswersLayout>,
     },
   });
   useEffect(() => onChange(ideaLayout), [ideaLayout, onChange]);
-  useEffect(() => onQuestionsChange(ideaQuestions), [ideaQuestions, onQuestionsChange]);
+  useEffect(() => onAnswersChange(answersLayout), [answersLayout, onAnswersChange]);
   // In the gap of the header, clear of "Edit cover", and still draggable. On the body: the page column is a container, which would hold a fixed panel inside it.
   return createPortal(
     // Leva keeps the height of its first render, which would hide the Story's row when that section opens later.

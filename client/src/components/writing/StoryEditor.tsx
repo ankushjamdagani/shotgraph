@@ -14,7 +14,7 @@ import { StoryCurve } from './StoryCurve';
 import { StoryPartField } from './StoryPartField';
 import type { StoryParts } from './stepChecks';
 import { joinSynopsis, PART_PROMPTS, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
-import { quietButton, StorySuggestions } from './StorySuggestions';
+import { StorySuggestions } from './StorySuggestions';
 import { StoryTone } from './StoryTone';
 import { StructurePicker } from './StructurePicker';
 import { readField, selectInField } from './textField';
@@ -29,8 +29,11 @@ interface StoryEditorProps {
   ideaNode?: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
-  /** Fills an unwritten story with a suggested one, or opens it beside a written one. */
-  onChooseDirection: (direction: StoryDirectionChoice) => Promise<void>;
+  /** Puts a suggested story in this one, or in a new one beside it. */
+  onChooseDirection: (direction: StoryDirectionChoice, target: 'current' | 'copy') => Promise<void>;
+  /** The page was opened to choose a story, so the first suggestion is shown as soon as there is one. */
+  choosing: boolean;
+  onChoiceShown: () => void;
   /** Follows the synopsis as it is written, before it is saved. */
   onTyped?: (parts: StoryParts) => void;
   /** Titles of the idea's stories. */
@@ -74,6 +77,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onUpdateProject,
   onEnsureStoryNode,
   onChooseDirection,
+  choosing,
+  onChoiceShown,
   onTyped,
   storyTitles,
   notice,
@@ -197,14 +202,35 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const [preview, setPreview] = useState<{ key: number; story: DirectionOption }>();
   const [taking, setTaking] = useState(false);
   const shown = preview?.key === briefSave.key ? preview.story : undefined;
-  const show = (story: DirectionOption | undefined) => setPreview(story && { key: briefSave.key, story });
+  /** The set that was left for another while a story was on show. The first of the other set takes its place. */
+  const [left, setLeft] = useState<DirectionOption[]>();
+  const show = (story: DirectionOption | undefined) => {
+    setLeft(undefined);
+    setPreview(story && { key: briefSave.key, story });
+  };
+  const turnFrom = () => {
+    show(undefined);
+    if (shown) setLeft(suggestions.stories);
+  };
+  useEffect(() => {
+    if (!left || suggestions.stories === left || !suggestions.stories[0]) return;
+    setLeft(undefined);
+    setPreview({ key: briefSave.key, story: suggestions.stories[0] });
+  }, [left, suggestions.stories, briefSave.key]);
   const shownParts = shown && splitSynopsis(shown.synopsis, structure);
   const shownTexts = shownParts && ([shownParts.opening, shownParts.middle, shown.payoff ?? ''] as const);
-  const take = async () => {
+  // Not over a story that was started while the suggestions were being written.
+  const firstSuggestion = suggestions.isGenerating ? undefined : suggestions.stories[0];
+  useEffect(() => {
+    if (!choosing || !(written || firstSuggestion)) return;
+    if (!written && firstSuggestion) setPreview({ key: briefSave.key, story: firstSuggestion });
+    onChoiceShown();
+  }, [choosing, written, firstSuggestion, briefSave.key, onChoiceShown]);
+  const take = async (target: 'current' | 'copy') => {
     if (!shown) return;
     setTaking(true);
     try {
-      await onChooseDirection(shown);
+      await onChooseDirection(shown, target);
       show(undefined);
       setUndo(undefined);
     } catch (err) {
@@ -272,10 +298,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             placeholder={(shape.prompts ?? PART_PROMPTS)[index]}
             context={context}
             preview={shownTexts?.[index]}
-            onUsePreview={() => {
-              use(index, shownTexts?.[index] ?? '');
-              show(undefined);
-            }}
           />
         </div>
       </div>
@@ -327,12 +349,13 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
         </div>
         <StoryTone
           feel={draft.feel}
+          mood={storyNode?.creativeBrief?.mood || idea?.creativeBrief?.mood}
           pace={draft.pace}
           onChangeFeel={(feel) => setDraft((prev) => ({ ...prev, feel }))}
           onChangePace={(pace) => setDraft((prev) => ({ ...prev, pace }))}
         />
       </div>
-      <StorySuggestions suggestions={suggestions} shown={shown} own={storyTitles} written={written} onShow={show} />
+      <StorySuggestions suggestions={suggestions} shown={shown} own={storyTitles} written={written} title={draft.title} taking={taking} onShow={show} onTurn={turnFrom} onTake={(target) => void take(target)} />
       </div>
 
       <div className={cn('relative', under && 'story-curve-line [@container_(min-width:860px)]:border-b')}>
@@ -354,16 +377,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           {part(2)}
         </div>
       </div>
-
-      {shown && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <button type="button" disabled={taking} onClick={() => void take()}
-            className="inline-flex min-h-[38px] items-center rounded-lg bg-text-primary px-3.5 text-sm text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-60 motion-reduce:transition-none">
-            {taking ? 'Opening…' : written ? 'Open as new story' : 'Use this story'}
-          </button>
-          <button type="button" disabled={taking} onClick={() => show(undefined)} className={quietButton}>{written ? 'Keep mine' : 'Not now'}</button>
-        </div>
-      )}
     </div>
   );
 };

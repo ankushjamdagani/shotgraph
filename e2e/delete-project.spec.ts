@@ -18,7 +18,7 @@ async function openDelete(page: Page, name: string) {
 
 test('deleting from inside a project explains itself, shows a failure in place and cancels cleanly', async ({ page, project }) => {
   await stubTrash(page, { status: 500, json: { success: false, error: 'Could not move the project to Trash. Its files were kept.' } });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const dialog = await openDelete(page, project.name);
   await expect(dialog.getByText(project.projectRoot)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -31,18 +31,19 @@ test('deleting from inside a project explains itself, shows a failure in place a
 
 test('moving to Trash from inside a project returns to Projects and says so', async ({ page, project }) => {
   await stubTrash(page, { status: 200, json: { success: true } });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await (await openDelete(page, project.name)).getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.getByText('Moved to Trash', { exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(/projectId=/);
 });
 
 test('removing from the list keeps the files, can be undone, and closes other windows on the project', async ({ page, context, project }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await context.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
   const other = await context.newPage();
-  await other.goto('/?projectId=' + project.id);
-  await expect(other.getByRole('contentinfo', { name: 'Project status' }).getByText('Connected')).toBeVisible();
+  await other.goto('/?projectId=' + project.id + '&workspace=nodes');
+  // A second window loads the whole canvas again, which takes about 8 seconds beside other workers.
+  await expect(other.getByRole('contentinfo', { name: 'Project status' }).getByText('Connected')).toBeVisible({ timeout: 30_000 });
   await (await openDelete(page, project.name)).getByRole('button', { name: 'Remove from list' }).click();
   await expect(page.getByText('Removed from list', { exact: true })).toBeVisible();
   await expect(page.locator(`#project-card-${project.id}`)).toHaveCount(0);
@@ -53,7 +54,7 @@ test('removing from the list keeps the files, can be undone, and closes other wi
 });
 
 test('the Projects page deletes a project that changed since it was last opened', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await expect(page.locator('header.studio-header')).toBeVisible();
   await page.locator('header.studio-header').getByRole('button', { name: 'Projects', exact: true }).click();
   const card = page.locator(`#project-card-${project.id}`);

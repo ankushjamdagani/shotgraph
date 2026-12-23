@@ -1,8 +1,8 @@
 import { creativeBriefSchema, briefContext } from '../../domain/creativeBrief.js';
+import { formWords } from '../../domain/filmForm.js';
 import { z } from 'zod';
 import {
   llmScreenplayScenesSchema,
-  projectModeSchema,
   validateScreenplayTiming,
   type LlmScreenplayScene,
 } from '../../domain/screenplay.js';
@@ -14,7 +14,6 @@ export const ScreenplayWriterInputSchema = z.object({
   synopsis: z.string().optional().default(''),
   storyContext: z.string().optional(),
   title: z.string().trim().min(1).default('Untitled Film'),
-  mode: projectModeSchema.default('narrative_film'),
   genre: z.string().trim().optional(),
   creativeBrief: creativeBriefSchema.optional(),
   direction: z.string().trim().max(2000).optional(),
@@ -63,7 +62,7 @@ export const skillScreenplayWriter: SkillDefinition<ScreenplayWriterInput, Scree
       : 'None pre-defined; introduce only characters grounded in the premise/synopsis.';
 
     const prompt = `You are a film screenwriter developing a concise, timed screenplay.
-Write in language "${input.language}" for project mode "${input.mode}"${input.genre ? ` (genre: ${input.genre})` : ''}.
+Write in language "${input.language}" for a film of this form: ${formWords(input.creativeBrief)}${input.genre ? ` (genre: ${input.genre})` : ''}.
 
 TITLE: ${input.title}
 PREMISE: ${input.premise}

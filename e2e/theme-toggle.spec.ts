@@ -48,7 +48,7 @@ test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
   test('Project Settings modal no longer has theme switcher tab', async ({ page, project }) => {
     await page.goto('/');
 
-    await page.goto(`/?projectId=${project.id}`);
+    await page.goto(`/?projectId=${project.id}&workspace=nodes`);
       // In studio navbar, verify theme toggle is present
       const studioToggle = page.getByTestId('theme-toggle').first();
       await expect(studioToggle).toBeVisible();

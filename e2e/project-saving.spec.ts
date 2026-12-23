@@ -4,7 +4,7 @@ import { test, expect, openProjectSettings } from './fixtures';
 const saveShortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
 test('Save project flushes open settings and records an immutable save point without duplicating unchanged saves', async ({ page, project, request, scratch }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   const name = page.getByRole('textbox', { name: 'Project Name', exact: true });
   await name.fill('Saved from global shortcut');
@@ -15,16 +15,19 @@ test('Save project flushes open settings and records an immutable save point wit
   const first = JSON.parse(await fs.readFile(markerPath, 'utf8'));
   const snapshot = JSON.parse(await fs.readFile(path.join(scratch, '.studio/history', first.id + '.json'), 'utf8'));
   expect(snapshot.name).toBe('Saved from global shortcut');
-  const saved = page.waitForResponse(response => response.url().endsWith('/save') && response.request().method() === 'POST');
-  await page.keyboard.press(saveShortcut);
-  await saved;
+  // The save point is on disk before the page has heard so, and a press until then joins the save under way.
+  await expect(async () => {
+    const saved = page.waitForResponse(response => response.url().endsWith('/save') && response.request().method() === 'POST', { timeout: 2_000 });
+    await page.keyboard.press(saveShortcut);
+    await saved;
+  }).toPass();
   expect(JSON.parse(await fs.readFile(markerPath, 'utf8'))).toEqual(first);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Saved from global shortcut', exact: true })).toBeVisible();
 });
 
 test('ordinary settings save automatically and invalid drafts prevent navigation', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('Automatically saved title');
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Automatically saved title');
@@ -40,7 +43,7 @@ test('ordinary settings save automatically and invalid drafts prevent navigation
 });
 
 test('failed writes retain the field value and global Save retries the draft', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   let failed = false;
   await page.route('**/api/projects/' + project.id, async route => {
@@ -60,7 +63,7 @@ test('failed writes retain the field value and global Save retries the draft', a
 });
 
 test('revision conflicts preserve local edits and block an explicit Save overwrite', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   await page.route('**/api/projects/' + project.id, async route => {
     if (route.request().method() === 'PATCH') await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Project changed in another session' }) });
@@ -76,7 +79,7 @@ test('revision conflicts preserve local edits and block an explicit Save overwri
 
 test('global Save includes an open Idea inspector', async ({ page, project, request }) => {
   const idea = Object.values(project.nodes as Record<string, { id: string; title: string; stage: string }>).find(node => node.stage === 'ideation')!;
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title);
@@ -94,7 +97,7 @@ test('global Save includes an open Idea inspector', async ({ page, project, requ
 
 test('footer status fits laptop widths in both themes', async ({ page, project }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const save = page.getByRole('contentinfo', { name: 'Project status' });
   await expect(save).toBeVisible();
   await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible();
@@ -109,7 +112,7 @@ test('footer status fits laptop widths in both themes', async ({ page, project }
 });
 
 test('global Save includes a note while its text editor still has focus', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const pane = page.locator('.react-flow__pane');
   await page.getByRole('button', { name: 'Add note', exact: true }).dragTo(pane, { targetPosition: { x: 300, y: 120 } });
   const note = page.locator('.react-flow__node-stickyNote').first();
@@ -123,7 +126,7 @@ test('global Save includes a note while its text editor still has focus', async 
 });
 
 test('an edit made during a slow automatic save is also saved', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   let first = true;
   let started!: () => void;
@@ -147,7 +150,7 @@ test('an edit made during a slow automatic save is also saved', async ({ page, p
 });
 
 test('the global Save shortcut commits an inline project rename', async ({ page, project, request }) => {
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await page.getByText('Rename Project', { exact: true }).click();
   const field = page.getByRole('textbox', { name: 'Project name', exact: true });
@@ -162,15 +165,15 @@ test('project defaults preserve creative settings from older projects', async ({
   const before = await (await request.get(url)).json();
   const idea = (Object.values(before.nodes) as Array<{ id: string; stage: string }>).find((node) => node.stage === 'ideation')!;
   const seed = await request.patch(`${url}/nodes/${idea.id}`, { data: {
-    creativeBrief: { mode: 'documentary', genre: 'Noir', language: 'en' },
+    creativeBrief: { kind: 'Documentary', genre: 'Noir', language: 'en' },
   } });
   expect(seed.ok()).toBe(true);
-  await page.goto('/?projectId=' + project.id);
+  await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await openProjectSettings(page);
   const settings = page.getByRole('dialog', { name: 'Project Settings' });
   await expect(settings.getByText(/Genre|Work Mode|Target Duration|Typography/)).toHaveCount(0);
   await settings.getByRole('textbox', { name: 'Project Name', exact: true }).fill('Updated defaults');
   await page.keyboard.press(saveShortcut);
   await expect.poll(async () => (await (await request.get(url)).json()).nodes[idea.id].creativeBrief)
-    .toMatchObject({ mode: 'documentary', genre: 'Noir', language: 'en' });
+    .toMatchObject({ kind: 'Documentary', genre: 'Noir', language: 'en' });
 });

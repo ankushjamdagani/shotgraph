@@ -1,22 +1,15 @@
+import { isAnimated, isExperimental, renderStyleOf, showsText, type FilmForm } from './filmForm.js';
 import { asksFor } from './proseIntent.js';
+import { explicitRenderStyle, ILLUSTRATED_2D_RE, STOP_MOTION_RE, STYLIZED_3D_RE, type RenderStyle } from './renderStyle.js';
 
-export const RENDER_STYLES = [
-  'photographic',
-  'stylized_3d',
-  '2d_illustrated',
-  'stop_motion',
-  'mixed',
-] as const;
-
-export type RenderStyle = (typeof RENDER_STYLES)[number];
+export { RENDER_STYLES, type RenderStyle } from './renderStyle.js';
 
 export interface DerivedTreatment {
   renderStyle: RenderStyle;
   lightingMood?: string;
 }
 
-export interface StyleAllowsIntent {
-  mode?: string;
+export interface StyleAllowsIntent extends FilmForm {
   styleText?: string;
   guardOverrides?: {
     allowStylizedAnimation?: boolean;
@@ -33,12 +26,7 @@ export interface StylePermissions {
   nonStandardAnatomy: boolean;
 }
 
-const STOP_MOTION_RE = /\b(?:stop[-\s]?motion|claymation)\b/i;
-const STYLIZED_3D_RE = /\b(?:3d\s+animat\w*|pixar|stylised\s+3d|stylized\s+3d|cg\s+animated)\b/i;
-const ILLUSTRATED_2D_RE = /\b(?:anime|cel[-\s]?shad\w*|2d|illustrat\w*|hand[-\s]?drawn|cartoon)\b/i;
-const PHOTOGRAPHIC_RE = /\b(?:live[-\s]?action|photo[-\s]?real(?:istic|ism)?|photograph(?:ic|y)|documentary|(?:35|16)\s?mm|naturalistic|chiaroscuro|neon\s*&\s*haze|studio\s+digital|monochrome\s+silver)\b/i;
 const GENERIC_ANIMATION_RE = /\b(?:animated|animation)\b/i;
-const MIXED_MEDIA_RE = /\bmixed[-\s]?media\b/i;
 
 const TEXT_OVERLAY_RE = /\b(?:title\s+card|subtitle|caption|kinetic\s+text|on[-\s]?screen\s+text|text\s+overlay)\b/i;
 const SURREAL_RE = /\b(?:floating|levitat\w*|zero[-\s]?gravity|surreal|dream)\b/i;
@@ -71,28 +59,12 @@ export function treatmentText(look?: string, mood?: string, customMood?: string)
   return [look, mood, customMood].filter((text): text is string => Boolean(text?.trim())).join('\n');
 }
 
-function explicitRenderStyle(source: string): RenderStyle | undefined {
-  const hasStopMotion = asksFor(source, STOP_MOTION_RE);
-  const has3d = asksFor(source, STYLIZED_3D_RE);
-  const has2d = asksFor(source, ILLUSTRATED_2D_RE);
-  const hasMixed = asksFor(source, MIXED_MEDIA_RE);
-
-  const matchCount = [hasStopMotion, has3d, has2d].filter(Boolean).length;
-
-  if (hasMixed || matchCount > 1) return 'mixed';
-  if (hasStopMotion) return 'stop_motion';
-  if (has3d) return 'stylized_3d';
-  if (has2d) return '2d_illustrated';
-  if (asksFor(source, PHOTOGRAPHIC_RE)) return 'photographic';
-  return undefined;
-}
-
-/** Classify Look and mood text, using the project mode when the text leaves the medium open. */
-export function deriveTreatment(text: string, intent?: { mode?: string }): DerivedTreatment {
+/** Classify Look and mood text, using the film's own style when the text leaves the medium open. */
+export function deriveTreatment(text: string, form?: FilmForm): DerivedTreatment {
   const source = text?.trim() || '';
   const look = source.split('\n', 1)[0];
   const renderStyle = explicitRenderStyle(look) ?? explicitRenderStyle(source) ??
-    (asksFor(source, GENERIC_ANIMATION_RE) || intent?.mode === 'animation' ? 'stylized_3d' : 'photographic');
+    renderStyleOf(form?.style) ?? (asksFor(source, GENERIC_ANIMATION_RE) ? 'stylized_3d' : 'photographic');
 
   const lightingMood = deriveLightingMood(source);
   return lightingMood ? { renderStyle, lightingMood } : { renderStyle };
@@ -149,7 +121,6 @@ export function styleAllows(
   tokens: Record<string, any> | undefined,
   intent?: StyleAllowsIntent,
 ): StylePermissions {
-  const mode = intent?.mode ?? 'narrative_film';
   const styleText = intent?.styleText ?? '';
   const overrides = intent?.guardOverrides;
   const renderStyle = tokens?.imageTreatment?.renderStyle as RenderStyle | undefined;
@@ -168,7 +139,7 @@ export function styleAllows(
     stylizedAnimation = false;
   } else {
     stylizedAnimation =
-      mode === 'animation' ||
+      isAnimated(intent) ||
       asksFor(styleText, STOP_MOTION_RE) ||
       asksFor(styleText, STYLIZED_3D_RE) ||
       asksFor(styleText, ILLUSTRATED_2D_RE) ||
@@ -177,20 +148,19 @@ export function styleAllows(
 
   const textOverlays = Boolean(
     overrides?.allowTextOverlays ||
-      mode === 'motion_graphics' ||
-      mode === 'commercial' ||
+      showsText(intent) ||
       asksFor(styleText, TEXT_OVERLAY_RE),
   );
 
   const surrealFloating = Boolean(
     overrides?.allowSurrealFloating ||
-      mode === 'experimental' ||
+      isExperimental(intent) ||
       asksFor(styleText, SURREAL_RE),
   );
 
   const nonStandardAnatomy = Boolean(
     overrides?.allowNonStandardAnatomy ||
-      mode === 'animation' ||
+      isAnimated(intent) ||
       asksFor(styleText, NON_STANDARD_ANATOMY_RE),
   );
 
