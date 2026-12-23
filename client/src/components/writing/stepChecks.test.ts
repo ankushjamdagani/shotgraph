@@ -25,9 +25,10 @@ describe('step checks', () => {
   });
   it('opens steps in order', () => {
     const story = { ...nothing, hasStory: true };
-    expect(openSteps(story)).toMatchObject({ story: true, treatment: false, script: false });
-    expect(openSteps({ ...story, synopsis })).toMatchObject({ treatment: true, script: false });
-    const script = { ...story, synopsis, hasScript: true };
+    expect(openSteps({ ...nothing, premise: 'A keeper.' })).toMatchObject({ treatment: false, story: false });
+    expect(openSteps({ ...nothing, premise: 'A lighthouse keeper hears the sea answer back.' })).toMatchObject({ treatment: true, story: false });
+    expect(openSteps(story)).toMatchObject({ treatment: true, story: true, script: false });
+    const script = { ...story, hasScript: true };
     expect(openSteps(script)).toMatchObject({ script: true, scene: false, edit: false });
     expect(openSteps({ ...script, sceneCount: 1 })).toMatchObject({ scene: true, previs: false, edit: false });
     const shot = { ...script, sceneCount: 1, shotCount: 1 };
@@ -36,7 +37,7 @@ describe('step checks', () => {
     expect(openSteps({ ...shot, hasApprovedCamera: true }).takes).toBe(true);
   });
   it('never closes a step that already holds work', () => {
-    expect(openSteps({ ...nothing, hasStory: true, synopsis: 'Short.', hasTreatment: true, hasScript: true, sceneCount: 2,
+    expect(openSteps({ ...nothing, hasStory: true, hasTreatment: true, hasScript: true, sceneCount: 2,
       shotCount: 1, hasPrevis: true, hasShoot: true })).toEqual(
       { story: true, treatment: true, script: true, scene: true, previs: true, takes: true, edit: true });
   });
@@ -45,6 +46,7 @@ describe('step checks', () => {
     expect(firstClosed('edit', open)).toBe('story');
     expect(firstClosed('takes', { ...open, story: true })).toBe('script');
     expect(firstClosed('takes', { ...open, story: true, script: true, scene: true })).toBe('previs');
-    expect(firstClosed('treatment', { ...open, story: true })).toBe('treatment');
+    // It comes before the story.
+    expect(firstClosed('treatment', open)).toBe('treatment');
   });
 });

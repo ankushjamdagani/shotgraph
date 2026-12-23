@@ -18,7 +18,7 @@ function makeTreatmentNode(overrides: Partial<VersionNode> = {}): VersionNode {
     artifacts: {},
     metadata: { createdAt: '2026-12-01T00:00:00Z', status: 'ready' },
     position: { x: 0, y: 0 },
-    treatment: { feel: 'Tense', lookWords: '35mm halation' },
+    treatment: { lookWords: '35mm halation', lighting: 'Warm tungsten' },
     ...overrides,
   };
 }
@@ -68,16 +68,16 @@ describe('TreatmentFloatingHud', () => {
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');
     expect(html.indexOf('img_new.png')).toBeLessThan(html.indexOf('img_old.png'));
-    // Field order: Feel -> Look preset -> Look in your words -> Grain -> Haze -> Light -> Palette -> Pace -> Avoid -> Images
-    expect(html.indexOf('Feel')).toBeLessThan(html.indexOf('Look preset'));
+    // Field order: Look preset -> Look in your words -> Grain -> Haze -> Light -> Palette -> Avoid -> Images
     expect(html.indexOf('Look preset')).toBeLessThan(html.indexOf('Look in your words'));
     expect(html.indexOf('Look in your words')).toBeLessThan(html.indexOf('Grain'));
     expect(html.indexOf('Grain')).toBeLessThan(html.indexOf('Haze'));
     expect(html.indexOf('Haze')).toBeLessThan(html.indexOf('Light'));
     expect(html.indexOf('Light')).toBeLessThan(html.indexOf('Palette'));
-    expect(html.indexOf('Palette')).toBeLessThan(html.indexOf('Pace'));
-    expect(html.indexOf('Pace')).toBeLessThan(html.indexOf('Avoid'));
+    expect(html.indexOf('Palette')).toBeLessThan(html.indexOf('Avoid'));
     expect(html.indexOf('Avoid')).toBeLessThan(html.indexOf('Images'));
+    expect(html).not.toContain('>Feel<');
+    expect(html).not.toContain('>Pace<');
   });
 
   it('renders images empty state guidance and preserves text draft when only media changes', () => {
@@ -95,18 +95,18 @@ describe('TreatmentFloatingHud', () => {
     );
     expect(html).toContain('Add or generate images, then choose up to 2 to guide the shots.');
 
-    const initialSerialized = JSON.stringify({ feel: 'Tense', lookWords: '35mm halation' });
-    const sameContentNewRef = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_1', { feel: 'Tense', lookWords: '35mm halation' });
+    const initialSerialized = JSON.stringify({ lookWords: '35mm halation' });
+    const sameContentNewRef = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_1', { lookWords: '35mm halation' });
     expect(sameContentNewRef.reset).toBe(false);
 
-    const changedContent = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_1', { feel: 'Calm', lookWords: '35mm halation' });
+    const changedContent = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_1', { lookWords: 'Gritty 16mm' });
     expect(changedContent.reset).toBe(true);
 
-    const changedNode = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_2', { feel: 'Tense', lookWords: '35mm halation' });
+    const changedNode = shouldResetTreatmentDraft('tr_1', initialSerialized, 'tr_2', { lookWords: '35mm halation' });
     expect(changedNode.reset).toBe(true);
   });
 
   it('drops empty fields so they stay "not set"', () => {
-    expect(cleanTreatment({ feel: '  ', lookWords: ' Warm ', avoid: [' '], grain: 'none' })).toEqual({ lookWords: 'Warm', grain: 'none' });
+    expect(cleanTreatment({ lighting: '  ', lookWords: ' Warm ', avoid: [' '], grain: 'none' })).toEqual({ lookWords: 'Warm', grain: 'none' });
   });
 });

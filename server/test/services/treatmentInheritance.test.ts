@@ -40,7 +40,14 @@ function buildHierarchyProject(options: { withTreatment?: boolean } = {}): FilmP
   const { withTreatment = true } = options;
   const nodes: Record<string, VersionNode> = {
     node_idea_01: makeNode('node_idea_01', 'ideation', { title: 'Idea' }),
-    node_story_01: makeNode('node_story_01', 'story', { parentId: 'node_idea_01', title: 'Story' }),
+    node_story_01: makeNode('node_story_01', 'story', {
+      parentId: 'node_idea_01',
+      title: 'Story',
+      artifacts: {
+        feel: 'Tense & claustrophobic, Grounded, restrained',
+        pace: '4-6s, Measured, 1s beats',
+      },
+    }),
     node_script_01: makeNode('node_script_01', 'script', { parentId: 'node_story_01', title: 'Script' }),
     node_scene_1: makeNode('node_scene_1', 'scene', { parentId: 'node_script_01', sceneId: 'scene_1', title: 'Scene 1' }),
     node_scene_2: makeNode('node_scene_2', 'scene', {
@@ -58,8 +65,6 @@ function buildHierarchyProject(options: { withTreatment?: boolean } = {}): FilmP
       type: 'treatment',
       title: 'Treatment',
       treatment: {
-        feel: 'Tense & claustrophobic, Grounded, restrained',
-        pace: '4-6s, Measured, 1s beats',
         lookWords: 'Editorial 35mm',
         lookPresetId: 'warm-35mm-film',
         lighting: 'Motivated warm tungsten',
@@ -96,13 +101,25 @@ function buildHierarchyProject(options: { withTreatment?: boolean } = {}): FilmP
 }
 
 describe('effectiveTreatment and trace', () => {
-  it('returns empty when story has no linked treatment, even if scene has lookShift', () => {
+  it('resolves story tone and scene lookShift even when story has no linked treatment', () => {
     const project = buildHierarchyProject({ withTreatment: false });
-    expect(effectiveTreatment(project, project.nodes.node_story_01)).toEqual({});
-    expect(effectiveTreatment(project, project.nodes.node_scene_1)).toEqual({});
-    expect(effectiveTreatment(project, project.nodes.node_scene_2)).toEqual({});
-    expect(effectiveTreatment(project, project.nodes.node_shot_1a)).toEqual({});
-    expect(effectiveTreatment(project, project.nodes.node_shot_2a)).toEqual({});
+    expect(effectiveTreatment(project, project.nodes.node_story_01)).toEqual({
+      feel: 'Tense & claustrophobic, Grounded, restrained',
+      pace: '4-6s, Measured, 1s beats',
+    });
+    expect(effectiveTreatment(project, project.nodes.node_scene_1)).toEqual({
+      feel: 'Tense & claustrophobic, Grounded, restrained',
+      pace: '4-6s, Measured, 1s beats',
+    });
+    expect(effectiveTreatment(project, project.nodes.node_shot_1a)).toEqual({
+      feel: 'Tense & claustrophobic, Grounded, restrained',
+      pace: '4-6s, Measured, 1s beats',
+    });
+    expect(effectiveTreatment(project, project.nodes.node_shot_2a)).toEqual({
+      feel: 'Frantic panic',
+      pace: '4-6s, Measured, 1s beats',
+      palette: 'black_and_white',
+    });
   });
 
   it('resolves story-only treatment for story, script, and unshifted scene/shot', () => {
@@ -141,7 +158,7 @@ describe('effectiveTreatment and trace', () => {
     expect(plan2.creativeExclusions).toContain('no neon bloom');
   });
 
-  it('produces effectiveTreatmentTrace with story_treatment and scene_shift layers', () => {
+  it('produces effectiveTreatmentTrace with story, story_treatment, and scene_shift layers', () => {
     const project = buildHierarchyProject({ withTreatment: true });
     const trace = effectiveTreatmentTrace(project, project.nodes.node_shot_2a);
     expect(trace.treatment).toEqual(effectiveTreatment(project, project.nodes.node_shot_2a));
@@ -150,10 +167,16 @@ describe('effectiveTreatment and trace', () => {
       value: 'Frantic panic',
       via: 'scene_shift',
       nodeId: 'node_scene_2',
-      overridden: [{ value: 'Tense & claustrophobic, Grounded, restrained', via: 'story_treatment', nodeId: 'node_treatment_01' }],
+      overridden: [{ value: 'Tense & claustrophobic, Grounded, restrained', via: 'story', nodeId: 'node_story_01' }],
     });
     expect(byField.pace).toMatchObject({
       value: '4-6s, Measured, 1s beats',
+      via: 'story',
+      nodeId: 'node_story_01',
+      overridden: [],
+    });
+    expect(byField.lookWords).toMatchObject({
+      value: 'Editorial 35mm',
       via: 'story_treatment',
       nodeId: 'node_treatment_01',
       overridden: [],
@@ -184,10 +207,10 @@ describe('story style isolation and keyframe monochrome', () => {
     const project = buildHierarchyProject({ withTreatment: true });
     project.basePresetId = 'editorial_grain';
     project.styleTokens = { imageTreatment: { renderStyle: 'photographic', monochrome: false } };
-    project.nodes.node_story_02 = makeNode('node_story_02', 'story', { parentId: 'node_idea_01', title: 'Story 2' });
+    project.nodes.node_story_02 = makeNode('node_story_02', 'story', { parentId: 'node_idea_01', title: 'Story 2', artifacts: { feel: 'Playful' } });
     project.nodes.node_treatment_02 = makeNode('node_treatment_02', 'treatment', {
       type: 'treatment',
-      treatment: { lookPresetId: 'stylised-3d-animation', feel: 'Playful', lighting: 'Bright Studio Key' },
+      treatment: { lookPresetId: 'stylised-3d-animation', lighting: 'Bright Studio Key' },
     });
     project.edges!.edge_tr_2 = {
       id: 'edge_tr_2',
@@ -276,9 +299,11 @@ describe('treatment staleness and initProject production paths', () => {
           branches: [{ id: 1, title: 'Branch 1', aesthetic: 'Handheld 16mm' }],
         },
       });
-      expect(wizardProject.nodes.node_treatment_01?.treatment).toMatchObject({
+      expect(wizardProject.nodes.node_story_01?.artifacts).toMatchObject({
         feel: 'Tense',
         pace: 'Kinetic & rapid-cut',
+      });
+      expect(wizardProject.nodes.node_treatment_01?.treatment).toMatchObject({
         palette: ['#C8102E'],
         lighting: 'Golden hour',
         avoid: ['neon'],
@@ -338,7 +363,7 @@ describe('treatment staleness and initProject production paths', () => {
       });
       project.nodes.node_treatment_02 = makeNode('node_treatment_02', 'treatment', {
         type: 'treatment',
-        treatment: { feel: 'Melancholic' },
+        treatment: { lookWords: 'Melancholic 16mm' },
       });
       await ProjectService.saveProject(project);
 
@@ -349,9 +374,19 @@ describe('treatment staleness and initProject production paths', () => {
 
       // 1. Treatment PATCH (updateNode)
       await ProjectService.updateNode(project, 'node_treatment_01', {
-        treatment: { ...project.nodes.node_treatment_01.treatment, feel: 'Dreamlike' },
+        treatment: { ...project.nodes.node_treatment_01.treatment, lookWords: 'Dreamlike 35mm' },
       });
       expect(project.nodes.node_take_1.isStale).toBe(true);
+      resetTake();
+
+      // 1b. Story tone PATCH (updateNode) marks script and generated takes stale
+      await ProjectService.updateNode(project, 'node_story_01', {
+        artifacts: { ...project.nodes.node_story_01.artifacts, feel: 'Dreamlike' },
+      });
+      expect(project.nodes.node_script_01.isStale).toBe(true);
+      expect(project.nodes.node_take_1.isStale).toBe(true);
+      project.nodes.node_script_01.isStale = false;
+      project.nodes.node_script_01.staleReason = undefined;
       resetTake();
 
       // 2. Scene lookShift PATCH (updateNode)
@@ -477,10 +512,10 @@ describe('guideImages and generation wiring', () => {
         node_idea_1: makeNode('node_idea_1', 'ideation'),
         node_treatment_1: makeNode('node_treatment_1', 'treatment', {
           type: 'treatment',
-          treatment: { feel: 'Tense', lookWords: 'Warm 35mm' },
+          treatment: { lookWords: 'Warm 35mm' },
           images,
         }),
-        node_story_1: makeNode('node_story_1', 'story', { parentId: 'node_idea_1' }),
+        node_story_1: makeNode('node_story_1', 'story', { parentId: 'node_idea_1', artifacts: { feel: 'Tense' } }),
         node_script_1: makeNode('node_script_1', 'script', { parentId: 'node_story_1' }),
         node_scene_1: makeNode('node_scene_1', 'scene', {
           parentId: 'node_script_1',
@@ -647,12 +682,12 @@ describe('guideImages and generation wiring', () => {
   it('adds up to 2 style frames to video bundle references with provenance and marks takes stale when a guide is removed', () => {
     const project = shotProject();
     project.scenes = [{ id: 'scene_a', name: 'Scene A', order: 1, targetDurationSec: 12, scriptId: 'script_1' }];
-    project.nodes.story_1 = makeNode('story_1', 'story');
+    project.nodes.story_1 = makeNode('story_1', 'story', { artifacts: { feel: 'Tense' } });
     project.nodes.script_1 = makeNode('script_1', 'script', { parentId: 'story_1' });
     project.nodes.board_1.parentId = 'script_1';
     project.nodes.treatment_1 = makeNode('treatment_1', 'treatment', {
       type: 'treatment',
-      treatment: { feel: 'Tense' },
+      treatment: { lookWords: 'Warm 35mm' },
       images: [
         { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated', guideAt: '2026-12-01T00:00:00Z' },
         { id: 'sf_unapproved', path: 'assets/treatment/t1/style-frame_u.png', prompt: 'pu', createdAt: '2026-12-01T00:01:00Z', source: 'generated' },

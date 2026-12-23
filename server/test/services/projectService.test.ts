@@ -180,7 +180,7 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(treatment.position!.y - story.position!.y).toBeGreaterThanOrEqual(200);
   });
 
-  it('keeps the chosen tone on the linked Treatment when no mood card was picked', async () => {
+  it('keeps the chosen tone on the Story and look on the linked Treatment when no mood card was picked', async () => {
     const project = await ProjectService.initProject(tempDir, 'Tone only', {
       initGit: false,
       basePresetId: 'editorial_grain',
@@ -189,9 +189,11 @@ describe('ProjectService DAG and Folder Management', () => {
         branches: [{ id: 1, title: 'Opening', aesthetic: 'Editorial 35mm', story: 'A quiet arrival.' }],
       },
     });
+    const story = project.nodes.node_story_01;
     const treatment = project.nodes.node_treatment_01;
+    expect(story.artifacts.feel).toBe('Dry & deadpan');
     expect(treatment).toBeDefined();
-    expect(treatment.treatment).toMatchObject({ feel: 'Dry & deadpan', lookWords: 'Editorial 35mm' });
+    expect(treatment.treatment).toMatchObject({ lookWords: 'Editorial 35mm' });
     const edge = Object.values(project.edges ?? {}).find((e) => e.type === 'treatment');
     expect(edge).toMatchObject({ sourceNodeId: 'node_treatment_01', targetNodeId: 'node_story_01' });
   });

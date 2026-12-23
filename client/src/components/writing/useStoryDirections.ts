@@ -70,13 +70,13 @@ export function useStoryDirections({ project, storyId, ideaId, brief }: Omit<Sto
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const { activeIdea, treatment } = resolveWritingChain(project, ideaId, storyId);
+    const { activeIdea } = resolveWritingChain(project, ideaId, storyId);
     const idea = activeIdea && ideaInput(activeIdea);
     const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
 
-    const treatmentFields = treatment?.treatment;
-    const mood = treatmentFields?.feel?.trim() || undefined;
-    const pacing = treatmentFields?.pace?.trim() || undefined;
+    const storyNode = storyId ? project.nodes[storyId] : undefined;
+    const mood = storyNode?.artifacts?.feel?.trim() || undefined;
+    const pacing = storyNode?.artifacts?.pace?.trim() || undefined;
 
     setIsGenerating(true);
     setError('');

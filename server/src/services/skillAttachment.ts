@@ -90,7 +90,8 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       attached = true;
     }
     if (node.stage === 'treatment' && result?.direction) {
-      node.treatment = { ...node.treatment, ...result.direction };
+      const { feel: _feel, pace: _pace, ...look } = result.direction;
+      node.treatment = { ...node.treatment, ...look };
       attached = true;
     }
     if (result?.styleMarkdown) {

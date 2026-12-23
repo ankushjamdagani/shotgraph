@@ -1,4 +1,5 @@
 import { Check, Plus } from 'lucide-react';
+import { lookPreset } from '../../../../server/src/domain/lookPresets';
 import type { VersionNode } from '../../types';
 
 export function TreatmentVariants({
@@ -28,7 +29,15 @@ export function TreatmentVariants({
         </button>
         {treatments.map((item) => {
           const chosen = item.id === currentId;
-          const label = item.treatment?.feel?.trim() || item.variantLabel || item.title || 'Treatment';
+          const presetName = item.treatment?.lookPresetId
+            ? (lookPreset(item.treatment.lookPresetId)?.name ?? item.treatment.lookPresetId)
+            : undefined;
+          const label =
+            presetName ||
+            item.treatment?.lookWords?.trim() ||
+            item.variantLabel ||
+            item.title ||
+            'Treatment';
           return (
             <button
               key={item.id}

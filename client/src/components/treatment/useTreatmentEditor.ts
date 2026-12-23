@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TreatmentFields } from '../../../../server/src/domain/treatment';
+import type { LookFields } from '../../../../server/src/domain/treatment';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService.js';
 import type { FilmProject, VersionNode } from '../../types';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 
-export function cleanTreatment(fields: TreatmentFields): TreatmentFields {
+export function cleanTreatment(fields: LookFields): LookFields {
   return Object.fromEntries(
     Object.entries(fields)
       .map(([key, value]) => [
@@ -29,7 +29,7 @@ export function shouldResetTreatmentDraft(
   prevNodeId: string,
   prevSerialized: string,
   nextNodeId: string,
-  nextTreatment: TreatmentFields | undefined,
+  nextTreatment: LookFields | undefined,
 ): { reset: boolean; serialized: string } {
   const serialized = JSON.stringify(cleanTreatment(nextTreatment ?? {}));
   return {
@@ -50,7 +50,7 @@ export function useTreatmentEditor({
   onBeforeSave?: () => Promise<boolean>;
 }) {
   const initialTreatment = useMemo(() => cleanTreatment(node.treatment ?? {}), [node.treatment]);
-  const [draft, setDraft] = useState<TreatmentFields>(() => ({ ...(node.treatment ?? {}) }));
+  const [draft, setDraft] = useState<LookFields>(() => ({ ...(node.treatment ?? {}) }));
   const [saveFailed, setSaveFailed] = useState(false);
 
   const lastSentRef = useRef<string | undefined>(undefined);

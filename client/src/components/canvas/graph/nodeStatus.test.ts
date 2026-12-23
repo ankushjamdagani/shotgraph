@@ -380,7 +380,7 @@ describe('nodeStatus', () => {
     const approvedTreatment = makeNode({
       id: 'tr_2',
       stage: 'treatment',
-      treatment: { feel: 'Tense' },
+      treatment: { lookWords: 'Warm 35mm' },
       images: [
         {
           id: 'img_1',

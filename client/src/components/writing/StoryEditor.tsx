@@ -14,6 +14,7 @@ import { StoryCurve } from './StoryCurve';
 import { StoryEnding } from './StoryEnding';
 import { clock, joinSynopsis, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
 import { StoryStarts } from './StoryStarts';
+import { StoryTone } from './StoryTone';
 import { StructurePicker } from './StructurePicker';
 import { readField, selectInField } from './textField';
 import type { StoryDirectionChoice } from './useStoryDirections';
@@ -40,6 +41,8 @@ interface StoryDraftState {
   angle: string;
   synopsis: string;
   payoff: string;
+  feel: string;
+  pace: string;
 }
 
 function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftState {
@@ -50,6 +53,8 @@ function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftSt
     angle: a.angle ?? '',
     synopsis: a.synopsis ?? a.textContent ?? '',
     payoff: a.payoff ?? legacyPayoff ?? '',
+    feel: a.feel ?? '',
+    pace: a.pace ?? '',
   };
 }
 
@@ -131,6 +136,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               angle: snapshot.angle,
               synopsis: snapshot.synopsis,
               payoff: snapshot.payoff,
+              feel: snapshot.feel,
+              pace: snapshot.pace,
             },
           }),
         },
@@ -208,6 +215,12 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           idea={idea?.creativeBrief ?? {}}
           own={storyNode?.creativeBrief ?? {}}
           onSave={briefSave.onSave}
+        />
+        <StoryTone
+          feel={draft.feel}
+          pace={draft.pace}
+          onChangeFeel={(feel) => setDraft((prev) => ({ ...prev, feel }))}
+          onChangePace={(pace) => setDraft((prev) => ({ ...prev, pace }))}
         />
         {notice}
       </div>

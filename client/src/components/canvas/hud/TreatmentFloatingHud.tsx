@@ -17,49 +17,15 @@ import {
   SelectValue,
   Textarea,
 } from '../../ui';
-import { cn } from '../../ui/cn';
 import { ChipListEditor } from './ChipListEditor';
 import {
   LIGHTING_SUGGESTIONS,
   NEGATIVE_GUARD_SUGGESTIONS,
-  PACING_SUGGESTIONS,
 } from './directionSuggestions';
+import { SuggestionChips } from './SuggestionChips';
 
 const NOT_SET = '__not_set__';
 const fieldLabelClass = 'block text-[10px] font-mono uppercase text-text-muted';
-
-function SuggestionChips({
-  items,
-  activeValue,
-  onPick,
-}: {
-  items: readonly string[];
-  activeValue?: string;
-  onPick: (item: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-1 pt-0.5">
-      {items.map((item) => {
-        const active = activeValue?.toLowerCase() === item.toLowerCase();
-        return (
-          <button
-            key={item}
-            type="button"
-            onClick={() => onPick(item)}
-            className={cn(
-              'rounded-full border px-2 py-0.5 text-[11px] transition',
-              active
-                ? 'border-text-primary bg-card text-text-primary'
-                : 'border-subtle text-text-muted hover:border-text-muted hover:text-text-primary',
-            )}
-          >
-            {item}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export function TreatmentFloatingHud({
   node,
@@ -120,20 +86,6 @@ export function TreatmentFloatingHud({
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        <div className="space-y-1">
-          <Label htmlFor={`treatment-feel-${node.id}`} className={fieldLabelClass}>
-            Feel
-          </Label>
-          <Input
-            id={`treatment-feel-${node.id}`}
-            className="h-8 text-xs"
-            maxLength={500}
-            value={draft.feel ?? ''}
-            placeholder="e.g. Melancholic, tense, intimate"
-            onChange={(e) => setDraft((prev) => ({ ...prev, feel: e.target.value }))}
-          />
-        </div>
-
         <div className="space-y-1">
           <Label htmlFor={`treatment-preset-${node.id}`} className={fieldLabelClass}>
             Look preset
@@ -224,25 +176,6 @@ export function TreatmentFloatingHud({
             id={`treatment-palette-${node.id}`}
             value={draft.palette}
             onChange={(palette) => setDraft((prev) => ({ ...prev, palette }))}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label htmlFor={`treatment-pace-${node.id}`} className={fieldLabelClass}>
-            Pace
-          </Label>
-          <Input
-            id={`treatment-pace-${node.id}`}
-            className="h-8 text-xs"
-            maxLength={500}
-            value={draft.pace ?? ''}
-            placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
-            onChange={(e) => setDraft((prev) => ({ ...prev, pace: e.target.value }))}
-          />
-          <SuggestionChips
-            items={PACING_SUGGESTIONS}
-            activeValue={draft.pace}
-            onPick={(pace) => setDraft((prev) => ({ ...prev, pace }))}
           />
         </div>
 

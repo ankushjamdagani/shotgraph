@@ -68,6 +68,7 @@ export function describeProjectChangeDetail(before: FilmProject, after: FilmProj
     if (previous.plannedDurationSec !== next.plannedDurationSec) changes.push('duration');
     if (previous.modelEngine !== next.modelEngine || previous.modelName !== next.modelName) changes.push('model');
     if (JSON.stringify(previous.treatment) !== JSON.stringify(next.treatment)) changes.push('treatment');
+    if (previous.artifacts.feel !== next.artifacts.feel || previous.artifacts.pace !== next.artifacts.pace) changes.push('tone');
     if (JSON.stringify(previous.lookShift) !== JSON.stringify(next.lookShift)) changes.push('look shift');
     return `${next.title}: ${changes.length ? changes.join(', ') : 'content or settings'} changed`;
   }).join(' · ');

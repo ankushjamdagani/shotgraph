@@ -1,4 +1,4 @@
-import type { TreatmentImage } from '../../src/domain/treatment.js';
+import { lookFieldsSchema, type TreatmentImage } from '../../src/domain/treatment.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,8 +44,8 @@ function makeProject(id = 'proj_1', revision = 1): FilmProject {
     timelines: {},
     nodes: {
       node_story_01: makeNode('node_story_01', 'story'),
-      node_treatment_a: makeNode('node_treatment_a', 'treatment', { type: 'treatment', treatment: { feel: 'Calm' } }),
-      node_treatment_b: makeNode('node_treatment_b', 'treatment', { type: 'treatment', treatment: { feel: 'Tense' } }),
+      node_treatment_a: makeNode('node_treatment_a', 'treatment', { type: 'treatment', treatment: { lookWords: 'Warm 35mm' } }),
+      node_treatment_b: makeNode('node_treatment_b', 'treatment', { type: 'treatment', treatment: { lookWords: 'Cold 16mm' } }),
       node_scene_1: makeNode('node_scene_1', 'scene', { parentId: 'node_story_01', sceneId: 'scene_1' }),
     },
   };
@@ -61,7 +61,7 @@ describe('treatment routes (production handlers)', () => {
       proj_2: {
         ...makeProject('proj_2', 1),
         nodes: {
-          other_treatment: makeNode('other_treatment', 'treatment', { type: 'treatment', treatment: { feel: 'Other' } }),
+          other_treatment: makeNode('other_treatment', 'treatment', { type: 'treatment', treatment: { lookWords: 'Other look' } }),
           other_story: makeNode('other_story', 'story'),
         },
       },
@@ -91,7 +91,7 @@ describe('treatment routes (production handlers)', () => {
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
       const patch = z
         .object({
-          treatment: treatmentFieldsSchema.optional(),
+          treatment: lookFieldsSchema.optional(),
           lookShift: treatmentFieldsSchema.optional(),
         })
         .strict()
@@ -200,7 +200,7 @@ describe('treatment routes (production handlers)', () => {
     const wrongTreatmentStage = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_story_01',
-      payload: { treatment: { feel: 'Calm' } },
+      payload: { treatment: { lookWords: 'Warm 35mm' } },
     });
     expect(wrongTreatmentStage.statusCode).toBe(422);
 
@@ -211,13 +211,20 @@ describe('treatment routes (production handlers)', () => {
     });
     expect(wrongLookShiftStage.statusCode).toBe(422);
 
+    const rejectTreatmentFeel = await app.inject({
+      method: 'PATCH',
+      url: '/api/projects/proj_1/nodes/node_treatment_a',
+      payload: { treatment: { feel: 'Calm' } },
+    });
+    expect(rejectTreatmentFeel.statusCode).toBe(400);
+
     const okTreatment = await app.inject({
       method: 'PATCH',
       url: '/api/projects/proj_1/nodes/node_treatment_a',
-      payload: { treatment: { feel: 'Dreamlike', pace: '6s' } },
+      payload: { treatment: { lookWords: 'Dreamlike 35mm', lighting: 'Soft tungsten' } },
     });
     expect(okTreatment.statusCode).toBe(200);
-    expect(projects.proj_1.nodes.node_treatment_a.treatment).toEqual({ feel: 'Dreamlike', pace: '6s' });
+    expect(projects.proj_1.nodes.node_treatment_a.treatment).toEqual({ lookWords: 'Dreamlike 35mm', lighting: 'Soft tungsten' });
 
     const okLookShift = await app.inject({
       method: 'PATCH',
@@ -246,12 +253,12 @@ describe('treatment image routes', () => {
     project = await ProjectService.initProject(tmpDir, 'Style Frames Test', { emptyDAG: true, basePresetId: 'editorial_grain' });
     project.nodes.node_story_01 = makeNode('node_story_01', 'story', {
       ...getDefaultPortsForType('story'),
-      artifacts: { logLine: 'A courier crosses a flooded city.' },
+      artifacts: { logLine: 'A courier crosses a flooded city.', feel: 'Melancholic' },
     });
     project.nodes.node_treatment_a = makeNode('node_treatment_a', 'treatment', {
       ...getDefaultPortsForType('treatment'),
       type: 'treatment',
-      treatment: { feel: 'Melancholic', lookWords: '35mm halation', avoid: ['neon'] },
+      treatment: { lookWords: '35mm halation', avoid: ['neon'] },
     });
     project.edges = {
       edge_t: {
@@ -530,7 +537,7 @@ describe('treatment image routes', () => {
 
     // Mutate the treatment right after job starts so the signature mismatches on persist.
     await ProjectService.mutateProject(tmpDir, (fresh) => {
-      fresh.nodes.node_treatment_a.treatment = { feel: 'Changed mid-job' };
+      fresh.nodes.node_treatment_a.treatment = { lookWords: 'Changed mid-job' };
     });
 
     await vi.waitFor(async () => {

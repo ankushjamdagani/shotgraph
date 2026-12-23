@@ -9,9 +9,8 @@ import { ChipListEditor } from '../canvas/hud/ChipListEditor';
 import {
   LIGHTING_SUGGESTIONS,
   NEGATIVE_GUARD_SUGGESTIONS,
-  PACING_SUGGESTIONS,
-  TONE_SUGGESTIONS,
 } from '../canvas/hud/directionSuggestions';
+import { FocusSuggestions } from './FocusSuggestions';
 import { guideOrder } from '../treatment/guideOrder';
 import { paletteFromPixels } from '../treatment/imagePalette';
 import { GrainSelect, HazeSelect, PaletteInput } from '../treatment/TreatmentFieldInputs';
@@ -23,40 +22,6 @@ import { AutoGrowTextarea } from './IdeaEditor';
 import { PAGE_FLUSH } from './pageGrid';
 
 const formatLevel = (value: string) => value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ');
-
-function FocusSuggestions({
-  items,
-  activeValue,
-  onPick,
-}: {
-  items: readonly string[];
-  activeValue?: string;
-  onPick: (item: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-1.5 pt-2">
-      {items.map((item) => {
-        const active = activeValue?.toLowerCase() === item.toLowerCase();
-        return (
-          <button
-            key={item}
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onPick(item)}
-            className={cn(
-              'rounded-full border px-2.5 py-1 text-xs transition',
-              active
-                ? 'border-text-primary bg-card text-text-primary'
-                : 'border-subtle text-text-muted hover:border-text-muted hover:text-text-primary',
-            )}
-          >
-            {item}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 async function sampleImagePalette(src: string): Promise<string[]> {
   const img = new Image();
@@ -98,9 +63,7 @@ export function TreatmentSection({
     onBeforeSave: onEnsureLinked,
   });
 
-  const [feelFocused, setFeelFocused] = useState(false);
   const [lightFocused, setLightFocused] = useState(false);
-  const [paceFocused, setPaceFocused] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
   const [sampling, setSampling] = useState(false);
 
@@ -161,64 +124,21 @@ export function TreatmentSection({
           </div>
         )}
 
-        {/* 1. Large picture & Feel */}
-        <div>
-          {/* One field with or without a picture, so it keeps focus when the picture changes. */}
-          <div
-            className={cn(
-              'relative w-full overflow-hidden rounded-lg',
-              heroImageSrc ? 'flex aspect-[21/9] items-end bg-card' : 'border border-subtle bg-card/50',
-            )}
-          >
-            {heroImageSrc && (
-              <>
-                <img
-                  src={heroImageSrc}
-                  alt={mainGuide?.name || preset?.name || 'Treatment look'}
-                  className="absolute inset-0 h-full w-full object-cover object-[50%_20%]"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
-                />
-              </>
-            )}
+        {/* 1. Large picture */}
+        {heroImageSrc && (
+          <div className="relative aspect-[21/9] w-full overflow-hidden rounded-lg bg-card">
+            <img
+              src={heroImageSrc}
+              alt={mainGuide?.name || preset?.name || 'Treatment look'}
+              className="absolute inset-0 h-full w-full object-cover object-[50%_20%]"
+            />
             {isExample && (
               <span className="absolute right-3 top-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
                 Example
               </span>
             )}
-            <div key="feel" className="relative w-full px-5 py-5 sm:px-7">
-              <label htmlFor={`treatment-section-feel-${treatmentNode.id}`} className="sr-only">
-                Feel
-              </label>
-              <AutoGrowTextarea
-                id={`treatment-section-feel-${treatmentNode.id}`}
-                rows={1}
-                maxLength={500}
-                value={draft.feel ?? ''}
-                onFocus={() => setFeelFocused(true)}
-                onBlur={() => setFeelFocused(false)}
-                onChange={(e) => setDraft((prev) => ({ ...prev, feel: e.target.value }))}
-                placeholder="How should the film feel?"
-                className={cn(
-                  'w-full bg-transparent text-2xl font-semibold tracking-tight focus:outline-none sm:text-4xl',
-                  heroImageSrc
-                    ? 'text-white placeholder:text-white/60'
-                    : 'text-text-primary placeholder:text-text-muted/50',
-                )}
-              />
-            </div>
           </div>
-
-          {feelFocused && (
-            <FocusSuggestions
-              items={TONE_SUGGESTIONS}
-              activeValue={draft.feel}
-              onPick={(feel) => setDraft((prev) => ({ ...prev, feel }))}
-            />
-          )}
-        </div>
+        )}
 
         {/* 2. Look thumbnails */}
         <div role="group" aria-label="Look" className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
@@ -328,7 +248,7 @@ export function TreatmentSection({
           </div>
         </div>
 
-        {/* 4. Light, Palette, Pace, Avoid */}
+        {/* 4. Light, Palette, Avoid */}
         <div className="grid grid-cols-1 gap-x-10 gap-y-6 border-t border-subtle pt-5 md:grid-cols-2">
           <div className="space-y-1.5">
             <label
@@ -383,33 +303,6 @@ export function TreatmentSection({
               <p role="alert" className="text-xs text-warning">
                 {sampleError}
               </p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor={`treatment-section-pace-${treatmentNode.id}`}
-              className="block text-xs text-text-muted"
-            >
-              Pace
-            </label>
-            <AutoGrowTextarea
-              id={`treatment-section-pace-${treatmentNode.id}`}
-              rows={1}
-              maxLength={500}
-              value={draft.pace ?? ''}
-              onFocus={() => setPaceFocused(true)}
-              onBlur={() => setPaceFocused(false)}
-              onChange={(e) => setDraft((prev) => ({ ...prev, pace: e.target.value }))}
-              placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
-              className="w-full bg-transparent text-[17px] leading-[1.6] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
-            />
-            {paceFocused && (
-              <FocusSuggestions
-                items={PACING_SUGGESTIONS}
-                activeValue={draft.pace}
-                onPick={(pace) => setDraft((prev) => ({ ...prev, pace }))}
-              />
             )}
           </div>
 

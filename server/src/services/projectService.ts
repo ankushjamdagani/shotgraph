@@ -39,7 +39,7 @@ import {
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
-import { BLACK_AND_WHITE, treatmentFieldsSchema, type TreatmentFields, type TreatmentImage } from '../domain/treatment.js';
+import { BLACK_AND_WHITE, lookFieldsSchema, type LookFields, type TreatmentFields, type TreatmentImage } from '../domain/treatment.js';
 import { LOOK_PRESETS } from '../domain/lookPresets.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
@@ -110,7 +110,7 @@ export interface VersionNode {
   variantLabel?: string;
   versionOfId?: string;
   creativeBrief?: import('../domain/creativeBrief.js').CreativeBrief;
-  treatment?: TreatmentFields;
+  treatment?: LookFields;
   lookShift?: Partial<TreatmentFields>;
   images?: TreatmentImage[];
   parentId: string | null;
@@ -200,6 +200,8 @@ export interface VersionNode {
     synopsis?: string;
     notes?: string;
     payoff?: string;
+    feel?: string;
+    pace?: string;
     structure?: import('../domain/story.js').StoryStructure;
     characters?: import('../domain/story.js').StoryCharacter[];
     mediaUrl?: string; // e.g. MP4, PNG, WAV
@@ -590,6 +592,8 @@ export class ProjectService {
           ? 'slow_burn'
           : 'three_act';
       const angle = branch.angle || branch.distinction;
+      const feel = [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined;
+      const pace = genConfig.pacing?.trim().slice(0, 500) || undefined;
       initialNodes.node_story_01 = {
         id: 'node_story_01', parentId: 'node_idea_01', stage: 'story', title: branch.title,
         versionLabel: 'v1.0', modelEngine: engine, prompt: '',
@@ -598,6 +602,8 @@ export class ProjectService {
           synopsis: narrative,
           ...(branch.payoff ? { payoff: branch.payoff } : {}),
           ...(angle ? { angle } : {}),
+          ...(feel ? { feel } : {}),
+          ...(pace ? { pace } : {}),
           ...(branch.characters?.length ? { characters: branch.characters } : {}),
           structure: storyStructure,
           metadata: {
@@ -608,13 +614,11 @@ export class ProjectService {
         },
         metadata: { ...metadata },
       };
-      const treatmentFields: TreatmentFields = treatmentFieldsSchema.parse({
-        feel: [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined,
+      const treatmentFields: LookFields = lookFieldsSchema.parse({
         ...lookFromWizard(branch.customLook || genConfig.look || branch.aesthetic),
         lighting: genConfig.lighting || undefined,
         palette: genConfig.monochrome ? BLACK_AND_WHITE
           : /^#[0-9a-f]{6}$/i.test(genConfig.paletteAccent ?? '') ? [genConfig.paletteAccent] : undefined,
-        pace: genConfig.pacing?.trim().slice(0, 500) || undefined,
         avoid: genConfig.negativeGuards?.length ? genConfig.negativeGuards : undefined,
       });
       initialNodes.node_treatment_01 = {
@@ -1256,11 +1260,13 @@ export class ProjectService {
       throw new Error(`Node "${nodeId}" not found in project.`);
     }
 
+    const current = project.nodes[nodeId];
     const beforeTreatment =
-      patch.treatment !== undefined || patch.lookShift !== undefined
+      patch.treatment !== undefined ||
+      patch.lookShift !== undefined ||
+      (current.stage === 'story' && patch.artifacts !== undefined)
         ? captureShotTreatment(project)
         : undefined;
-    const current = project.nodes[nodeId];
     const previousScriptScenes =
       current.stage === 'script' && patch.artifacts?.scenes !== undefined
         ? structuredClone(current.artifacts.scenes)
@@ -1308,7 +1314,7 @@ export class ProjectService {
     if (current.stage === 'story' && patch.artifacts) {
       // The separate premise endpoint owns the snapshot, even during a concurrent story save.
       updatedNode.artifacts.writingIdea = current.artifacts.writingIdea;
-      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent'] as const;
+      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent', 'feel', 'pace'] as const;
       const changed = fields.some(key => JSON.stringify(current.artifacts[key]) !== JSON.stringify(updatedNode.artifacts[key]));
       if (changed) {
         for (const child of Object.values(project.nodes)) {
@@ -1463,6 +1469,8 @@ export class ProjectService {
             : 'three_act';
         const angle = branch.angle || branch.distinction;
 
+        const feel = [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined;
+        const pace = genConfig.pacing?.trim().slice(0, 500) || undefined;
         const storyNode: VersionNode = {
           id: storyNodeId,
           parentId: ideaNodeId,
@@ -1479,6 +1487,8 @@ export class ProjectService {
             synopsis: narrative,
             ...(branch.payoff ? { payoff: branch.payoff } : {}),
             ...(angle ? { angle } : {}),
+            ...(feel ? { feel } : {}),
+            ...(pace ? { pace } : {}),
             ...(branch.characters?.length ? { characters: branch.characters } : {}),
             structure: storyStructure,
             metadata: {
@@ -1491,13 +1501,11 @@ export class ProjectService {
           ...getDefaultPortsForType('story'),
         };
 
-        const treatmentFields: TreatmentFields = treatmentFieldsSchema.parse({
-          feel: [genConfig.customMood || genConfig.mood, genConfig.tone].filter(Boolean).join(', ').slice(0, 500) || undefined,
+        const treatmentFields: LookFields = lookFieldsSchema.parse({
           ...lookFromWizard(branch.customLook || genConfig.look || branch.aesthetic),
           lighting: genConfig.lighting || undefined,
           palette: genConfig.monochrome ? BLACK_AND_WHITE
             : /^#[0-9a-f]{6}$/i.test(genConfig.paletteAccent ?? '') ? [genConfig.paletteAccent] : undefined,
-          pace: genConfig.pacing?.trim().slice(0, 500) || undefined,
           avoid: genConfig.negativeGuards?.length ? genConfig.negativeGuards : undefined,
         });
 

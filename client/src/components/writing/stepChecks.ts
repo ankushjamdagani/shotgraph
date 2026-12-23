@@ -2,7 +2,7 @@ import type { FilmProject } from '../../types';
 import type { PipelineFlowModel } from './pipelineFlowModel';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
-export type LockableStep = 'story' | 'treatment' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
+export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
 
 export const PREMISE_WORDS = 8;
 export const SYNOPSIS_WORDS = 25;
@@ -23,7 +23,7 @@ export const synopsisReady = (synopsis: string | undefined) => countWords(synops
 /** What a closed step waits for: short for the navigation, and as a sentence that says what to do. */
 export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> = {
   story: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
-  treatment: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
+  treatment: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
   script: { short: 'Needs a story', todo: 'Write a few sentences first: how it starts and what gets harder.' },
   scene: { short: 'Needs a written scene', todo: 'Write one scene first, with a location and a line.' },
   previs: { short: 'Needs a described shot', todo: 'Plan a shot first and describe what it shows.' },
@@ -32,7 +32,7 @@ export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> =
 };
 
 export interface StepFacts {
-  synopsis?: string;
+  premise?: string;
   hasStory: boolean;
   hasTreatment: boolean;
   hasScript: boolean;
@@ -50,10 +50,10 @@ export interface StepFacts {
  * shortening a premise never hides a story.
  */
 export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
-  const wrote = facts.hasStory && synopsisReady(facts.synopsis);
   return {
+    // Optional, so it opens beside the story instead of standing in its way.
+    treatment: premiseReady(facts.premise) || facts.hasTreatment || facts.hasStory,
     story: facts.hasStory,
-    treatment: wrote || facts.hasTreatment || facts.hasScript,
     script: facts.hasScript,
     scene: facts.hasScript && facts.sceneCount > 0,
     previs: facts.hasDescribedShot || facts.hasPrevis,
@@ -66,7 +66,7 @@ export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
 export function firstClosed(step: LockableStep, open: Record<LockableStep, boolean>): LockableStep {
   const path: Record<LockableStep, LockableStep[]> = {
     story: [],
-    treatment: ['story'],
+    treatment: [],
     script: ['story'],
     scene: ['story', 'script'],
     previs: ['story', 'script', 'scene'],

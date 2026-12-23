@@ -12,13 +12,13 @@ const node = (fields: Record<string, unknown>) => ({
 function makeProject() {
   const nodes: Record<string, unknown> = {
     idea: node({ id: 'idea', stage: 'ideation', title: 'Idea' }),
-    story: node({ id: 'story', stage: 'story', parentId: 'idea', title: 'Story' }),
+    story: node({ id: 'story', stage: 'story', parentId: 'idea', title: 'Story', artifacts: { feel: 'melancholic, quiet' } }),
     treatment: node({
       id: 'treatment',
       stage: 'treatment',
       type: 'treatment',
       title: 'Treatment',
-      treatment: { feel: 'melancholic, quiet', lookWords: 'warm 35mm' },
+      treatment: { lookWords: 'warm 35mm' },
     }),
     scene: node({
       id: 'scene',
@@ -51,7 +51,7 @@ describe('effectiveTreatmentTrace', () => {
     const traced = effectiveTreatmentTrace(project, sb);
     expect(traced.treatment).toEqual(effectiveTreatment(project, sb));
     const byField = Object.fromEntries(traced.fields.map(field => [field.field, field]));
-    expect(byField.feel).toMatchObject({ value: 'melancholic, quiet', via: 'story_treatment', nodeId: 'treatment' });
+    expect(byField.feel).toMatchObject({ value: 'melancholic, quiet', via: 'story', nodeId: 'story' });
     expect(byField.lookWords).toMatchObject({ value: 'teal noir, wet streets', via: 'scene_shift', nodeId: 'scene', forNodeId: 'scene' });
     expect(byField.lookWords.overridden).toEqual([{ value: 'warm 35mm', via: 'story_treatment', nodeId: 'treatment' }]);
     expect(traced.chain).toEqual(['idea', 'story', 'scene']);
@@ -77,7 +77,7 @@ describe('storyboard frame prompt sections', () => {
     expect(byKey.action.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'shotList[pnl-1].action' });
     expect(byKey.treatment_lookWords.source).toMatchObject({ stage: 'treatment', nodeId: 'scene' });
     expect(byKey.treatment_lookWords.source.via).toContain('lookWords:scene_shift@scene');
-    expect(byKey.treatment_feel.source.via).toContain('feel:story_treatment@treatment');
+    expect(byKey.treatment_feel.source.via).toContain('feel:story@story');
     expect(byKey.exiting_state.source).toMatchObject({ nodeId: 'scene', path: 'artifacts.continuity.exitingState', note: 'closing panel only' });
   });
 

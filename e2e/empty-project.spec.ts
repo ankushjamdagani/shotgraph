@@ -31,6 +31,31 @@ async function openEmpty(page: Page, request: APIRequestContext, scratch: string
   return { stages, click, nav, toEnd };
 }
 
+test('Treatment comes before the story, once the premise is written, and is optional', async ({ page, request, scratch }) => {
+  const { stages, click, nav } = await openEmpty(page, request, scratch);
+  const premise = page.getByLabel('Premise', { exact: true });
+  const treatment = nav.getByRole('button', { name: 'Treatment', exact: true });
+  const start = page.getByRole('button', { name: 'Start treatment', exact: true });
+
+  await treatment.click();
+  await expect(page.getByRole('alert')).toContainText('Write a full sentence first');
+  await expect(premise).toBeFocused();
+  await expect(start).toBeHidden();
+
+  await premise.fill(PREMISE);
+  await treatment.click();
+  await expect(start).toBeInViewport();
+  // The story is still the next step to write.
+  await expect(page.getByRole('button', { name: 'Continue to story', exact: true })).toBeVisible();
+  await click('Start treatment');
+  await expect(page.getByRole('textbox', { name: 'Look in your words', exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Opening: /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to script', exact: true })).toBeVisible();
+  expect(await stages()).toEqual(['ideation', 'story', 'treatment']);
+  const order = await page.locator('[data-section]').evaluateAll((sections) => sections.map((el) => (el as HTMLElement).dataset.section));
+  expect(order).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'edit']);
+});
+
 test('each step opens only once the one before it is written', async ({ page, request, scratch }) => {
   const { stages, click, nav, toEnd } = await openEmpty(page, request, scratch);
   const premise = page.getByLabel('Premise', { exact: true });
@@ -40,7 +65,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await expect(premise).toBeFocused();
   await expect(page.getByRole('group', { name: 'Creative brief' })).toContainText('A film of any length and any genre, in any language.');
   await expect(step('Story')).toHaveAccessibleDescription('Needs a premise');
-  await expect(step('Treatment')).toHaveAccessibleDescription('Needs a story');
+  await expect(step('Treatment')).toHaveAccessibleDescription('Needs a premise');
   await expect(step('Edit')).toHaveAccessibleDescription('Needs a shot');
 
   // Too early: it says what is missing, goes there, and saves nothing.
@@ -69,12 +94,12 @@ test('each step opens only once the one before it is written', async ({ page, re
   await click('Continue to script');
   await expect(page.getByRole('alert')).toContainText('Write a few sentences first');
   await expect(synopsis).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Start treatment' })).toBeHidden();
   expect(await stages()).toEqual(['ideation']);
 
   await synopsis.fill(SYNOPSIS);
   await click('Continue to script');
-  await expect(page.getByRole('button', { name: 'Start treatment' })).toBeVisible();
+  const names = await nav.locator('[data-nav-section]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.navSection));
+  expect(names).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'previs', 'takes', 'edit']);
   await toEnd();
   await expect(page.getByRole('button', { name: 'Add first scene', exact: true })).toBeInViewport();
   expect(await stages()).toEqual(['ideation', 'story']);

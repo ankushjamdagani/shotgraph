@@ -14,9 +14,11 @@ import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { AlertTriangle, BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
-import { Button } from '../../ui';
+import { Button, Input, Label } from '../../ui';
 import { cn } from '../../ui/cn';
+import { PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
+import { SuggestionChips } from './SuggestionChips';
 import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
@@ -68,6 +70,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const [payoff, setPayoff] = useState(node.artifacts?.payoff || '');
   const [characters, setCharacters] = useState<StoryCharacter[]>(initialCharacters);
   const [structure, setStructure] = useState<StoryStructure>(initialStructure);
+  const [feel, setFeel] = useState(node.artifacts?.feel || '');
+  const [pace, setPace] = useState(node.artifacts?.pace || '');
   const [arcDirection, setArcDirection] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleStoryField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
@@ -178,6 +182,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             payoff: payoff.trim() || undefined,
             characters: normalizedChars.length ? normalizedChars : undefined,
             structure,
+            feel: feel.trim() || undefined,
+            pace: pace.trim() || undefined,
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
@@ -206,7 +212,9 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     synopsisText !== initialSynopsis ||
     payoff !== (node.artifacts?.payoff || '') ||
     JSON.stringify(cleanCharacters(characters)) !== JSON.stringify(cleanCharacters(initialCharacters)) ||
-    structure !== initialStructure;
+    structure !== initialStructure ||
+    feel.trim() !== (node.artifacts?.feel || '').trim() ||
+    pace.trim() !== (node.artifacts?.pace || '').trim();
 
   const handleCancelStory = () => {
     drafts.clear();
@@ -216,6 +224,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     setPayoff(node.artifacts?.payoff || '');
     setCharacters(initialCharacters);
     setStructure(initialStructure);
+    setFeel(node.artifacts?.feel || '');
+    setPace(node.artifacts?.pace || '');
   };
 
   useHudDraft(isDirty, handleSaveStory);
@@ -229,6 +239,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       normalizedChars.length > 0 &&
         `CHARACTERS:\n${normalizedChars.map((c) => `- ${c.name}${c.role ? `: ${c.role}` : ''}`).join('\n')}`,
       `STRUCTURE: ${structure} · DURATION: ${targetRuntimeSec(project, node)}s`,
+      feel.trim() && `FEEL: ${feel.trim()}`,
+      pace.trim() && `PACE: ${pace.trim()}`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n\n'));
     setCopied(true);
@@ -558,6 +570,46 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Feel */}
+            <div className="space-y-1">
+              <Label htmlFor={`story-feel-${node.id}`} className={fieldLabelClass}>
+                Feel
+              </Label>
+              <Input
+                id={`story-feel-${node.id}`}
+                className="h-8 text-xs"
+                maxLength={500}
+                value={feel}
+                placeholder="e.g. Melancholic, tense, intimate"
+                onChange={(e) => setFeel(e.target.value)}
+              />
+              <SuggestionChips
+                items={TONE_SUGGESTIONS}
+                activeValue={feel}
+                onPick={setFeel}
+              />
+            </div>
+
+            {/* Pace */}
+            <div className="space-y-1">
+              <Label htmlFor={`story-pace-${node.id}`} className={fieldLabelClass}>
+                Pace
+              </Label>
+              <Input
+                id={`story-pace-${node.id}`}
+                className="h-8 text-xs"
+                maxLength={500}
+                value={pace}
+                placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
+                onChange={(e) => setPace(e.target.value)}
+              />
+              <SuggestionChips
+                items={PACING_SUGGESTIONS}
+                activeValue={pace}
+                onPick={setPace}
+              />
             </div>
 
             {/* Ending Payoff */}

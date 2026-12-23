@@ -5,6 +5,7 @@ import {
   BLACK_AND_WHITE,
   hasVisualLookShift,
   resolveHierarchyChain,
+  storyTone,
 } from '../../../../../server/src/domain/treatment';
 import { apiJson } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -120,7 +121,7 @@ export function LookShiftSection({
       )
     : undefined;
   const linkedTreatment = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
-  const inherited: TreatmentFields = linkedTreatment?.treatment ?? {};
+  const inherited: TreatmentFields = { ...storyTone(storyNode), ...(linkedTreatment?.treatment ?? {}) };
 
   const activeKeys = (Object.keys(lookShift) as TreatmentFieldKey[]).filter(
     (key) => lookShift[key] !== undefined,

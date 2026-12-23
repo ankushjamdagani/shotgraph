@@ -23,6 +23,18 @@ export const treatmentFieldsSchema = z
 export type TreatmentFields = z.infer<typeof treatmentFieldsSchema>;
 export const TREATMENT_FIELDS = Object.keys(treatmentFieldsSchema.shape) as (keyof TreatmentFields)[];
 
+export const lookFieldsSchema = treatmentFieldsSchema.omit({ feel: true, pace: true });
+export type LookFields = z.infer<typeof lookFieldsSchema>;
+
+export function storyTone(story?: { artifacts?: { feel?: string; pace?: string } }): Pick<TreatmentFields, 'feel' | 'pace'> {
+  const feel = story?.artifacts?.feel?.trim();
+  const pace = story?.artifacts?.pace?.trim();
+  return {
+    ...(feel ? { feel } : {}),
+    ...(pace ? { pace } : {}),
+  };
+}
+
 export const MAX_TREATMENT_IMAGES = 24;
 /** The shot bundle sends at most this many style references. */
 export const MAX_GUIDE_IMAGES = 2;
@@ -86,11 +98,11 @@ export function resolveHierarchyChain(project: FilmProject, target: VersionNode)
   return chain.reverse();
 }
 
-export type TreatmentLayerVia = 'story_treatment' | 'scene_shift';
+export type TreatmentLayerVia = 'story' | 'story_treatment' | 'scene_shift';
 
 export interface TreatmentLayer {
   via: TreatmentLayerVia;
-  /** Treatment node id for `story_treatment`, or Scene node id for `scene_shift`. */
+  /** Story node id for `story`, Treatment node id for `story_treatment`, or Scene node id for `scene_shift`. */
   nodeId?: string;
   /** The chain node the layer was resolved for (Story or Scene). */
   forNodeId?: string;
@@ -108,7 +120,7 @@ export function effectiveTreatment(project: FilmProject, target: VersionNode): T
 }
 
 /**
- * Same result as `effectiveTreatment`, plus which layer (`story_treatment` or `scene_shift`)
+ * Same result as `effectiveTreatment`, plus which layer (`story`, `story_treatment`, or `scene_shift`)
  * supplied each final field and what it overrode.
  */
 export function effectiveTreatmentTrace(
@@ -154,19 +166,23 @@ function resolveTreatment(
 
   let resolved: TreatmentFields = {};
 
+  resolved = apply(resolved, storyTone(storyNode), {
+    via: 'story',
+    nodeId: storyNode.id,
+    forNodeId: storyNode.id,
+  });
+
   const treatmentEdge = Object.values(project.edges ?? {}).find(
     (e) => e.targetNodeId === storyNode.id && e.type === 'treatment',
   );
   const treatmentNode = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
-  if (!treatmentNode || treatmentNode.stage !== 'treatment') {
-    return {};
+  if (treatmentNode && treatmentNode.stage === 'treatment') {
+    resolved = apply(resolved, treatmentNode.treatment, {
+      via: 'story_treatment',
+      nodeId: treatmentNode.id,
+      forNodeId: storyNode.id,
+    });
   }
-
-  resolved = apply(resolved, treatmentNode.treatment, {
-    via: 'story_treatment',
-    nodeId: treatmentNode.id,
-    forNodeId: storyNode.id,
-  });
 
   const sceneNode = chain.find((n) => n.stage === 'scene');
   if (sceneNode) {

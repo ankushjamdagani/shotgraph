@@ -1,4 +1,5 @@
 import type { Locator, Page, Request } from '@playwright/test';
+import { TONE_SUGGESTIONS } from '../client/src/components/canvas/hud/directionSuggestions';
 import { test, expect } from './fixtures';
 
 const PNG = Buffer.from(
@@ -19,8 +20,11 @@ async function startFilm(page: Page, name: string): Promise<string> {
   await page.getByLabel(/^Opening: /).fill(
     'A watchmaker repairs a clock that runs backward. Each night it returns an hour she lost. She must choose which hour to keep before the spring finally breaks.',
   );
-  await expect(page.getByRole('button', { name: 'Start treatment', exact: true })).toBeVisible();
   return project.id;
+}
+
+async function startTreatment(page: Page) {
+  await page.getByRole('button', { name: 'Start treatment', exact: true }).click();
 }
 
 const value = (group: Locator, field: string) => group.getByRole('button', { name: new RegExp(`^${field}: `) });
@@ -123,12 +127,42 @@ test('a brief value can be cancelled, is checked, and is kept when a save fails'
   await expect(value(idea, 'Language')).toHaveText('Hindi');
 });
 
+test('Feel and Pace belong to the Story, and suggestions float over the page', async ({ page, request }) => {
+  const id = await startFilm(page, 'Story tone');
+  const story = page.locator('[data-writing-editor="story"]');
+  const feel = story.getByRole('textbox', { name: 'Feel', exact: true });
+  const pace = story.getByRole('textbox', { name: 'Pace', exact: true });
+  const opening = page.getByLabel(/^Opening: /);
+  await opening.scrollIntoViewIfNeeded();
+  const before = await opening.boundingBox();
+  await feel.focus();
+  await expect(story.getByRole('button', { name: TONE_SUGGESTIONS[0], exact: true })).toBeVisible();
+  expect(await opening.boundingBox()).toEqual(before);
+  await story.getByRole('button', { name: TONE_SUGGESTIONS[0], exact: true }).click();
+  await expect(feel).toHaveValue(TONE_SUGGESTIONS[0]);
+  await pace.fill('Unhurried');
+  await expect.poll(async () => {
+    const project = await (await request.get(`/api/projects/${id}`)).json();
+    const node = (Object.values(project.nodes) as Array<{ stage: string; artifacts: Record<string, unknown> }>)
+      .find((item) => item.stage === 'story');
+    return [node?.artifacts.feel, node?.artifacts.pace];
+  }).toEqual([TONE_SUGGESTIONS[0], 'Unhurried']);
+  await page.reload();
+  await expect(feel).toHaveValue(TONE_SUGGESTIONS[0]);
+  await expect(pace).toHaveValue('Unhurried');
+
+  await startTreatment(page);
+  const treatment = page.getByRole('region', { name: 'Treatment', exact: true });
+  await expect(treatment.getByRole('textbox', { name: 'Look in your words', exact: true })).toBeVisible();
+  await expect(treatment.getByRole('textbox', { name: 'Feel', exact: true })).toHaveCount(0);
+});
+
 test('Treatment fields save in place, can be unset, and each Treatment keeps its own', async ({ page }) => {
   await startFilm(page, 'Treatment fields');
-  await page.getByRole('button', { name: 'Start treatment', exact: true }).click();
+  await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const grain = section.getByRole('combobox', { name: 'Grain', exact: true });
-  const feel = section.getByRole('textbox', { name: 'Feel', exact: true });
+  const words = section.getByRole('textbox', { name: 'Look in your words', exact: true });
   const blackAndWhite = section.getByRole('button', { name: 'Black and white', exact: true });
   const look = section.getByRole('group', { name: 'Look', exact: true });
   const pickGrain = async (level: string) => {
@@ -155,26 +189,26 @@ test('Treatment fields save in place, can be unset, and each Treatment keeps its
   await expect(section.getByText('Example', { exact: true })).toBeVisible();
 
   // Switching right after typing still saves.
-  await feel.fill('Quiet dread');
+  await words.fill('Sun-bleached');
   const nav = page.getByRole('complementary', { name: 'Writing sections' });
   await nav.getByRole('button', { name: 'New treatment', exact: true }).click();
-  await expect(feel).toHaveValue('');
+  await expect(words).toHaveValue('');
   await expect(grain).toHaveText('Not set');
-  await nav.getByRole('button', { name: 'Use treatment Quiet dread', exact: true }).click();
-  await expect(feel).toHaveValue('Quiet dread');
+  await nav.getByRole('button', { name: 'Use treatment Warm 35mm Film', exact: true }).click();
+  await expect(words).toHaveValue('Sun-bleached');
   await expect(blackAndWhite).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(feel).toHaveValue('Quiet dread');
+  await expect(words).toHaveValue('Sun-bleached');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('Treatment edits made around a slow or failed save are kept, and Generate uses the latest fields', async ({ page }) => {
   await startFilm(page, 'Slow saves');
-  await page.getByRole('button', { name: 'Start treatment', exact: true }).click();
+  await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
-  const feel = section.getByRole('textbox', { name: 'Feel', exact: true });
+  const words = section.getByRole('textbox', { name: 'Look in your words', exact: true });
   const first = treatmentSaved(page);
-  await feel.fill('Calm');
+  await words.fill('Faded');
   await first;
 
   let fail = false;
@@ -186,21 +220,21 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
   });
 
   // Changed back while the first change is still being saved.
-  const tense = page.waitForRequest(isTreatmentSave);
-  await feel.fill('Tense');
-  await tense;
-  const calm = page.waitForResponse(
-    (res) => isTreatmentSave(res.request()) && res.request().postDataJSON().treatment.feel === 'Calm' && res.ok(),
+  const glossy = page.waitForRequest(isTreatmentSave);
+  await words.fill('Glossy');
+  await glossy;
+  const faded = page.waitForResponse(
+    (res) => isTreatmentSave(res.request()) && res.request().postDataJSON().treatment.lookWords === 'Faded' && res.ok(),
   );
-  await feel.fill('Calm');
-  await calm;
+  await words.fill('Faded');
+  await faded;
   await page.reload();
-  await expect(feel).toHaveValue('Calm');
+  await expect(words).toHaveValue('Faded');
 
   fail = true;
-  await feel.fill('Uneasy');
+  await words.fill('Hand-held');
   await expect(section).toContainText('Not saved');
-  await expect(feel).toHaveValue('Uneasy');
+  await expect(words).toHaveValue('Hand-held');
   fail = false;
   const retried = treatmentSaved(page);
   await section.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -230,7 +264,7 @@ test('Treatment edits made around a slow or failed save are kept, and Generate u
 
 test('the first guide image is the main one, and a third asks which to replace', async ({ page }) => {
   await startFilm(page, 'Guides');
-  await page.getByRole('button', { name: 'Start treatment', exact: true }).click();
+  await startTreatment(page);
   const section = page.getByRole('region', { name: 'Treatment', exact: true });
   const guide = (name: string) => section.getByRole('button', { name, exact: true });
   await section.locator('input[type="file"]').setInputFiles(

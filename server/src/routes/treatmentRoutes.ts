@@ -61,7 +61,8 @@ function linkedStoryForTreatment(project: FilmProject, nodeId: string) {
     storyNode?.prompt ||
     ''
   ).trim().slice(0, 600);
-  return { storyId: storyNode?.id ?? '', storySummary };
+  const feel = storyNode?.artifacts?.feel?.trim() || undefined;
+  return { storyId: storyNode?.id ?? '', storySummary, feel };
 }
 
 function imageInputSignature(
@@ -69,10 +70,11 @@ function imageInputSignature(
   node: VersionNode,
   referenceIds: string[],
 ): string {
-  const { storyId, storySummary } = linkedStoryForTreatment(project, node.id);
+  const { storyId, storySummary, feel } = linkedStoryForTreatment(project, node.id);
   const currentImageIds = (node.images ?? []).map((img) => img.id);
   return JSON.stringify({
     treatment: node.treatment ?? {},
+    feel: feel ?? '',
     storyId,
     storySummary,
     guides: node.images?.filter((image) => image.guideAt).map(({ id, guideAt }) => [id, guideAt]) ?? [],
@@ -82,8 +84,8 @@ function imageInputSignature(
 }
 
 export function buildTreatmentImagePrompt(project: FilmProject, node: VersionNode, momentIndex: number): string {
-  const treatmentText = describeTreatment(node.treatment ?? {});
-  const { storySummary } = linkedStoryForTreatment(project, node.id);
+  const { storySummary, feel } = linkedStoryForTreatment(project, node.id);
+  const treatmentText = describeTreatment({ ...(feel ? { feel } : {}), ...node.treatment });
   const moment = STYLE_FRAME_MOMENTS[momentIndex % STYLE_FRAME_MOMENTS.length];
   return [
     'Lookdev still for this film.',

@@ -26,7 +26,7 @@ import type {
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent, ScreenplayScene } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
-import type { TreatmentFields, TreatmentImage } from '../../server/src/domain/treatment';
+import type { LookFields, TreatmentFields, TreatmentImage } from '../../server/src/domain/treatment';
 import type { StoryCharacter, StoryStructure } from '../../server/src/domain/story';
 import type { ActionMark } from '../../server/src/domain/generationTiming';
 import type { ShotPlan, StoryboardFrame } from '../../server/src/domain/storyboard';
@@ -38,6 +38,7 @@ export type {
   ProjectIntent,
   ContinuityLedger,
   ShotContinuitySnapshot,
+  LookFields,
   TreatmentFields,
   RenderStyle,
   StoryCharacter,
@@ -213,7 +214,7 @@ export interface VersionNode extends UniversalGraphNode {
   variantLabel?: string;
   versionOfId?: string;
   creativeBrief?: import('../../server/src/domain/creativeBrief').CreativeBrief;
-  treatment?: TreatmentFields;
+  treatment?: LookFields;
   lookShift?: Partial<TreatmentFields>;
   images?: TreatmentImage[];
   parentId: string | null;
@@ -240,6 +241,8 @@ export interface VersionNode extends UniversalGraphNode {
     angle?: string;
     synopsis?: string;
     payoff?: string;
+    feel?: string;
+    pace?: string;
     structure?: StoryStructure;
     characters?: StoryCharacter[];
     mediaUrl?: string;

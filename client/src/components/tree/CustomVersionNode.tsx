@@ -168,7 +168,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     if (node.stage === "treatment" || node.type === "treatment") {
       const t = node.treatment ?? {};
       const presetLabel = t.lookPresetId ? (lookPreset(t.lookPresetId)?.name ?? t.lookPresetId) : undefined;
-      const summary = [t.feel?.trim(), presetLabel].filter(Boolean).join(" · ");
       const guideImages = (node.images ?? []).filter((f) => f.guideAt).slice(0, 3);
       return (
         <div className="space-y-2">
@@ -184,7 +183,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             {t.palette === BLACK_AND_WHITE && (
               <span className="shrink-0 rounded border border-subtle px-1 text-[10px] font-mono">B&amp;W</span>
             )}
-            <span className="truncate">{summary || t.lookWords?.trim() || "No feel or preset set"}</span>
+            <span className="truncate">{presetLabel || t.lookWords?.trim() || "No look set"}</span>
           </div>
           {guideImages.length > 0 && (
             <div className="grid grid-cols-3 gap-1.5">
