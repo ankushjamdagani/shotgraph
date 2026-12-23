@@ -7,7 +7,7 @@ import type { IdeaLayout } from './useIdeaLayout';
 export default function IdeaLayoutPanel({ layout, onChange }: { layout: IdeaLayout; onChange: (next: IdeaLayout) => void }) {
   const { ideaLayout } = useControls({
     ideaLayout: {
-      label: 'Layout',
+      label: 'Idea',
       value: layout,
       options: { 'C6 Poster': 'poster', 'C2 Title card': 'card' } as Record<string, IdeaLayout>,
     },
@@ -15,7 +15,7 @@ export default function IdeaLayoutPanel({ layout, onChange }: { layout: IdeaLayo
   useEffect(() => onChange(ideaLayout), [ideaLayout, onChange]);
   // In the gap of the header, clear of "Edit cover", and still draggable. On the body: the page column is a container, which would hold a fixed panel inside it.
   return createPortal(
-    <Leva titleBar={{ title: 'Idea layout', filter: false, position: { x: -370, y: 0 } }} />,
+    <Leva titleBar={{ title: 'Layouts on trial', filter: false, position: { x: -370, y: 0 } }} />,
     document.body,
   );
 }

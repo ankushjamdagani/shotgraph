@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import { answersText, resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import type { StoryStructure } from '../../../../server/src/domain/story';
@@ -53,6 +53,11 @@ function readStoryDraft(node?: VersionNode, legacyPayoff?: string): StoryDraftSt
   };
 }
 
+// Vite drops this import from a build, and Leva with it.
+const StoryLayoutPanel = import.meta.env.DEV && import.meta.env.VITE_LAYOUT_PANEL !== 'off'
+  ? lazy(() => import('./StoryLayoutPanel'))
+  : null;
+
 export const StoryEditor: React.FC<StoryEditorProps> = ({
   project,
   storyNode,
@@ -69,7 +74,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     project.id,
   );
   useEffect(() => onTyped?.(draft.synopsis), [draft.synopsis, onTyped]);
-  const [layout] = useStoryLayout();
+  const [layout, setLayout] = useStoryLayout();
   const projectRef = useRef(project);
   projectRef.current = project;
   const { structure } = draft;
@@ -177,6 +182,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 
   return (
     <div data-art-exclusion data-writing-editor="story" className="w-full space-y-8 pb-12 pt-5 text-text-primary">
+      {StoryLayoutPanel && <Suspense fallback={null}><StoryLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
       <div className="max-w-[820px] space-y-2">
         <label htmlFor="write-story-title" className="sr-only">Story title</label>
         <input

@@ -68,7 +68,7 @@ export const test = base.extend<{
             VITE_GLITCHTIP_DSN: 'http://e2ekey@127.0.0.1:3197/1',
             // Override client/.env.local so e2e asserts the default (bodies off).
             VITE_GLITCHTIP_FULL_PAYLOADS: 'false',
-            VITE_IDEA_LAYOUT_PANEL: 'off',
+            VITE_LAYOUT_PANEL: 'off',
         }, clientLog);
         try {
             await Promise.all([waitFor(`${apiUrl}/api/health`, server, serverLog), waitFor(clientUrl, client, clientLog)]);

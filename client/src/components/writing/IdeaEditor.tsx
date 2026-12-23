@@ -98,7 +98,7 @@ export const AutoGrowTextarea = forwardRef<HTMLTextAreaElement, React.TextareaHT
 );
 
 // Vite drops this import from a build, and Leva with it.
-const IdeaLayoutPanel = import.meta.env.DEV && import.meta.env.VITE_IDEA_LAYOUT_PANEL !== 'off'
+const IdeaLayoutPanel = import.meta.env.DEV && import.meta.env.VITE_LAYOUT_PANEL !== 'off'
   ? lazy(() => import('./IdeaLayoutPanel'))
   : null;
 
