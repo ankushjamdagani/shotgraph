@@ -66,7 +66,9 @@ import { morphRoom } from './roomMorph';
 import type { ProjectJob } from '../activity/projectJobs';
 import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
-import { AssetPanel } from '../assets/AssetPanel';
+import { CastColumn, useCastWidth } from '../cast/CastColumn';
+import { CastPanel, castPanelSpace, type CastView } from '../cast/CastPanel';
+import { castFor, plansWithout, type CastScope } from '../cast/castModel';
 import {
   listStageNodes,
   makeWritingId,
@@ -161,11 +163,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [railHost, setRailHost] = useState<HTMLElement | null>(null);
   const [timelineActivated, setTimelineActivated] = useState(false);
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
-  const [assetPanelOpen, setAssetPanelOpen] = useState(false);
-  const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
+  const castWidth = useCastWidth();
+  const [castView, setCastView] = useState<CastView>(null);
+  /** The scene or film picked in the column, and where on the page that was. */
+  const [castChoice, setCastChoice] = useState<{ at: string; scope: CastScope } | null>(null);
   const openAssetPanel = useCallback((assetId: string | null = null) => {
-    setActiveAssetId(assetId);
-    setAssetPanelOpen(true);
+    setCastView(assetId ? { kind: 'card', assetId } : { kind: 'list' });
   }, []);
 
   const [developingStory, setDevelopingStory] = useState(false);
@@ -1473,6 +1476,31 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const showStrip = flowModel.scenes.length > 0;
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
   const stripHidden = !room && inCut;
+  const stripSpace = showStrip && !stripHidden ? 76 : 0;
+
+  // The cast follows the scene being worked on, until the user picks another scene or the whole film.
+  const castScene = room
+    ? room.sceneIndex
+    : (activeSection === 'script' || (activeSection === 'scene' && !inCut)) && flowModel.scenes.length > 0
+      ? Math.min(scriptSceneIdx, flowModel.scenes.length - 1)
+      : null;
+  const castAt = `${room ? 'room' : activeSection}:${castScene ?? 'film'}`;
+  if (castChoice && castChoice.at !== castAt) setCastChoice(null);
+  const chosenScope = castChoice?.at === castAt ? castChoice.scope : undefined;
+  const castScope = useMemo<CastScope>(
+    () => chosenScope ?? (castScene === null ? { kind: 'film' } : { kind: 'scene', sceneIndex: castScene }),
+    [chosenScope, castScene],
+  );
+  const castBoundTo = chain.activeScript?.id ?? chain.activeStory?.id;
+  const castEntries = useMemo(
+    () => castFor(project, flowModel, castScope, castBoundTo),
+    [project, flowModel, castScope, castBoundTo],
+  );
+  const selectedAssetId = castView && castView.kind !== 'list' ? castView.assetId : null;
+  const dimmedPlans = useMemo(
+    () => (selectedAssetId ? plansWithout(project, flowModel, selectedAssetId) : undefined),
+    [project, flowModel, selectedAssetId],
+  );
 
   return (
     <div
@@ -1495,7 +1523,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           });
         }}
         activeTab="linear"
-        onOpenCast={() => openAssetPanel(null)}
+        onOpenCast={castWidth > 0 ? undefined : () => openAssetPanel(null)}
         onSwitchWorkspace={(tab) => void handleTopSwitch(tab)}
         onExitToProjects={() =>
           void flushBeforeSwitch().then((ok) => {
@@ -1506,11 +1534,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       />
 
       <div className="relative min-h-0 flex-1 overflow-clip">
+      {/* The cast column takes its width from the page and the shot room; the film strip runs under both. */}
+      <div className="absolute inset-y-0 left-0" style={{ right: castWidth }}>
       <main
         ref={scroll}
         inert={room ? true : undefined}
         aria-label="Writing document"
-        className="relative h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
+        className="relative isolate h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + 112;
@@ -1930,6 +1960,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onStep={setStageStep}
                   onChoosePrevis={(id) => void choosePrevis(id)}
                   onFlushScene={flushBeforeSwitch}
+                  dimmed={dimmedPlans}
                   renderScene={(scene, { focusDirection }) =>
                     room ? null : (
                       <div key={scene.sceneNode?.id ?? scene.scriptScene.id} className="space-y-6">
@@ -2065,6 +2096,32 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           }
         />
       )}
+      </div>
+      {castWidth > 0 && (
+        <CastColumn
+          project={project}
+          entries={castEntries}
+          scope={castScope}
+          scenes={flowModel.scenes}
+          onScope={(scope) => setCastChoice({ at: castAt, scope })}
+          selectedId={selectedAssetId}
+          onSelect={(assetId) => setCastView(assetId === selectedAssetId ? null : { kind: 'card', assetId })}
+          listOpen={castView?.kind === 'list'}
+          onOpenList={() => setCastView(castView?.kind === 'list' ? null : { kind: 'list' })}
+          bottom={stripSpace}
+        />
+      )}
+      {castView && (
+        <CastPanel
+          project={project}
+          view={castView}
+          onView={setCastView}
+          selectedNodeId={activeNodeId}
+          onUpdateProject={commitProjectUpdate}
+          right={castWidth}
+          bottom={stripSpace}
+        />
+      )}
       {showStrip && (
         <FilmStrip
           project={project}
@@ -2072,6 +2129,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           sceneIndex={room?.sceneIndex ?? null}
           planId={room?.planId ?? null}
           hidden={stripHidden}
+          dimmed={dimmedPlans}
           onOpenRoom={(target, from) => void openRoom(target, from)}
           onPlanScene={planScene}
           onSelectScene={jumpToScene}
@@ -2099,7 +2157,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       <WritingPartnerPanel
         project={project}
-        expanded={partnerExpanded}
+        // Beside an open cast panel there is room for both only on a wide screen.
+        expanded={partnerExpanded && !(castView && window.innerWidth < 1280)}
         onExpandedChange={setPartnerExpanded}
         activeSection={writingSection}
         activeNodeId={activeNodeId}
@@ -2111,31 +2170,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         prefillRequest={partnerPrefill}
         raised={showStrip && !stripHidden}
         hideLauncher={room !== null}
+        rightInset={castWidth + castPanelSpace(castView)}
       />
-      {assetPanelOpen && (
-        <div
-          data-art-exclusion
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setAssetPanelOpen(false);
-              setActiveAssetId(null);
-            }
-          }}
-        >
-          <AssetPanel
-            project={project}
-            activeAssetId={activeAssetId}
-            selectedNodeId={activeNodeId}
-            onUpdateProject={commitProjectUpdate}
-            onSelectAsset={setActiveAssetId}
-            onClose={() => {
-              setAssetPanelOpen(false);
-              setActiveAssetId(null);
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 };

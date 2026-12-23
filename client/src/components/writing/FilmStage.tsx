@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, 
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
+import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import {
   shotProgress,
@@ -63,6 +64,8 @@ interface FilmStageProps {
   onStep: (step: StageStep) => void;
   onChoosePrevis: (nodeId: string) => void;
   onFlushScene?: () => Promise<boolean>;
+  /** `planKey`s of the shots without the selected person, place or prop. */
+  dimmed?: ReadonlySet<string>;
   renderScene?: (
     scene: SceneFlowEntry,
     options: { focusDirection: boolean; onClose: () => void },
@@ -300,6 +303,7 @@ export function FilmStage({
   onStep,
   onChoosePrevis,
   onFlushScene,
+  dimmed,
   renderScene,
 }: FilmStageProps) {
   const { scenes, combinedCut } = flowModel;
@@ -823,6 +827,7 @@ export function FilmStage({
                         project={project}
                         clip={clip}
                         stacked={step === 'previs' && versions.length > 1}
+                        dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
                         parts={(frames.current[k] ??= {})}
                         onOpen={(from) => open(clip, from)}
                       />
@@ -964,6 +969,7 @@ function ClipFrame({
   project,
   clip,
   stacked,
+  dimmed,
   parts,
   onOpen,
 }: {
@@ -971,6 +977,7 @@ function ClipFrame({
   clip: Clip;
   /** Other previs versions lie behind this one. */
   stacked: boolean;
+  dimmed?: boolean;
   parts: FrameParts;
   onOpen: (from: HTMLElement | null) => void;
 }) {
@@ -1018,7 +1025,7 @@ function ClipFrame({
       >
         <span
           data-shot-frame={shot.plan?.id ?? shot.id}
-          className="absolute inset-0 block overflow-hidden rounded-md bg-black"
+          className={cn('absolute inset-0 block overflow-hidden rounded-md bg-black transition-opacity duration-normal', dimmed && 'opacity-25')}
         >
           <ShotPicture project={project} shot={shot.layers.shot ?? shot} className={layer} />
           {/* Each step covers the one before with its own work, or says there is none yet. */}
@@ -1064,7 +1071,7 @@ function ClipFrame({
         }}
         className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-xs leading-[18px]"
       >
-        <span className="flex items-center gap-1.5">
+        <span className={cn('flex items-center gap-1.5 transition-opacity duration-normal', dimmed && 'opacity-25')}>
           <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>
           <span className="min-w-0 flex-1 truncate text-text-primary">{shot.label}</span>
           {shot.status.state === 'running' && <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />}

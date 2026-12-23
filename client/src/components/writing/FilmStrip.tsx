@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { MapPin } from 'lucide-react';
 import type { FilmProject } from '../../types';
+import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from './pipelineFlowModel';
 import { shotProgress } from './pipelineFlowModel';
@@ -14,10 +15,12 @@ export const FilmStrip: React.FC<{
   sceneIndex: number | null;
   planId: string | null;
   hidden: boolean;
+  /** `planKey`s of the shots without the selected person, place or prop. */
+  dimmed?: ReadonlySet<string>;
   onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
   onPlanScene?: (index: number) => void;
   onSelectScene: (index: number) => void;
-}> = ({ project, flowModel, sceneIndex, planId, hidden, onOpenRoom, onPlanScene, onSelectScene }) => {
+}> = ({ project, flowModel, sceneIndex, planId, hidden, dimmed, onOpenRoom, onPlanScene, onSelectScene }) => {
   const trackRef = useRef<HTMLDivElement>(null);
 
   // Keep the current scene in view inside the strip without moving the page.
@@ -96,8 +99,9 @@ export const FilmStrip: React.FC<{
                       }
                       style={{ flexGrow: Math.max(0.5, shot.durationSec), flexBasis: 0 }}
                       className={cn(
-                        'relative min-w-7 overflow-hidden rounded bg-card focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus',
+                        'relative min-w-7 overflow-hidden rounded bg-card transition-opacity duration-normal focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus',
                         current && 'ring-2 ring-inset ring-text-primary',
+                        dimmed?.has(planKey(scene.sceneNode?.id ?? '', id ?? '')) && 'opacity-25',
                       )}
                     >
                       <ShotPicture

@@ -174,13 +174,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         {onOpenCast && (
           <button
             type="button"
-            aria-label="Cast & Locations"
-            title="Characters, locations and props"
+            aria-label="Cast and places"
+            title="People, places and props"
             onClick={onOpenCast}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <Users aria-hidden="true" className="size-3.5" />
-            <span className="hidden min-[1440px]:inline">Cast & Locations</span>
+            <span className="hidden min-[1440px]:inline">Cast and places</span>
             {assetCount > 0 && <span className="font-mono text-xs tabular-nums">{assetCount}</span>}
           </button>
         )}

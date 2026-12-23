@@ -87,6 +87,8 @@ interface WritingPartnerPanelProps {
   raised?: boolean;
   /** The open shot room has its own Ask AI button. */
   hideLauncher?: boolean;
+  /** What stands along the right edge, for the panel to stay clear of. */
+  rightInset?: number;
 }
 
 const CONTEXTUAL_PROMPTS: Record<WritingSection, Array<{ label: string; prompt: string }>> = {
@@ -176,6 +178,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   prefillRequest,
   raised = false,
   hideLauncher = false,
+  rightInset = 0,
 }) => {
   const [messagesByScope, setMessagesByScope] = useState<Record<string, PartnerMessage[]>>({});
   const [composer, setComposer] = useState('');
@@ -309,6 +312,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   return (
     <aside
       aria-label="Writing partner"
+      style={rightInset ? { right: rightInset + 16 } : undefined}
       className={`pointer-events-none fixed right-4 z-30 flex justify-end sm:right-6 ${raised ? 'bottom-[94px]' : 'bottom-4 sm:bottom-6'}`}
     >
       {!expanded ? hideLauncher ? null : (
