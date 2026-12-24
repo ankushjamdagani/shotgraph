@@ -138,9 +138,11 @@ const pending = new Map<string, Promise<MediaJob | undefined>>();
 const fileFor = (project: FilmProject, id: string) =>
   join(directory(project), 'job-' + z.string().regex(/^[a-f0-9]{64}$/).parse(id) + '.json');
 
-type MediaJobInput = { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string };
+type MediaJobInput = { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string;
+  /** What this one video should do differently. It is part of the prompt and is not kept on the Shot. */
+  note?: string };
 
-export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string) {
+export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string, note?: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const scene = project.scenes.find((item) => item.id === target.sceneId);
@@ -167,6 +169,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const shotConcept = [
     baseAction,
     extraDirection,
+    note?.trim(),
     brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
     sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
     sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
@@ -320,7 +323,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
-  const plan = resolveNodeCreativePlan(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt)!;
+  const plan = resolveNodeCreativePlan(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt, input.note)!;
   const { active, sections: planSections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
   const prompt = active.prompt;
   const promptSections = locateSections(prompt, planSections);

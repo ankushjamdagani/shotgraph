@@ -132,6 +132,9 @@
 .theme-studio-daylight,
 .theme-nordic-light { --field-tint: #7a5a24; --deck-shade: rgba(0, 0, 0, 0.12); }
 
+/* Fine noise, used as a mask: only its opacity matters. */
+:root { --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.4 0 0 0 -.95'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23g)'/%3E%3C/svg%3E"); }
+
 /* Approved Projects ground: Warm Stock, shared with the framed welcome. */
 :root { --project-body-background: color-mix(in srgb, var(--bg-app), #bda788 5%); }
 

@@ -42,10 +42,12 @@ export function previewVideoSources(project: FilmProject, view: AssemblyDocument
 /**
  * Forces one picture layer on every placement for viewing (a timed storyboard, an animatic, keyframes or takes).
  * Placements without that layer show a card naming what is missing. The cut itself is unchanged.
+ * `only` leaves every other placement as it is.
  */
-export function forcePictureLayer(project: FilmProject, doc: TimelineDocument, layer: PictureLayer, keyed: (file: string) => string) {
+export function forcePictureLayer(project: FilmProject, doc: TimelineDocument, layer: PictureLayer, keyed: (file: string) => string, only?: string) {
     const sources: TimelineSource[] = [];
     const sequence = doc.sequence.map((clip) => {
+        if (only && clip.id !== only) return clip;
         const owner = project.nodes[clip.panelOrigin?.ownerId ?? ''];
         const plan = owner?.shotList?.find((entry) => entry.id === (clip.angle ?? clip.panelOrigin?.itemId));
         const picture = owner && plan ? layerPicture(project.nodes, owner, plan, layer) : undefined;

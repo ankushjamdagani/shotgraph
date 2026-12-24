@@ -17,7 +17,7 @@ import { RAIL_FROM, railWidth } from './pageGrid';
 import { DescribeShot } from './DescribeShot';
 import { CardTool, SceneActions } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
-import { sceneReach, type SceneStep } from './sceneSteps';
+import { sceneOpens, type SceneStep } from './sceneSteps';
 import type { StageActions } from './useStageActions';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { ShotPicture } from './ShotFrame';
@@ -35,6 +35,7 @@ import {
   headerRect,
   mix,
   planStage,
+  rowLimit,
   shotArrival,
   stageAt,
   stageRows,
@@ -165,7 +166,6 @@ function SceneCard({
   settingsOpen,
   previs,
   actions,
-  wide,
   onToggle,
   onToggleSettings,
   onOpenScript,
@@ -177,8 +177,6 @@ function SceneCard({
   previs?: { shown: number; of: number; onNext: () => void };
   /** What can be done with the scene in this step. */
   actions?: React.ReactNode;
-  /** Its smaller actions have room for their names. */
-  wide: boolean;
   /** Absent where a card is too narrow to read in; it then leads to the script. */
   onToggle?: () => void;
   onToggleSettings?: () => void;
@@ -246,9 +244,7 @@ function SceneCard({
         <div className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
           {actions}
           <CardTool
-            wide={wide && !actions}
             icon={<PenLine className="size-4" aria-hidden="true" />}
-            label="Edit script"
             name={`Edit scene ${number} in the script`}
             onClick={onOpenScript}
           />
@@ -259,9 +255,9 @@ function SceneCard({
             title="Scene settings"
             aria-expanded={settingsOpen}
             onClick={onToggleSettings}
-            className={CARD_ACTION}
+            className={cn(CARD_ACTION, 'card-tool')}
           >
-            {wide && !actions ? 'Scene settings' : <Settings2 className="size-4" aria-hidden="true" />}
+            <Settings2 className="size-4" aria-hidden="true" />
           </button>
           {previs && (
             <button
@@ -393,7 +389,7 @@ export function FilmStage({
   }, [scenes, combinedCut]);
 
   const drafts = useDraftStills(project, flowModel, active);
-  const reach = useMemo(() => scenes.map(sceneReach), [scenes]);
+  const reach = useMemo(() => scenes.map(sceneOpens), [scenes]);
   const { width, height, beside } = size;
   // The stage pins under the last screen of the script, so shots fill the space as it leaves.
   const overlap = beside ? height : 0;
@@ -416,6 +412,9 @@ export function FilmStage({
   const boxWidth = railWidth(width) || (width >= 520 ? 120 : 72);
   const aspect = aspectNumber(project);
   const hasNotes = scenes.some((scene) => scene.shots.length > 0 && scene.uncoveredBeats.length > 0);
+  // The same for every scene, planned or not, so all frames are one size.
+  const captioned = useMemo(() => scenes.some((scene) => scene.shots.length > 0), [scenes]);
+  const limit = rowLimit(aspect, captioned);
   const view = useMemo(() => frameView(width, boxWidth, hasNotes ? STAGE.endWidth : 0), [width, boxWidth, hasNotes]);
 
   useEffect(() => onStep(step), [step, onStep]);
@@ -492,7 +491,7 @@ export function FilmStage({
         return next;
       });
       if (!settled) schedule();
-      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence);
+      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence, limit);
       // One unbroken list, so neighbours share a border.
       const slots = rows.map((row, i): Rect => ({
         x: 0,
@@ -516,8 +515,8 @@ export function FilmStage({
       if (beside && script && railHost) {
         const bottom = height - STAGE.bottom;
         // A scene just added or deleted in the script is not on the stage until it is saved.
-        const seats = articles.length === scenes.length ? rows : stageRows(articles.length, height, focus);
-        const cards = cardsBesideScript(seats, sceneTops, top - scriptTop, bottom);
+        const seats = articles.length === scenes.length ? rows : stageRows(articles.length, height, focus, [], undefined, limit);
+        const cards = cardsBesideScript(seats, sceneTops, top - scriptTop, bottom, scriptEnd);
         const end = script.offsetHeight + height;
         railHost.querySelectorAll<HTMLElement>('[data-rail-track]').forEach((rail, i) => {
           const box = rail.firstElementChild as HTMLElement | null;
@@ -557,11 +556,8 @@ export function FilmStage({
         }
       });
 
-      // The same for every scene, planned or not, so all frames are one size.
-      const shots = scenes.flatMap((scene) => scene.shots);
-      const captionLines = shots.length === 0 ? 0 : shots.some((shot) => shot.beats.some(isHeard)) ? 2 : 1;
       const spaces = scenes.map((scene, i) => {
-        const last = frameRect(rows[i], Math.max(1, scene.shots.length) - 1, { viewWidth: view.w, aspect, captionLines });
+        const last = frameRect(rows[i], Math.max(1, scene.shots.length) - 1, { viewWidth: view.w, aspect, captioned });
         const content = last.x + last.w;
         const loose = cutAt(i) > 0;
         const shelf = shelves.current[i];
@@ -599,7 +595,7 @@ export function FilmStage({
         const cut = cutAt(i);
         const { origin, pan, seen, end: rowEnd, arrived, arrival } = spaces[i];
         const shown = arrival(clip.order);
-        const slot = frameRect(row, clip.order, { viewWidth: view.w, aspect, captionLines });
+        const slot = frameRect(row, clip.order, { viewWidth: view.w, aspect, captioned });
         // It appears where it will stay, growing the last little bit.
         const inset = 0.04 * (1 - shown);
         const from = {
@@ -633,7 +629,7 @@ export function FilmStage({
         wipe(parts.take, sweep('takes', clip));
         // The timeline plays the best picture a shot has.
         if (parts.best) parts.best.style.opacity = cut.toFixed(3);
-        const room = captionHeight(row.h, captionLines);
+        const room = captionHeight(row.h, captioned);
         place(parts.caption, { x: rect.x, y: rect.y + rect.h + 4, w: rect.w, h: Math.max(0, room - 4) });
         parts.caption?.toggleAttribute('data-wide', rect.w > 180);
         show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(cut * 5), before + after > 0 ? 0 : 1, presence[i]));
@@ -643,7 +639,8 @@ export function FilmStage({
           show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(cut * 5), presence[i]));
         }
       });
-      place(waitingRef.current, { x: view.x, y: rowsHeight, w: view.w, h: WAITING_LINE });
+      const foremost = rows[rows.length - 1];
+      place(waitingRef.current, { x: view.x, y: Math.min(rowsHeight, foremost ? foremost.y + foremost.h : 0), w: view.w, h: WAITING_LINE });
       show(waitingRef.current, foot > WAITING_LINE * 0.9 ? 1 : 0);
       if (lanesRef.current) show(lanesRef.current, clamp01((progress.cut - 0.8) / 0.2));
 
@@ -672,7 +669,7 @@ export function FilmStage({
       script?.removeEventListener('focusout', schedule);
       observer.disconnect();
     };
-  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, still]);
+  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, captioned, limit, still]);
 
   useLayoutEffect(() => {
     expandedRef.current = expanded;
@@ -683,12 +680,13 @@ export function FilmStage({
   useLayoutEffect(() => {
     const script = railHost?.parentElement;
     if (!script || !beside) return;
-    const row = (height - STAGE.top - STAGE.bottom) / Math.max(1, scenes.length);
+    // An empty script has the page to itself.
+    const row = scenes.length === 0 ? height : Math.min(limit, (height - STAGE.top - STAGE.bottom) / scenes.length);
     script.style.setProperty('--scene-height', `${Math.ceil(row >= STAGE.minRow ? row : 170)}px`);
     return () => {
       script.style.removeProperty('--scene-height');
     };
-  }, [railHost, beside, height, scenes.length]);
+  }, [railHost, beside, height, limit, scenes.length]);
 
   const scrollToStage = useCallback(
     (position: number, behavior?: ScrollBehavior) => {
@@ -705,11 +703,12 @@ export function FilmStage({
 
   const goTo = useCallback(
     (target: StageStep, behavior?: ScrollBehavior) => {
-      const { spans, length } = plan;
-      // The cut lands with the finished strip near the top and the editor under it.
-      scrollToStage(target === 'cut' ? length + stripTop - 72 : spans[target].to + STAGE.hold / 2, behavior);
+      const editor = target === 'cut' && scrollRef.current?.querySelector('[data-section="edit"]');
+      // The frames have closed up into the strip above the editor, which then has the page to itself.
+      if (editor) editor.scrollIntoView({ block: 'start', behavior });
+      else scrollToStage(plan.spans[target].to + STAGE.hold / 2, behavior);
     },
-    [plan, scrollToStage, stripTop],
+    [plan, scrollToStage, scrollRef],
   );
 
   const showScene = useCallback(
@@ -853,9 +852,8 @@ export function FilmStage({
           scene={scenes[i]}
           expanded={expanded === i && readable}
           settingsOpen={openSceneState?.index === i && openSceneState.panel === 'settings'}
-          wide={boxWidth >= 380}
           actions={
-            step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} wide={boxWidth >= 380} actions={actions} /> : undefined
+            step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} actions={actions} /> : undefined
           }
           previs={
             step === 'previs' && versions.length > 1
@@ -1181,10 +1179,10 @@ function ClipFrame({
         }}
         type="button"
         aria-label={`Open shot ${order + 1}, ${shot.label}. ${progress.label}`}
-        title={`${shot.label} (${shot.durationSec.toFixed(1)}s). ${progress.label}`}
+        title={[`${shot.label} (${shot.durationSec.toFixed(1)}s). ${progress.label}`, ...heard.map(beatText)].join('\n')}
         onClick={(e) => onOpen(e.currentTarget.querySelector<HTMLElement>('[data-shot-frame]'))}
         className={cn(
-          'group',
+          'group peer',
           frameClass,
           stacked && 'shadow-[4px_-4px_0_-1px_#111,4px_-4px_0_0_rgba(255,255,255,.22)]',
         )}
@@ -1271,27 +1269,24 @@ function ClipFrame({
         ref={(el) => {
           parts.caption = el;
         }}
-        className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-xs leading-[18px]"
+        className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-xs leading-[18px] peer-hover:[&_[data-status]]:opacity-100 peer-focus-visible:[&_[data-status]]:opacity-100"
       >
         <span className={cn('flex items-center gap-1.5 transition-opacity duration-normal', dimmed && 'opacity-25')}>
           <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-text-primary">{shot.label}</span>
+          <span className="min-w-0 truncate text-text-primary">{shot.label}</span>
+          {heard[0] && (heard[0].kind === 'dialogue'
+            ? <MessageSquareQuote className="size-3 shrink-0 text-text-muted" aria-hidden="true" />
+            : <Volume2 className="size-3 shrink-0 text-text-muted" aria-hidden="true" />)}
+          <span className="flex-1" />
           {shot.status.state === 'running' && <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />}
-          <span className={cn('hidden shrink-0 group-data-[wide]/caption:inline', TONE[progress.tone])}>
+          {/* What to do next shows on the frame itself, or when pointed at; only a problem stays on show. */}
+          <span
+            data-status
+            className={cn('hidden shrink-0 transition-opacity duration-fast group-data-[wide]/caption:inline', TONE[progress.tone], progress.tone !== 'warning' && 'opacity-0')}
+          >
             {progress.label}
           </span>
         </span>
-        {heard[0] && (
-          <span className="flex items-center gap-1 text-text-muted">
-            {heard[0].kind === 'dialogue' ? (
-              <MessageSquareQuote className="size-3 shrink-0" aria-hidden="true" />
-            ) : (
-              <Volume2 className="size-3 shrink-0" aria-hidden="true" />
-            )}
-            <span className="truncate">{beatText(heard[0])}</span>
-            {heard.length > 1 && <span className="shrink-0">+{heard.length - 1}</span>}
-          </span>
-        )}
       </span>
     </>
   );

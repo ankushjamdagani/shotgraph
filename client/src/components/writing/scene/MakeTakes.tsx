@@ -10,6 +10,40 @@ import type { StageActions } from '../useStageActions';
 
 const duration = (sec: number) => (sec < 90 ? `${Math.max(1, Math.round(sec))} seconds` : `${Math.round(sec / 60)} minutes`);
 
+/** Which of a scene's shots a take can be made for, and what `count` takes, or all of them, cost and last. */
+export function useTakeCost({ project, sceneId, videos, active, planId, count }: {
+  project: StageActions['project'];
+  sceneId?: string;
+  videos: StageActions['videos'];
+  active: boolean;
+  planId?: string;
+  count?: number;
+}) {
+  const [preview, setPreview] = useState<{ planIds: string[]; secondsEach?: number }>();
+  const { model } = videos;
+  const workflow = parseVideoWorkflowId(model?.id);
+  useEffect(() => {
+    if (!active || !sceneId) return;
+    const controller = new AbortController();
+    setPreview(undefined);
+    apiJson<{ planIds: string[]; secondsEach?: number }>(
+      `/api/projects/${project.id}/nodes/${sceneId}/take-batch${workflow ? `?modelId=${encodeURIComponent(workflow)}` : ''}`,
+      { signal: controller.signal, errorToast: false },
+    ).then(setPreview, () => {
+      if (!controller.signal.aborted) setPreview({ planIds: [] });
+    });
+    return () => controller.abort();
+  }, [active, project.id, project.revision, sceneId, workflow]);
+  const planIds = preview?.planIds.filter((id) => !planId || id === planId) ?? [];
+  const takes = count ?? planIds.length;
+  return {
+    preview,
+    planIds,
+    cost: model?.cost ?? (model?.location === 'local' ? 'No charge, it runs on your own server' : 'Cost not known'),
+    time: preview?.secondsEach && takes ? `About ${duration(preview.secondsEach * takes)}` : 'Time not known until a first take is made',
+  };
+}
+
 /** Says what making the scene's takes, or one shot's, involves. Only the button inside starts it. */
 export function MakeTakes({ scene, planId, actions, children }: {
   scene: SceneFlowEntry;
@@ -20,31 +54,14 @@ export function MakeTakes({ scene, planId, actions, children }: {
 }) {
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [preview, setPreview] = useState<{ planIds: string[]; secondsEach?: number }>();
-  const { project, videos } = actions;
+  const { videos } = actions;
   const { model } = videos;
-  const workflow = parseVideoWorkflowId(model?.id);
-  const sceneId = scene.sceneNode?.id;
-
-  useEffect(() => {
-    if (!open || !sceneId) return;
-    const controller = new AbortController();
-    setPreview(undefined);
-    apiJson<{ planIds: string[]; secondsEach?: number }>(
-      `/api/projects/${project.id}/nodes/${sceneId}/take-batch${workflow ? `?modelId=${encodeURIComponent(workflow)}` : ''}`,
-      { signal: controller.signal, errorToast: false },
-    ).then(setPreview, () => {
-      if (!controller.signal.aborted) setPreview({ planIds: [] });
-    });
-    return () => controller.abort();
-  }, [open, project.id, project.revision, sceneId, workflow]);
-
-  const planIds = preview?.planIds.filter((id) => !planId || id === planId) ?? [];
+  const { preview, planIds, cost, time } = useTakeCost({ project: actions.project, sceneId: scene.sceneNode?.id, videos, active: open, planId });
   const count = planIds.length;
   const facts = [
     ['Shots', preview ? String(count) : '…'],
-    ['Cost', model?.cost ?? (model?.location === 'local' ? 'No charge, it runs on your own server' : 'Not known')],
-    ['Time', preview?.secondsEach && count ? `About ${duration(preview.secondsEach * count)}` : 'Not known until a first take is made'],
+    ['Cost', cost],
+    ['Time', time],
   ];
   return (
     <Popover open={open} onOpenChange={setOpen}>

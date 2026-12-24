@@ -90,7 +90,7 @@ import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js
 import { initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
 import { materializeAssemblyLayer, materializeSlate } from './services/assemblyDelivery.js';
-import { createCutVersion, deleteCutVersion, openFilmTimeline } from './services/filmTimeline.js';
+import { createCutVersion, deleteCutVersion, openFilmTimeline, playTakeAt } from './services/filmTimeline.js';
 import { applyAssemblySources, createAssemblyNode, textSourceSchema } from './services/assembly.js';
 import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
@@ -1445,7 +1445,11 @@ server.post('/api/projects/:id/nodes/:nodeId/archive-video-take', async (req, re
 
 server.post('/api/projects/:id/nodes/:nodeId/prefer-video-take', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { takeId } = z.object({ takeId: z.string() }).parse(req.body);
+  const { takeId, placement } = z.object({
+    takeId: z.string(),
+    /** A clip that plays this take even if it was edited, which otherwise is only offered it. */
+    placement: z.object({ timelineId: z.string(), clipId: z.string() }).strict().optional(),
+  }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
   const take = project?.nodes[takeId];
@@ -1453,6 +1457,7 @@ server.post('/api/projects/:id/nodes/:nodeId/prefer-video-take', async (req, rep
     return reply.code(422).send({ error: 'Choose a rendered take from this Shot.' });
   }
   shot.preferredVideoTakeId = takeId;
+  if (placement) playTakeAt(project, placement.timelineId, placement.clipId, take);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Preferred video take' });
   return { project };
 });
@@ -2117,7 +2122,9 @@ const takeBatchInput = z.object({
   providerId: z.string().default('comfyui'),
   modelId: z.string().min(1),
   planIds: z.array(z.string().min(1)).max(200).optional(),
-}).strict();
+  /** One more take of a single shot, whether or not it has some. */
+  another: z.object({ note: z.string().trim().max(1000).optional() }).strict().optional(),
+}).strict().refine((input) => !input.another || input.planIds?.length === 1, 'Ask for another take of one shot at a time.');
 
 /** What making the Scene's takes would involve. Nothing runs. */
 server.get('/api/projects/:id/nodes/:nodeId/take-batch', async (req, reply) => {
@@ -2134,12 +2141,12 @@ server.get('/api/projects/:id/nodes/:nodeId/take-batch', async (req, reply) => {
 /** Makes and saves a take for each of the Scene's shots whose frames are approved, in the background. */
 server.post('/api/projects/:id/nodes/:nodeId/take-batch', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { providerId, modelId, planIds } = takeBatchInput.parse(req.body ?? {});
+  const { providerId, modelId, planIds, another } = takeBatchInput.parse(req.body ?? {});
   const { project, projectRoot } = await resolveProjectRoot(id);
   const provider = shotVideoProvider(providerId);
   if (!project || !provider) return reply.code(404).send({ error: 'Project or video provider not found.' });
   const job = startTakeBatch({
-    project, projectRoot, sceneId: nodeId, provider, modelId, planIds,
+    project, projectRoot, sceneId: nodeId, provider, modelId, planIds, another,
     save: async (jobId) => saveGeneratedMedia(await ProjectService.loadProject(projectRoot, { trackOpened: false }), provider, jobId, true),
   });
   return reply.code(202).send({ success: true, job });

@@ -159,10 +159,10 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
   await expect(stage).toHaveAttribute('data-film-stage', 'previs');
-  // An approved camera is not a frame, so Takes is still closed and says what comes first.
+  // Its scene is planned, so Takes is open before any frame has been made.
   await sections.getByRole('button', { name: 'Takes', exact: true }).click();
-  await expect(page.getByText(/^Approve the camera of shot \d+ of scene \d+\.$/)).toBeVisible();
-  await expect(stage).toHaveAttribute('data-film-stage', 'previs');
+  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
+  await expect(card).toHaveAccessibleName(/Make a frame/);
 
   // A card opens onto its scene's script, and leads back to it.
   await expect(lane.getByRole('region', { name: 'Script of scene 5' })).toHaveCount(0);
@@ -171,14 +171,15 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await lane.getByRole('button', { name: 'Edit scene 5 in the script' }).click();
   await expect(heading).toBeInViewport();
 
-  // 7. The cut: every frame closes up into one strip above the editor; a clip opens its shot.
+  // 7. The cut: the frames close up into one strip, and the editor under it takes the page. A clip opens its shot.
   await sections.getByRole('button', { name: 'Edit', exact: true }).click();
   const cut = page.locator('[data-section="edit"]');
   await expect(stage).toHaveAttribute('data-film-stage', 'cut');
-  await expect(card).toBeInViewport();
-  await expect(cut.getByTestId('timeline-editor-workspace')).toBeVisible();
+  await expect(cut.getByTestId('timeline-editor-workspace')).toBeInViewport({ ratio: 0.95 });
   await capture('06-cut');
-  await page.getByRole('button', { name: /Open shot 1, Rooftop skyline/ }).click();
+  await cut.getByRole('button', { name: /^Shot \d+, Rooftop skyline/ }).click();
+  await cut.getByRole('tab', { name: /^Frame/ }).click();
+  await cut.getByRole('button', { name: /in Shoot$/ }).click();
   await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
   await expect(room.getByText('Rooftop skyline').first()).toBeVisible();
 });

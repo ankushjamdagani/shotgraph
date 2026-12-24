@@ -2,7 +2,7 @@ import { planPreviewPicture } from '../domain/planPicture.js';
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
 import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip, type TimelineDocument } from '../domain/timeline.js';
+import { clipStarts, emptyTimeline, frameRate, framesToSeconds, layerFrames, secondsToFrames, timelineIssues, type TimelineClip, type TimelineDocument } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { preferredDialogueTake } from '../domain/voiceContracts.js';
 import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
@@ -103,6 +103,25 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
 
 function fail(message: string, statusCode: number): never {
   throw Object.assign(new Error(message), { statusCode });
+}
+
+/** Plays a take in one placement, keeping its trim where the take is long enough and shortening the clip where it is not. */
+export function playTakeAt(project: FilmProject, timelineId: string, clipId: string, take: VersionNode) {
+  const doc = project.timelines[timelineId];
+  const clip = doc?.sequence.find((entry) => entry.id === clipId);
+  if (!clip || clip.shotId !== take.parentId) fail('This shot is no longer in the cut.', 404);
+  const duration = videoSourceDuration(take);
+  const before = { ...clip };
+  clip.sourceId = take.id;
+  if (duration !== undefined && Number.isFinite(duration)) {
+    clip.frames = Math.max(1, Math.min(clip.frames, Math.floor((duration + 0.001) * frameRate(doc.fps))));
+    clip.sourceStartSec = Math.max(0, Math.min(clip.sourceStartSec, duration - framesToSeconds(clip.frames, doc.fps)));
+  }
+  if (clip.frames < before.frames && timelineIssues(doc).length) {
+    Object.assign(clip, before);
+    fail('This take is too short for the transitions around the shot. Shorten them first.', 422);
+  }
+  if (doc.filmAlternatives) delete doc.filmAlternatives[clip.id];
 }
 
 /** Shots and script lines moved from one scene to another: their clips and layers keep their edits and follow. */

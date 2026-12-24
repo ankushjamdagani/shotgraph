@@ -40,21 +40,21 @@ function touch(job: TakeBatchJob) {
   emitJobChange(job.projectId);
 }
 
-/** Whether the shot is in the cut, has approved frames and no take yet. */
-function needsTake(project: FilmProject, plan: ShotPlan): boolean {
+/** Whether the shot has approved frames, is in the cut and has no take yet. `another` allows any angle, and one that has takes. */
+function needsTake(project: FilmProject, plan: ShotPlan, another = false): boolean {
   const shot = project.nodes[plan.linkedShotId ?? ''];
-  return shot?.stage === 'shot' && inCut(plan) && usableShotTakes(project, shot.id).length === 0
+  return shot?.stage === 'shot' && (another || (inCut(plan) && usableShotTakes(project, shot.id).length === 0))
     && shotApprovalState(project, shot).status === 'approved';
 }
 
-/** The Scene's shots a first take can be made for. `planIds` narrows them, and never asks for a second take. */
-export function shotsForTakes(project: FilmProject, sceneId: string, planIds?: readonly string[]): TakeBatchShot[] {
+/** The Scene's shots a first take can be made for. `planIds` narrows them; only `another` asks for a second take. */
+export function shotsForTakes(project: FilmProject, sceneId: string, planIds?: readonly string[], another = false): TakeBatchShot[] {
   const scene = project.nodes[sceneId];
   if (scene?.stage !== 'scene') throw Object.assign(new Error('Scene not found.'), { statusCode: 404 });
   const busy = new Set([...jobs.values()].filter((job) => job.projectId === project.id && isActive(job))
     .flatMap((job) => job.shots.filter((shot) => shot.status === 'queued' || shot.status === 'running').map((shot) => shot.shotId)));
   return (scene.shotList ?? []).flatMap((plan): TakeBatchShot[] => {
-    if (busy.has(plan.linkedShotId ?? '') || (planIds && !planIds.includes(plan.id)) || !needsTake(project, plan)) return [];
+    if (busy.has(plan.linkedShotId ?? '') || (planIds && !planIds.includes(plan.id)) || !needsTake(project, plan, another)) return [];
     return [{ planId: plan.id, shotId: plan.linkedShotId!, status: 'queued' }];
   });
 }
@@ -93,9 +93,9 @@ async function saveTake(save: TakeSaver, jobId: string) {
 
 async function makeTake(options: {
   job: TakeBatchJob; item: TakeBatchShot; projectRoot: string; provider: ShotVideoProvider; modelId: string;
-  save: TakeSaver; pollMs: number; signal: AbortSignal;
+  save: TakeSaver; pollMs: number; signal: AbortSignal; another?: { note?: string };
 }) {
-  const { job, item, projectRoot, provider, modelId, save, pollMs, signal } = options;
+  const { job, item, projectRoot, provider, modelId, save, pollMs, signal, another } = options;
   await withSpan('take.batch.shot', 'stage', { [ATTR.nodeId]: item.shotId }, async () => {
     item.status = 'running';
     touch(job);
@@ -103,10 +103,10 @@ async function makeTake(options: {
       const project = await ProjectService.mutateProject(projectRoot, () => false);
       // The shots before this one took a while. It may have left the cut or got a take since.
       const plan = project.nodes[job.nodeId]?.shotList?.find((entry) => entry.id === item.planId);
-      if (plan?.linkedShotId !== item.shotId || !needsTake(project, plan)) {
+      if (plan?.linkedShotId !== item.shotId || !needsTake(project, plan, Boolean(another))) {
         return void Object.assign(item, { status: 'skipped', reason: 'not.needed' });
       }
-      const request = { nodeId: item.shotId, modelId, seed: 0 };
+      const request = { nodeId: item.shotId, modelId, seed: 0, ...(another ? { fresh: true, note: another.note } : {}) };
       const { reviewId } = (await provider.review(project, request)) as { reviewId: string };
       if (signal.aborted) return void Object.assign(item, { status: 'skipped', reason: 'cancelled' });
       let made: MediaJob = (await provider.start(project, { ...request, reviewId })) as MediaJob;
@@ -145,11 +145,13 @@ export function startTakeBatch(options: {
   provider: ShotVideoProvider;
   modelId: string;
   planIds?: string[];
+  /** One more take of a shot that may already have some, with what should be different about it. */
+  another?: { note?: string };
   save: TakeSaver;
   pollMs?: number;
 }): TakeBatchJob {
-  const { project, projectRoot, sceneId, provider, modelId, planIds, save, pollMs = 2000 } = options;
-  const shots = shotsForTakes(project, sceneId, planIds);
+  const { project, projectRoot, sceneId, provider, modelId, planIds, another, save, pollMs = 2000 } = options;
+  const shots = shotsForTakes(project, sceneId, planIds, Boolean(another));
   if (!shots.length) throw Object.assign(new Error('No shot is waiting for a take. Approve its frame first.'), { statusCode: 409 });
   const now = new Date().toISOString();
   const job: TakeBatchJob = {
@@ -164,7 +166,7 @@ export function startTakeBatch(options: {
     touch(job);
     for (const item of shots) {
       if (controller.signal.aborted) break;
-      await makeTake({ job, item, projectRoot, provider, modelId, save, pollMs, signal: controller.signal });
+      await makeTake({ job, item, projectRoot, provider, modelId, save, pollMs, signal: controller.signal, another });
     }
     if (!controller.signal.aborted) {
       const failed = shots.filter((shot) => shot.status === 'failed');

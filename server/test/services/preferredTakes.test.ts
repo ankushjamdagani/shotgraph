@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { openFilmTimeline, populateFilmTimeline } from '../../src/services/filmTimeline.js';
+import { openFilmTimeline, playTakeAt, populateFilmTimeline } from '../../src/services/filmTimeline.js';
 import { ProjectService } from '../../src/services/projectService.js';
 
 const tempDirs: string[] = [];
@@ -54,4 +54,21 @@ it('an edited placement, or one the take is too short for, is offered the ★ ta
   populateFilmTimeline(project);
   expect(clip.sourceId).toBe('chosen');
   expect(doc.filmAlternatives?.[clip.id]).toBe('newer');
+});
+
+it('a take chosen for one placement plays there even when it was edited, and shortens the clip to fit', async () => {
+  const { project, doc, clip, take } = await sample();
+  doc.filmEdited = [...doc.filmEdited ?? [], clip.id];
+  clip.sourceStartSec = 2;
+  const play = (id: string, durationSec: number) => {
+    project.nodes.node_shot_01.preferredVideoTakeId = take(id, durationSec);
+    playTakeAt(project, project.activeWorkingCutId!, clip.id, project.nodes[id]);
+    populateFilmTimeline(project);
+  };
+  const frames = clip.frames;
+  play('long', 60);
+  expect(clip).toMatchObject({ sourceId: 'long', sourceStartSec: 2, frames });
+  play('short', 1);
+  expect(clip).toMatchObject({ sourceId: 'short', sourceStartSec: 0, frames: Math.floor(1.001 * doc.fps) });
+  expect(doc.filmAlternatives?.[clip.id]).toBeUndefined();
 });

@@ -293,7 +293,7 @@ test('a script shows its controls while it is written, and every scene can be de
   await expect(line).toHaveValue('The lamp turns.');
 
   await click('Delete scene 1');
-  await expect(page.getByRole('button', { name: 'Add first scene', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add scene', exact: true })).toBeVisible();
   await expect.poll(saved).toBe(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Generate the script', exact: true })).toBeVisible();
@@ -327,4 +327,33 @@ test('the way on ends the page, as wide as the idea, and scrolls with it', async
   await expect.poll(async () => (await askAi.boundingBox())!.y).toBeLessThan(low);
   await bar.getByRole('button', { name: 'Choose the look' }).click({ trial: true });
   await info.attach('bar', { body: await page.screenshot({ path: info.outputPath('bar.png') }), contentType: 'image/png' });
+});
+
+test('deleting the only script leaves its empty page, which can be generated or written', async ({ page, request, scratch }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({
+    json: { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] },
+  }));
+  const { click, nav } = await openEmpty(page, request, scratch);
+  await page.getByLabel('Premise', { exact: true }).fill(PREMISE);
+  await startStory(page);
+  await writeStory(page, SYNOPSIS);
+  await startScript(page);
+  await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
+  await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns.');
+  await expect(nav.getByRole('button', { name: /^Actions for / }).last()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('studio.write.scriptDraft')))).toEqual([]);
+
+  await nav.getByRole('group', { name: 'Screenplay variants' }).getByRole('button', { name: /^Actions for / }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Delete/ }).click();
+  const empty = page.locator('[data-writing-editor="script"]');
+  await expect(empty.getByRole('button', { name: 'Generate the script', exact: true })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('empty-script.png') });
+
+  // A failed try says why, right there.
+  await page.route('**/skills/execute', (route) => route.fulfill({ status: 500, json: { error: 'The model is busy.' } }));
+  await empty.getByRole('button', { name: 'Generate the script', exact: true }).click();
+  await expect(empty.getByRole('alert')).toContainText('The model is busy.');
+  await click('Add scene');
+  await expect(page.getByLabel('Scene heading', { exact: true })).toBeFocused();
 });

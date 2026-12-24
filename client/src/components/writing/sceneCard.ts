@@ -13,4 +13,4 @@ export const CARD_ACTIONS =
   'relative z-[1] mt-2 flex shrink-0 items-center gap-0.5 px-3 font-sans group-data-[thin]/card:hidden';
 
 export const CARD_ACTION =
-  'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-text-muted transition hover:bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
+  'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-text-muted transition hover:bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-30 focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';

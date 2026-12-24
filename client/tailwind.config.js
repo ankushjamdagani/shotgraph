@@ -69,6 +69,7 @@ export default {
           'Arial',
           'sans-serif',
         ],
+        screenplay: ['"Courier Prime"', '"Courier New"', 'Courier', 'monospace'],
         mono: [
           '"JetBrains Mono"',
           'ui-monospace',

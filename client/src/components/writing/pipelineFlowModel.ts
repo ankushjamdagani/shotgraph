@@ -102,6 +102,8 @@ export interface SceneFlowEntry {
   plans: ShotPlan[];
   cutPlans: ShotPlan[];
   shots: SceneShotEntry[];
+  /** Angles of its shots that the film does not use by default. The cut can still play one. */
+  otherAngles: SceneShotEntry[];
   /** Its shots are being drafted in the background, or that failed. */
   planning?: PartWork;
   /** Spoken lines and cues in the script that no shot covers yet. */
@@ -230,8 +232,8 @@ export function buildPipelineFlowModel(
     const plans = sceneNode?.shotList ?? [];
     const cutPlans = plans.filter(inCut);
 
-    const shots: SceneShotEntry[] = sceneNode
-      ? cutPlans.map((plan, shotIdx) => {
+    const entries = (list: readonly ShotPlan[]): SceneShotEntry[] => sceneNode
+      ? list.map((plan, shotIdx) => {
           const shotNode = plan.linkedShotId ? project.nodes[plan.linkedShotId] : undefined;
           const status = shotNode
             ? nodeStatus(project, shotNode, jobForNode(project, jobs, shotNode.id), { takesByShot })
@@ -268,7 +270,7 @@ export function buildPipelineFlowModel(
             rehearsalState,
             cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
-            takeJob: hasTake ? undefined : partWork(jobs, 'take-batch', sceneNode.id, plan.id),
+            takeJob: partWork(jobs, 'take-batch', sceneNode.id, plan.id),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
@@ -284,6 +286,7 @@ export function buildPipelineFlowModel(
           };
         })
       : [];
+    const shots = entries(cutPlans);
 
     const coveredBeatIds = new Set(shots.flatMap((shot) => shot.beats.map((beat) => beat.id)));
 
@@ -303,6 +306,7 @@ export function buildPipelineFlowModel(
       plans,
       cutPlans,
       shots,
+      otherAngles: entries(plans.filter((plan) => !inCut(plan))),
       planning: sceneNode && shots.length === 0 ? partWork(jobs, 'shot-plan', sceneNode.id) : undefined,
       uncoveredBeats: (scriptScene.elements ?? []).filter(
         (beat) => (beat.kind === 'dialogue' || beat.kind === 'cue') && !coveredBeatIds.has(beat.id),

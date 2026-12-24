@@ -15,19 +15,25 @@ export interface Rect {
 export const STAGE = {
   top: 24,
   bottom: 12,
-  rowGap: 10,
+  rowGap: 16,
   frameGap: 8,
   boxGap: 16,
   /** Room kept beside the rows of frames when any scene has a note there. */
   endWidth: 100,
   /** Below this, rows stop sharing the height equally and the scene in focus is magnified. */
   minRow: 88,
+  /** The tallest a picture gets in its row; short films leave the rest of the stage empty. */
+  maxFrame: 142,
+  /** A portrait film's frames may be taller, so a shot can still be described and worked on in one. */
+  minFrameWidth: 116,
   stripHeight: 72,
   headerHeight: 26,
   laneHeight: 24,
   /** Scroll for which a finished step holds still. */
   hold: 110,
 } as const;
+
+const CAPTION = 22;
 
 export const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -132,8 +138,14 @@ export function sweepAt(progress: number, scene: number, shot: number, sceneCoun
   return ease(progress * (sceneCount + 0.8) - scene - Math.min(0.8, shot * 0.16));
 }
 
+const frameLimit = (aspect: number) => Math.round(Math.max(STAGE.maxFrame, STAGE.minFrameWidth / aspect));
+
+/** The tallest a scene's row gets, for the shape of the film. */
+export const rowLimit = (aspect: number, captioned: boolean) =>
+  frameLimit(aspect) + STAGE.rowGap + (captioned ? CAPTION : 0);
+
 /**
- * Rows that always fill the stage. Short films share it equally; long films magnify the scene in focus.
+ * Rows that share the stage, none taller than `limit`. Short films share it equally; long films magnify the scene in focus.
  * `opened` is how far each scene's card is expanded (0 to 1): an open one takes most of the height, and the
  * others give it up in proportion. `presence` is how much of its row each scene keeps; the others share the rest.
  */
@@ -143,12 +155,13 @@ export function stageRows(
   focus: number,
   opened: readonly number[] = [],
   presence?: readonly number[],
+  limit = Number.POSITIVE_INFINITY,
 ): Array<{ y: number; h: number }> {
   if (sceneCount === 0) return [];
   const height = Math.max(0, stageHeight - STAGE.top - STAGE.bottom);
   const kept = Array.from({ length: sceneCount }, (_, i) => presence?.[i] ?? 1);
   const count = Math.max(1, kept.reduce((sum, p) => sum + p, 0));
-  const equal = height / count;
+  const equal = Math.min(limit, height / count);
   let heights: number[];
   if (equal >= STAGE.minRow) {
     heights = kept.map((p) => p * equal);
@@ -159,15 +172,18 @@ export function stageRows(
     const thin = (height - big * total) / (count - total);
     heights = weights.map((w, i) => kept[i] * (thin > 0 ? mix(thin, big, w) : equal));
   }
-  if (sceneCount > 1) {
+  if (opened.some((t) => t > 0)) {
     const base = heights;
+    const total = base.reduce((sum, h) => sum + h, 0);
     const opening = base.map((_, i) => opened[i] ?? 0);
     const rest = 1 - Math.min(1, opening.reduce((sum, t) => sum + t, 0));
     heights = base.map((h, i) =>
       opening.reduce((sum, t, k) => {
         if (t === 0) return sum;
         const big = Math.max(base[k], height * 0.6);
-        return sum + t * (i === k ? big : (h * (height - big)) / (height - base[k]));
+        // Capped rows leave room below, which an open card takes before the others give any up.
+        const others = total - base[k];
+        return sum + t * (i === k ? big : h * Math.min(1, others > 0 ? (height - big) / others : 1));
       }, h * rest),
     );
   }
@@ -179,9 +195,8 @@ export function stageRows(
   });
 }
 
-/** Height kept under a scene's frames for their name, and what is heard in them; closes up as a row gets thin. */
-export const captionHeight = (row: number, lines: number) =>
-  (lines > 0 ? 22 * clamp01((row - 70) / 18) : 0) + (lines > 1 ? 18 * clamp01((row - 140) / 20) : 0);
+/** Height kept under a scene's frames for their name; closes up as a row gets thin. */
+export const captionHeight = (row: number, captioned: boolean) => (captioned ? CAPTION * clamp01((row - 70) / 18) : 0);
 
 /** The window a scene's frames are seen through; a scene with more of them scrolls sideways inside it. */
 export function frameView(width: number, boxWidth: number, endWidth: number): { x: number; w: number } {
@@ -191,16 +206,16 @@ export function frameView(width: number, boxWidth: number, endWidth: number): { 
 
 /**
  * A shot's frame, with x measured from the start of its row's frames. Frames keep the film's shape and take
- * the full height of the row, short only of being too wide to see whole.
+ * the full height of the row, up to the limit: an opened card's row is taller, its frames are not.
  */
 export function frameRect(
   row: { y: number; h: number },
   shot: number,
-  options: { viewWidth: number; aspect: number; captionLines: number },
+  options: { viewWidth: number; aspect: number; captioned: boolean },
 ): Rect {
   const gap = Math.min(STAGE.rowGap, row.h * 0.2);
-  const room = Math.max(2, row.h - gap - captionHeight(row.h, options.captionLines));
-  const h = Math.min(room, options.viewWidth / options.aspect);
+  const room = Math.max(2, row.h - gap - captionHeight(row.h, options.captioned));
+  const h = Math.min(room, options.viewWidth / options.aspect, frameLimit(options.aspect));
   const w = h * options.aspect;
   return { x: shot * (w + Math.min(STAGE.frameGap, w * 0.2)), y: row.y, w, h };
 }
@@ -254,8 +269,8 @@ export function foldIntoStrip(
 
 /**
  * Scene cards beside the script. Each starts level with its scene and scrolls with it, then stays once it
- * reaches its row in the list. A card fills the space down to the next one, or to the foot of the stage, and
- * gives it up as the next arrives. `track` is where it starts in the script, `y` where it is on screen.
+ * reaches its row in the list. A card fills the space down to the next one, or to the end of the script, and
+ * gives it up as that arrives. `track` is where it starts in the script, `y` where it is on screen.
  */
 export function cardsBesideScript(
   rows: ReadonlyArray<{ y: number; h: number }>,
@@ -265,6 +280,8 @@ export function cardsBesideScript(
   scrolled: number,
   /** Foot of the stage. */
   bottom: number,
+  /** Where the script ends on screen. */
+  scriptEnd = bottom,
 ): Array<{ track: number; y: number; h: number }> {
   let free = Number.NEGATIVE_INFINITY;
   const cards = rows.map((row, i) => {
@@ -273,7 +290,7 @@ export function cardsBesideScript(
     free = track + row.h;
     return { track, y: Math.max(row.y, track - scrolled), h: row.h };
   });
-  return cards.map((card, i) => ({ ...card, h: Math.max(card.h, Math.min(cards[i + 1]?.y ?? bottom, bottom) - card.y) }));
+  return cards.map((card, i) => ({ ...card, h: Math.max(card.h, Math.min(cards[i + 1]?.y ?? scriptEnd, bottom) - card.y) }));
 }
 
 /**

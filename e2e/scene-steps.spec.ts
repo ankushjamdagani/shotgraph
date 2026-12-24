@@ -80,9 +80,8 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   await page.getByRole('button', { name: 'Plan the shots', exact: true }).click();
   await expect.poll(() => asked.length).toBe(3);
   await expect(film.step('Scenes')).toHaveAccessibleDescription('');
-  await expect(film.step('Previs')).toHaveAccessibleDescription('Needs a planned scene');
-  // One finished scene is enough to watch the film.
-  await expect(film.step('Edit')).toHaveAccessibleDescription('');
+  // One planned scene opens everything that follows, and is enough to watch the film.
+  for (const name of ['Previs', 'Takes', 'Edit']) await expect(film.step(name)).toHaveAccessibleDescription('');
 
   // A scene that is not finished says what is left, and goes there.
   const card = (n: number) => page.locator(`[data-scene-card="${n - 1}"]`);
@@ -99,14 +98,20 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   // The scene nobody planned offers it on its own card.
   await expect(card(3).getByRole('button', { name: 'Plan the shots', exact: true })).toBeVisible();
 
-  // Only the scene whose cameras were set up goes to Previs.
+  // Both planned scenes are in Previs, where the second one can get its cameras too.
   await card(1).getByRole('button', { name: 'Set up the cameras' }).click();
-  await expect(film.step('Previs')).toHaveAccessibleDescription('', { timeout: 30_000 });
-  await expect(page.getByRole('button', { name: '2 more scenes are still being planned' })).toBeVisible();
+  const waiting = page.getByRole('button', { name: '1 more scene is still being planned' });
+  await expect(waiting).toBeVisible({ timeout: 30_000 });
+  await expect(card(2).getByRole('button', { name: 'Set up the cameras of scene 2' })).toBeVisible();
   await page.waitForTimeout(800);
   await page.screenshot({ path: test.info().outputPath('previs.png') });
-  await page.getByRole('button', { name: '2 more scenes are still being planned' }).click();
-  await expect(card(2).getByRole('button', { name: 'Set up the cameras' })).toBeVisible();
+  await waiting.click();
+  await expect(card(3).getByRole('button', { name: 'Plan the shots', exact: true })).toBeVisible();
+
+  // Takes shows them as well, and leads back to the cameras they still need.
+  await film.step('Takes').click();
+  await card(2).getByRole('button', { name: 'Go to Previs for scene 2' }).click();
+  await expect(card(2).getByRole('button', { name: 'Set up the cameras of scene 2' })).toBeVisible();
 });
 
 test('the film plays from start to end with one scene planned', async ({ page, request, scratch }) => {
@@ -116,7 +121,7 @@ test('the film plays from start to end with one scene planned', async ({ page, r
   await film.open();
   await page.getByRole('button', { name: 'Watch the film' }).click();
   const edit = page.locator('[data-section="edit"]');
-  await expect(edit.getByRole('heading', { name: /0 of \d+ shots have takes/ })).toBeVisible({ timeout: 30_000 });
+  await expect(edit.getByRole('button', { name: /0 of \d+ shots have takes/ })).toBeVisible({ timeout: 30_000 });
   await expect(edit.getByRole('button', { name: /^Pause/ }).first()).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: test.info().outputPath('edit.png') });
   const saved = await (await request.get(film.base)).json();

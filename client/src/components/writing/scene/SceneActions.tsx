@@ -1,40 +1,40 @@
 import { Box, Image, ListPlus, Square, WandSparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/button';
+import { cn } from '../../ui/cn';
 import { CARD_ACTION } from '../sceneCard';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
 import { sceneGap, sceneReach, type SceneStep } from '../sceneSteps';
 import type { StageActions } from '../useStageActions';
 import { MakeTakes } from './MakeTakes';
 
-/** One of a card's smaller actions: named in full where the card is wide, otherwise an icon. */
-export function CardTool({ icon, label, name, wide, onClick }: {
+/** One of a card's smaller actions. */
+export function CardTool({ icon, name, onClick, always }: {
   icon: ReactNode;
-  label: string;
   /** What it is called to a screen reader, and as a tooltip. */
   name: string;
-  wide: boolean;
   onClick: () => void;
+  /** It cannot wait for the card to be pointed at: it stops work that is running. */
+  always?: boolean;
 }) {
   return (
-    <button type="button" aria-label={name} title={name} onClick={onClick} className={CARD_ACTION}>
-      {wide ? label : icon}
+    <button type="button" aria-label={name} title={name} onClick={onClick} className={cn(CARD_ACTION, !always && 'card-tool')}>
+      {icon}
     </button>
   );
 }
 
 /** What can be done with a whole scene in the step on screen. The first button ends the step. */
-export function SceneActions({ scene, step, wide, actions }: {
+export function SceneActions({ scene, step, actions }: {
   scene: SceneFlowEntry;
   step: SceneStep;
-  wide: boolean;
   actions: StageActions;
 }) {
   const n = scene.index + 1;
-  if (step === 'previs') return <PrevisActions scene={scene} wide={wide} actions={actions} />;
-  if (step === 'takes') return <TakesActions scene={scene} wide={wide} actions={actions} />;
+  if (step === 'previs') return <PrevisActions scene={scene} actions={actions} />;
+  if (step === 'takes') return <TakesActions scene={scene} actions={actions} />;
   const add = (
-    <CardTool wide={wide} icon={<ListPlus className="size-4" aria-hidden="true" />} label="Add a shot"
+    <CardTool icon={<ListPlus className="size-4" aria-hidden="true" />}
       name={`Add a shot to scene ${n}`} onClick={() => void actions.addShot(scene)} />
   );
   if (scene.shots.length === 0) {
@@ -67,14 +67,14 @@ export function SceneActions({ scene, step, wide, actions }: {
       >
         {working ? 'Setting up…' : bare || !arrived ? 'Set up the cameras' : 'Go to Previs'}
       </Button>
-      <CardTool wide={wide} icon={<WandSparkles className="size-4" aria-hidden="true" />} label="Refine"
+      <CardTool icon={<WandSparkles className="size-4" aria-hidden="true" />}
         name={`Refine the shot list of scene ${n}`} onClick={() => actions.openShots(scene)} />
       {add}
     </>
   );
 }
 
-function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: boolean; actions: StageActions }) {
+function PrevisActions({ scene, actions }: { scene: SceneFlowEntry; actions: StageActions }) {
   const n = scene.index + 1;
   const drafts = scene.shots.filter((shot) => shot.rehearsalState === 'draft' && shot.plan?.action.trim() && !shot.plan.noCamera);
   const bare = scene.shots.filter((shot) => shot.rehearsalState === 'none' && !shot.plan?.noCamera && shot.cameraJob?.state !== 'working');
@@ -88,9 +88,18 @@ function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: 
         <Button size="sm" className="mr-1" loading>
           Approving {approving.done + 1} of {approving.total}…
         </Button>
-        <CardTool wide={wide} icon={<Square className="size-4" aria-hidden="true" />} label="Stop"
+        <CardTool always icon={<Square className="size-4" aria-hidden="true" />}
           name={`Stop approving scene ${n}`} onClick={actions.stopApproving} />
       </>
+    );
+  }
+  // A scene that is only planned starts here by getting its cameras.
+  if (sceneReach(scene) === 'shots' && bare.length > 0) {
+    return (
+      <Button size="sm" className="mr-1" loading={actions.busy.has(scene.index)} aria-label={`Set up the cameras of scene ${n}`}
+        onClick={() => void actions.setUpCameras(scene)}>
+        Set up the cameras
+      </Button>
     );
   }
   return (
@@ -102,8 +111,7 @@ function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: 
         </Button>
       )}
       {bare.length > 0 && (
-        <CardTool wide={wide} icon={<Box className="size-4" aria-hidden="true" />}
-          label={`Set up ${bare.length} ${bare.length === 1 ? 'camera' : 'cameras'}`}
+        <CardTool icon={<Box className="size-4" aria-hidden="true" />}
           name={`Set up the missing cameras of scene ${n}`} onClick={() => void actions.setUpCameras(scene)} />
       )}
       <Button
@@ -123,7 +131,7 @@ function PrevisActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: 
   );
 }
 
-function TakesActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: boolean; actions: StageActions }) {
+function TakesActions({ scene, actions }: { scene: SceneFlowEntry; actions: StageActions }) {
   const n = scene.index + 1;
   const { shots } = scene;
   const frames = shots.find((shot) => shot.frameJob?.state === 'working')?.frameJob;
@@ -134,10 +142,18 @@ function TakesActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: b
       <>
         <Button size="sm" className="mr-1" loading>{frames ? 'Making the frames…' : 'Making the takes…'}</Button>
         {job.jobId && (
-          <CardTool wide={wide} icon={<Square className="size-4" aria-hidden="true" />} label="Stop"
+          <CardTool always icon={<Square className="size-4" aria-hidden="true" />}
             name={`Stop making the ${frames ? 'frames' : 'takes'} of scene ${n}`} onClick={() => void actions.stopJob(job.jobId!)} />
         )}
       </>
+    );
+  }
+  // Frames are made from settled cameras, so a scene without any goes back for them.
+  if (sceneReach(scene) !== 'takes' && sceneGap(scene, 'previs')) {
+    return (
+      <Button size="sm" className="mr-1" variant="secondary" aria-label={`Go to Previs for scene ${n}`} onClick={() => actions.showScene(scene, 'previs')}>
+        Go to Previs
+      </Button>
     );
   }
   const unapproved = shots.filter((shot) => shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
@@ -161,7 +177,7 @@ function TakesActions({ scene, wide, actions }: { scene: SceneFlowEntry; wide: b
         </MakeTakes>
       )}
       {missing > 0 && (
-        <CardTool wide={wide} icon={<Image className="size-4" aria-hidden="true" />} label={`Make ${missing} ${missing === 1 ? 'frame' : 'frames'}`}
+        <CardTool icon={<Image className="size-4" aria-hidden="true" />}
           name={`Make the missing frames of scene ${n}`} onClick={() => void actions.makeFrames(scene)} />
       )}
       {idle && (

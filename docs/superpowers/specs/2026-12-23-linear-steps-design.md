@@ -36,7 +36,8 @@ Status: **approved** 2026-12-23. Extends `docs/linear-direction-and-shot-room.md
 
 ## Scene by scene
 
-- The Previs step shows only scenes whose cameras have been set up. The Takes step shows only scenes whose frames have been started.
+- **Planning a scene opens the rest of the line for it** (changed 2026-12-24). Once every shot is described and every line covered, the scene is in Previs, Takes and Edit. A scene that already has cameras or frames stays in those steps if a gap opens later.
+- Opening a step makes nothing. In Previs an unprepared scene offers **Set up the cameras**; in Takes it offers **Go to Previs**. Model calls and paid work still wait for a press.
 - Scenes that have not arrived are left out of those steps. One quiet line under the last scene counts them, for example "3 more scenes are still being planned", and goes to the first one.
 - A scene added to the script later appears in Scenes with **Plan the shots** on its own card. It does not close anything.
 - A shot added to a scene already in Previs or Takes appears there as "Describe this shot" or "Set up camera", as a button.
@@ -141,7 +142,7 @@ Each slice works on its own.
 ## What this replaces
 
 - "A closed one says what it waits for" beside each navigation entry becomes a faded entry.
-- **Previs:** "one shot with its action described" becomes a scene with cameras. **Takes:** "one approved camera" becomes a scene with frames. **Edit:** "one planned shot" becomes one finished scene.
+- **Previs and Takes:** one planned scene (see "Scene by scene"). **Edit:** "one planned shot" becomes one finished scene.
 - "A shot without a previs or take says so" on the film stage. Such a shot now shows its next action, and its scene is not in that step until it arrives.
 - The start cards for Story, Script and Treatment.
 

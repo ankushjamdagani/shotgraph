@@ -1,6 +1,6 @@
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel } from './pipelineFlowModel';
-import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
+import { sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
 export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
@@ -45,7 +45,7 @@ export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> =
   script: { short: 'Needs a story', todo: 'Write the story first: how it starts, what gets harder and how it ends.' },
   scene: { short: 'Needs a written script', todo: 'Write one scene first, with a location and a line.' },
   previs: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
-  takes: { short: 'Needs a scene with cameras', todo: 'Approve the cameras of a scene first.' },
+  takes: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
   edit: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
 };
 
@@ -53,7 +53,7 @@ export interface StepFacts {
   hasStory: boolean;
   hasTreatment: boolean;
   hasScript: boolean;
-  /** How far each scene has come. */
+  /** The furthest step each scene is open in. */
   reach: ReadonlyArray<SceneStep | null>;
   /** At least one scene has every shot described and every line covered. */
   hasPlannedScene: boolean;
@@ -61,7 +61,7 @@ export interface StepFacts {
 }
 
 /**
- * Which steps are open: those that hold work. Shortening a premise never hides a story.
+ * Which steps are open: those that hold work, and with a planned scene all that follow it. Shortening a premise never hides a story.
  */
 export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
   return {
@@ -96,7 +96,7 @@ export function firstClosed(step: LockableStep, open: Record<LockableStep, boole
 export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
   const cut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   return {
-    reach: model.scenes.map(sceneReach),
+    reach: model.scenes.map(sceneOpens),
     hasPlannedScene: model.scenes.some((scene) => !sceneGap(scene, 'shots')),
     hasCut: Boolean(cut && (cut.sequence.length || cut.layers.length)),
   };

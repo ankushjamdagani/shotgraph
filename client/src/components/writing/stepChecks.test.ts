@@ -41,6 +41,8 @@ describe('step checks', () => {
     expect(openSteps(planned)).toMatchObject({ scene: true, previs: false, edit: false });
     // Edit does not wait for Previs.
     expect(openSteps({ ...planned, hasPlannedScene: true })).toMatchObject({ previs: false, takes: false, edit: true });
+    // `filmFacts` reports a planned scene as open up to Takes.
+    expect(openSteps({ ...planned, reach: ['takes', null], hasPlannedScene: true })).toMatchObject({ previs: true, takes: true, edit: true });
     expect(openSteps({ ...planned, reach: ['previs', null] })).toMatchObject({ previs: true, takes: false });
     expect(openSteps({ ...planned, reach: ['shots', 'takes'] })).toMatchObject({ previs: true, takes: true });
   });

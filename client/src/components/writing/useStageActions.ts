@@ -340,7 +340,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   };
 
   /** Makes and saves takes in the background. The caller has shown what it involves. */
-  const makeTakes = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
+  const makeTakes = async (scene: SceneFlowEntry, planIds?: readonly string[], another?: { note?: string }) => {
     const modelId = parseVideoWorkflowId(videos.model?.id);
     const first = planIds?.[0] ?? scene.shots.find((shot) => shot.plan && !shot.dots.take)?.plan?.id;
     if (!scene.sceneNode || !first) return;
@@ -349,7 +349,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     await during([scene], async () => {
       try {
         await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/take-batch`, {
-          ...post({ modelId, ...(planIds ? { planIds } : {}) }),
+          ...post({ modelId, ...(planIds ? { planIds } : {}), ...(another ? { another } : {}) }),
           errorToast: false,
         });
       } catch (error) {
@@ -358,10 +358,23 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     });
   };
 
-  const pickTake = async (shot: SceneShotEntry, takeId: string) => {
-    if (!shot.shotNode || !(await onFlush())) return;
+  /** Chooses the take a shot plays, wherever it is in the film. `placement` is a clip that must play it even if it was edited. */
+  const pickTake = async (shot: SceneShotEntry, takeId: string, placement?: { timelineId: string; clipId: string }): Promise<boolean> => {
+    if (!shot.shotNode || !(await onFlush())) return false;
     try {
-      onUpdateProject((await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${shot.shotNode.id}/prefer-video-take`, post({ takeId }))).project);
+      onUpdateProject((await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${shot.shotNode.id}/prefer-video-take`, post({ takeId, placement }))).project);
+      return true;
+    } catch {
+      // The request already said why.
+      return false;
+    }
+  };
+
+  /** Accepts a take whose frame or camera changed after it was made. */
+  const keepTake = async (takeId: string) => {
+    if (!(await onFlush())) return;
+    try {
+      onUpdateProject((await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${takeId}/keep-video-take`, { method: 'POST' })).project);
     } catch {
       // The request already said why.
     }
@@ -415,6 +428,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     approveFrames,
     makeTakes,
     pickTake,
+    keepTake,
     stopJob,
     reviewCut,
     filmFinished: flowModel.scenes.length > 0 && !flowModel.scenes.some((scene) => sceneGap(scene, 'takes')),

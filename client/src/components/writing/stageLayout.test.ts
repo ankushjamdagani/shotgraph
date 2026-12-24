@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STAGE, captionHeight, cardsBesideScript, foldIntoStrip, frameRect, frameView, headerRect, planStage, shotArrival, stageAt, stageRows, stripRects, sweepAt } from './stageLayout';
+import { STAGE, captionHeight, cardsBesideScript, foldIntoStrip, frameRect, frameView, headerRect, planStage, rowLimit, shotArrival, stageAt, stageRows, stripRects, sweepAt } from './stageLayout';
 
 const H = 700;
 const every = (count: number) => Array.from({ length: count }, (_, i) => i);
@@ -29,6 +29,32 @@ it('gives an opened card most of the stage and shrinks the rest evenly', () => {
   expect(rows[1].h).toBeCloseTo((H - STAGE.top - STAGE.bottom) * 0.6);
   expect(rows[0].h).toBeCloseTo(rows[2].h);
   expect(rows[2].y + rows[2].h).toBeCloseTo(H - STAGE.bottom);
+});
+
+describe('rows of a short film', () => {
+  const limit = rowLimit(16 / 9, true);
+
+  it('stay at their limit and leave the rest of the stage empty', () => {
+    const rows = stageRows(3, H, 0, [], undefined, limit);
+    expect(rows.map((row) => row.h)).toEqual([limit, limit, limit]);
+    expect(frameRect(rows[0], 0, { viewWidth: 900, aspect: 16 / 9, captioned: true }).h).toBeCloseTo(STAGE.maxFrame);
+    // Many scenes are not held to it.
+    expect(stageRows(20, H, 12, [], undefined, limit)).toEqual(stageRows(20, H, 12));
+  });
+
+  it('are taller for a portrait film, whose frames would be too narrow to work in', () => {
+    const row = { y: 0, h: rowLimit(9 / 16, true) };
+    expect(frameRect(row, 0, { viewWidth: 900, aspect: 9 / 16, captioned: true }).w).toBeGreaterThanOrEqual(STAGE.minFrameWidth - 1);
+  });
+
+  it('open into the empty space first', () => {
+    const two = stageRows(2, H, 0, [1, 0], undefined, limit);
+    expect(two[0].h).toBeCloseTo((H - STAGE.top - STAGE.bottom) * 0.6);
+    expect(two[1].h).toBe(limit);
+    expect(stageRows(1, H, 0, [1], undefined, limit)[0].h).toBeGreaterThan(limit);
+    const four = stageRows(4, H, 0, [1, 0, 0, 0], undefined, 160);
+    expect(four[3].y + four[3].h).toBeLessThanOrEqual(H - STAGE.bottom + 0.01);
+  });
 });
 
 describe('stageAt', () => {
@@ -92,22 +118,22 @@ describe('sweepAt', () => {
 describe('frames and strip', () => {
   it('gives frames the full height of their row in the shape of the film', () => {
     const view = frameView(1100, 240, STAGE.endWidth);
-    const row = { y: 60, h: 240 };
-    const first = frameRect(row, 0, { viewWidth: view.w, aspect: 16 / 9, captionLines: 2 });
-    expect(first.h + captionHeight(row.h, 2) + STAGE.rowGap).toBeCloseTo(row.h);
+    const row = { y: 60, h: 160 };
+    const first = frameRect(row, 0, { viewWidth: view.w, aspect: 16 / 9, captioned: true });
+    expect(first.h + captionHeight(row.h, true) + STAGE.rowGap).toBeCloseTo(row.h);
     expect(first.w / first.h).toBeCloseTo(16 / 9);
     // Without captions the picture takes their room too.
-    const bare = frameRect(row, 0, { viewWidth: view.w, aspect: 16 / 9, captionLines: 0 });
-    expect(bare.h).toBeCloseTo(row.h - STAGE.rowGap);
+    const bare = frameRect({ y: 60, h: 120 }, 0, { viewWidth: view.w, aspect: 16 / 9, captioned: false });
+    expect(bare.h).toBeCloseTo(120 - STAGE.rowGap);
     // Many shots run on past the view, all the same size.
-    const last = frameRect(row, 11, { viewWidth: view.w, aspect: 16 / 9, captionLines: 2 });
+    const last = frameRect(row, 11, { viewWidth: view.w, aspect: 16 / 9, captioned: true });
     expect(last).toMatchObject({ w: first.w, h: first.h });
     expect(last.x).toBeGreaterThan(view.w);
   });
 
-  it('never makes a frame wider than its view', () => {
-    const { w } = frameView(1100, 240, STAGE.endWidth);
-    expect(frameRect({ y: 24, h: 700 }, 0, { viewWidth: w, aspect: 16 / 9, captionLines: 2 }).w).toBeCloseTo(w);
+  it('never makes a frame wider than its view, nor taller in the row of an opened card', () => {
+    expect(frameRect({ y: 24, h: 160 }, 0, { viewWidth: 120, aspect: 16 / 9, captioned: true }).w).toBeCloseTo(120);
+    expect(frameRect({ y: 24, h: 600 }, 0, { viewWidth: 1100, aspect: 16 / 9, captioned: true }).h).toBe(STAGE.maxFrame);
   });
 
   it('lays clips end to end by duration, with a header spanning each scene', () => {

@@ -272,20 +272,22 @@ input, textarea { caret-color: var(--accent-primary); }
   animation-duration: 240ms;
 }
 
-/* The writing page beside its navigation. Its left column is as wide as the page allows; see pageGrid.ts. */
+/* The writing page beside its navigation. `--cards` is the script's column of scene cards; see pageGrid.ts. */
 .writing-column {
   container-type: inline-size;
 }
 @container (min-width: 620px) {
   .writing-column > * {
     --rail: 190px;
+    --cards: 190px;
     --script-edge: 4px;
   }
 }
-/* From here the Idea puts its cover beside its text, and the script's cards are as wide as the cover. */
+/* From here the Idea puts its cover beside its text. */
 @container (min-width: 860px) {
   .writing-column > * {
     --rail: clamp(280px, 36cqi, 420px);
+    --cards: clamp(264px, 26cqi, 320px);
     --script-edge: 12px;
   }
 }
@@ -342,4 +344,38 @@ input, textarea { caret-color: var(--accent-primary); }
 }
 .story-curve-line {
   border-color: hsl(var(--collection-art-hue) 40% var(--collection-art-lightness) / .45);
+}
+
+/* A scene card's smaller tools wait until the card is pointed at or used from the keyboard. */
+@media (hover: hover) {
+  [data-scene-card] .card-tool, [data-scene-card] .card-tool:disabled { opacity: 0; }
+  [data-scene-card]:is(:hover, :focus-within) .card-tool,
+  [data-scene-card] .card-tool[aria-expanded='true'] { opacity: 1; }
+  [data-scene-card]:is(:hover, :focus-within) .card-tool:disabled { opacity: .3; }
+}
+
+/* Paper under the screenplay, drawn in the theme's own ink so it follows every theme. Subtle enough to read over. */
+[data-script-paper]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-script-paper='grain']::before {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  mask: var(--paper-grain);
+}
+[data-script-paper='laid']::before {
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--text-primary) 3%, transparent) 0 1px, transparent 1px 72px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--text-primary) 1.8%, transparent) 0 1px, transparent 1px 5px);
+}
+[data-script-paper='linen']::before {
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--text-primary) 1.8%, transparent) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--text-primary) 1.8%, transparent) 0 1px, transparent 1px 3px);
+}
+[data-script-paper='wash']::before {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent 420px);
 }

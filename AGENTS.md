@@ -49,6 +49,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`.
 
+**Two editors, one cut**: Linear's Edit step (`timeline/edit/EditStep.tsx`) and the node workspace (`AssemblyWorkspace.tsx`) are separate screens over `TimelineEditorWorkspace`. Put a change to how a cut is edited in `assemblyModel.ts` or `assemblyState.ts`, not in one of them. `e2e/editFilm.ts` seeds a film with takes, frames and cameras, and a fake video provider.
+
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 4 workers by default; `STUDIO_E2E_WORKERS=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
 - Per slice, run only the specs the slice touches. Run the full suite once at the end of a phase (about 5 min).
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.

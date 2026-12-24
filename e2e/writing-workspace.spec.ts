@@ -540,7 +540,10 @@ test('one document branches a passage, compares, previews and activates without 
   await click('New screenplay');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(scripts.getByRole('button', { name: 'Open screenplay Script 2' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Generate the script', exact: true })).toBeEnabled();
+  // A new script starts on its own empty page, with both ways to fill it.
+  const emptyScript = page.locator('[data-writing-editor="script"]');
+  await expect(emptyScript.getByRole('button', { name: 'Generate the script', exact: true })).toBeInViewport();
+  await expect(emptyScript.getByRole('button', { name: 'Add scene', exact: true })).toBeVisible();
   await click('Actions for Script 2');
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('Rename Script 2').fill('Silent version');

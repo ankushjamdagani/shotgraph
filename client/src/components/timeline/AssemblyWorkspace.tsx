@@ -1,4 +1,3 @@
-import { startAudition } from '../../services/audioAudition';
 import {
   useEffect,
   useRef,
@@ -59,14 +58,17 @@ import {
   type AssemblyDocument,
 } from './productionAssembly';
 import {
-  trimPlacement, trimShortcut, assemblyDuration,assemblyGroups,snapTime,reconcileAssemblyTransitions,
+  joinShots, patchItems, trimShortcut, trimShots, assemblyDuration,assemblyGroups,snapTime,reconcileAssemblyTransitions,
   sampleShots,
   sampleItems,
   shotStart,
   itemStart,
   overruns,
   type AssemblyItem,
+  type JoinKind,
 } from './assemblyModel';
+import { useAssemblyHistory, usePlayback, usePlaybackClock } from './assemblyState';
+import { ItemFields, numberField } from './ItemFields';
 
 type Panel = 'preview' | 'timeline';
 type Dock = 'left' | 'right' | 'top' | 'bottom';
@@ -137,7 +139,6 @@ const clock = (t: number, fps = 30) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}:${String(Math.floor(t * fps) % Math.round(fps)).padStart(2, '0')}`;
 interface WorkspaceProps {
   kind?:'video'|'motion';
-  standalone?: boolean;
   layoutId?: string;
   documentScope?: string;
   renderTimeline?: (time: number, seek: (time: number) => void) => ReactNode;
@@ -181,7 +182,6 @@ const answered = new WeakSet<object>();
 
 export function AssemblyWorkspace({
   kind='video',
-  standalone = false,
   layoutId,
   documentScope,
   renderTimeline,
@@ -216,7 +216,7 @@ export function AssemblyWorkspace({
   const [layout, setLayout] = useState(() => readLayout(layoutKey));
   /** Full-screen Edit: the canvas steps aside and the preview and timeline take the whole window. */
   const [fullEdit, setFullEdit] = useState(false);
-  const effectiveHidden = !standalone && layout.hidden;
+  const effectiveHidden = layout.hidden;
   const sideUsed = !effectiveHidden && (['left', 'right'] as const).some(dock => layout.preview === dock || layout.timeline === dock);
   const [dragPanel, setDragPanel] = useState<Panel>();
   const [highlight, setHighlight] = useState('');
@@ -251,15 +251,11 @@ export function AssemblyWorkspace({
     items: sampleItems,
     lanes: ['Text', 'Music', 'Station ambience', 'Overlays'],
   };
-  const [localDoc, setLocalDoc] = useState<AssemblyDocument>(initialDoc);
-  const doc = controlledDocument ?? localDoc;
-  const currentDoc = useRef(doc); currentDoc.current = doc;
-  const setDoc: Dispatch<SetStateAction<AssemblyDocument>> = action => {
-    const next = typeof action === 'function' ? action(currentDoc.current) : action;
-    currentDoc.current = next;
-    if (controlledDocument) onChange?.(next); else setLocalDoc(next);
-  };
-  const { shots, items, lanes, laneVolumes, muted, laneNames, laneKinds } = doc;
+  const { doc, setDoc, docRef, change, beginGesture, endGesture, cancelGesture, undo, canUndo, canRedo } = useAssemblyHistory({
+    initial: initialDoc, document: controlledDocument, scope: documentScope, canEdit, onChange, onEditing,
+    onScope: (next) => setSelected((id) => next.shots.some((clip) => clip.id === id) || next.items.some((clip) => clip.id === id) ? id : next.shots[0]?.id ?? ''),
+  });
+  const { shots, items, lanes, muted, laneNames, laneKinds } = doc;
   const setter =
     <K extends keyof AssemblyDocument>(
       key: K,
@@ -279,99 +275,8 @@ export function AssemblyWorkspace({
     setLanes = setter('lanes'),
     setLaneVolumes = setter('laneVolumes'),
     setMuted = setter('muted');
-  const [, updateHistory] = useState(0);
-  const history = useRef<AssemblyDocument[]>([]),
-    future = useRef<AssemblyDocument[]>([]);
-  const gesture = useRef(false),
-    pendingSnapshot = useRef<AssemblyDocument | undefined>(undefined);
-  const docRef = useRef(doc);
-  docRef.current = doc;
-  const change = (next: AssemblyDocument) => {
-    if (next === docRef.current) return;
-    if (!pendingSnapshot.current) pendingSnapshot.current = docRef.current;
-    setDoc(next);
-  };
-  const beginGesture = () => {
-    pendingSnapshot.current ??= docRef.current;
-    gesture.current = true;
-    onEditing?.(true);
-  };
-  const endGesture = () => {
-    gesture.current = false;
-    if (pendingSnapshot.current && pendingSnapshot.current !== docRef.current) {
-      history.current.push(pendingSnapshot.current);
-      future.current = [];
-      pendingSnapshot.current = undefined;
-      lastNotified.current = docRef.current;
-      updateHistory((n) => n + 1);
-    }
-    onChange?.(docRef.current);
-    onEditing?.(false);
-  };
-  const cancelGesture = () => {
-    const previous = pendingSnapshot.current;
-    pendingSnapshot.current = undefined;
-    gesture.current = false;
-    if (previous) {
-      lastNotified.current = previous;
-      setDoc(previous);
-    }
-    onEditing?.(false);
-  };
-  const undo = (redo = false) => {
-    const from = redo ? future : history,
-      to = redo ? history : future;
-    const next = from.current.pop();
-    if (!next) return;
-    to.current.push(docRef.current);
-    pendingSnapshot.current = undefined;
-    lastNotified.current = next;
-    setDoc(next);
-    onChange?.(next);
-  };
-  const lastNotified = useRef(doc);
-  const lastScope = useRef(documentScope);
-  useEffect(() => {
-    if (lastScope.current !== documentScope) {
-      lastScope.current = documentScope;
-      lastNotified.current = doc;
-      pendingSnapshot.current = undefined;
-      history.current = [];
-      future.current = [];
-      setSelected((id) => doc.shots.some((clip) => clip.id === id) || doc.items.some((clip) => clip.id === id) ? id : doc.shots[0]?.id ?? '');
-      updateHistory((count) => count + 1);
-      return;
-    }
-    if (doc === lastNotified.current || !canEdit) {
-      lastNotified.current = doc;
-      return;
-    }
-    const before = lastNotified.current;
-    onChange?.(doc);
-    const timeout = window.setTimeout(() => {
-      if (!gesture.current) {
-        history.current.push(pendingSnapshot.current ?? before);
-        future.current = [];
-        pendingSnapshot.current = undefined;
-      }
-      lastNotified.current = doc;
-      updateHistory((n) => n + 1);
-    }, 150);
-    return () => clearTimeout(timeout);
-  }, [doc, onChange, documentScope, canEdit]);
   const [selected, setSelected] = useState(initialDoc.shots[0]?.id ?? '');
-  const [time, setTime] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    const run = startAudition();
-    const pause = () => setPlaying(false);
-    run.signal.addEventListener('abort', pause, { once: true });
-    return () => {
-      run.signal.removeEventListener('abort', pause);
-      run.abort();
-    };
-  }, [playing]);
+  const { time, setTime, playing, setPlaying } = usePlayback();
   const pendingPlay = useRef(false);
   const previewPanel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -427,24 +332,10 @@ export function AssemblyWorkspace({
       setNotice(`${shot.name} moved to position ${to + 1}.`);
       return reconcileAssemblyTransitions(next, fps);
     });
-  const trimShot = (
-    id: string,
-    edge: 'start' | 'end',
-    delta: number,
-    initialDuration?: number,
-    initialTrim?: number,
-  ) =>
-    setShots((all) =>
-      all.map((s) => {
-        if (!canEdit || s.id !== id) return s;
-        const duration = initialDuration ?? s.duration;
-        const trim = initialTrim ?? s.trimStart ?? 0;
-        const minimum=Math.max(1/fps,(all[all.findIndex(v=>v.id===id)-1]?.transition?.duration??0)+(s.transition?.duration??0)+1/fps);
-        const boundary=shotStart(all,s.id)+(edge==='end'?duration:0);
-        const frames = initialDuration!==undefined&&snapping?snapTime(boundary+delta,fps,[time,...all.filter(v=>v.id!==id).flatMap(v=>[shotStart(all,v.id),shotStart(all,v.id)+v.duration])],.08)-boundary:Math.round(delta*fps)/fps;
-        return trimPlacement(s, edge, frames, minimum, duration, trim);
-      }),
-    );
+  const trimShot = (id: string, edge: 'start' | 'end', delta: number, initialDuration?: number, initialTrim?: number) => {
+    if (!canEdit) return;
+    setShots((all) => trimShots(all, id, edge, delta, { fps, from: initialDuration === undefined ? undefined : { duration: initialDuration, trim: initialTrim ?? 0 }, snapTo: snapping ? time : undefined }));
+  };
   const total = assemblyDuration(shots, kind === 'motion' && shots.length ? [] : items);
   const sceneGroups=assemblyGroups(shots);
   const sceneBands = sceneGroups.map((group, index) => {
@@ -533,55 +424,10 @@ export function AssemblyWorkspace({
   useEffect(() => {
     setTime((t) => Math.min(t, total));
   }, [total]);
-  useEffect(() => {
-    if (!playing || playbackBuffering) return;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const delta = (now - last) / 1000;
-      last = now;
-      setTime((t) => {
-        const start = loop ? shotStart(shots, selectedShot?.id) : 0;
-        const end = loop ? start + (selectedShot?.duration ?? 0) : total;
-        if (t + delta >= end) {
-          if (loop) return start;
-          setPlaying(false);
-          return total;
-        }
-        return t < start ? start : t + delta;
-      });
-    }, 33);
-    return () => clearInterval(timer);
-  }, [
-    playing,
-    playbackBuffering,
-    loop,
-    shots,
-    selectedShot?.id,
-    selectedShot?.duration ?? 0,
-    total,
-  ]);
+  usePlaybackClock({ playing, buffering: playbackBuffering, total, setTime, setPlaying,
+    loop: loop && selectedShot ? { start: shotStart(shots, selectedShot.id), end: shotStart(shots, selectedShot.id) + selectedShot.duration } : undefined });
   const patch = (patch: Partial<AssemblyItem>) =>
-    setItems((all) =>
-      all.map((i) => {
-        if (i.id === selected) return { ...i, ...patch };
-        if (
-          !selectedItem ||
-          (i.nodeId ?? i.id) !== (selectedItem.nodeId ?? selectedItem.id)
-        )
-          return i;
-        const { text, font, size, color, align, name } = patch;
-        return {
-          ...i,
-          ...(text !== undefined ? { text } : {}),
-          ...(font !== undefined ? { font } : {}),
-          ...(size !== undefined ? { size } : {}),
-          ...(color !== undefined ? { color } : {}),
-          ...(align !== undefined ? { align } : {}),
-          ...(name !== undefined ? { name } : {}),
-        };
-      }),
-    );
+    selectedItem && setItems((all) => patchItems(all, selectedItem, patch));
   const add = (kind: 'text' | 'audio' | 'overlay') => {
     if (production && kind === 'overlay') {
       onPickSource?.('overlay');
@@ -673,29 +519,6 @@ export function AssemblyWorkspace({
       }}
       onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
     />
-  );
-  const number = (
-    label: string,
-    value: number,
-    change: (v: number) => void,
-    min = 0,
-    max = 100,
-  ) => (
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-text-muted">
-      {label}
-      <Input
-        type="number"
-        className="h-7 w-full"
-        value={value}
-        min={min}
-        max={max}
-        step={label.includes('(s)') ? 0.1 : 1}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v)) change(Math.max(min, Math.min(max, v)));
-        }}
-      />
-    </label>
   );
   const panelMenu = (name: Panel) => {
     const other = name === 'preview' ? 'timeline' : 'preview';
@@ -805,7 +628,7 @@ export function AssemblyWorkspace({
               <IconButton
                 size="icon-sm"
                 label="Undo timeline edit"
-                disabled={!history.current.length}
+                disabled={!canUndo}
                 onClick={() => undo()}
               >
                 <Undo2 />
@@ -813,7 +636,7 @@ export function AssemblyWorkspace({
               <IconButton
                 size="icon-sm"
                 label="Redo timeline edit"
-                disabled={!future.current.length}
+                disabled={!canRedo}
                 onClick={() => undo(true)}
               >
                 <Redo2 />
@@ -1662,18 +1485,13 @@ export function AssemblyWorkspace({
               {selectedShot&&!selectedItem&&<div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-subtle p-3" inert={!canEdit||undefined}>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{selectedShot.name}</h3>{sourceUpdate?.(selectedShot.id)}<Button size="sm" variant="quiet" disabled={!onOpenSource || !(selectedShot.nodeId ?? selectedShot.takeId)} onClick={()=>{ setPlaying(false); onOpenSource?.((selectedShot.nodeId ?? selectedShot.takeId)!); }}>Open source</Button></div>
                 <div className="grid gap-2" style={{gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))'}}>
-                {number('Clip volume (%)',selectedShot.volume??100,volume=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,volume}:s)),0,100)}
+                {numberField('Clip volume (%)',selectedShot.volume??100,volume=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,volume}:s)),0,100)}
                 <label className="text-xs text-text-muted">Transition to next
                   <Select value={selectedShot.transition?.kind??'cut'} disabled={shots.at(-1)?.id===selectedShot.id} onValueChange={value=>{
-                    setShots(all=>all.map((shot,index)=>{
-                      if(shot.id!==selectedShot.id)return shot;
-                      if(value==='cut')return{...shot,transition:undefined};
-                      const duration=Math.max(1/fps,Math.floor(Math.min(.5,shot.duration/3,(all[index+1]?.duration??shot.duration)/3)*fps)/fps);
-                      return{...shot,transition:{kind:value as 'dissolve'|'fade-black',duration}};
-                    }));
+                    setShots(all=>joinShots(all,selectedShot.id,value as JoinKind,fps));
                   }}><SelectTrigger aria-label="Transition to next"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="cut">Cut</SelectItem><SelectItem value="dissolve">Cross-dissolve</SelectItem><SelectItem value="fade-black">Fade through black</SelectItem></SelectContent></Select>
                 </label>
-                {selectedShot.transition&&number('Transition duration (s)',selectedShot.transition.duration,duration=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,transition:{...s.transition!,duration:Math.round(duration*fps)/fps}}:s)),1/fps,Math.min(selectedShot.duration,shots[shots.findIndex(s=>s.id===selectedShot.id)+1]?.duration??selectedShot.duration)-1/fps)}
+                {selectedShot.transition&&numberField('Transition duration (s)',selectedShot.transition.duration,duration=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,transition:{...s.transition!,duration:Math.round(duration*fps)/fps}}:s)),1/fps,Math.min(selectedShot.duration,shots[shots.findIndex(s=>s.id===selectedShot.id)+1]?.duration??selectedShot.duration)-1/fps)}
                 </div>
               </div>}
               {selectedItem && (
@@ -1690,329 +1508,15 @@ export function AssemblyWorkspace({
                       onClick={() => { setPlaying(false); onOpenSource(selectedItem.nodeId!); }}>Open source node</Button>}
                   </div>
                   {selectedItem ? (
-                    <div className="space-y-2">
-                      {overruns(shots, selectedItem) && (
-                        <p role="alert" className="text-xs text-danger">
-                          Extends beyond its attachment. Adjust its start or
-                          duration.
-                        </p>
-                      )}
-                      <div
-                        className="grid gap-2"
-                        style={{
-                          gridTemplateColumns:
-                            'repeat(auto-fit, minmax(110px, 1fr))',
-                        }}
-                      >
-                        {selectedItem.kind === 'audio' &&
-                          audioOptions &&
-                          audioOptions.length > 0 &&
-                          onReplaceAudio && (
-                            <label className="col-span-2 min-w-0 text-xs text-text-muted">
-                              Audio source / take
-                              <Select
-                                value={selectedItem.nodeId ?? ''}
-                                onValueChange={(value) => {
-                                  if (value && value !== selectedItem.nodeId) {
-                                    onReplaceAudio(selectedItem.id, value);
-                                  }
-                                }}
-                              >
-                                <SelectTrigger
-                                  aria-label="Replace placed audio take"
-                                  className="mt-1 h-7 w-full min-w-0 [&>span]:truncate"
-                                >
-                                  <SelectValue placeholder="Choose audio take" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {audioOptions.map((opt) => (
-                                    <SelectItem key={opt.id} value={opt.id}>
-                                      {opt.title}
-                                      {typeof opt.duration === 'number'
-                                        ? ` (${opt.duration.toFixed(2)}s)`
-                                        : ''}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </label>
-                          )}
-                        {selectedItem.kind === 'audio' &&
-                          number(
-                            'Lane volume (%)',
-                            laneVolumes[selectedItem.lane] ?? 100,
-                            (value) =>
-                              setLaneVolumes((all) => ({
-                                ...all,
-                                [selectedItem.lane]: value,
-                              })),
-                          )}
-                        <label className="col-span-2 min-w-0 text-xs text-text-muted">
-                          Attachment
-                          <Select
-                            value={selectedItem.shotId || 'cut'}
-                            onValueChange={(value) => {
-                              const absolute = itemStart(shots, selectedItem);
-                              patch({
-                                shotId: value === 'cut' ? undefined : value,
-                                start: Math.max(
-                                  0,
-                                  absolute - shotStart(shots, value),
-                                ),
-                              });
-                            }}
-                          >
-                            <SelectTrigger className="mt-1 h-7 w-full min-w-0 [&>span]:truncate">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="cut">Overall cut</SelectItem>
-                              {shots
-                                .filter((s) => !s.placeholder)
-                                .map((s) => (
-                                  <SelectItem key={s.id} value={s.id}>
-                                    {s.name}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
-                        </label>
-                        <label className="min-w-0 text-xs text-text-muted">
-                          Lane
-                          <Select
-                            value={selectedItem.lane}
-                            onValueChange={(lane) => patch({ lane })}
-                          >
-                            <SelectTrigger className="mt-1 h-7 w-full min-w-0 [&>span]:truncate">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {lanes
-                                .filter(
-                                  (l) =>
-                                    (laneKinds[l] ??
-                                      (l === 'Text'
-                                        ? 'text'
-                                        : l === 'Overlays'
-                                          ? 'overlay'
-                                          : 'audio')) === selectedItem.kind,
-                                )
-                                .map((l) => (
-                                  <SelectItem key={l} value={l}>
-                                    {laneNames[l] ?? l}
-                                  </SelectItem>
-                                ))}
-                            </SelectContent>
-                          </Select>
-                        </label>
-                        {selectedItem.kind === 'audio' && <Button size="sm" variant="quiet"
-                          disabled={time < shotStart(shots, selectedItem.shotId) || (kind === 'motion' && shots.length > 0 && time + selectedItem.duration > total)}
-                          onClick={() => patch({ start: Math.max(0, time - shotStart(shots, selectedItem.shotId)) })}>
-                          Place at playhead
-                        </Button>}
-                        {number(
-                          'Start (s)',
-                          selectedItem.start,
-                          (start) => patch({ start }),
-                          0,
-                          total,
-                        )}
-                        {number(
-                          'Duration (s)',
-                          selectedItem.duration,
-                          (duration) => patch({ duration }),
-                          1 / fps,
-                          Math.max(
-                            1 / fps,
-                            selectedItem.sourceDuration === undefined
-                              ? 120
-                              : selectedItem.sourceDuration -
-                                  (selectedItem.sourceStart ?? 0),
-                          ),
-                        )}
-                        {selectedItem.text !== undefined && (
-                          <>
-                            <label className="col-span-2 min-w-0 text-xs text-text-muted">
-                              Text
-                              <Input
-                                className="mt-1 h-7 w-full min-w-0 [&>span]:truncate"
-                                value={selectedItem.text}
-                                onChange={(e) =>
-                                  patch({
-                                    text: e.target.value,
-                                    name: e.target.value || 'Untitled text',
-                                  })
-                                }
-                              />
-                            </label>
-                            <label className="min-w-0 text-xs text-text-muted">
-                              Font
-                              <Select
-                                value={selectedItem.font}
-                                onValueChange={(font) => patch({ font })}
-                              >
-                                <SelectTrigger className="mt-1 h-7 w-full min-w-0 [&>span]:truncate">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {['sans-serif', 'serif', 'monospace'].map(
-                                    (font) => (
-                                      <SelectItem key={font} value={font}>
-                                        {font}
-                                      </SelectItem>
-                                    ),
-                                  )}
-                                </SelectContent>
-                              </Select>
-                            </label>
-                            <label className="min-w-0 text-xs text-text-muted">
-                              Alignment
-                              <Select
-                                value={selectedItem.align || 'center'}
-                                onValueChange={(align) =>
-                                  patch({
-                                    align: align as 'left' | 'center' | 'right',
-                                  })
-                                }
-                              >
-                                <SelectTrigger className="mt-1 h-7 w-full min-w-0 [&>span]:truncate">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {['left', 'center', 'right'].map((a) => (
-                                    <SelectItem key={a} value={a}>
-                                      {a}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </label>
-                            {number(
-                              'Font size',
-                              selectedItem.size,
-                              (size) => patch({ size }),
-                              8,
-                              120,
-                            )}
-                            <label className="min-w-0 text-xs text-text-muted">
-                              Color
-                              <input
-                                aria-label="Text color"
-                                type="color"
-                                className="mt-1 block h-7 w-full"
-                                value={selectedItem.color}
-                                onChange={(e) =>
-                                  patch({ color: e.target.value })
-                                }
-                              />
-                            </label>
-                          </>
-                        )}
-                        {selectedItem.kind === 'text' ||
-                        selectedItem.kind === 'overlay' ||
-                        selectedItem.text !== undefined ||
-                        selectedItem.mediaType?.startsWith('image') ? (
-                          <>
-                            {number('Position X (%)', selectedItem.x, (x) =>
-                              patch({ x }),
-                            )}
-                            {number('Position Y (%)', selectedItem.y, (y) =>
-                              patch({ y }),
-                            )}
-                            {number(
-                              'Scale (%)',
-                              selectedItem.scale,
-                              (scale) => patch({ scale }),
-                              10,
-                              200,
-                            )}
-                            {number(
-                              'Opacity (%)',
-                              selectedItem.opacity,
-                              (opacity) => patch({ opacity }),
-                            )}
-                            <label className="min-w-0 text-xs text-text-muted">
-                              Blend mode
-                              <Select
-                                value={selectedItem.blendMode || 'normal'}
-                                onValueChange={(blendMode) =>
-                                  patch({
-                                    blendMode: blendMode as
-                                      | 'normal'
-                                      | 'screen'
-                                      | 'multiply'
-                                      | 'additive',
-                                  })
-                                }
-                              >
-                                <SelectTrigger
-                                  aria-label="Blend mode"
-                                  className="mt-1 h-7 w-full min-w-0 [&>span]:truncate"
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {(
-                                    [
-                                      ['normal', 'Normal'],
-                                      ['screen', 'Screen'],
-                                      ['multiply', 'Multiply'],
-                                      ['additive', 'Additive (Linear Dodge)'],
-                                    ] as const
-                                  ).map(([value, label]) => (
-                                    <SelectItem key={value} value={value}>
-                                      {label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </label>
-                          </>
-                        ) : null}
-                        {selectedItem.kind !== 'text' && (
-                          <>
-                            {number(
-                              'Volume (%)',
-                              selectedItem.volume,
-                              (volume) => patch({ volume }),
-                            )}
-                            {number(
-                              'Fade in (s)',
-                              selectedItem.fadeIn ?? selectedItem.fade,
-                              (fadeIn) => patch({ fadeIn }),
-                              0,
-                              selectedItem.duration / 2,
-                            )}
-                            {number(
-                              'Fade out (s)',
-                              selectedItem.fadeOut ?? selectedItem.fade,
-                              (fadeOut) => patch({ fadeOut }),
-                              0,
-                              selectedItem.duration / 2,
-                            )}
-                            {selectedItem.kind === 'audio' && (
-                              <label className="flex items-center gap-2 text-xs">
-                                <input type="checkbox" checked={!!selectedItem.loop}
-                                  onChange={(event) => patch(event.target.checked ? { loop: true, sourceDuration: undefined } : { loop: undefined })} />
-                                Loop to fill the clip
-                              </label>
-                            )}
-                          </>
-                        )}
-                      </div>
-                      <Button
-                        variant="quiet"
-                        size="sm"
-                        onClick={() => {
-                          setItems((all) =>
-                            all.filter((i) => i.id !== selected),
-                          );
-                          setSelected(selectedShot?.id);
-                        }}
-                      >
-                        Remove item
-                      </Button>
-                    </div>
+                    <ItemFields item={selectedItem} doc={doc} time={time} total={total} fps={fps}
+                      pastEnd={kind === 'motion' && shots.length > 0}
+                      audioOptions={audioOptions} onReplaceAudio={onReplaceAudio}
+                      onLaneVolume={(lane, value) => setLaneVolumes((all) => ({ ...all, [lane]: value }))}
+                      onPatch={patch}
+                      onRemove={() => {
+                        setItems((all) => all.filter((i) => i.id !== selected));
+                        setSelected(selectedShot?.id);
+                      }} />
                   ) : null}
                 </div>
               )}
@@ -2077,7 +1581,7 @@ export function AssemblyWorkspace({
         }}
       />
     );
-    const expandPanels = standalone || fullEdit;
+    const expandPanels = fullEdit;
     const grow = expandPanels && !collapsed && (side || !sideUsed);
     const resizeHandle = !effectiveHidden && !collapsed && !grow && handle(side ? 'width' : 'height', dock);
     return (
@@ -2149,10 +1653,8 @@ export function AssemblyWorkspace({
     );
   };
   return (
-    <div className={standalone && fullEdit
-      ? 'fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-app text-text-primary'
-      : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary'}
-      data-full-edit={(standalone || fullEdit) || undefined}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary"
+      data-full-edit={fullEdit || undefined}
       onKeyDown={event => {
         if (event.key === 'Escape' && fullEdit && !(event.target as HTMLElement).closest('[role=dialog],[role=menu],input,textarea')) {
           setFullEdit(false);
@@ -2200,7 +1702,7 @@ export function AssemblyWorkspace({
             onClick={() => { setFullEdit(value => !value); setLayout(old => old.hidden ? { ...old, hidden: false } : old); }}>
             {fullEdit ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
-          {!standalone && !fullEdit && <IconButton size="icon-sm" aria-expanded={!layout.hidden}
+          {!fullEdit && <IconButton size="icon-sm" aria-expanded={!layout.hidden}
             label={layout.hidden ? 'Restore editing panels' : 'Collapse editing panels'}
             onClick={() => { if (!layout.hidden) setPlaying(false); setLayout(old => ({ ...old, hidden: !old.hidden })); }}>
             {layout.hidden ? <ChevronDown /> : <ChevronUp />}
@@ -2209,9 +1711,9 @@ export function AssemblyWorkspace({
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {renderDock('top')}
-        <div className={(standalone || fullEdit) && !sideUsed ? 'hidden' : 'relative flex min-h-0 flex-1'}>
+        <div className={fullEdit && !sideUsed ? 'hidden' : 'relative flex min-h-0 flex-1'}>
           {renderDock('left')}
-          <div className={standalone || fullEdit ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
+          <div className={fullEdit ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
             {children || <div className="flex h-full items-center justify-center bg-app text-sm text-text-muted">Your scene canvas</div>}
           </div>
           {renderDock('right')}

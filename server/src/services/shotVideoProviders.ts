@@ -9,6 +9,8 @@ export interface ShotVideoRequest {
   seed?: number;
   fresh?: boolean;
   reviewId?: string;
+  /** What this one take should do differently. */
+  note?: string;
 }
 
 export interface ShotVideoProvider {

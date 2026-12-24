@@ -4,13 +4,12 @@
  * collect once the script has been read.
  *
  * The column gets its width from the room the page has beside the navigation, which can be collapsed, not from
- * the window: `.writing-column` in index.css sets `--rail`. Keep the widths there and here the same.
- * Where the Idea's cover stands beside its text, the column is as wide as the cover.
+ * the window: `.writing-column` in index.css sets `--cards`. Keep the widths there and here the same.
  */
 export const RAIL_FROM = 620;
-export const railWidth = (page: number) => (page >= 860 ? Math.min(420, Math.max(280, page * 0.36)) : page >= RAIL_FROM ? 190 : 0);
+export const railWidth = (page: number) => (page >= 860 ? Math.min(320, Math.max(264, page * 0.26)) : page >= RAIL_FROM ? 190 : 0);
 
-export const PAGE_GRID = '[@container_(min-width:620px)]:pl-[calc(var(--rail)+16px)]';
+export const PAGE_GRID = '[@container_(min-width:620px)]:pl-[calc(var(--cards)+16px)]';
 
 /** The screenplay beside the left rail. It fills the page, as the shots below it do. */
 export const PAGE_COLUMN = 'w-full px-3 sm:px-6 [@container_(min-width:620px)]:px-0';

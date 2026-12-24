@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { sceneGap, sceneReach } from './sceneSteps';
+import { sceneGap, sceneOpens, sceneReach } from './sceneSteps';
 
 const shot = (id: string, over: Record<string, unknown> = {}) =>
   ({ id, plan: { id, action: 'Door opens', notes: '' }, rehearsalState: 'none', bestLayer: 'slate', hasFrames: false, ...over,
@@ -23,6 +23,20 @@ describe('sceneReach', () => {
     ['takes', scene([shot('a', { dots: { take: true } })])],
   ])('is %s', (reach, entry) => {
     expect(sceneReach(entry)).toBe(reach);
+  });
+});
+
+describe('sceneOpens', () => {
+  it('opens every step once the shots are planned', () => {
+    expect(sceneOpens(scene([shot('a')]))).toBe('takes');
+    expect(sceneOpens(scene([]))).toBeNull();
+    expect(sceneOpens(scene([], { planning: { state: 'working' } }))).toBe('shots');
+  });
+  it('waits for a description and for every line, but keeps what holds work', () => {
+    const bare = shot('b', { plan: { id: 'b', action: ' ' } });
+    expect(sceneOpens(scene([shot('a'), bare]))).toBe('shots');
+    expect(sceneOpens(scene([shot('a')], { uncoveredBeats: [line] }))).toBe('shots');
+    expect(sceneOpens(scene([shot('a', { rehearsalState: 'draft' }), bare]))).toBe('previs');
   });
 });
 

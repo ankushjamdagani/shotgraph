@@ -6,15 +6,20 @@ export type SceneStep = 'shots' | 'previs' | 'takes';
 /** Its camera is approved, or it was decided that it needs none. */
 export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === 'approved' || Boolean(shot.plan?.noCamera);
 
-/**
- * The furthest step a scene has work in, or is having it made for. `null` while it has no shots.
- * The page, the stage and the navigation all read this, so they cannot disagree.
- */
+/** The furthest step a scene has work in, or is having it made for. `null` while it has no shots. */
 export function sceneReach(scene: SceneFlowEntry): SceneStep | null {
   const { shots } = scene;
   if (shots.some((shot) => shot.hasFrames || shot.frameJob || shot.dots.keyframe || shot.dots.take)) return 'takes';
   if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.plan?.noCamera || shot.cameraJob?.state === 'working')) return 'previs';
   return shots.length > 0 || scene.planning?.state === 'working' ? 'shots' : null;
+}
+
+/**
+ * The furthest step a scene can be worked on in. Once its shots are planned it is in Previs and Takes too, ready to
+ * be set up there. The page, the stage and the navigation all read this, so they cannot disagree.
+ */
+export function sceneOpens(scene: SceneFlowEntry): SceneStep | null {
+  return scene.shots.length > 0 && !sceneGap(scene, 'shots') ? 'takes' : sceneReach(scene);
 }
 
 /** The first thing a scene still needs in a step, and the shot to do it on. Nothing once the step is finished. */

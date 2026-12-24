@@ -15,8 +15,9 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { resolveActiveSoundTake } from '../../../../server/src/domain/audio';
-import { DropdownMenuItem } from '../ui/dropdown-menu';
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '../ui/dropdown-menu';
 import { AssemblyWorkspace } from './AssemblyWorkspace';
+import { EditStep, type EditStepHost } from './edit/EditStep';
 import { CutVersionMenu } from './CutVersionMenu';
 import { MusicLibraryDialog } from '../canvas/hud/MusicLibraryDialog';
 import { TimelinePreviewSurface } from './TimelinePreviewSurface';
@@ -24,11 +25,13 @@ import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSourc
 import { pictureLayers, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import { timelineSources, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
-export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onInspectSource, initialStatus, standalone = false }: {
+const LAYER_NAME: Record<PictureLayer | 'best', string> = { best: 'Best available', sketch: 'Sketches only', previs: 'Previs only', keyframe: 'Keyframes only', take: 'Takes only' };
+export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onInspectSource, initialStatus, edit }: {
     project: FilmProject;
     node?: VersionNode;
     children?: ReactNode;
-    standalone?: boolean;
+    /** Shown as the Edit step of the film page, instead of the editor of the node workspace. */
+    edit?: EditStepHost;
     onUpdateProject: (p: FilmProject) => void;
     onSelectNode: (id: string) => void;
     selectedNodeId?: string | null;
@@ -351,11 +354,71 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         }));
         setSourceUpdateId(undefined);
     };
+    const canEdit = !!node && !busy && !(job?.status === 'running' && job.action === 'render');
+    const defaultTitleSize = Math.max(8, Math.round(Math.min(settings.width, settings.height) * 32 / 720));
+    const audioOptions = audioPlaceables.map(n => ({ id: n.id, title: n.title, duration: videoSourceDuration(n) }));
+    const addOptions = <><DropdownMenuItem onSelect={() => setMusicOpen(true)}>Add music…</DropdownMenuItem>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>;
+    const renderPreview = (assembly: AssemblyDocument, time: number, playing: boolean, pause: () => void,
+        screening: { muted: boolean; guides: boolean; only?: { clipId: string; layer: PictureLayer } }) => {
+        if (!node) return <p className="max-w-60 px-3 text-center text-sm text-text-muted">
+            {openingError ? 'Timeline could not be opened.' : 'Opening timeline…'}
+        </p>;
+        let live = document; try {
+        live = writeAssembly(project, { ...(base ?? document), ...settings }, assembly).cut;
+    }
+    catch { /* Keep the last valid frame while a field is being edited. */ }
+    const keyed = (file: string) => { const url = new URL(mediaUrl(project.id, file), window.location.origin); url.searchParams.set('key', mediaKey ?? ''); return url.href; };
+    const forced = !mediaKey ? undefined
+        : screening.only ? forcePictureLayer(project, live, screening.only.layer, keyed, screening.only.clipId)
+        : pictureLayer !== 'best' ? forcePictureLayer(project, live, pictureLayer, keyed) : undefined;
+    if (forced) live = forced.document;
+    if (screening.muted) live = { ...live,
+        sequence: live.sequence.map((clip) => ({ ...clip, volume: 0 })),
+        layers: live.layers.map((layer) => ({ ...layer, volume: 0 })),
+    };
+    return <TimelinePreviewSurface
+      url={preview}
+      document={live}
+      time={time}
+      playing={playing}
+      onPause={pause}
+      onReadyChange={ready => {
+        setReadyPreview(ready ? preview : undefined);
+        if (ready) setPrepareError(undefined);
+      }}
+      preparing={job?.status === 'running' && job?.action === 'prepare'}
+      prepareError={prepareError ?? (job?.status === 'failed' && job?.action === 'prepare' ? job.error || 'Preview preparation failed.' : undefined)}
+      onRetryPrepare={() => {
+        setPrepareError(undefined);
+        preparedKey.current = '';
+        void run('prepare');
+      }}
+      sources={[...(forced?.sources ?? []), ...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
+      safeAreas={screening.guides}
+    />; };
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
-  {node && job?.status === 'running' && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
-  <AssemblyWorkspace key={node?.id} standalone={standalone} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
+  {node && job?.status === 'running' && (!edit || job.action === 'render') && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
+  {edit ? <EditStep key={node?.id} {...edit} project={project} timelineId={node?.id} document={view} documentScope={String(epoch)} canEdit={canEdit}
+    playbackReady={!!preview && readyPreview === preview} fps={rate} aspect={settings.width / settings.height} request={request} defaultTitleSize={defaultTitleSize}
+    onChange={changed} onEditing={setEditing} onImport={importFile} onPickSource={setPicker} onAngle={(clipId, planId) => void chooseAngle(clipId, planId)}
+    audioOptions={audioOptions} onReplaceAudio={(layerId, id) => void replaceAudio(layerId, id)} renderPreview={renderPreview}
+    itemUpdate={(id) => base?.filmAlternatives?.[id] && <Button size="sm" variant="secondary" className="mb-3" onClick={() => setSourceUpdateId(id)}>Update available</Button>}
+    cutMenu={node && base?.filmSources && <CutVersionMenu project={project} cutId={node.id} flush={flush} onUpdateProject={onUpdateProject} />}
+    addOptions={addOptions}
+    moreOptions={<>
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>Pictures</DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          <DropdownMenuRadioGroup value={pictureLayer} onValueChange={(value) => setPictureLayer(value as PictureLayer | 'best')}>
+            {(['best', ...pictureLayers] as const).map((layer) => <DropdownMenuRadioItem key={layer} value={layer}>{LAYER_NAME[layer]}</DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      {timing.changed.length > 0 && <DropdownMenuItem disabled={busy || !valid} onSelect={() => void writeTiming()}>Write timing to shot list ({timing.changed.length})</DropdownMenuItem>}
+      {openingError && <DropdownMenuItem onSelect={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</DropdownMenuItem>}
+    </>} /> : <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} layoutId={project.id} canEdit={canEdit} initial={view} document={view}
     safeAreas={safeAreas} onToggleSafeAreas={onToggleSafeAreas}
-    defaultTitleSize={Math.max(8, Math.round(Math.min(settings.width, settings.height) * 32 / 720))}
+    defaultTitleSize={defaultTitleSize}
     playbackReady={!!preview && readyPreview === preview}
     sourceUpdate={(placementId) => {
         const clip = base?.sequence.find(entry => entry.id === placementId);
@@ -385,47 +448,12 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             : owner?.soundItems?.some((cue) => cue.id === source?.itemId);
         if (source && itemExists) onInspectSource(source.ownerId, source.itemId);
         else onInspectSource(id);
-    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.map(n => ({ id: n.id, title: n.title, duration: videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(assembly, time, playing, pause, screening) => {
-        if (!node) return <p className="max-w-60 px-3 text-center text-sm text-text-muted">
-            {openingError ? 'Timeline could not be opened.' : 'Opening timeline…'}
-        </p>;
-        let live = document; try {
-        live = writeAssembly(project, { ...(base ?? document), ...settings }, assembly).cut;
-    }
-    catch { /* Keep the last valid frame while a field is being edited. */ }
-    const keyed = (file: string) => { const url = new URL(mediaUrl(project.id, file), window.location.origin); url.searchParams.set('key', mediaKey ?? ''); return url.href; };
-    const forced = pictureLayer !== 'best' && mediaKey ? forcePictureLayer(project, live, pictureLayer, keyed) : undefined;
-    if (forced) live = forced.document;
-    if (screening.muted) live = { ...live,
-        sequence: live.sequence.map((clip) => ({ ...clip, volume: 0 })),
-        layers: live.layers.map((layer) => ({ ...layer, volume: 0 })),
-    };
-    return <TimelinePreviewSurface
-      url={preview}
-      document={live}
-      time={time}
-      playing={playing}
-      onPause={pause}
-      onReadyChange={ready => {
-        setReadyPreview(ready ? preview : undefined);
-        if (ready) setPrepareError(undefined);
-      }}
-      preparing={job?.status === 'running' && job?.action === 'prepare'}
-      prepareError={prepareError ?? (job?.status === 'failed' && job?.action === 'prepare' ? job.error || 'Preview preparation failed.' : undefined)}
-      onRetryPrepare={() => {
-        setPrepareError(undefined);
-        preparedKey.current = '';
-        void run('prepare');
-      }}
-      sources={[...(forced?.sources ?? []), ...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
-      safeAreas={screening.guides}
-    />; }} toolbar={<>
+    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioOptions} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={renderPreview} toolbar={<>
         {node && base?.filmSources && <CutVersionMenu project={project} cutId={node.id} flush={flush} onUpdateProject={onUpdateProject} />}
         {node && <Select value={pictureLayer} onValueChange={(value) => setPictureLayer(value as PictureLayer | 'best')}>
           <SelectTrigger aria-label="Picture layer" className="h-7 w-auto gap-1.5 border-0 bg-transparent px-2 text-xs"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="best">Best available</SelectItem>
-            {pictureLayers.map((layer) => <SelectItem key={layer} value={layer}>{{ sketch: 'Sketches', previs: 'Previs', keyframe: 'Keyframes', take: 'Takes' }[layer]} only</SelectItem>)}
+            {(['best', ...pictureLayers] as const).map((layer) => <SelectItem key={layer} value={layer}>{LAYER_NAME[layer]}</SelectItem>)}
           </SelectContent>
         </Select>}
         {node && <span className="text-xs tabular-nums text-text-muted">
@@ -436,7 +464,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         {node && timing.ambiguous.length > 0 &&
           <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
         {openingError && <Button size="sm" onClick={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</Button>}
-    </>} addOptions={<><DropdownMenuItem onSelect={() => setMusicOpen(true)}>Add music…</DropdownMenuItem>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
+    </>} addOptions={addOptions}>{children}</AssemblyWorkspace>}
   {node && <MusicLibraryDialog open={musicOpen} onOpenChange={setMusicOpen} disabled={busy} useLabel="Add to timeline" onUse={async (musicTrackId) => {
     if (!(await flush())) return;
     const result = await apiJson<{ project: FilmProject }>(route + '/music', { method: 'POST', headers: { 'Content-Type': 'application/json' },

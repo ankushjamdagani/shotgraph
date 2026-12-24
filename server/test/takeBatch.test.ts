@@ -50,12 +50,16 @@ async function film(): Promise<FilmProject> {
 
 /** Finishes each job on its second look, except those of the shots in `failing`. */
 function provider(failing: string[] = [], finishes = true) {
+  const started: object[] = [];
   const looks = new Map<string, number>();
   const cancelled: string[] = [];
   const value = {
     id: 'comfyui', label: 'ComfyUI',
     review: async () => ({ reviewId: 'r' }),
-    start: async (_: unknown, { nodeId }: { nodeId: string }) => ({ id: `job-${nodeId}`, nodeId, status: 'waiting' }),
+    start: async (_: unknown, request: { nodeId: string }) => {
+      started.push(request);
+      return { id: `job-${request.nodeId}`, nodeId: request.nodeId, status: 'waiting' };
+    },
     get: async (_: unknown, id: string) => {
       looks.set(id, (looks.get(id) ?? 0) + 1);
       if (!finishes || looks.get(id)! < 2) return { id, status: 'waiting' };
@@ -63,7 +67,7 @@ function provider(failing: string[] = [], finishes = true) {
     },
     cancel: async (_: unknown, id: string) => void cancelled.push(id),
   } as unknown as ShotVideoProvider;
-  return { value, cancelled };
+  return { value, cancelled, started };
 }
 
 describe('take batch', () => {
@@ -93,6 +97,21 @@ describe('take batch', () => {
     expect(shotsForTakes(project, 'scene', ['b', 'c', 'd']).map((shot) => shot.planId)).toEqual(['b']);
     expect(() => startTakeBatch({ project, projectRoot: project.projectRoot, sceneId: 'scene', provider: provider().value, modelId: 'wf', planIds: ['d'], save: async () => undefined }))
       .toThrow('Approve its frame first');
+  });
+
+  it('makes another take of a shot that has one only when asked, with its note', async () => {
+    const project = await film();
+    const { value, started } = provider();
+    const saved: string[] = [];
+    const job = startTakeBatch({
+      project, projectRoot: project.projectRoot, sceneId: 'scene', provider: value, modelId: 'wf', pollMs: 1,
+      planIds: ['c'], another: { note: 'Slower turn.' }, save: async (id) => void saved.push(id),
+    });
+    expect((await waitForTakeBatch(job.id))?.shots).toMatchObject([{ planId: 'c', status: 'done' }]);
+    expect(started).toMatchObject([{ nodeId: 'shot-c', fresh: true, note: 'Slower turn.' }]);
+    expect(saved).toEqual(['job-shot-c']);
+    // Another take still needs an approved frame.
+    expect(shotsForTakes(project, 'scene', ['d'], true)).toEqual([]);
   });
 
   it('leaves a shot alone that left the cut while it waited', async () => {

@@ -1,5 +1,6 @@
 import { PAGE_COLUMN, RAIL_FROM } from './pageGrid';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
+import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import {
   DropdownMenu,
@@ -10,8 +11,9 @@ import {
 } from '../ui/dropdown-menu';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
-import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useScriptPaper } from './useScriptPaper';
 import {
   AlertCircle,
   ArrowDown,
@@ -81,6 +83,11 @@ interface ScriptEditorProps {
   /** Adds the first scene to an empty script as it opens. `onStarted` says that is done. */
   startBlank?: boolean;
   onStarted?: () => void;
+  /** Writes the whole script from the story, offered while there is none. */
+  onGenerate: () => void;
+  generating?: boolean;
+  /** Why the last try to write it failed. */
+  generateError?: string;
 }
 
 const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
@@ -98,6 +105,11 @@ function issueKey(issue: ScriptValidationIssue, scenes: ScreenplayScene[]): stri
   return issue.elementId ?? `slugline-${scenes[issue.sceneIndex ?? 0]?.id}`;
 }
 
+// Vite drops this import from a build, and Leva with it.
+const ScriptPaperPanel = import.meta.env.DEV && import.meta.env.VITE_LAYOUT_PANEL !== 'off'
+  ? lazy(() => import('./ScriptPaperPanel'))
+  : null;
+
 export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   project,
   scriptNode,
@@ -112,6 +124,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onRegisterDraftState,
   startBlank,
   onStarted,
+  onGenerate,
+  generating = false,
+  generateError,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
     () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
@@ -139,6 +154,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     status: 'none',
     draft: null,
   });
+  const [paper, setPaper] = useScriptPaper();
   const [serverChangedDuringEdit, setServerChangedDuringEdit] = useState(false);
   const [confirmedAssetKeys, setConfirmedAssetKeys] = useState<Set<string>>(() => new Set());
   const [removalCandidates, setRemovalCandidates] = useState<SceneRemovalCandidate[] | null>(null);
@@ -696,7 +712,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             title="Move scene up"
             disabled={index === 0}
             onClick={() => moveScene(index, index - 1)}
-            className={cn(CARD_ACTION, 'ml-auto')}
+            className={cn(CARD_ACTION, 'card-tool ml-auto')}
           >
             <ArrowUp className="size-3.5" aria-hidden="true" />
           </button>
@@ -706,7 +722,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             title="Move scene down"
             disabled={index === scenes.length - 1}
             onClick={() => moveScene(index, index + 1)}
-            className={CARD_ACTION}
+            className={cn(CARD_ACTION, 'card-tool')}
           >
             <ArrowDown className="size-3.5" aria-hidden="true" />
           </button>
@@ -717,7 +733,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         aria-label={`Delete scene ${index + 1}`}
         title="Delete scene"
         onClick={() => deleteScene(index)}
-        className={cn(CARD_ACTION, scenes.length === 1 && 'ml-auto')}
+        className={cn(CARD_ACTION, 'card-tool', scenes.length === 1 && 'ml-auto')}
       >
         <Trash2 className="size-3.5" aria-hidden="true" />
       </button>
@@ -1046,6 +1062,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             onBlurCapture={leaveField}
             className="group/doc relative w-full"
           >
+          {ScriptPaperPanel && <Suspense fallback={null}><ScriptPaperPanel paper={paper} onChange={setPaper} /></Suspense>}
           {rail &&
             createPortal(
               <nav aria-label="Scene blocks">
@@ -1102,26 +1119,31 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             <div
               data-art-exclusion
               // With no cards beside it, it takes their column too.
-              className="flex min-h-[var(--scene-height,70svh)] flex-col items-center justify-center rounded-xl border border-subtle bg-surface/95 px-6 py-24 text-center text-text-primary shadow-xl [@container_(min-width:620px)]:-ml-[calc(var(--rail)+16px)]"
+              data-script-paper={paper}
+              className="relative flex min-h-[var(--scene-height,70svh)] flex-col items-center justify-center rounded-xl border border-subtle bg-surface/95 px-6 py-24 text-center text-text-primary shadow-xl [@container_(min-width:620px)]:-ml-[calc(var(--cards)+16px)]"
             >
-              <p
-                style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                className="mb-5 text-writing text-text-secondary"
-              >
-                Where does the first scene take place?
+              <p style={{ fontFamily: SCREENPLAY_FONT }} className="mb-5 text-writing text-text-secondary">
+                {generating ? 'Writing the script from your story…' : 'This script is empty.'}
               </p>
-              <button
-                type="button"
-                onClick={addScene}
-                className="inline-flex items-center gap-1.5 rounded-full bg-text-primary px-5 py-2.5 text-xs font-semibold text-surface transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              >
-                <Plus className="size-3.5" />
-                <span>Add first scene</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button size="lg" loading={generating} onClick={onGenerate}>
+                  {generating ? 'Writing the script…' : 'Generate the script'}
+                </Button>
+                {!generating && (
+                  <Button size="lg" variant="secondary" onClick={addScene}>
+                    <Plus aria-hidden="true" />
+                    Add scene
+                  </Button>
+                )}
+              </div>
+              {generateError && !generating && (
+                <p role="alert" className="mt-4 max-w-md text-xs text-danger">{generateError}</p>
+              )}
             </div>
           ) : (
             <div
               data-art-exclusion
+              data-script-paper={paper}
               className="relative flex rounded-xl border border-subtle bg-surface/95 shadow-xl"
             >
               <div className="min-w-0 flex-1">
