@@ -10,10 +10,24 @@ const vector = z.tuple([coordinate, coordinate, coordinate]);
 const dimension = z.number().finite().min(0.01).max(600);
 const time = z.number().finite().min(0).max(1);
 const name = z.string().trim().min(1).max(80);
+export const PREVIS_ACTOR_BODIES = ['person', 'four_legs'] as const;
+export const PREVIS_STANCES = ['stand', 'crouch', 'kneel', 'sit', 'lie'] as const;
+export type PrevisActorBody = (typeof PREVIS_ACTOR_BODIES)[number];
+export type PrevisStance = (typeof PREVIS_STANCES)[number];
+
+/** Width, height and length of a new stand-in of this height. */
+export function standInSize(body: PrevisActorBody | undefined, height: number): [number, number, number] {
+  const round = (value: number) => Number(value.toFixed(4));
+  return body === 'four_legs'
+    ? [round(height * 0.6), height, round(height * 1.4)]
+    : [Math.min(0.52, round(height * 0.3)), height, Math.min(0.36, round(height * 0.3))];
+}
+
 const motionSchema = z.array(z.object({
   at: time,
   position: vector,
   facingDeg: z.number().finite().min(-360).max(360).optional(),
+  stance: z.enum(PREVIS_STANCES).optional(),
   easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out', 'hold']).optional(),
 }).strict()).min(2).max(12).refine(
   marks => marks[0].at === 0 && marks.every((mark, index) => index === 0 || mark.at > marks[index - 1].at),
@@ -54,6 +68,8 @@ const layoutFields = z.object({
     lookAt: name.optional(),
     shape: z.enum(['box', 'sphere', 'cylinder']),
     kind: z.enum(PREVIS_OBJECT_KINDS).optional(),
+    body: z.enum(PREVIS_ACTOR_BODIES).optional(),
+    stance: z.enum(PREVIS_STANCES).optional(),
     facingDeg: z.number().finite().min(-360).max(360).optional(),
     material: z.enum(['matte', 'wood', 'metal', 'fabric', 'glass']).optional(),
     color: z.string().regex(/^#[a-f0-9]{6}$/i),

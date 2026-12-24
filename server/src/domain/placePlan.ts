@@ -63,9 +63,13 @@ export interface PlacePlanCameraKey {
   mm: number;
 }
 
+export type PlacePlanBody = 'person' | 'four_legs';
+export type PlacePlanStance = 'stand' | 'crouch' | 'kneel' | 'sit' | 'lie';
+
 export interface PlacePlanMarkKey {
   t: number;
   position: [number, number, number];
+  stance?: PlacePlanStance;
 }
 
 export interface PlacePlanMark {
@@ -96,6 +100,7 @@ export interface PlacePlan {
   performers: Array<{
     name: string;
     height: number;
+    body?: PlacePlanBody;
   }>;
   shots: PlacePlanShot[];
 }

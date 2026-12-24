@@ -69,6 +69,8 @@ A contrasting interior, such as a diner, from a new script brief.
 
 **Pass:** two scenes share one place, and changing one leaves the other alone. Saved cameras and light look the same after reopening.
 
+**Passed, 2026-12-24:** a browser test stages two scenes in one place, sets one to night, and checks that the other's data is untouched and that the camera and light are the same after a reload. Not yet used by the owner on a real film.
+
 **First part proven outside the app, 2026-12-24:** a real script and shot list, with empty location descriptions, became a checked plan with nine cameras and then a detailed street, without hints or repairs by hand. The saved street was 107 MB, over the 40 MB limit; compressed in the app it is 33 MB. Details: [experiments/previs-places](../experiments/previs-places/README.md).
 
 **Proposed order in the app:**
@@ -77,7 +79,7 @@ A contrasting interior, such as a diner, from a new script brief.
 2. "Plan this place": script and shots to a checked plan, shown as boxes with stand-ins. The owner adjusts and approves before any detail is built. **Done, 2026-12-24:** three locations and nine shots became one checked plan in 290 s. Repairs send only what changes.
 3. "Build detail": rounds with measured cost returned to the model, then rebuild or lock one part. **Done, 2026-12-24:** the plan became a detailed street in four rounds and 17.6 minutes, 35.6 MB and 2.42 million triangles. Rebuilding the road took 3.4 minutes and changed only the road.
 4. Show the saved place in the Previs viewport, with scouting and "Use as shot camera". **Done, 2026-12-24:** a shot takes its camera and positions from the plan, and Previs and approved stills show the real place. Orbit, walk and fly, with lens, height, frame guide and saved views; a view can replace the shot's camera or become one key of its move. Plans made before this read lenses as full frame, so on a Super 35 film their shots are wider than asked until planned again.
-5. Light and time of day per scene; cameras that pass behind objects on purpose; stand-ins that kneel, jump or have four legs. **Light done, 2026-12-24:** a staged shot is lit by its scene's light rig, so two scenes can use one place at different times of day. Dark moods are kept brighter than life so a shot can still be judged. A "day" rig starts from the light the place was built with, so a place built at night stays dark by day. Stand-ins and passing behind objects are next.
+5. Light and time of day per scene; cameras that pass behind objects on purpose; stand-ins that kneel, jump or have four legs. **Light done, 2026-12-24:** a staged shot is lit by its scene's light rig, so two scenes can use one place at different times of day. Dark moods are kept brighter than life so a shot can still be judged. A "day" rig starts from the light the place was built with, so a place built at night stays dark by day. **Stand-ins done, 2026-12-24:** people stand, crouch, kneel, sit, lie and jump, animals have four legs, and the planner can ask for each. A staged camera keeps its exact path behind objects, and nothing is hidden for it.
 
 ### 5. Hand the move to a video model
 

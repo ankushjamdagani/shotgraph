@@ -12,11 +12,13 @@ const ID_RE = /^[a-z][a-z0-9.-]{0,40}$/;
 const TOP_KEYS = new Set(['name', 'period', 'summary', 'area', 'objects', 'small', 'light', 'performers', 'shots']);
 const AREA_KEYS = new Set(['min', 'max']);
 const OBJ_KEYS = new Set(['id', 'what', 'center', 'size', 'turn', 'solid', 'part']);
-const PERF_KEYS = new Set(['name', 'height']);
+const PERF_KEYS = new Set(['name', 'height', 'body']);
 const SHOT_KEYS = new Set(['id', 'why', 'camera', 'marks']);
 const CAM_KEY_KEYS = new Set(['t', 'position', 'target', 'mm']);
 const MARK_KEYS = new Set(['name', 'main', 'keys', 'visible']);
-const MARK_KEY_KEYS = new Set(['t', 'position']);
+const MARK_KEY_KEYS = new Set(['t', 'position', 'stance']);
+const VALID_BODIES = new Set(['person', 'four_legs']);
+const VALID_STANCES = new Set(['stand', 'crouch', 'kneel', 'sit', 'lie']);
 
 const SIZE_LIMITS: Record<string, [number, number]> = {
   ECU: [0, 0.4],
@@ -353,6 +355,9 @@ export function checkPlan(input: PlacePlanInput | undefined, plan: unknown): Pla
       } else {
         performerMap.set(p.name, p.height);
       }
+      if (p.body !== undefined && (typeof p.body !== 'string' || !VALID_BODIES.has(p.body))) {
+        add(null, typeof p.name === 'string' ? p.name : null, 'format', `${label}.body must be "person" or "four_legs"`);
+      }
     }
   }
 
@@ -509,6 +514,9 @@ export function checkPlan(input: PlacePlanInput | undefined, plan: unknown): Pla
               add(sid, mName, 'format', `${kLabel} must have finite t and [x, y, z] position`);
               keysValid = false;
             } else {
+              if (k.stance !== undefined && (typeof k.stance !== 'string' || !VALID_STANCES.has(k.stance))) {
+                add(sid, mName, 'format', `${kLabel}.stance must be stand, crouch, kneel, sit, or lie`);
+              }
               if (areaValid) {
                 const [px, , pz] = k.position;
                 if (px < areaMin[0] || px > areaMax[0] || pz < areaMin[1] || pz > areaMax[1]) {

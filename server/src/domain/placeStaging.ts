@@ -5,7 +5,7 @@ import type { CameraPath, CameraPathKey } from './previs/camera.js';
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
 import { applyChanges, inheritedLayout, isPerformer, shotChanges, shotLayout, withItemIds, type ShotSetChanges } from './shotSet.js';
 import { inCut, type ShotPlan } from './storyboard.js';
-import { previsLayoutSchema, previsSubjectKey, type PrevisLayout, type PrevisObject } from '../services/previsLayout.js';
+import { previsLayoutSchema, previsSubjectKey, standInSize, type PrevisActorBody, type PrevisLayout, type PrevisObject } from '../services/previsLayout.js';
 
 export interface ShotBuiltPlaceRef {
   placeId: string;
@@ -92,11 +92,23 @@ function findCharacterAsset(assets: Record<string, ProjectAsset> | undefined, na
   );
 }
 
-function performerHeight(placePlan: PlacePlan, name: string, fallback = 1.7): number {
+const FOUR_LEGS_NAME_RE =
+  /\b(cats?|kittens?|dogs?|pupp(?:y|ies)|fox(?:es)?|horses?|cows?|goats?|sheep|pigs?|wol(?:f|ves)|bears?|lions?|tigers?|rabbits?|mouse|mice|rats?|deer|squirrels?)\b/i;
+
+export function inferPerformerBody(name: string): PrevisActorBody {
+  return FOUR_LEGS_NAME_RE.test(name) ? 'four_legs' : 'person';
+}
+
+function performerEntry(placePlan: PlacePlan, name: string) {
   const key = previsSubjectKey(name);
-  const found =
+  return (
     placePlan.performers.find((p) => p.name === name) ??
-    placePlan.performers.find((p) => previsSubjectKey(p.name) === key);
+    placePlan.performers.find((p) => previsSubjectKey(p.name) === key)
+  );
+}
+
+function performerHeight(placePlan: PlacePlan, name: string, fallback = 1.7): number {
+  const found = performerEntry(placePlan, name);
   return found && Number.isFinite(found.height) && found.height > 0 ? found.height : fallback;
 }
 
@@ -135,11 +147,17 @@ function buildStagedPerformer(
   cameraFirstPos: readonly [number, number, number],
 ): PrevisObject | undefined {
   if (!mark.keys.length) return undefined;
+  const entry = performerEntry(placePlan, mark.name);
   const height = performerHeight(placePlan, mark.name, existing?.size[1] ?? 1.7);
+  const explicitBody = entry?.body;
+  const inferredBody = inferPerformerBody(mark.name);
+  const resolvedBody = explicitBody ?? existing?.body ?? (inferredBody === 'four_legs' ? 'four_legs' : undefined);
+  const isFourLegs = resolvedBody === 'four_legs';
   const characterAsset = findCharacterAsset(assets, mark.name);
-  const size: [number, number, number] = existing
+  // A stand-in that only now becomes an animal still has a person's proportions.
+  const size: [number, number, number] = existing && (!isFourLegs || existing.body === 'four_legs')
     ? [existing.size[0], height, existing.size[2]]
-    : [Math.min(0.52, Number((height * 0.3).toFixed(4))), height, Math.min(0.36, Number((height * 0.3).toFixed(4)))];
+    : standInSize(resolvedBody, height);
 
   const base: Omit<PrevisObject, 'position' | 'endPosition' | 'motion' | 'facingDeg' | 'lookAt'> = existing
     ? {
@@ -149,6 +167,7 @@ function buildStagedPerformer(
         ...(existing.marks ? { marks: existing.marks } : {}),
         shape: existing.shape,
         ...(existing.kind ? { kind: existing.kind } : {}),
+        ...(resolvedBody ? { body: resolvedBody } : {}),
         ...(existing.material ? { material: existing.material } : {}),
         color: existing.color,
         size,
@@ -158,6 +177,7 @@ function buildStagedPerformer(
         ...(characterAsset ? { subjectId: characterAsset.id } : {}),
         shape: 'cylinder',
         kind: 'actor',
+        ...(resolvedBody ? { body: resolvedBody } : {}),
         color: '#75869b',
         size,
       };
@@ -166,7 +186,12 @@ function buildStagedPerformer(
   if (sampledKeys.length === 1) {
     const position = feetToCenter(sampledKeys[0].position, height);
     const facingDeg = yawDegBetween(position, cameraFirstPos) ?? 0;
-    return { ...base, position, facingDeg };
+    return {
+      ...base,
+      ...(sampledKeys[0].stance ? { stance: sampledKeys[0].stance } : {}),
+      position,
+      facingDeg,
+    };
   }
 
   const firstT = sampledKeys[0].t;
@@ -186,10 +211,12 @@ function buildStagedPerformer(
       at: index === 0 ? 0 : index === sampledKeys.length - 1 ? 1 : at,
       position: positions[index],
       facingDeg: travelYaw ?? fallbackFacing,
+      ...(k.stance ? { stance: k.stance } : {}),
     };
   });
   return {
     ...base,
+    ...(sampledKeys[0].stance ? { stance: sampledKeys[0].stance } : {}),
     position: motion[0].position,
     facingDeg: motion[0].facingDeg,
     motion,

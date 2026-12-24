@@ -38,6 +38,9 @@ export interface PlaceStandInPose {
   name: string;
   height: number;
   position: [number, number, number];
+  body?: 'person' | 'four_legs';
+  stance?: 'stand' | 'crouch' | 'kneel' | 'sit' | 'lie';
+  facingDeg?: number;
 }
 
 export interface PlaceStandInTrack {

@@ -14,11 +14,11 @@ Return only valid JSON in the format below. No code, no other text, no markdown 
   ],
   "small": ["small things that sell the place, each specific"],
   "light": "sun direction and height, colour, sky, shade, what glows; must fit the scenes",
-  "performers": [ { "name": "as in input.json", "height": 1.4 } ],
+  "performers": [ { "name": "as in input.json", "height": 1.4, "body": "person" } ],
   "shots": [
     { "id": "shot id from input.json", "why": "one sentence: how this camera tells the action",
       "camera": [ { "t": 0, "position": [x, y, z], "target": [x, y, z], "mm": 24 } ],
-      "marks": [ { "name": "performer", "main": true, "keys": [ { "t": 0, "position": [x, y, z] } ], "visible": [0, 4] } ] }
+      "marks": [ { "name": "performer", "main": true, "keys": [ { "t": 0, "position": [x, y, z], "stance": "stand" } ], "visible": [0, 4] } ] }
   ]
 }
 
@@ -27,6 +27,7 @@ Rules:
 - Everything the script or a shot mentions as part of the place must be an object. Then add what such a place would really have. 18 to 40 objects; repeated things (a row of parked cars, houses) can be one object each when a shot depends on where they stand, or one box marked not solid when it does not. Leave out people and animals.
 - Think of the place as one connected world: scenes in different corners of it share the same street, light and buildings. No view may end at an empty edge. Keep it as small as the shots allow.
 - \`position\` of a mark is where the performer's feet are. A performer standing on something has y at its top. Marks and cameras move in eased straight lines between keys; use more keys for turns. Every shot starts at t = 0 and its last camera key is at or before its duration.
+- Optional \`body\` on a performer is \`"person"\` (default) or \`"four_legs"\` (for four-legged animals: e.g. a kitten has \`"body": "four_legs"\`). Optional \`stance\` on a mark key is \`"stand"\` (default), \`"crouch"\`, \`"kneel"\`, \`"sit"\`, or \`"lie"\` (e.g. a boy kneels to stroke a kitten). Omit both when standard standing person applies.
 - Use the lens, size, movement and screen direction the shot asks for. \`travel\` L->R means the main performer moves from screen left to screen right, as this camera sees it. Give moving cameras real distance, near things to pass, and depth behind.
 - The camera is a physical thing: above the ground, never inside a solid object, with a clear view of the main performer.
 - Exactly one mark in every shot has \`main\` true: the performer the shot is about. Others have false. Leave out a performer this camera does not see, or give the seconds in which it is seen in \`visible\`; it must be inside the frame for all of them. The main performer is visible for at least half the shot.

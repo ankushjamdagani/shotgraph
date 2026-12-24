@@ -7,9 +7,9 @@ import type { PrevisLayout } from '../../../../server/src/services/previsLayout'
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isCutawayWall, previsCutawayWalls, resolvePrevisCameraSubjects } from './previsCamera.js';
-import { previsDistanceTravelled, samplePrevisObject, samplePrevisPose } from './previsMotion.js';
+import { previsDistanceTravelled, samplePrevisObject, samplePrevisPose, samplePrevisStance } from './previsMotion.js';
 import { addPrevisSubjectMarkers } from './previsMarkers.js';
-import { birdWingPose, createPrevisProxy, isSharedPrevisGeometry, poseBirdWings, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
+import { birdWingPose, createPrevisProxy, isSharedPrevisGeometry, poseActorRig, poseBirdWings, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
 
 export { updatePrevisSubjectMarkers } from './previsMarkers.js';
 export { CameraSplineTrajectory, createDefaultTrajectory, createRehearsalTrajectory } from '../../../../server/src/domain/previs/trajectory';
@@ -390,13 +390,9 @@ export function applyRehearsalBlocking(scene: THREE.Scene, timeSec: number, dura
     const epsilon = 0.001;
     const next = samplePrevisObject(motion, (sec + epsilon) / duration).position;
     const speed = Math.hypot(next.x - pose.position.x, next.z - pose.position.z) / epsilon;
-    const weight = THREE.MathUtils.smoothstep(speed, 0.01, 0.85);
-    const stride = motion.size[1] * 0.55;
+    const stride = motion.size[1] * rig.strideFactor;
     const phase = (previsDistanceTravelled(motion, progress, pose.position) / stride) % 1;
-    // setTime resets the actions' local clocks. Use their rates to sample two
-    // independent phases in one evaluation, including when seeking backwards.
-    rig.idle.setEffectiveWeight(1 - weight);
-    rig.walk.setEffectiveWeight(weight).setEffectiveTimeScale(sec > 0 ? phase / sec : 0);
-    rig.mixer.setTime(sec);
+    const stanceWeights = samplePrevisStance(motion, progress, duration);
+    poseActorRig(rig, sec, speed, phase, stanceWeights);
   }
 }

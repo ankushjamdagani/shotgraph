@@ -141,7 +141,11 @@ export function createCastActions(deps: CastDeps): CastActions {
   const failure = (error: unknown): Failure => {
     const message = error instanceof Error ? error.message : 'The change could not be saved.';
     if (!(error instanceof ApiError)) return { ok: false, reason: 'failed', message };
-    if (error.status === 409) return { ok: false, reason: 'conflict', message: error.message || 'The project changed elsewhere. Try again.' };
+    // A place can refuse for a reason of its own, such as a build that is running. An outdated revision has only one.
+    if (error.status === 409) {
+      const outdated = !message || /revision conflict/i.test(message);
+      return { ok: false, reason: 'conflict', message: outdated ? 'The project changed elsewhere. Try again.' : message };
+    }
     return { ok: false, reason: refused(error) ? 'refused' : 'failed', message };
   };
 

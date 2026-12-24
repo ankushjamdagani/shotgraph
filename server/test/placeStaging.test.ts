@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacePlan } from '../src/domain/placePlan.js';
-import { shotBuiltPlace, stageShotInPlace } from '../src/domain/placeStaging.js';
+import { inferPerformerBody, shotBuiltPlace, stageShotInPlace } from '../src/domain/placeStaging.js';
+import { checkPlan } from '../src/services/placePlan/check.js';
 import { rehearsalChange } from '../src/domain/shotRehearsal.js';
 import { resolveRehearsalContext } from '../src/services/rehearsalContext.js';
 import { moveShotPlaces } from '../src/services/shotPlace.js';
@@ -272,5 +273,101 @@ describe('placeStaging', () => {
 
     expect(previs.previsShots!['shot-1'].stagedIn).toBeUndefined();
     expect(previs.previsShots!['shot-1'].camera?.path).toBeUndefined();
+  });
+
+  it('infers four_legs only for whole words from the animal word list', () => {
+    for (const animal of ['Mouse', 'mice', 'kitten', 'Kittens', 'dog', 'puppies', 'fox', 'foxes', 'wolf', 'wolves', 'deer', 'sheep', 'squirrel']) {
+      expect(inferPerformerBody(animal)).toBe('four_legs');
+    }
+    for (const person of ['Catherine', 'Foxglove Lane', 'Mara', 'Doggett', 'Bearingsmith']) {
+      expect(inferPerformerBody(person)).toBe('person');
+    }
+  });
+
+  it('copies body and stance when staging, gives explicit body priority, and accepts old plans', () => {
+    const project = makeProject();
+    const scene = project.nodes['scene-1'];
+    const previs = project.nodes['previs-1'];
+    const placePlan: PlacePlan = {
+      ...makePlacePlan(),
+      performers: [
+        { name: 'Alice', height: 1.6, body: 'person' },
+        { name: 'Kitten', height: 0.2 },
+        { name: 'Mouse', height: 1.7, body: 'person' },
+      ],
+      shots: [
+        {
+          id: 'shot-1',
+          why: 'Boy kneels to stroke kitten',
+          camera: [{ t: 0, position: [0, 1.2, 4], target: [0, 0.5, 0], mm: 35 }],
+          marks: [
+            {
+              name: 'Alice',
+              main: true,
+              keys: [
+                { t: 0, position: [0, 0, 0], stance: 'stand' },
+                { t: 2, position: [0, 0, 0], stance: 'kneel' },
+              ],
+            },
+            {
+              name: 'Kitten',
+              keys: [{ t: 0, position: [0.5, 0, 0], stance: 'sit' }],
+            },
+            {
+              name: 'Mouse',
+              keys: [{ t: 0, position: [-0.5, 0, 0] }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = stageShotInPlace({
+      project,
+      scene,
+      previs,
+      plan: scene.shotList![0],
+      placeId: 'place-1',
+      placePlan,
+      replace: true,
+    });
+    expect(result.status).toBe('staged');
+    if (result.status !== 'staged') return;
+
+    const alice = result.layout.objects.find((o) => o.name === 'Alice')!;
+    expect(alice.body).toBe('person');
+    expect(alice.motion?.[0].stance).toBe('stand');
+    expect(alice.motion?.[1].stance).toBe('kneel');
+
+    const kitten = result.layout.objects.find((o) => o.name === 'Kitten')!;
+    expect(kitten.body).toBe('four_legs');
+    expect(kitten.stance).toBe('sit');
+    expect(kitten.size[0]).toBeCloseTo(0.2 * 0.6, 4);
+    expect(kitten.size[1]).toBe(0.2);
+    expect(kitten.size[2]).toBeCloseTo(0.2 * 1.4, 4);
+
+    // Staged earlier as a small person: it gets an animal's proportions, and keeps a size chosen for an animal.
+    const restage = (body: 'four_legs' | undefined) => {
+      const before = { ...kitten, body, size: [0.06, 0.2, 0.05] as [number, number, number] };
+      const again = stageShotInPlace({
+        project, scene, plan: scene.shotList![0], placeId: 'place-1', placePlan, replace: true,
+        previs: { ...previs, previsBlocking: { objects: [before] } },
+      });
+      return again.status === 'staged' ? again.layout.objects.find((o) => o.name === 'Kitten')!.size : undefined;
+    };
+    expect(restage(undefined)).toEqual(kitten.size);
+    expect(restage('four_legs')).toEqual([0.06, 0.2, 0.05]);
+
+    // Explicit body on Mouse wins over name inference
+    const mouse = result.layout.objects.find((o) => o.name === 'Mouse')!;
+    expect(mouse.body).toBe('person');
+
+    // Old saved plan without body or stance stays valid
+    const oldPlan = makePlacePlan();
+    const problems = checkPlan({
+      places: [{ name: 'Copperleaf Close' }],
+      scenes: [{ shots: [{ id: 'shot-1', duration: 4, shotType: 'MS', lens: '35mm' }] }],
+    }, oldPlan);
+    expect(problems.filter((p) => /unknown key|body|stance/i.test(p.message))).toEqual([]);
   });
 });

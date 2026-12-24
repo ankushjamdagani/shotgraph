@@ -1,6 +1,6 @@
 import { isPerformer, type ShotSetChanges } from '../../../../../server/src/domain/shotSet';
 import { useState } from 'react';
-import { resolveLookAt, type PrevisLayout, type PrevisObject } from '../../../../../server/src/services/previsLayout';
+import { PREVIS_STANCES, resolveLookAt, standInSize, type PrevisActorBody, type PrevisLayout, type PrevisObject, type PrevisStance } from '../../../../../server/src/services/previsLayout';
 
 // A drag from the viewport and a numeric edit must update both ends of a gaze link identically.
 export function updateGaze(before: PrevisLayout | undefined, next: PrevisLayout) {
@@ -164,6 +164,32 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
             {links.map(a=><option key={a.id} value={a.id} disabled={blocking.objects.some((o,i)=>i!==index && (o.name===a.name || o.subjectId===a.id))}>{a.name}</option>)}
           </select>
         </label>}
+        {proxy.kind === 'actor' && (
+          <label className="flex items-center gap-2">Body
+            <select
+              value={proxy.body ?? 'person'}
+              className="min-w-0 flex-1 bg-surface p-1"
+              onChange={event => {
+                const body = event.target.value as PrevisActorBody;
+                patch(index, { body, size: standInSize(body, proxy.size[1]) });
+              }}
+            >
+              <option value="person">Person</option>
+              <option value="four_legs">Four legs</option>
+            </select>
+          </label>
+        )}
+        {proxy.kind === 'actor' && !proxy.motion && (
+          <label className="flex items-center gap-2">Stance
+            <select
+              value={proxy.stance ?? 'stand'}
+              className="min-w-0 flex-1 bg-surface p-1"
+              onChange={event => patch(index, { stance: event.target.value as PrevisStance })}
+            >
+              {PREVIS_STANCES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          </label>
+        )}
         {(!select || (proxy.kind === "actor" && blocking.objects.length > 1)) && <label className="flex items-center gap-2">Look at
           <select value={proxy.lookAt ?? ''} className="min-w-0 flex-1 bg-surface p-1"
             onChange={event => patch(index, { lookAt: event.target.value || undefined, facingDeg: undefined })}>
@@ -219,6 +245,22 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
                   }} />
               </label>
             ))}
+            {proxy.kind === 'actor' && (
+              <label className="col-span-4 flex items-center gap-2 text-text-muted">Stance
+                <select
+                  value={mark.stance ?? (markIndex === 0 ? proxy.stance : undefined) ?? 'stand'}
+                  className="min-w-0 flex-1 bg-surface p-1 text-text-primary"
+                  onChange={event => {
+                    const stance = event.target.value as PrevisStance;
+                    setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
+                      ? { ...item, ...(markIndex === 0 ? { stance } : {}), motion: proxy.motion!.map((frame, f) => f === markIndex ? { ...frame, stance } : frame) }
+                      : item) });
+                  }}
+                >
+                  {PREVIS_STANCES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+                </select>
+              </label>
+            )}
           </fieldset>
         ))}
         {!proxy.motion && <details open={select ? undefined : true}>

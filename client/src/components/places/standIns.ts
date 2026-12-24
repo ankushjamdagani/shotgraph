@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { PlaceStandInPose } from '../../../../server/places-runtime/loadPlace.js';
+import { standInSize, type PrevisObject, type PrevisStance } from '../../../../server/src/services/previsLayout.js';
+import { createPrevisProxy, isSharedPrevisGeometry, poseActorRig, type PrevisActorRig } from '../../utils/three/previsAppearance.js';
 
 const NEUTRAL_PALETTE = [
   '#b8b2a6',
@@ -86,16 +88,26 @@ export function createStandInManager(): StandInManager {
   const root = new THREE.Group();
   root.name = 'stand-ins';
 
-  const geometries: THREE.BufferGeometry[] = [];
-  const materials: THREE.Material[] = [];
+  const materials = new Set<THREE.Material>();
   const textures: THREE.Texture[] = [];
+  const rigs: PrevisActorRig[] = [];
 
   const clear = () => {
+    for (const rig of rigs.splice(0)) {
+      rig.mixer.stopAllAction();
+      rig.mixer.uncacheRoot(rig.mixer.getRoot());
+    }
+    root.traverse((object) => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+        if (!isSharedPrevisGeometry(object.geometry)) object.geometry.dispose();
+        for (const m of [object.material].flat()) materials.add(m);
+      }
+    });
     while (root.children.length > 0) {
       root.remove(root.children[0]);
     }
-    for (const g of geometries.splice(0)) g.dispose();
-    for (const m of materials.splice(0)) m.dispose();
+    for (const m of materials) m.dispose();
+    materials.clear();
     for (const t of textures.splice(0)) t.dispose();
   };
 
@@ -106,39 +118,40 @@ export function createStandInManager(): StandInManager {
 
     for (const pose of poses) {
       const h = pose.height;
-      const headRadius = h * 0.1;
-      const bodyRadius = Math.min(h * 0.14, 0.22);
-      const bodyTotal = h * 0.8;
-      const bodyLength = Math.max(0.05, bodyTotal - 2 * bodyRadius);
+      const body = pose.body ?? 'person';
+      const stance: PrevisStance = pose.stance ?? 'stand';
+      const size = standInSize(body, h);
 
-      const figure = new THREE.Group();
-      figure.position.set(pose.position[0], pose.position[1], pose.position[2]);
-
-      const mat = new THREE.MeshStandardMaterial({
+      const proxy: PrevisObject = {
+        name: pose.name,
+        kind: 'actor',
+        body,
+        stance,
+        shape: 'cylinder',
         color: colorForName(pose.name),
-        roughness: 0.75,
-        metalness: 0.05,
-      });
-      materials.push(mat);
+        facingDeg: pose.facingDeg ?? 0,
+        position: [pose.position[0], pose.position[1] + h / 2, pose.position[2]],
+        size,
+      };
 
-      const bodyGeo = new THREE.CapsuleGeometry(bodyRadius, bodyLength, 4, 12);
-      geometries.push(bodyGeo);
-      const body = new THREE.Mesh(bodyGeo, mat);
-      body.position.y = bodyTotal / 2;
-      body.castShadow = true;
-      figure.add(body);
-
-      const headGeo = new THREE.SphereGeometry(headRadius, 12, 10);
-      geometries.push(headGeo);
-      const head = new THREE.Mesh(headGeo, mat);
-      head.position.y = bodyTotal + headRadius;
-      head.castShadow = true;
-      figure.add(head);
+      const figure = createPrevisProxy(proxy, 'staging');
+      const rig = figure.userData.previsActorRig as PrevisActorRig | undefined;
+      if (rig) {
+        rigs.push(rig);
+        poseActorRig(rig, 0, 0, 0, {
+          stand: stance === 'stand' ? 1 : 0,
+          crouch: stance === 'crouch' ? 1 : 0,
+          kneel: stance === 'kneel' ? 1 : 0,
+          sit: stance === 'sit' ? 1 : 0,
+          lie: stance === 'lie' ? 1 : 0,
+          air: 0,
+        });
+      }
 
       const { sprite, texture, material: spriteMat } = makeNameSprite(pose.name, { throughObjects: true });
       textures.push(texture);
-      materials.push(spriteMat);
-      sprite.position.y = h;
+      materials.add(spriteMat);
+      sprite.position.set(0, h / 2, 0);
       figure.add(sprite);
 
       root.add(figure);

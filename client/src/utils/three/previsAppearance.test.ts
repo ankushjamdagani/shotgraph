@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BufferGeometry, DirectionalLight, Group, InstancedMesh, Material, Mesh, MeshStandardMaterial, Scene } from 'three';
+import { Box3, BufferGeometry, DirectionalLight, Group, InstancedMesh, Material, Mesh, MeshStandardMaterial, Scene } from 'three';
 import { PREVIS_DETAIL_LEVELS } from '../../../../server/src/domain/previsDetail';
-import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
+import { PREVIS_STANCES, type PrevisActorBody, type PrevisLayout } from '../../../../server/src/services/previsLayout';
 import { applyRehearsalBlocking, disposePrevisScene, setupPrevisScene } from './cameraSpline.js';
 import { isSharedPrevisGeometry, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
 
@@ -26,7 +26,8 @@ describe('Previs 3D detail', () => {
       const actor = scene.getObjectByName('Mara')!;
       expect(actor.position.toArray()).toEqual([1, 0.9, 2]);
       expect(actor.rotation.y).toBeCloseTo(Math.PI / 2);
-      expect(actor.children[0].scale.toArray()).toEqual([0.6, 1.8, 0.4]);
+      // A bare shape fills the box; a jointed figure is scaled evenly and takes its proportions from its parts.
+      expect(actor.children[0].scale.toArray()).toEqual(level === 'blocking' ? [0.6, 1.8, 0.4] : [1.8, 1.8, 1.8]);
       applyRehearsalBlocking(scene, 2, 4);
       expect(actor.position.toArray()).toEqual([2, 0.9, 3]);
       applyRehearsalBlocking(scene, 4, 4);
@@ -245,5 +246,90 @@ describe('Previs 3D detail', () => {
     expect(chick!.legs.every(leg => leg.scale.y < 0.05)).toBe(true);
     expect(chick!.posture.rotation.x).toBeGreaterThan(-0.05);
     disposePrevisScene(scene);
+  });
+
+  it('poses person and four-legged figures within 3% of feet height, each clearly different', () => {
+    const measure = (body: PrevisActorBody, stance: (typeof PREVIS_STANCES)[number]) => {
+      const height = body === 'four_legs' ? 0.14 : 1.7;
+      const size: [number, number, number] = body === 'four_legs'
+        ? [height * 0.6, height, height * 1.4]
+        : [0.5, height, 0.35];
+      const scene = new Scene();
+      setupPrevisScene(scene, {
+        objects: [{
+          name: body === 'four_legs' ? 'Kitten' : 'Mara',
+          kind: 'actor',
+          body,
+          stance,
+          shape: 'cylinder',
+          color: '#75869b',
+          position: [0, height / 2, 0],
+          size,
+        }],
+      }, 'staging');
+      applyRehearsalBlocking(scene, 0, 4);
+      const actor = scene.getObjectByName(body === 'four_legs' ? 'Kitten' : 'Mara')!;
+      actor.updateMatrixWorld(true);
+      const box = new Box3().setFromObject(actor, true);
+      disposePrevisScene(scene);
+      return {
+        minY: box.min.y,
+        maxY: box.max.y,
+        height: box.max.y - box.min.y,
+        length: box.max.z - box.min.z,
+        expectedHeight: height,
+      };
+    };
+
+    for (const body of ['person', 'four_legs'] as const) {
+      const results = Object.fromEntries(PREVIS_STANCES.map(s => [s, measure(body, s)])) as Record<(typeof PREVIS_STANCES)[number], ReturnType<typeof measure>>;
+      for (const stance of PREVIS_STANCES) {
+        const r = results[stance];
+        const tol = r.expectedHeight * 0.03;
+        expect(Math.abs(r.minY), `${body} ${stance} minY=${r.minY}`).toBeLessThanOrEqual(tol + 1e-4);
+        expect(r.minY, `${body} ${stance} minY=${r.minY}`).toBeGreaterThanOrEqual(-tol - 1e-4);
+      }
+      expect(results.stand.height).toBeGreaterThan(results.lie.height);
+      if (body === 'person') {
+        // Poses have to differ clearly on screen, not just by a few centimetres.
+        expect(results.kneel.height).toBeLessThan(results.stand.height * 0.9);
+        expect(results.sit.height).toBeLessThan(results.kneel.height * 0.9);
+        expect(results.lie.height).toBeLessThan(results.sit.height * 0.5);
+        // Bent legs keep their length instead of being squashed flat.
+        expect(results.kneel.length).toBeGreaterThan(results.stand.length * 1.5);
+      } else {
+        expect(results.stand.length).toBeGreaterThan(results.stand.height);
+      }
+    }
+  });
+
+  it('keeps bare shapes at Blocking detail outside a 3D place and fades walk swing when stand < 1', () => {
+    const scene = new Scene();
+    setupPrevisScene(scene, {
+      objects: [{
+        name: 'Kitten', kind: 'actor', body: 'four_legs', stance: 'sit', shape: 'cylinder',
+        color: '#75869b', position: [0, 0.2, 0], size: [0.14, 0.4, 0.56],
+      }],
+    }, 'blocking');
+    const kitten = scene.getObjectByName('Kitten')!;
+    expect(kitten.userData.previsActorRig).toBeUndefined();
+    expect(kitten.children[0].children).toHaveLength(1);
+    disposePrevisScene(scene);
+
+    const crouchWalkScene = new Scene();
+    setupPrevisScene(crouchWalkScene, {
+      objects: [{
+        name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#75869b',
+        position: [0, 0.85, 0], size: [0.5, 1.7, 0.35],
+        motion: [
+          { at: 0, position: [0, 0.85, 0], stance: 'crouch' },
+          { at: 1, position: [0, 0.85, 4], stance: 'crouch' },
+        ],
+      }],
+    }, 'staging');
+    applyRehearsalBlocking(crouchWalkScene, 2, 4);
+    const rig = crouchWalkScene.getObjectByName('Mara')!.userData.previsActorRig as PrevisActorRig;
+    expect(rig.walk.getEffectiveWeight()).toBe(0);
+    disposePrevisScene(crouchWalkScene);
   });
 });

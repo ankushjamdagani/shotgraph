@@ -1,6 +1,8 @@
 // Pure previs math shared by the client viewport and the server motion seed.
 import { MathUtils, Vector3 } from 'three';
-import type { PrevisObject } from '../../services/previsLayout.js';
+import { PREVIS_STANCES, type PrevisObject, type PrevisStance } from '../../services/previsLayout.js';
+
+export type PrevisStanceWeights = Record<PrevisStance, number> & { air: number };
 
 const radians = MathUtils.degToRad;
 
@@ -156,4 +158,101 @@ export function previsDistanceTravelled(object: PrevisObject, progress: number, 
     start.copy(end);
   }
   return distance + Math.hypot(position.x - start.x, position.z - start.z);
+}
+
+/** A rise or fall slower than this is a climb, such as walking over a hill. */
+const MAX_JUMP_HALF_SEC = 1;
+
+const zeroStanceWeights = (): PrevisStanceWeights => ({
+  stand: 0,
+  crouch: 0,
+  kneel: 0,
+  sit: 0,
+  lie: 0,
+  air: 0,
+});
+
+/**
+ * Pure stance and jump-air weights at shot progress `progress` in [0, 1].
+ * Stance weights sum to 1; each mark's stance is reached at that mark with an eased transition
+ * starting at most 0.5 s before it. `air` is in [0, 1] only when feet rise above a level/linear
+ * path between surrounding support marks.
+ */
+export function samplePrevisStance(
+  object: PrevisObject,
+  progress: number,
+  durationSec = 4,
+): PrevisStanceWeights {
+  const weights = zeroStanceWeights();
+  const marks = object.motion;
+  if (!marks || marks.length === 0) {
+    const stance: PrevisStance = object.stance && PREVIS_STANCES.includes(object.stance) ? object.stance : 'stand';
+    weights[stance] = 1;
+    return weights;
+  }
+
+  const dur = Math.max(1e-4, durationSec);
+  const p = MathUtils.clamp(progress, 0, 1);
+  const found = marks.findIndex((mark) => mark.at > p);
+  const nextIdx = found > 0 ? found : marks.length - 1;
+  const prevIdx = Math.max(0, nextIdx - 1);
+  const prevMark = marks[prevIdx];
+  const nextMark = marks[nextIdx];
+
+  const prevStance: PrevisStance = prevMark.stance ?? (prevIdx === 0 ? object.stance : undefined) ?? 'stand';
+  const nextStance: PrevisStance = nextMark.stance ?? 'stand';
+
+  const segSec = Math.max(0, (nextMark.at - prevMark.at) * dur);
+  const transSec = Math.min(0.5, segSec);
+  const tSec = p * dur;
+  const endSec = nextMark.at * dur;
+  const startSec = endSec - transSec;
+
+  if (transSec <= 1e-6 || tSec >= endSec) {
+    weights[nextStance] = 1;
+  } else if (tSec <= startSec) {
+    weights[prevStance] = 1;
+  } else {
+    const alpha = MathUtils.clamp((tSec - startSec) / transSec, 0, 1);
+    const w = alpha * alpha * (3 - 2 * alpha);
+    weights[prevStance] += 1 - w;
+    weights[nextStance] += w;
+  }
+
+  // Compute `air` by comparing height against the straight line between surrounding support/rest marks.
+  // A mark is a support mark unless it is the top of a jump: above both neighbours, and reached and left quickly.
+  const supportIndices: number[] = [];
+  for (let i = 0; i < marks.length; i += 1) {
+    if (i === 0 || i === marks.length - 1) {
+      supportIndices.push(i);
+      continue;
+    }
+    const yPrev = marks[i - 1].position[1];
+    const yCurr = marks[i].position[1];
+    const yNext = marks[i + 1].position[1];
+    const quick = (marks[i].at - marks[i - 1].at) * dur <= MAX_JUMP_HALF_SEC && (marks[i + 1].at - marks[i].at) * dur <= MAX_JUMP_HALF_SEC;
+    const isJump = quick && yCurr > yPrev + 1e-4 && yCurr > yNext + 1e-4;
+    if (!isJump) supportIndices.push(i);
+  }
+
+  let leftIdx = 0;
+  let rightIdx = marks.length - 1;
+  for (const idx of supportIndices) {
+    if (marks[idx].at <= p) leftIdx = idx;
+    if (marks[idx].at >= p) {
+      rightIdx = idx;
+      break;
+    }
+  }
+  const leftMark = marks[leftIdx];
+  const rightMark = marks[rightIdx];
+  const spanAt = rightMark.at - leftMark.at;
+  const lineFrac = spanAt > 1e-6 ? MathUtils.clamp((p - leftMark.at) / spanAt, 0, 1) : 0;
+  const lineY = leftMark.position[1] + (rightMark.position[1] - leftMark.position[1]) * lineFrac;
+  const currentY = samplePrevisObject(object, p).position.y;
+  const clearance = currentY - lineY;
+  const height = Math.max(0.05, object.size[1]);
+  weights.air = MathUtils.smoothstep(clearance, 0.08 * height, 0.22 * height);
+
+  return weights;
 }

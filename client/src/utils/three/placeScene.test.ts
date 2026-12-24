@@ -4,6 +4,7 @@ import type { PrevisLayout } from '../../../../server/src/services/previsLayout'
 import {
   applyPrevisCutaways,
   configurePrevisRenderer,
+  createRehearsalTrajectory,
   disposePrevisScene,
   setupPrevisScene,
   stagePlaceWithLight,
@@ -232,5 +233,42 @@ describe('staged place in previs scene', () => {
     acquireA.release();
     acquireB.release();
     cache.clear();
+  });
+
+  it('keeps stored camera path unchanged and hides nothing with applyPrevisCutaways when a wall sits between camera and person at mid-path', () => {
+    const scene = new THREE.Scene();
+    const placeRoot = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 0.3), new THREE.MeshStandardMaterial());
+    wall.position.set(0, 1.5, 2.5);
+    placeRoot.add(wall);
+
+    const blocking: PrevisLayout = {
+      objects: [
+        { id: 'a1', name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b', position: [0, 0.85, 0], size: [0.5, 1.7, 0.35] },
+        { id: 'w1', name: 'Wall', kind: 'wall', shape: 'box', color: '#333333', position: [0, 1.5, 2.5], size: [4, 3, 0.3] },
+      ],
+    };
+
+    const storedPath = {
+      easing: 'linear' as const,
+      keys: [
+        { at: 0, position: [-2, 1.6, 5] as [number, number, number], target: [0, 1, 0] as [number, number, number], fov: 40 },
+        { at: 0.5, position: [0, 1.6, 5] as [number, number, number], target: [0, 1, 0] as [number, number, number], fov: 45 },
+        { at: 1, position: [2, 1.6, 5] as [number, number, number], target: [0, 1, 0] as [number, number, number], fov: 50 },
+      ],
+    };
+
+    const trajectory = createRehearsalTrajectory('static', 4, '35mm', undefined, undefined, 'medium_shot', blocking, 16 / 9, undefined, storedPath);
+    expect(trajectory.keyframes.map((k) => ({ position: k.position, target: k.target, fov: k.fov }))).toEqual(
+      storedPath.keys.map((k) => ({ position: k.position, target: k.target, fov: k.fov })),
+    );
+
+    setupPrevisScene(scene, blocking, 'staging', undefined, { place: { root: placeRoot } });
+    const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 2000);
+    trajectory.evaluate(2, camera);
+    applyPrevisCutaways(scene, camera, 2, 4);
+    expect(placeRoot.visible).toBe(true);
+    expect(wall.visible).toBe(true);
+    disposePrevisScene(scene);
   });
 });

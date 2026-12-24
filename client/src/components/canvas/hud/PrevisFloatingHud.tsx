@@ -20,7 +20,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { shotBuiltPlace } from '../../../../../server/src/domain/placeStaging';
 import { isPerformer, previsAt } from '../../../../../server/src/domain/shotSet';
 import { createRehearsalTrajectory } from '../../../../../server/src/domain/previs/trajectory';
-import { samplePrevisObject } from '../../../../../server/src/domain/previs/motion';
+import { samplePrevisObject, samplePrevisStance } from '../../../../../server/src/domain/previs/motion';
+import { PREVIS_STANCES, type PrevisStance } from '../../../../../server/src/services/previsLayout';
 import type { PlaceBookmark } from '../../../../../server/src/domain/builtPlace';
 import type { PlaceStandInPose } from '../../../../../server/places-runtime/loadPlace.js';
 import { applyScoutPoseToPath, type ScoutPose } from '../../places/scoutCamera';
@@ -766,6 +767,11 @@ function PrevisShotWorkspace({
       .filter(isPerformer)
       .map((obj) => {
         const sampled = samplePrevisObject(obj, progress);
+        const stanceWeights = samplePrevisStance(obj, progress, plannedDuration);
+        const stance = PREVIS_STANCES.reduce<PrevisStance>(
+          (best, cand) => (stanceWeights[cand] > stanceWeights[best] ? cand : best),
+          'stand',
+        );
         const height = obj.size[1];
         return {
           name: obj.name,
@@ -775,6 +781,9 @@ function PrevisShotWorkspace({
             sampled.position.y - height / 2,
             sampled.position.z,
           ] as [number, number, number],
+          ...(obj.body ? { body: obj.body } : {}),
+          stance,
+          facingDeg: (sampled.yaw * 180) / Math.PI,
         };
       });
     return { start, people, keyframes: trajectory.keyframes };

@@ -73,7 +73,7 @@ describe('cast saves', () => {
   it('take in a project changed elsewhere, so trying again works', async () => {
     const { cast, status } = await actions();
     answer = () => json({ error: 'Project revision conflict.' }, 409);
-    expect(await cast.change([])).toMatchObject({ reason: 'conflict' });
+    expect(await cast.change([])).toMatchObject({ reason: 'conflict', message: 'The project changed elsewhere. Try again.' });
     expect(project.revision).toBe(9);
     expect(status()).toBe('saved');
   });

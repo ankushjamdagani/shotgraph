@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 
-import { samplePrevisObject } from './previsMotion.js';
+import { samplePrevisObject, type PrevisStanceWeights } from './previsMotion.js';
 
 type Proxy = PrevisLayout['objects'][number];
 type PartSize = [number, number, number];
@@ -80,21 +80,53 @@ function actorBone(parent: THREE.Object3D, name: string, position: PartSize) {
   return bone;
 }
 
-function rotationTrack(name: string, times: number[], angles: number[]) {
-  const axis = new THREE.Vector3(1, 0, 0);
+function rotationTrack(name: string, times: number[], angles: number[], axisVec: [number, number, number] = [1, 0, 0]) {
+  const axis = new THREE.Vector3(...axisVec);
   const rotation = new THREE.Quaternion();
   return new THREE.QuaternionKeyframeTrack(
     `${name}.quaternion`, times, angles.flatMap(angle => rotation.setFromAxisAngle(axis, angle).toArray()),
   );
 }
 
+function positionTrack(name: string, times: number[], positions: PartSize[]) {
+  return new THREE.VectorKeyframeTrack(
+    `${name}.position`, times, positions.flat(),
+  );
+}
+
+function staticPoseClip(
+  name: string,
+  hipsPos: PartSize,
+  hipsRx: number,
+  rotations: Record<string, { x?: number; z?: number }>,
+) {
+  const tracks: THREE.KeyframeTrack[] = [
+    positionTrack('hips', [0, 1], [hipsPos, hipsPos]),
+    rotationTrack('hips', [0, 1], [hipsRx, hipsRx]),
+    ];
+  for (const [bone, rot] of Object.entries(rotations)) {
+    if (rot.z !== undefined) {
+      tracks.push(rotationTrack(bone, [0, 1], [rot.z, rot.z], [0, 0, 1]));
+    } else {
+      const rx = rot.x ?? 0;
+      tracks.push(rotationTrack(bone, [0, 1], [rx, rx]));
+    }
+  }
+  return new THREE.AnimationClip(name, 1, tracks);
+}
+
+const PERSON_HIPS_Y = -0.11;
 const idleClip = new THREE.AnimationClip('idle', 2.4, [
+  positionTrack('hips', [0, 2.4], [[0, PERSON_HIPS_Y, 0], [0, PERSON_HIPS_Y, 0]]),
+  rotationTrack('hips', [0, 2.4], [0, 0]),
   rotationTrack('spine', [0, 1.2, 2.4], [0, 0.035, 0]),
   rotationTrack('head', [0, 1.2, 2.4], [0, -0.02, 0]),
 ]);
 
 const walkTimes = [0, 0.25, 0.5, 0.75, 1];
 const walkClip = new THREE.AnimationClip('walk', 1, [
+  positionTrack('hips', [0, 1], [[0, PERSON_HIPS_Y, 0], [0, PERSON_HIPS_Y, 0]]),
+  rotationTrack('hips', [0, 1], [0, 0]),
   rotationTrack('spine', walkTimes, [0.06, 0.1, 0.06, 0.1, 0.06]),
   rotationTrack('head', walkTimes, [-0.04, -0.07, -0.04, -0.07, -0.04]),
   ...['left', 'right'].flatMap((side, index) => {
@@ -109,35 +141,297 @@ const walkClip = new THREE.AnimationClip('walk', 1, [
   }),
 ]);
 
-export type PrevisActorRig = ReturnType<typeof addActor>;
+// Angles are radians about x: negative swings a limb forward, positive back. The hip heights put the lowest point of
+// each pose on the ground.
+const personCrouchClip = staticPoseClip('crouch', [0, -0.3, 0], 0, {
+  spine: { x: 0.45 },
+  head: { x: -0.35 },
+  leftUpperArm: { x: -0.7 },
+  leftLowerArm: { x: -0.6 },
+  rightUpperArm: { x: -0.7 },
+  rightLowerArm: { x: -0.6 },
+  leftUpperLeg: { x: -1.75 },
+  leftLowerLeg: { x: 1.95 },
+  rightUpperLeg: { x: -1.75 },
+  rightLowerLeg: { x: 1.95 },
+});
+
+const personKneelClip = staticPoseClip('kneel', [0, -0.253, 0], 0, {
+  spine: { x: 0.12 },
+  head: { x: 0.05 },
+  leftUpperArm: { x: -0.35 },
+  leftLowerArm: { x: -0.5 },
+  rightUpperArm: { x: -0.35 },
+  rightLowerArm: { x: -0.5 },
+  leftUpperLeg: { x: -1.5 },
+  leftLowerLeg: { x: 1.5 },
+  rightUpperLeg: { x: 0.15 },
+  rightLowerLeg: { x: 1.4 },
+});
+
+/** On the ground, knees up in front. */
+const personSitClip = staticPoseClip('sit', [0, -0.402, 0], 0, {
+  spine: { x: 0.12 },
+  head: { x: 0 },
+  leftUpperArm: { x: -0.6 },
+  leftLowerArm: { x: -0.5 },
+  rightUpperArm: { x: -0.6 },
+  rightLowerArm: { x: -0.5 },
+  leftUpperLeg: { x: -2 },
+  leftLowerLeg: { x: 1.1 },
+  rightUpperLeg: { x: -2 },
+  rightLowerLeg: { x: 1.1 },
+});
+
+const personLieClip = staticPoseClip('lie', [0, -0.42, 0], -Math.PI / 2, {});
+
+const personAirClip = staticPoseClip('air', [0, -0.199, 0], 0, {
+  spine: { x: 0.2 },
+  head: { x: -0.15 },
+  leftUpperArm: { z: -0.85 },
+  leftLowerArm: { x: -0.3 },
+  rightUpperArm: { z: 0.85 },
+  rightLowerArm: { x: -0.3 },
+  leftUpperLeg: { x: -1.1 },
+  leftLowerLeg: { x: 1.7 },
+  rightUpperLeg: { x: -1.1 },
+  rightLowerLeg: { x: 1.7 },
+});
+
+const QUAD_HIPS_Y = -0.02;
+const quadIdleClip = new THREE.AnimationClip('quadIdle', 2.4, [
+  positionTrack('hips', [0, 2.4], [[0, QUAD_HIPS_Y, 0], [0, QUAD_HIPS_Y, 0]]),
+  rotationTrack('hips', [0, 2.4], [0, 0]),
+  rotationTrack('neck', [0, 1.2, 2.4], [0, 0.04, 0]),
+  rotationTrack('tail', [0, 1.2, 2.4], [0, 0.12, 0]),
+]);
+
+const quadWalkClip = new THREE.AnimationClip('quadWalk', 1, [
+  positionTrack('hips', [0, 1], [[0, QUAD_HIPS_Y, 0], [0, QUAD_HIPS_Y, 0]]),
+  rotationTrack('hips', [0, 1], [0, 0]),
+  rotationTrack('neck', walkTimes, [0.05, 0.09, 0.05, 0.09, 0.05]),
+  rotationTrack('tail', walkTimes, [0.08, -0.04, 0.08, -0.04, 0.08]),
+  // Diagonal gait: frontLeft + backRight together; frontRight + backLeft opposite.
+  ...([
+    ['frontLeft', 1],
+    ['backRight', 1],
+    ['frontRight', -1],
+    ['backLeft', -1],
+  ] as const).flatMap(([leg, swing]) => {
+    const knees = swing > 0 ? [0.1, 0.05, 0.25, 0.55, 0.1] : [0.25, 0.55, 0.1, 0.05, 0.25];
+    return [
+      rotationTrack(`${leg}UpperLeg`, walkTimes, [-0.42 * swing, 0, 0.42 * swing, 0, -0.42 * swing]),
+      rotationTrack(`${leg}LowerLeg`, walkTimes, knees),
+    ];
+  }),
+]);
+
+const quadCrouchClip = staticPoseClip('quadCrouch', [0, -0.074, 0], 0, {
+  neck: { x: 0.35 },
+  head: { x: -0.25 },
+  frontLeftUpperLeg: { x: -0.8 },
+  frontLeftLowerLeg: { x: 1.5 },
+  frontRightUpperLeg: { x: -0.8 },
+  frontRightLowerLeg: { x: 1.5 },
+  backLeftUpperLeg: { x: -0.8 },
+  backLeftLowerLeg: { x: 1.5 },
+  backRightUpperLeg: { x: -0.8 },
+  backRightLowerLeg: { x: 1.5 },
+});
+
+const quadKneelClip = staticPoseClip('quadKneel', [0, -0.075, 0], 0.2, {
+  neck: { x: 0.1 },
+  head: { x: -0.2 },
+  frontLeftUpperLeg: { x: -1.1 },
+  frontLeftLowerLeg: { x: 2 },
+  frontRightUpperLeg: { x: -1.1 },
+  frontRightLowerLeg: { x: 2 },
+  backLeftUpperLeg: { x: -0.6 },
+  backLeftLowerLeg: { x: 0.9 },
+  backRightUpperLeg: { x: -0.6 },
+  backRightLowerLeg: { x: 0.9 },
+});
+
+const quadSitClip = staticPoseClip('quadSit', [0, -0.167, 0], -0.7, {
+  neck: { x: 0.8 },
+  head: { x: 0.25 },
+  frontLeftUpperLeg: { x: 0.7 },
+  frontLeftLowerLeg: { x: 0 },
+  frontRightUpperLeg: { x: 0.7 },
+  frontRightLowerLeg: { x: 0 },
+  backLeftUpperLeg: { x: -1.6 },
+  backLeftLowerLeg: { x: 2.6 },
+  backRightUpperLeg: { x: -1.6 },
+  backRightLowerLeg: { x: 2.6 },
+});
+
+const quadLieClip = staticPoseClip('quadLie', [0, -0.28, 0], 0, {
+  neck: { x: 0.1 },
+  head: { x: 0 },
+  frontLeftUpperLeg: { x: -1.3 },
+  frontLeftLowerLeg: { x: -0.27 },
+  frontRightUpperLeg: { x: -1.3 },
+  frontRightLowerLeg: { x: -0.27 },
+  backLeftUpperLeg: { x: -1.9 },
+  backLeftLowerLeg: { x: 2.4 },
+  backRightUpperLeg: { x: -1.9 },
+  backRightLowerLeg: { x: 2.4 },
+});
+
+const quadAirClip = staticPoseClip('quadAir', [0, -0.108, 0], -0.15, {
+  neck: { x: 0.05 },
+  head: { x: 0.05 },
+  frontLeftUpperLeg: { x: -1.1 },
+  frontLeftLowerLeg: { x: 0.2 },
+  frontRightUpperLeg: { x: -1.1 },
+  frontRightLowerLeg: { x: 0.2 },
+  backLeftUpperLeg: { x: 1.1 },
+  backLeftLowerLeg: { x: 0.2 },
+  backRightUpperLeg: { x: 1.1 },
+  backRightLowerLeg: { x: 0.2 },
+});
+
+export interface PrevisActorRig {
+  mixer: THREE.AnimationMixer;
+  idle: THREE.AnimationAction;
+  walk: THREE.AnimationAction;
+  crouch: THREE.AnimationAction;
+  kneel: THREE.AnimationAction;
+  sit: THREE.AnimationAction;
+  lie: THREE.AnimationAction;
+  air: THREE.AnimationAction;
+  strideFactor: number;
+}
+
+export function poseActorRig(
+  rig: PrevisActorRig,
+  sec: number,
+  speed: number,
+  phase: number,
+  weights: PrevisStanceWeights,
+) {
+  const ground = Math.max(0, 1 - weights.air);
+  const standWeight = weights.stand * ground;
+  const walkScale = weights.stand < 1 ? weights.stand : 1;
+  const walkBlend = THREE.MathUtils.smoothstep(speed, 0.01, 0.85) * walkScale;
+  const walkWeight = standWeight * walkBlend;
+  const idleWeight = standWeight - walkWeight;
+
+  rig.idle.setEffectiveWeight(idleWeight);
+  rig.walk.setEffectiveWeight(walkWeight).setEffectiveTimeScale(sec > 0 ? phase / sec : 0);
+  rig.crouch.setEffectiveWeight(weights.crouch * ground);
+  rig.kneel.setEffectiveWeight(weights.kneel * ground);
+  rig.sit.setEffectiveWeight(weights.sit * ground);
+  rig.lie.setEffectiveWeight(weights.lie * ground);
+  rig.air.setEffectiveWeight(weights.air);
+  rig.mixer.setTime(sec);
+}
+
+/**
+ * A figure is scaled evenly by its height, so a bent limb keeps its length. Its width and depth go into the parts:
+ * sizes and positions are given as fractions of the actor's own box.
+ */
+function actorParts([width, height, depth]: PartSize) {
+  const x = width / height;
+  const z = depth / height;
+  const fit = (value: PartSize): PartSize => [value[0] * x, value[1], value[2] * z];
+  return {
+    bone: (parent: THREE.Object3D, name: string, position: PartSize) => actorBone(parent, name, fit(position)),
+    part: (parent: THREE.Object3D, shape: Primitive, size: PartSize, position: PartSize, material: THREE.MeshStandardMaterial) =>
+      addPart(parent, shape, fit(size), fit(position), material),
+  };
+}
 
 function addActor(
   parent: THREE.Group,
   base: THREE.MeshStandardMaterial,
   trim: THREE.MeshStandardMaterial,
-) {
-  const hips = actorBone(parent, 'hips', [0, -0.11, 0]);
-  const spine = actorBone(hips, 'spine', [0, 0, 0]);
-  const head = actorBone(spine, 'head', [0, 0.45, 0]);
-  addPart(hips, 'cylinder', [0.50, 0.10, 0.55], [0, 0, 0], base);
-  addPart(spine, 'cylinder', [0.59, 0.35, 0.74], [0, 0.195, 0], base);
-  addPart(spine, 'cylinder', [0.18, 0.1, 0.24], [0, 0.39, 0], trim);
-  addPart(head, 'sphere', [0.4, 0.2, 0.56], [0, 0.06, 0], trim);
-  addPart(head, 'sphere', [0.08, 0.035, 0.15], [0, 0.05, 0.265], trim);
+  size: PartSize,
+): PrevisActorRig {
+  const { bone, part } = actorParts(size);
+  const hips = bone(parent, 'hips', [0, PERSON_HIPS_Y, 0]);
+  const spine = bone(hips, 'spine', [0, 0, 0]);
+  const head = bone(spine, 'head', [0, 0.45, 0]);
+  part(hips, 'cylinder', [0.50, 0.10, 0.55], [0, 0, 0], base);
+  part(spine, 'cylinder', [0.59, 0.35, 0.74], [0, 0.195, 0], base);
+  part(spine, 'cylinder', [0.18, 0.1, 0.24], [0, 0.39, 0], trim);
+  part(head, 'sphere', [0.4, 0.2, 0.56], [0, 0.06, 0], trim);
+  part(head, 'sphere', [0.08, 0.035, 0.15], [0, 0.05, 0.265], trim);
   for (const [side, sign] of [['left', -1], ['right', 1]] as const) {
-    const upperArm = actorBone(spine, `${side}UpperArm`, [sign * 0.36, 0.34, 0]);
-    const lowerArm = actorBone(upperArm, `${side}LowerArm`, [0, -0.20, 0]);
-    addPart(upperArm, 'sphere', [0.21, 0.23, 0.32], [0, -0.08, 0], base);
-    addPart(lowerArm, 'sphere', [0.17, 0.22, 0.26], [0, -0.095, 0], base);
-    const upperLeg = actorBone(hips, `${side}UpperLeg`, [sign * 0.15, 0, 0]);
-    const lowerLeg = actorBone(upperLeg, `${side}LowerLeg`, [0, -0.17, 0]);
-    addPart(upperLeg, 'cylinder', [0.25, 0.18, 0.38], [0, -0.085, 0], trim);
-    addPart(lowerLeg, 'cylinder', [0.21, 0.17, 0.32], [0, -0.08, 0], trim);
-    addPart(lowerLeg, 'box', [0.27, 0.06, 0.55], [0, -0.19, 0.08], trim);
+    const upperArm = bone(spine, `${side}UpperArm`, [sign * 0.36, 0.34, 0]);
+    const lowerArm = bone(upperArm, `${side}LowerArm`, [0, -0.20, 0]);
+    part(upperArm, 'sphere', [0.21, 0.23, 0.32], [0, -0.08, 0], base);
+    part(lowerArm, 'sphere', [0.17, 0.22, 0.26], [0, -0.095, 0], base);
+    const upperLeg = bone(hips, `${side}UpperLeg`, [sign * 0.15, 0, 0]);
+    const lowerLeg = bone(upperLeg, `${side}LowerLeg`, [0, -0.17, 0]);
+    part(upperLeg, 'cylinder', [0.25, 0.18, 0.38], [0, -0.085, 0], trim);
+    part(lowerLeg, 'cylinder', [0.21, 0.17, 0.32], [0, -0.08, 0], trim);
+    part(lowerLeg, 'box', [0.27, 0.06, 0.55], [0, -0.19, 0.08], trim);
   }
 
   const mixer = new THREE.AnimationMixer(parent);
-  return { mixer, idle: mixer.clipAction(idleClip).play(), walk: mixer.clipAction(walkClip).play() };
+  return {
+    mixer,
+    idle: mixer.clipAction(idleClip).play(),
+    walk: mixer.clipAction(walkClip).play(),
+    crouch: mixer.clipAction(personCrouchClip).play(),
+    kneel: mixer.clipAction(personKneelClip).play(),
+    sit: mixer.clipAction(personSitClip).play(),
+    lie: mixer.clipAction(personLieClip).play(),
+    air: mixer.clipAction(personAirClip).play(),
+    strideFactor: 0.72,
+  };
+}
+
+function addFourLegsActor(
+  parent: THREE.Group,
+  base: THREE.MeshStandardMaterial,
+  trim: THREE.MeshStandardMaterial,
+  size: PartSize,
+): PrevisActorRig {
+  const { bone, part } = actorParts(size);
+  const hips = bone(parent, 'hips', [0, QUAD_HIPS_Y, 0]);
+  part(hips, 'sphere', [0.64, 0.38, 0.62], [0, 0, -0.02], base);
+
+  const neck = bone(hips, 'neck', [0, 0.08, 0.22]);
+  const neckMesh = part(neck, 'cylinder', [0.3, 0.27, 0.14], [0, 0.1, 0.06], base);
+  neckMesh.rotation.x = 0.7;
+
+  const head = bone(neck, 'head', [0, 0.22, 0.12]);
+  part(head, 'sphere', [0.4, 0.26, 0.24], [0, 0.02, 0.02], base);
+  const snout = part(head, 'cylinder', [0.22, 0.2, 0.1], [0, -0.02, 0.14], trim);
+  snout.rotation.x = Math.PI / 2;
+  part(head, 'sphere', [0.09, 0.05, 0.05], [0, 0, 0.22], trim);
+  for (const side of [-1, 1] as const) {
+    part(head, 'cone', [0.13, 0.18, 0.08], [side * 0.13, 0.13, 0], trim);
+  }
+
+  const tail = bone(hips, 'tail', [0, 0.08, -0.28]);
+  const tailMesh = part(tail, 'cylinder', [0.1, 0.32, 0.03], [0, 0.06, -0.1], trim);
+  tailMesh.rotation.x = -1;
+
+  for (const [prefix, zPos] of [['front', 0.18], ['back', -0.20]] as const) {
+    for (const [sideName, sign] of [['Left', -1], ['Right', 1]] as const) {
+      const upperLeg = bone(hips, `${prefix}${sideName}UpperLeg`, [sign * 0.2, -0.06, zPos]);
+      const lowerLeg = bone(upperLeg, `${prefix}${sideName}LowerLeg`, [0, -0.21, 0]);
+      part(upperLeg, 'cylinder', [0.2, 0.23, 0.08], [0, -0.105, 0], base);
+      part(lowerLeg, 'cylinder', [0.15, 0.21, 0.055], [0, -0.105, 0], trim);
+      part(lowerLeg, 'box', [0.18, 0.04, 0.09], [0, -0.19, 0.02], trim);
+    }
+  }
+
+  const mixer = new THREE.AnimationMixer(parent);
+  return {
+    mixer,
+    idle: mixer.clipAction(quadIdleClip).play(),
+    walk: mixer.clipAction(quadWalkClip).play(),
+    crouch: mixer.clipAction(quadCrouchClip).play(),
+    kneel: mixer.clipAction(quadKneelClip).play(),
+    sit: mixer.clipAction(quadSitClip).play(),
+    lie: mixer.clipAction(quadLieClip).play(),
+    air: mixer.clipAction(quadAirClip).play(),
+    strideFactor: 0.65,
+  };
 }
 
 function addFurniture(
@@ -501,10 +795,15 @@ export function createPrevisProxy(proxy: Proxy, detailLevel: PrevisDetailLevel, 
     case 'vehicle':
       addVehicle(model, base, trim);
       break;
-    case 'actor':
-      root.userData.previsActorRig = addActor(model, base, trim);
+    case 'actor': {
+      model.scale.setScalar(proxy.size[1]);
+      const rig = proxy.body === 'four_legs'
+        ? addFourLegsActor(model, base, trim, proxy.size)
+        : addActor(model, base, trim, proxy.size);
+      root.userData.previsActorRig = rig;
       root.userData.rehearsalMotion = proxy;
       break;
+    }
     case 'table':
     case 'chair':
       addFurniture(model, kind, base, trim);
