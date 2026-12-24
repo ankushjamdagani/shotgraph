@@ -12,7 +12,7 @@ import { cancelStoryboardJob, registerStoryboardRoutes } from '../../src/routes/
 import { ImageProviderRegistry, type ImageGenerationRequest, type ImageProvider } from '../../src/services/imageProviders.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
-import { COMPOSITION_INSTRUCTION } from '../../src/services/storyboardFramePrompt.js';
+import { COMPOSITION_INSTRUCTION, DETAILED_PLACE_INSTRUCTION, buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import { PNG_1X1, shotProject } from '../helpers/shotProject.js';
 
 vi.mock('../../src/services/projectService.js', async () => {
@@ -126,6 +126,22 @@ describe('keyframes', () => {
     });
     // Generating the keyframe does not un-approve the rehearsal it came from.
     expect(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')?.id).toBe('rehearsal_1');
+  });
+
+  it.each(['detail', 'plan'] as const)('a frame staged in a %s 3D place keeps or replaces what it shows', async kind => {
+    const now = '2026-12-24T00:00:00.000Z';
+    const version = { id: 'version_1', kind, createdAt: now, cost: {} as never };
+    // The place's newest version is not the one the shot was approved in.
+    const newer = { ...version, id: 'version_2', kind: kind === 'detail' ? 'plan' as const : 'detail' as const };
+    project.builtPlaces = { place_1: { id: 'place_1', name: 'Street', versionId: 'version_2', versions: [version, newer], createdAt: now, updatedAt: now } };
+    const shot = project.nodes.shot_1;
+    shot.sourceRehearsal = { ...shot.sourceRehearsal!, context: { ...shot.sourceRehearsal!.context!, builtPlace: { placeId: 'place_1', versionId: 'version_1' } } };
+    const composition = resolveShotComposition(project, shot, 'start');
+    expect(Boolean(composition?.detailedPlace)).toBe(kind === 'detail');
+    const board = project.nodes.board_1;
+    const { prompt } = buildStoryboardFramePrompt({ project, node: board, panel: board.shotList![0], style: 'cinematic_frame', supportedAspectRatios: ['16:9'], keyframe: true, composition });
+    expect(prompt).toContain(kind === 'detail' ? DETAILED_PLACE_INSTRUCTION : COMPOSITION_INSTRUCTION);
+    expect(prompt).not.toContain(kind === 'detail' ? COMPOSITION_INSTRUCTION : DETAILED_PLACE_INSTRUCTION);
   });
 
   it('draws a keyframe in the film look even when the board style is a sketch', async () => {

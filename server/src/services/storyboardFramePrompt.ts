@@ -46,11 +46,17 @@ export interface KeyframeComposition {
   rehearsalId: string;
   previsNodeId: string;
   which: KeyframeEnd;
+  /** The frame shows a finished 3D place, whose buildings and signs are the design and not stand-in shapes. */
+  detailedPlace?: boolean;
 }
 
 /** Words that tell the image model to treat reference image 1 as the composition and the rest as identity. */
 export const COMPOSITION_INSTRUCTION =
   'Reference image 1 is the composition guide, a rough previs render of this exact shot: match this composition, camera position and subject placement exactly; render in the project style. Do not copy its grey proxy shapes, flat shading or placeholder faces; replace them with the real subjects, materials and light.';
+
+/** For a frame staged inside a finished 3D place: only the performers are placeholders there. */
+export const DETAILED_PLACE_INSTRUCTION =
+  'Reference image 1 is the composition guide, a 3D previs render of this exact shot inside the finished set: match this composition, camera position and subject placement exactly; render in the project style. Keep the set as designed: the same buildings, doors, windows, signs and their lettering, street furniture and props, in the same places and shapes. Do not add, remove or redesign any of them; only give them real materials and light. The people, animals and vehicles are plain stand-ins: replace them with the real subjects in the same position, size and pose.';
 
 export function resolveShotComposition(project: FilmProject, shot: VersionNode, which: KeyframeEnd): KeyframeComposition | undefined {
   const previs = project.nodes[shot.parentId ?? ''];
@@ -58,7 +64,9 @@ export function resolveShotComposition(project: FilmProject, shot: VersionNode, 
   const rehearsal = shot.sourceRehearsal;
   const url = which === 'end' ? rehearsal?.frames?.endUrl : rehearsal?.frames?.startUrl;
   if (!rehearsal || !url || !isLocalProjectPath(url)) return undefined;
-  return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, previsNodeId: previs.id, which };
+  const staged = rehearsal.context?.builtPlace;
+  const detailedPlace = staged && project.builtPlaces?.[staged.placeId]?.versions.find(version => version.id === staged.versionId)?.kind === 'detail';
+  return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, previsNodeId: previs.id, which, ...(detailedPlace ? { detailedPlace } : {}) };
 }
 
 export interface StoryboardFramePrompt {
@@ -393,7 +401,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       : { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
     {
       key: 'composition_reference',
-      text: composition ? COMPOSITION_INSTRUCTION : '',
+      text: composition ? (composition.detailedPlace ? DETAILED_PLACE_INSTRUCTION : COMPOSITION_INSTRUCTION) : '',
       source: { stage: 'shot', nodeId: directionNode.id, path: `sourceRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
