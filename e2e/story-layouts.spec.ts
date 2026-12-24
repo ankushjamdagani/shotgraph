@@ -179,6 +179,7 @@ for (const layout of ['above', 'under'] as const) {
     await story.getByRole('button', { name: 'Suggest stories' }).click();
     await expect(card('Flour')).toBeVisible();
     expect(requests).toHaveLength(3);
+    await list.getByRole('button', { name: 'Hide' }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     const [top, bottom] = await Promise.all([opening, middle].map(box));

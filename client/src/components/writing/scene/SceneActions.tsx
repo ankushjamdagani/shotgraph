@@ -44,7 +44,13 @@ export function SceneActions({ scene, step, actions }: {
         <Button size="sm" className="mr-1" loading={planning} onClick={() => void actions.planShots([scene])}>
           {planning ? 'Planning the shots…' : scene.planning ? 'Try again' : 'Plan the shots'}
         </Button>
-        {!planning && add}
+        {!planning && (
+          <>
+            <CardTool icon={<WandSparkles className="size-4" aria-hidden="true" />}
+              name={`Direct the shots of scene ${n}`} onClick={() => actions.openShots(scene)} />
+            {add}
+          </>
+        )}
       </>
     );
   }

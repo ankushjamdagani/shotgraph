@@ -87,7 +87,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   expect((await stored()).lightRig).toBeUndefined();
 
   // The scene's own shots keep their set and light.
-  await shot(5, 1).click();
+  await openShot(page, 5, 1);
   await step('Previs');
   await fineTune();
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();

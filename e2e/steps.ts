@@ -70,6 +70,10 @@ export async function clickOnStage(button: Locator) {
   await button.click();
 }
 
+/** Turns the page to the film stage, whose scenes are only drawn there. */
+export const goToScenes = (page: Page) =>
+  page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+
 /** Opens a shot's room from the film stage (1-based scene and shot). Leaves an open room first. */
 export async function openShot(page: Page, scene: number, shot: number) {
   const room = page.getByRole('region', { name: 'Shot room' });
@@ -77,8 +81,12 @@ export async function openShot(page: Page, scene: number, shot: number) {
     await page.getByRole('button', { name: 'Back to film' }).click();
     await room.waitFor({ state: 'hidden' });
   }
-  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+  await goToScenes(page);
   const button = page.locator(`[data-lane-index="${scene - 1}"]`).getByRole('button', { name: new RegExp(`^Open shot ${shot},`) });
+  // A shot without a description has a field over its frame in Scenes, so a click would land in that.
+  if (await page.locator('[data-film-stage]').getByRole('textbox', { name: `Describe shot ${shot} of scene ${scene}` }).count()) {
+    await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Previs', exact: true }).click();
+  }
   await clickOnStage(button);
   await room.waitFor();
 }

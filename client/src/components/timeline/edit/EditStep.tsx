@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { StepTitle } from '../../variants/VariantPill';
 import { ChevronLeft, ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, SkipBack, SkipForward, StepBack, StepForward, Undo2 } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
@@ -9,7 +9,6 @@ import { Button, IconButton } from '../../ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../ui/dropdown-menu';
-import type { TimelineRequest } from '../../canvas/workingCuts';
 import type { PipelineFlowModel } from '../../writing/pipelineFlowModel';
 import type { StageActions } from '../../writing/useStageActions';
 import { assemblyDuration, insideShot, patchItems, sampleItems, shotAt, shotStart, trimShortcut, trimShots, type AssemblyShot } from '../assemblyModel';
@@ -40,7 +39,6 @@ export interface EditStepProps extends EditStepHost {
   fps: number;
   /** Width over height of the film. */
   aspect: number;
-  request?: TimelineRequest;
   defaultTitleSize: number;
   onChange: (doc: AssemblyDocument) => void;
   onEditing: (editing: boolean) => void;
@@ -58,11 +56,10 @@ export interface EditStepProps extends EditStepHost {
   moreOptions: ReactNode;
 }
 
-const started = new WeakSet<object>();
 const LENGTH_STEP = 0.1;
 
 export function EditStep({
-  project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, request, defaultTitleSize,
+  project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, defaultTitleSize,
   onChange, onEditing, onImport, onPickSource, onAngle, audioOptions, onReplaceAudio, renderPreview, itemUpdate, cutMenu, addOptions, moreOptions,
   flowModel, actions, onBack, onOpenRoom, onOpenScript,
 }: EditStepProps) {
@@ -104,13 +101,6 @@ export function EditStep({
 
   usePlaybackClock({ playing, buffering: false, total, setTime, setPlaying,
     loop: loop && current ? { start: shotStart(shots, current.id), end: shotStart(shots, current.id) + current.duration } : undefined });
-
-  useEffect(() => {
-    if (!request?.play || !playbackReady || started.has(request)) return;
-    started.add(request);
-    setTime(0);
-    setPlaying(true);
-  }, [request, playbackReady]);
 
   // A look at another level or take lasts as long as the shot is in hand.
   const key = `${current?.id}:${found?.shot.plan?.id}`;

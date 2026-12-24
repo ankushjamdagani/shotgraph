@@ -130,7 +130,7 @@ test('Shoot: one button walks from frame to take, and a new camera asks to keep 
   });
   await new Promise<void>((resolve, reject) => { provider.once('error', reject); provider.listen(ports.comfy, '127.0.0.1', resolve); });
   try {
-    const { base, previs, read, ok, strip, room, open } = await setUp(page, request, project);
+    const { base, previs, read, ok, room, open } = await setUp(page, request, project);
     const { workflow } = await ok(await request.post(`${base}/comfy/workflows`, { data: {
       name: 'Video fixture', kind: 'video', outputNodeId: 'save',
       workflow: { text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } }, save: { class_type: 'SaveVideo', inputs: {} } },
@@ -154,8 +154,8 @@ test('Shoot: one button walks from frame to take, and a new camera asks to keep 
 
     // Extra direction is added to the plan, and saved before leaving.
     await room.getByRole('textbox', { name: 'Extra direction' }).fill('Rain runs off her sleeve.');
-    await strip.getByRole('button', { name: /Scene 5, shot 2/ }).click();
-    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await openShot(page, 5, 2);
+    await openShot(page, 5, 1);
     await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
     await expect(room.getByRole('textbox', { name: 'Extra direction' })).toHaveValue('Rain runs off her sleeve.');
 
@@ -166,9 +166,9 @@ test('Shoot: one button walks from frame to take, and a new camera asks to keep 
     expect(prompts[0].indexOf('Rain runs off her sleeve')).toBeGreaterThan(prompts[0].indexOf('Alley entrance action'));
 
     // Leaving does not cancel it; the take is there on return.
-    await strip.getByRole('button', { name: /Scene 5, shot 2/ }).click();
+    await openShot(page, 5, 2);
     release = true;
-    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await openShot(page, 5, 1);
     await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
     await expect(main('Generate another take')).toBeVisible({ timeout: 20_000 });
     expect(await takes()).toHaveLength(1);
@@ -222,7 +222,7 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   const sections = page.getByRole('navigation', { name: 'Writing sections' });
   const card = page.locator('[data-scene-card="4"]');
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
-  await card.scrollIntoViewIfNeeded();
+  await page.locator('[data-lane-index="4"]').scrollIntoViewIfNeeded();
 
   // One in its own frame.
   await page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' }).click();

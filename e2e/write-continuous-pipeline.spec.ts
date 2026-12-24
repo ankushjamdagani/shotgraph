@@ -4,7 +4,7 @@ import { test, expect, writeScriptScenes } from './fixtures';
 
 test.use({ actionTimeout: 15_000 });
 
-test('Write navigates the whole film: script, film stage, shot room, film strip and cut', async ({
+test('Write navigates the whole film: script, film stage, shot room and cut', async ({
   page,
   request,
   project,
@@ -79,7 +79,7 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   // Retired Scroll tab is merged into Write.
   await expect(page.getByRole('button', { name: 'Scroll', exact: true })).toHaveCount(0);
 
-  // 1. A scene's card scrolls up beside its script and stays in the list; the film strip leads to its row on the stage.
+  // 1. A scene's card scrolls up beside its script and stays in the list; its row stands on the stage.
   const heading = page.locator(`[data-section="script"] [data-scene-index="${alleyIdx}"]`);
   const blocks = page.getByRole('navigation', { name: 'Scene blocks' });
   const gap = async () =>
@@ -94,6 +94,7 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await expect(blocks.locator(`[data-scene-card="${alleyIdx}"]`)).toBeInViewport();
   const lane = page.locator(`[data-lane-index="${alleyIdx}"]`);
   const stage = page.locator('[data-film-stage]');
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
   await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
   await expect(lane.getByRole('button', { name: /^Scene 5:/ })).toBeInViewport();
   // Reloading comes back to the same workspace.
@@ -135,13 +136,14 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
   await step('Previs').blur();
 
-  // 4. The arrow keys run through the film, across the scene end; the strip follows and also switches shots.
+  // 4. The arrow keys run through the film, across the scene end.
   await page.keyboard.press('ArrowRight');
   await expect(room.getByText('Lantern close-up').first()).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(strip.getByRole('button', { name: /Scene 6, shot 1/ })).toHaveAttribute('aria-current', 'true');
-  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
-  await expect(strip.getByRole('button', { name: /Scene 5, shot 1/ })).toHaveAttribute('aria-current', 'true');
+  await expect(room.getByRole('button', { name: /^Scene 6/ })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(room.getByRole('button', { name: /^Scene 5/ })).toBeVisible();
 
   // 5. Escape folds the room back into the frame it came from.
   await page.keyboard.press('Escape');

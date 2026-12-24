@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
-import { openShot } from './steps';
+import { clickOnStage, goToScenes, openShot } from './steps';
 
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -76,7 +76,6 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   await menu('Add a shot after');
   await expect(see).toHaveValue('');
   await expect.poll(async () => (await shots()).length).toBe(3);
-  await expect(room.getByRole('button', { name: /Shot 3.*shot menu$/ })).toBeVisible();
   await expect(step('Plan')).toHaveAccessibleDescription('Not done');
 
   await menu('Delete');
@@ -89,15 +88,15 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   await page.getByRole('menuitem', { name: 'Add an alternate angle' }).click();
   await page.getByRole('menuitem', { name: 'reaction', exact: true }).click();
   await expect.poll(async () => (await shots()).length).toBe(3);
-  await expect(strip.getByRole('button', { name: /Scene 5, shot/ })).toHaveCount(2);
+  await expect(page.locator(`[data-lane-index="${ALLEY}"] [aria-label^="Open shot"]`)).toHaveCount(2);
   await menu('Use in film');
   await expect.poll(async () => (await shots()).find((p) => p.coverageDefault)?.coverage).toBe('reaction');
 });
 
 test('Plan: a sketch can be imported or drawn, and the camera is the next step', async ({ page, request, project }) => {
   test.setTimeout(90_000);
-  const { strip, room, shots } = await setUp(page, request, project);
-  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  const { room, shots } = await setUp(page, request, project);
+  await openShot(page, 5, 1);
   await expect(room.getByText('Schematic', { exact: true })).toBeVisible();
   await room.locator('input[type="file"]').setInputFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: PIXEL });
   await expect.poll(async () => (await shots())[0].frameTakes?.length).toBe(1);
@@ -125,11 +124,11 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
 
 test('Scene settings are one strip, opened from the film page and from the room', async ({ page, request, project }) => {
   test.setTimeout(90_000);
-  const { alley, node, strip, room } = await setUp(page, request, project);
-  await strip.getByRole('button', { name: /Go to scene 5/ }).click();
+  const { alley, node, room } = await setUp(page, request, project);
   const lane = page.locator(`[data-lane-index="${ALLEY}"]`);
+  await goToScenes(page);
   const open = lane.getByRole('button', { name: 'Scene settings for scene 5' });
-  await open.click();
+  await clickOnStage(open);
   const settings = page.getByRole('region', { name: 'Scene settings' });
   await expect(settings).toBeVisible();
   await settings.getByRole('textbox', { name: 'Ends with' }).fill('Coat soaked');
@@ -141,7 +140,7 @@ test('Scene settings are one strip, opened from the film page and from the room'
   await expect.poll(async () => (await node(alley.id)).artifacts.continuity?.exitingState).toBe('Coat soaked');
   await expect.poll(async () => (await node(alley.id)).artifacts.environment?.weather).toBe('Light rain');
 
-  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  await openShot(page, 5, 1);
   const name = room.getByRole('button', { name: /^Scene 5/ });
   await name.click();
   await expect(name).toHaveAttribute('aria-expanded', 'true');
@@ -154,8 +153,9 @@ test('Scene settings are one strip, opened from the film page and from the room'
 
 test('An empty scene is planned on the film page', async ({ page, request, project }) => {
   test.setTimeout(90_000);
-  const { roof, node, strip, room } = await setUp(page, request, project);
-  await strip.getByRole('button', { name: 'Plan shots for scene 6' }).click();
+  const { roof, node, room } = await setUp(page, request, project);
+  await goToScenes(page);
+  await clickOnStage(page.getByRole('button', { name: 'Direct the shots of scene 6' }));
   await expect(room).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Shots of scene 6' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a blank shot' }).click();
