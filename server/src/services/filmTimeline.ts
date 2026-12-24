@@ -86,7 +86,7 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
   if (!panel) throw Object.assign(new Error('Choose an angle from this coverage group.'), { statusCode: 422 });
   if (clip.panelOrigin.itemId !== planId) {
     const shot = activeShot(project, board.id, panel.id);
-    const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
+    const take = project.nodes[doc.takes?.[shot?.id ?? ''] ?? ''];
     const useTake = shot?.stage === 'shot' && shot.sceneId === clip.sceneId && isTakeForShot(take, shot.id);
     if (useTake) {
       const duration = videoSourceDuration(take);
@@ -104,6 +104,14 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
 
 function fail(message: string, statusCode: number): never {
   throw Object.assign(new Error(message), { statusCode });
+}
+
+/** Stars a take in one cut version, the open one unless told otherwise; the first pick opens the first cut. */
+export function pickTake(project: FilmProject, shotId: string, takeId: string, timelineId?: string) {
+  if (!timelineId && !project.timelines[project.activeWorkingCutId ?? '']) openFilmTimeline(project);
+  const doc = project.timelines[timelineId ?? project.activeWorkingCutId!];
+  if (!doc) fail('Cut version not found.', 404);
+  (doc.takes ??= {})[shotId] = takeId;
 }
 
 /** Plays a take in one placement, keeping its trim where the take is long enough and shortening the clip where it is not. */
@@ -181,6 +189,9 @@ function addCut(project: FilmProject, id: string, title: string, scriptId: strin
     if (!doc.lanes.some((entry) => entry.id === lane)) doc.lanes.push({ id: lane, name, kind: 'sound', muted: false, volume: 1 });
   }
   project.timelines[id] = doc;
+  // Variants chosen before the Script had a cut are the first cut's choices.
+  const chosen = project.variantChoices?.[scriptId ?? ''];
+  if (chosen) project.variantChoices![id] = structuredClone(chosen);
   return id;
 }
 
@@ -201,21 +212,21 @@ export function openFilmTimeline(project: FilmProject): boolean {
   return true;
 }
 
-/** A new cut version of the active Script: a copy of the open cut, or a fresh assembly. */
+/** A new cut version of the active Script: a copy of the open cut, or a fresh assembly. Both start with its Previs and takes. */
 export function createCutVersion(project: FilmProject, title: string, start: 'copy' | 'assembly') {
   const current = project.timelines[project.activeWorkingCutId ?? ''];
   if (!current?.filmSources) fail('Open the timeline before adding a cut version.', 409);
   const scriptId = current.filmScriptId ?? project.activeScriptId;
   const id = identity('timeline', project.id, randomUUID());
+  const from = project.activeWorkingCutId!;
   if (start === 'copy') {
     addCut(project, id, title, scriptId, current);
-    const from = project.activeWorkingCutId!;
-    if (project.variantChoices?.[from]) project.variantChoices[id] = structuredClone(project.variantChoices[from]);
     if (project.variantSceneStates?.[from]) project.variantSceneStates[id] = structuredClone(project.variantSceneStates[from]);
   } else {
     const blank = emptyTimeline(current.fps, current.width, current.height);
-    addCut(project, id, title, scriptId, { ...blank, filmSources: [] });
+    addCut(project, id, title, scriptId, { ...blank, filmSources: [], takes: current.takes });
   }
+  if (project.variantChoices?.[from]) project.variantChoices[id] = structuredClone(project.variantChoices[from]);
   activateCut(project, id);
   return id;
 }
@@ -283,7 +294,7 @@ function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edite
   for (const clip of doc.sequence) {
     const shot = project.nodes[clip.shotId ?? ''];
     if (shot?.stage !== 'shot') continue;
-    const take = project.nodes[shot.preferredVideoTakeId ?? ''];
+    const take = project.nodes[doc.takes?.[shot.id] ?? ''];
     const current = project.nodes[clip.sourceId ?? ''];
     const onTake = !!current && !current.filmTimelineSource && (current.parentId === shot.id || current.shotId === shot.id);
     if (!isTakeForShot(take, shot.id)) {

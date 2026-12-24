@@ -6,6 +6,7 @@ export interface ChoiceProject<N extends PlanNode = PlanNode> {
   variantChoices?: Record<string, Record<string, string>>;
   activeWorkingCutId?: string;
   activeScriptId?: string;
+  timelines?: Record<string, { takes?: Record<string, string> }>;
 }
 
 /** Variant choices belong to the open cut version; before there is a cut, to the active Script. */
@@ -48,6 +49,11 @@ export function shotInPrevis<N extends PlanNode>(project: Pick<ChoiceProject<N>,
 /** The Shot that stands for a shot plan in the open cut: the one in the Scene's active Previs. */
 export function activeShot<N extends PlanNode>(project: ChoiceProject<N>, sceneId: string, planId: string): N | undefined {
   return shotInPrevis(project, activePrevis(project, sceneId)?.id, planId);
+}
+
+/** The take the open cut plays for a Shot (its ★). Each cut version has its own pick. */
+export function activeTake<N extends PlanNode>(project: ChoiceProject<N>, shotId: string | undefined): N | undefined {
+  return project.nodes[project.timelines?.[project.activeWorkingCutId ?? '']?.takes?.[shotId ?? ''] ?? ''];
 }
 
 /** Every Shot of a shot plan, one per Previs that has it. */

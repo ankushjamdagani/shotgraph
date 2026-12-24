@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../../../services/api';
 import { toast } from '../../../../services/toastService';
+import { activeTake } from '../../../../../../server/src/domain/activeChoices';
 import type { FilmProject, VersionNode } from '../../../../types';
 
 export function useShotTakes({
@@ -21,12 +22,13 @@ export function useShotTakes({
   const [takeBusy, setTakeBusy] = useState(false);
   const [pendingImportId, setPendingImportId] = useState<string>();
 
+  const pickedTakeId = activeTake(project, node.id)?.id;
   const takes = Object.values(project.nodes).filter((entry) => entry.stage === 'footage' && entry.parentId === node.id);
   const visibleTakes = takes.filter((take) => showArchived || !take.videoTakeArchived);
   const archivedCount = takes.filter((take) => take.videoTakeArchived).length;
   const currentTake =
     visibleTakes.find((take) => take.id === takeId) ??
-    visibleTakes.find((take) => take.id === node.preferredVideoTakeId) ??
+    visibleTakes.find((take) => take.id === pickedTakeId) ??
     visibleTakes
       .slice()
       .reverse()
@@ -104,6 +106,7 @@ export function useShotTakes({
     visibleTakes,
     archivedCount,
     currentTake,
+    pickedTakeId,
     otherTakes,
     takeId,
     setTakeId,

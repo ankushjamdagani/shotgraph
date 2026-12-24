@@ -1,4 +1,4 @@
-import { activeShot } from '../server/src/domain/activeChoices';
+import { activeShot, activeTake } from '../server/src/domain/activeChoices';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -352,7 +352,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
       await expect(page.getByRole('button', { name: `Pick a take for shot ${n} of scene 5` })).toHaveCount(0);
     }
     const filmed = await read();
-    for (const plan of filmed.nodes[alley.id].shotList) expect(filmed.nodes[(activeShot(filmed, alley.id, plan.id) as any).preferredVideoTakeId].stage).toBe('footage');
+    for (const plan of filmed.nodes[alley.id].shotList) expect(activeTake(filmed, activeShot(filmed, alley.id, plan.id)?.id)?.stage).toBe('footage');
     expect(made.filter((kind) => kind === 'video')).toHaveLength(3);
 
     // The other scenes are not finished, so the last action says where to go on.

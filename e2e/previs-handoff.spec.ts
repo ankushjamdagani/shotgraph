@@ -1,4 +1,4 @@
-import { activeShot } from '../server/src/domain/activeChoices';
+import { activeShot, activeTake } from '../server/src/domain/activeChoices';
 import { variantFamily } from '../server/src/domain/variantFamilies';
 import { execFileSync } from 'node:child_process';
 import { test, expect } from './fixtures';
@@ -57,7 +57,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   expect((await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [] } })).status()).toBe(409);
 });
 
-test('rendered video takes stay inside Shot and preference does not edit the timeline', async ({ page, request, project }) => {
+test('rendered video takes stay inside Shot, and the open cut keeps the preferred one', async ({ page, request, project }) => {
   const root = `/api/projects/${project.id}`;
   const shot = project.nodes.node_shot_01;
   const take = project.nodes.node_footage_01;
@@ -67,12 +67,10 @@ test('rendered video takes stay inside Shot and preference does not edit the tim
     headers: { 'Content-Type': 'application/octet-stream' }, data: bytes,
   });
   expect(upload.ok(), await upload.text()).toBeTruthy();
-  const before = (await upload.json()).project;
-  const preferred = await request.post(`${root}/nodes/${shot.id}/prefer-video-take`, { data: { takeId: take.id } });
+    const preferred = await request.post(`${root}/nodes/${shot.id}/prefer-video-take`, { data: { takeId: take.id } });
   expect(preferred.ok(), await preferred.text()).toBeTruthy();
   const updated = (await preferred.json()).project;
-  expect(updated.timelines).toEqual(before.timelines);
-  expect(updated.nodes[shot.id].preferredVideoTakeId).toBe(take.id);
+  expect(activeTake(updated, shot.id)?.id).toBe(take.id);
 
   await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   const card = page.locator(`.react-flow__node[data-id="${shot.id}"]`);

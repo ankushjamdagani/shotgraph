@@ -1,3 +1,4 @@
+import { emptyTimeline } from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
@@ -110,7 +111,6 @@ describe('buildPipelineFlowModel', () => {
       title: 'Shot 1',
       artifacts: { metadata: { planId: 'plan-1' } },
       plannedDurationSec: 4.5,
-      preferredVideoTakeId: 'take-1',
       keyframes: {
         takes: [{ id: 'kf-1', kind: 'keyframe', which: 'start', mediaUrl: 'keyframes/kf1.png' }],
         approval: { startFrameId: 'kf-1' },
@@ -138,7 +138,8 @@ describe('buildPipelineFlowModel', () => {
         { id: 'ps-1', name: 'EXT. ROOFTOP - NIGHT', targetDurationSec: 7.5 },
         { id: 'ps-2', name: 'INT. WORKSHOP - DAWN', targetDurationSec: 8 },
       ],
-      timelines: {},
+      activeWorkingCutId: 'cut',
+      timelines: { cut: { ...emptyTimeline(), takes: { 'shot-1': 'take-1' } } },
       styleMarkdown: '',
       styleTokens: {},
       nodes: {

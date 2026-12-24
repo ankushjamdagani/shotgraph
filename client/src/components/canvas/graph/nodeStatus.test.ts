@@ -1,3 +1,4 @@
+import { emptyTimeline } from '../../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import { resolveRehearsalContext } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -285,7 +286,7 @@ describe('nodeStatus', () => {
       next: { label: 'Generate take', nodeId: 'shot_1', tab: 'generate' },
     });
 
-    // 5. Usable takes, no preferredVideoTakeId -> Choose a take (takes)
+    // 5. Usable takes, no take picked in the cut -> Choose a take (takes)
     const take1 = makeNode({
       id: 'take_1',
       stage: 'footage',
@@ -304,11 +305,11 @@ describe('nodeStatus', () => {
     });
 
     // 6. Preferred take present -> Approved
-    const approvedShot = { ...approvedFramesShot, preferredVideoTakeId: 'take_1' };
+    const picked = makeProject({ scene_1: scene, previs_1: previs, shot_1: approvedFramesShot, take_1: take1 });
     expect(
       nodeStatus(
-        makeProject({ scene_1: scene, previs_1: previs, shot_1: approvedShot, take_1: take1 }),
-        approvedShot,
+        { ...picked, activeWorkingCutId: 'cut', timelines: { cut: { ...emptyTimeline(), takes: { shot_1: 'take_1' } } } },
+        approvedFramesShot,
       ),
     ).toEqual({
       state: 'approved',

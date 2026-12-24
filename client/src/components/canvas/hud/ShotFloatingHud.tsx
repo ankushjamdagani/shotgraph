@@ -73,6 +73,7 @@ export function ShotFloatingHud({
     takes,
     visibleTakes,
     currentTake,
+    pickedTakeId,
     otherTakes,
     setTakeId,
     showArchived,
@@ -341,7 +342,7 @@ export function ShotFloatingHud({
                   <Ellipsis aria-hidden className="size-4" />
                 </summary>
                 <div className="absolute right-0 z-20 grid w-52 gap-2 rounded-md border border-subtle bg-surface p-3 shadow-lg">
-                  {showVideo && !currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id && (
+                  {showVideo && !currentTake.videoTakeArchived && pickedTakeId !== currentTake.id && (
                     <Button
                       size="sm"
                       variant="quiet"
@@ -471,7 +472,7 @@ export function ShotFloatingHud({
                     <button
                       aria-label={
                         take.title +
-                        (node.preferredVideoTakeId === take.id ? ' · Preferred' : '') +
+                        (pickedTakeId === take.id ? ' · Preferred' : '') +
                         (take.videoTakeArchived ? ' · Archived' : '')
                       }
                       title={take.title}
@@ -496,7 +497,7 @@ export function ShotFloatingHud({
                       )}
                       <span className="absolute bottom-0 left-0 rounded-tr bg-black/80 px-1.5 py-0.5 text-white">
                         V{i + 1}
-                        {take.videoTakeArchived ? ' · archived' : take.id === node.preferredVideoTakeId ? ' ★' : ''}
+                        {take.videoTakeArchived ? ' · archived' : take.id === pickedTakeId ? ' ★' : ''}
                       </span>
                     </button>
                   </li>
@@ -755,7 +756,7 @@ export function ShotFloatingHud({
                           Use in cut
                         </Button>
                       ) : (
-                        node.preferredVideoTakeId !== currentTake.id && (
+                        pickedTakeId !== currentTake.id && (
                           <Button size="sm" onClick={() => void updateTakes('prefer', currentTake.id)} disabled={takeBusy}>
                             Prefer take
                           </Button>

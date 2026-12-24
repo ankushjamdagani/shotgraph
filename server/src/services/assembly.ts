@@ -116,6 +116,7 @@ export function applyAssemblySources(
     const edited = editedPlacementIds(before, cut);
     cut.filmEdited = [...new Set([...before.filmEdited ?? [], ...[...edited].filter(id => tracked.has(id))])];
     cut.filmScriptId = before.filmScriptId;
+    cut.takes = before.takes;
     cut.filmSources = before.filmSources;
     cut.filmAlternatives = before.filmAlternatives;
   }

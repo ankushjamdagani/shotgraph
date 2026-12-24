@@ -146,7 +146,6 @@ export interface VersionNode {
   sourceRehearsal?: RehearsalSnapshot;
   actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: ActionAlignment;
-  preferredVideoTakeId?: string;
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   plannedDurationSec?: number;

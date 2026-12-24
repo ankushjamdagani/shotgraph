@@ -130,7 +130,7 @@ test('a shot is looked at level by level, and gets another take without leaving 
     await edit.getByRole('button', { name: 'Use take 2' }).click();
     await expect(edit.getByRole('button', { name: 'Take 2, in the cut' })).toBeVisible();
     await expect.poll(() => placed(0)).toBe(film.takes['p-wait'][1]);
-    expect((await shotNode('p-wait')).preferredVideoTakeId).toBe(film.takes['p-wait'][1]);
+    expect((await film.read()).timelines[film.timelineId].takes[(await shotNode('p-wait')).id]).toBe(film.takes['p-wait'][1]);
     expect((await film.read()).timelines[film.timelineId].sequence[0].frames).toBe(87);
 
     // Script and Camera explain the shot; changing them happens in their own places.

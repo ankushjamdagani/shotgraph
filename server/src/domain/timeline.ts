@@ -30,6 +30,8 @@ export const timelineSchema = z.object({
     deliveryProfile: deliveryProfileSchema.optional(),
     colorSpace: timelineColorSpaceSchema.optional(),
     filmScriptId: z.string().optional(),
+    /** The take this cut plays for each Shot. */
+    takes: z.record(z.string()).optional(),
     filmAlternatives: z.record(z.string()).optional(),
     filmSources: z.array(z.string()).optional(),
     filmEdited: z.array(z.string()).optional(),

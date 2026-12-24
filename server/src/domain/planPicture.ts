@@ -1,7 +1,7 @@
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
-import { activePrevis, activeShot, type ChoiceProject } from './activeChoices.js';
+import { activePrevis, activeShot, activeTake, type ChoiceProject } from './activeChoices.js';
 import type { PlanNode } from './shotPlan.js';
 
 export type PlanPicture =
@@ -37,7 +37,6 @@ export type PictureLayer = typeof pictureLayers[number];
 type LayerNode = PlanNode & {
   keyframes?: ShotKeyframes;
   previsShots?: Record<string, { approvedRehearsal?: { frames?: { startUrl?: string } } }>;
-  preferredVideoTakeId?: string;
   videoTakeArchived?: boolean;
   artifacts: { mediaUrl?: string; metadata?: Record<string, unknown> };
 };
@@ -50,7 +49,7 @@ export function layerPicture(project: ChoiceProject<LayerNode>, owner: { id: str
     : layer === 'previs' ? activePrevis(project, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl
     : layer === 'keyframe' ? approvedKeyframes(shot)?.start.mediaUrl
     : (() => {
-      const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
+      const take = activeTake(project, shot?.id);
       return take && !take.videoTakeArchived ? take.artifacts.mediaUrl : undefined;
     })();
   return file ? { file, video: layer === 'take' } : undefined;

@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
-import { activeShot } from '../../src/domain/activeChoices.js';
-import { createCutVersion, openFilmTimeline, populateFilmTimeline } from '../../src/services/filmTimeline.js';
+import { activePrevis, activeShot } from '../../src/domain/activeChoices.js';
+import { createCutVersion, openFilmTimeline, pickTake, populateFilmTimeline } from '../../src/services/filmTimeline.js';
 import { activateNodeVariant } from '../../src/services/nodeVariants.js';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
+import { removeDeletedCutReferences } from '../../src/services/workingCutSequence.js';
 import { createShot } from '../../src/services/shotCreation.js';
 
 const node = (id: string, stage: VersionNode['stage'], parentId: string | null, fields: object = {}) => ({
@@ -35,7 +36,7 @@ export function film() {
     const shot = createShot(project, scene, scene.shotList!.find((plan) => plan.id === planId)!, { owner: previs, id: `${previsId}-${planId}` });
     const take = node(`take-${shot.id}`, 'footage', shot.id, { shotId: shot.id, sceneId: scene.sceneId, artifacts: { mediaUrl: `assets/${shot.id}.mp4`, metadata: { durationSec } } });
     project.nodes[take.id] = take;
-    shot.preferredVideoTakeId = take.id;
+    pickTake(project, shot.id, take.id);
     return shot;
   };
   shoot('A', 'x'); shoot('A', 'y'); shoot('C', 'x');
@@ -78,4 +79,37 @@ it('lets two cuts play different Previs of one scene', () => {
   expect(project.timelines[first].sequence[0].shotId).toBe('A-x');
   activateNodeVariant(project, first);
   expect(activeShot(project, 'one', 'x')?.id).toBe('A-x');
+});
+
+it('keeps the picked takes of each cut apart', () => {
+  const { project, cut, plays } = film();
+  const first = project.activeWorkingCutId!;
+  project.nodes.second = { ...structuredClone(project.nodes['take-A-x']), id: 'second', artifacts: { mediaUrl: 'assets/second.mp4', metadata: { durationSec: 6 } } };
+  // A new cut starts with the open cut's takes, as a copy or as a fresh assembly.
+  for (const start of ['copy', 'assembly'] as const) {
+    createCutVersion(project, start, start);
+    populateFilmTimeline(project);
+    expect(plays()).toEqual([['A-x', 'take-A-x'], ['A-y', 'take-A-y'], ['C-x', 'take-C-x']]);
+  }
+  pickTake(project, 'A-x', 'second');
+  populateFilmTimeline(project);
+  expect(plays()[0]).toEqual(['A-x', 'second']);
+  const second = project.activeWorkingCutId!;
+  activateNodeVariant(project, first);
+  populateFilmTimeline(project);
+  expect(plays()[0]).toEqual(['A-x', 'take-A-x']);
+  expect(cut().takes).not.toBe(project.timelines[second].takes);
+  removeDeletedCutReferences(project, 'second');
+  expect(project.timelines[second].takes).toEqual({ 'A-y': 'take-A-y', 'C-x': 'take-C-x' });
+  expect(project.timelines[first].takes).toMatchObject({ 'A-x': 'take-A-x' });
+});
+
+it('starts the first cut with the Previs chosen before there was one', () => {
+  const { project } = film();
+  project.timelines = {};
+  delete project.activeWorkingCutId;
+  delete project.variantChoices;
+  activateNodeVariant(project, 'B');
+  openFilmTimeline(project);
+  expect(activePrevis(project, 'one')?.id).toBe('B');
 });

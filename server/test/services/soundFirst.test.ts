@@ -224,9 +224,10 @@ describe('placement coverage', () => {
     const { project, clip, panels, board, timelineId } = grouped();
     Object.assign(project.nodes, {
       previs: { id: 'previs', stage: 'previs', parentId: board.id, sceneId: 's', artifacts: {} },
-      shot: { id: 'shot', stage: 'shot', parentId: 'previs', sceneId: 's', preferredVideoTakeId: 'take', artifacts: { metadata: { planId: panels[2].id } } },
+      shot: { id: 'shot', stage: 'shot', parentId: 'previs', sceneId: 's', artifacts: { metadata: { planId: panels[2].id } } },
       take: { id: 'take', stage: 'footage', parentId: 'shot', artifacts: { mediaUrl: 'take.mp4', metadata: { durationSec: 1 } } },
     });
+    project.timelines[timelineId].takes = { shot: 'take' };
     clip.sourceStartSec = 0.5;
     const app = Fastify();
     registerTimelineAngleRoutes(app, async () => ({ project }));

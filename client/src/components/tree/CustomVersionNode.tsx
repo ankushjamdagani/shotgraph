@@ -9,6 +9,7 @@ import type { PrevisShot } from '../../../../server/src/services/projectService'
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
+import { activeTake } from '../../../../server/src/domain/activeChoices';
 import { inCut } from '../../../../server/src/domain/storyboard';
 import { seedPrevisShot, rehearsalPanelAspectRatio, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import type { FilmProject } from '../../types.js';
@@ -225,7 +226,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     if (node.stage === "shot") {
       const project = data.project;
       const takes = data.shotTakes ?? (project ? usableShotTakes(project, node.id) : []);
-      const preview = takes.find(take => take.id === node.preferredVideoTakeId) ?? takes.at(-1);
+      const preview = (project && takes.find(take => take.id === activeTake(project, node.id)?.id)) ?? takes.at(-1);
       const previewSrc = resolveMediaPreviewSrc(data.projectId, preview?.artifacts.mediaUrl);
       const start = node.keyframes?.takes?.find(take => take.id === node.keyframes?.approval?.startFrameId);
       const working=node.keyframes?.takes?.find(t=>t.id===node.keyframes?.selection?.startFrameId) ?? node.keyframes?.takes?.filter(t=>t.which!=='end').at(-1);
@@ -807,6 +808,7 @@ export const CustomVersionNode = React.memo(
       prev.data.status?.next?.tab === next.data.status?.next?.tab &&
       prev.data.onOpenInPanel === next.data.onOpenInPanel &&
       (!["shot", "previs"].includes(next.data.node.stage) || prev.data.project?.nodes === next.data.project?.nodes) &&
+      (next.data.node.stage !== "shot" || prev.data.project?.timelines === next.data.project?.timelines) &&
       prev.data.node.metadata === next.data.node.metadata &&
       prev.data.project?.styleTokens === next.data.project?.styleTokens &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&

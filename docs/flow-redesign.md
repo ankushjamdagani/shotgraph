@@ -174,7 +174,7 @@ Position is a pure function of scroll (`stageLayout.ts`), so scrolling back rewi
 - User edits (trim, split, reorder, transitions, J/L audio cuts) are **overrides** on the assembly. New shots insert in place.
 - Audio: preferred dialogue line takes and SFX cue takes are placed under their shots. **Music** is a timeline layer from the music library, with license and credits kept. Gain, fades and loop are set here.
 - Layers: Title (native text), Image/Video overlay (Asset), Animated overlay (code source). Blend, opacity and timing are timeline properties.
-- **Cut versions:** dropdown. Story and Script variants each keep their own cut versions.
+- **Cut versions:** dropdown. Story and Script variants each keep their own cut versions. Each cut has its own Previs choices and its own ★ takes (`timelines[cut].takes`); a new cut starts with those of the open one.
 
 ### Export (header popover)
 | Part | Content |

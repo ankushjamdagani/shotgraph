@@ -122,7 +122,7 @@ export function RoomShoot({
     selection.kind === 'take'
       ? takes.visibleTakes.find((t) => t.id === selection.takeId) ?? takes.currentTake
       : takes.currentTake;
-  const chosenTakeId = node.preferredVideoTakeId ?? takes.currentTake?.id;
+  const chosenTakeId = takes.pickedTakeId ?? takes.currentTake?.id;
 
   const approvalStatus = frames.status?.approval.status ?? 'none';
   // Approved means the frame on screen is the one approved. Whether it still fits the plan is the flag's job.

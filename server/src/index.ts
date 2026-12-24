@@ -94,7 +94,7 @@ import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js
 import { initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
 import { materializeAssemblyLayer, materializeSlate } from './services/assemblyDelivery.js';
-import { createCutVersion, deleteCutVersion, openFilmTimeline, playTakeAt } from './services/filmTimeline.js';
+import { createCutVersion, deleteCutVersion, openFilmTimeline, pickTake, playTakeAt } from './services/filmTimeline.js';
 import { applyAssemblySources, createAssemblyNode, textSourceSchema } from './services/assembly.js';
 import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
@@ -1439,7 +1439,7 @@ server.post('/api/projects/:id/nodes/:nodeId/archive-video-take', async (req, re
   const shot = project?.nodes[take?.parentId ?? ''];
   if (!project || take?.stage !== 'footage' || shot?.stage !== 'shot') return reply.code(404).send({ error: 'Video take not found.' });
   take.videoTakeArchived = archived;
-  if (archived && shot.preferredVideoTakeId === nodeId) delete shot.preferredVideoTakeId;
+  if (archived) for (const { takes } of Object.values(project.timelines)) if (takes?.[shot.id] === nodeId) delete takes[shot.id];
   await ProjectService.saveProject(project, undefined, { historyLabel: archived ? 'Archived video take' : 'Restored video take' });
   return { project };
 });
@@ -1457,7 +1457,7 @@ server.post('/api/projects/:id/nodes/:nodeId/prefer-video-take', async (req, rep
   if (!project || shot?.stage !== 'shot' || take?.stage !== 'footage' || take.parentId !== shot.id || take.videoTakeArchived || !take.artifacts.mediaUrl) {
     return reply.code(422).send({ error: 'Choose a rendered take from this Shot.' });
   }
-  shot.preferredVideoTakeId = takeId;
+  pickTake(project, shot.id, takeId, placement?.timelineId);
   if (placement) playTakeAt(project, placement.timelineId, placement.clipId, take);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Preferred video take' });
   return { project };
@@ -2074,15 +2074,15 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   }
   await validateTimelineSource(project,source);
   // A Shot's placements play its ★ take, so placing a take makes it the ★.
-  const preferredBefore = shot?.preferredVideoTakeId;
-  if (shot && kind !== 'still') shot.preferredVideoTakeId = source.id;
+  const pickedBefore = doc.takes?.[shot?.id ?? ''];
+  if (shot && kind !== 'still') pickTake(project, shot.id, source.id, videoId);
   const duration = videoSourceDuration(source) ?? shot?.plannedDurationSec ?? 5;
   const frames = Math.max(1, secondsToFrames(duration, doc.fps));
   const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));
   if (slot) {
     const aligned = alignedSourceStart(source, Math.min(slot.frames, frames), doc.fps, duration);
     const nextStart = source.actionAlignment ? aligned.sourceStartSec : slot.sourceStartSec;
-    if (slot.sourceId === source.id && slot.sourceStartSec === nextStart && preferredBefore === shot.preferredVideoTakeId) return { project };
+    if (slot.sourceId === source.id && slot.sourceStartSec === nextStart && pickedBefore === doc.takes?.[shot.id]) return { project };
     slot.sourceId = source.id;
     slot.sourceStartSec = nextStart;
     slot.frames = Math.min(slot.frames, frames);

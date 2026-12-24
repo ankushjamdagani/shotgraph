@@ -3,11 +3,13 @@ import { stampTrace } from '../observability/lineage.js';
 import { readRatingsSnapshot, outputRatingKey, type RatedOutput, type RatingValue } from '../observability/ratingLog.js';
 import { resolveProjectOutput } from '../observability/ratings.js';
 import { currentTraceId } from '../observability/trace.js';
+import { activeTake } from '../domain/activeChoices.js';
 import { storyboardFrameSchema } from '../domain/storyboard.js';
 import { containedPath, moveFilesToTrash } from './fileSafety.js';
 import { isFailedAttemptEntry, pathBytes, readLedger, tombstoneGenerations, type GenerationEntry, type GenerationKind, type GenerationRef } from './generationLedger.js';
 import { collectMediaReferences, hardReferences, type MediaRef } from './mediaReferences.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
+import { pickTake } from './filmTimeline.js';
 import { invalidateProjectStorage, inferGeneration, walkProjectFiles } from './projectStorage.js';
 
 /** Gallery rows: ledger entries joined with file state, references, owner node and rating, plus unrecorded files. */
@@ -97,7 +99,7 @@ function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 
       const take = takeId ? project.nodes[takeId] : undefined;
       const shot = take?.parentId ? project.nodes[take.parentId] : undefined;
       const usable = Boolean(take && shot?.stage === 'shot' && take.stage === 'footage' && !take.videoTakeArchived && take.artifacts.mediaUrl === entry.path);
-      return { current: usable && shot?.preferredVideoTakeId === takeId, canUse: usable };
+      return { current: usable && activeTake(project, shot?.id)?.id === takeId, canUse: usable };
     }
     case 'voiceTake': {
       const found = lineTake(node, takeId, entry.ref?.elementId);
@@ -297,7 +299,7 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
       if (!take || !shot || shot.stage !== 'shot' || take.stage !== 'footage' || take.videoTakeArchived || take.artifacts.mediaUrl !== entry.path) {
         throw httpError(422, 'Choose a rendered take from this Shot.');
       }
-      shot.preferredVideoTakeId = take.id;
+      pickTake(project, shot.id, take.id);
       return shot;
     }
     case 'voiceTake': {

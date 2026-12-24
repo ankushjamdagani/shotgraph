@@ -51,6 +51,7 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
 export function removeDeletedCutReferences(project: FilmProject, nodeId: string) {
     delete project.timelines[nodeId];
     for (const doc of Object.values(project.timelines)) {
+        if (doc.takes) doc.takes = Object.fromEntries(Object.entries(doc.takes).filter(pick => !pick.includes(nodeId)));
         const removed = new Set(doc.sequence.filter(c => c.shotId === nodeId || c.sourceId === nodeId).map(c => c.id));
         doc.sequence = doc.sequence.filter(c => !removed.has(c.id));
         doc.layers = doc.layers.filter(l => l.nodeId !== nodeId && (!l.attachmentId || !removed.has(l.attachmentId)));

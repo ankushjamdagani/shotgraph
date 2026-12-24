@@ -2,6 +2,7 @@ import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
 import { describeJob, isActiveProjectJob, type ProjectJob } from '../../activity/projectJobs';
+import { activeTake } from '../../../../../server/src/domain/activeChoices';
 import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
 
 export type NodeState = 'empty' | 'draft' | 'approved' | 'stale' | 'running' | 'failed';
@@ -155,7 +156,7 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
     }
 
     const takes = context.takesByShot?.get(node.id) ?? usableShotTakes(project, node.id);
-    if (takes.some((take) => take.id === node.preferredVideoTakeId)) {
+    if (takes.some((take) => take.id === activeTake(project, node.id)?.id)) {
       return { state: 'approved', label: 'Approved' };
     }
     if (takes.length > 0) {

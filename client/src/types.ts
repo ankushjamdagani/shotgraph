@@ -132,7 +132,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   lightRig?: import('../../server/src/domain/scene').LightRig;
   /** Previs: the set and light of each other place its shots use, by environment Asset. */
   places?: Record<string, import('../../server/src/domain/shotSet').PrevisPlace>;
-  preferredVideoTakeId?: string;
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
