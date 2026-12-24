@@ -1,7 +1,6 @@
 import { previsAt, shotLayout, withPlace } from './domain/shotSet.js';
 import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
 import { normalizeShotSubjects } from './domain/shotSubjects.js';
-import { splitIntoOwnScene } from './services/ownScene.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
 import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';
 import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './services/aiModelCatalog.js';
@@ -1799,17 +1798,6 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const shot = createShot(project, board, panel, { owner: node });
   await ProjectService.saveProject(project, undefined, { historyLabel: firstApproval ? 'Approved shot and created its Shot' : 'Approved shot' });
   return { success: true, project, warnings, shotId: shot.id };
-});
-
-// Shots that all happen at another place become a scene of their own, with their lines, cameras, set and takes.
-server.post('/api/projects/:id/nodes/:sceneId/own-scene', async (req, reply) => {
-  const { id, sceneId } = req.params as { id: string; sceneId: string };
-  const { locationId } = z.object({ locationId: z.string().min(1) }).strict().parse(req.body);
-  const { project } = await resolveProjectRoot(id);
-  if (!project || project.nodes[sceneId]?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
-  const node = splitIntoOwnScene(project, sceneId, locationId);
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Made a place its own scene' });
-  return { success: true, project, sceneNodeId: node.id };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {

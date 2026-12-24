@@ -84,9 +84,9 @@ session is changing previs and place files in the main folder.
   active previs instead of under the scene.
 - `pull-rehearsal` only refreshes a shot from its own previs; moving a shot between previs variants goes away.
 - Take batches read the active previs once, when they start. A running job keeps its shot id.
-- Update validation, deletion, move-to-own-scene and shot list merge.
+- Update validation, deletion and shot list merge.
 - Tests: approve the same plan in A and B gives two shots; a take that finishes after a switch lands under its own
-  previs; deleting B leaves A complete; splitting a scene moves the shots of every previs.
+  previs; deleting B leaves A complete.
 - Done when: Nodes shows A and B with separate shots and takes, and Linear shows only the active ones.
 
 ### 3. Keep take picks in the cut

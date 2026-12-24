@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addAngle, makeDefault, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, mostlyElsewhere, shotAngles, stepDot } from './shotRoomModel';
+import { addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, shotAngles, stepDot } from './shotRoomModel';
 
 const shot: ShotPlan = { id: 'a', action: 'Door opens', notes: '', shotType: 'MS' };
 const stack = addAngle([shot, { ...shot, id: 'b' }], shot, 'reaction', 'c');
@@ -64,20 +64,5 @@ describe('shot room', () => {
       { id: '1', text: 'Opens' },
       { id: '3', speaker: 'Jo', text: 'Hi' },
     ]);
-  });
-});
-
-describe('mostlyElsewhere', () => {
-  const at = (...places: (string | undefined)[]) =>
-    mostlyElsewhere(places.map((locationId, i) => ({ id: `p${i}`, action: '', notes: '', locationId })));
-  it('names the place only past half of the cut', () => {
-    expect(at('car', undefined)).toBeUndefined();
-    expect(at('car', 'roof', undefined)).toBeUndefined();
-    expect(at(undefined, 'car', 'car')).toEqual({ locationId: 'car', count: 2, total: 3, reorders: undefined });
-  });
-  it('says how a split would reorder shots that cut back and forth', () => {
-    expect(at('car', undefined, 'car')?.reorders).toBe('before');
-    expect(at(undefined, 'car', 'car', 'car', undefined)?.reorders).toBe('after');
-    expect(at('car', 'car', undefined)?.reorders).toBeUndefined();
   });
 });

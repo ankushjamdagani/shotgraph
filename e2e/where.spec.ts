@@ -97,29 +97,3 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await room.getByRole('tab', { name: 'Light', exact: true }).click();
   await expect(room.getByText('Scene lighting · 2 shots')).toBeVisible();
 });
-
-test('shots that mostly happen elsewhere can become their own scene', async ({ page, request, project }) => {
-  test.setTimeout(120_000);
-  const { script, diner, read, room, shot, where, step } = await setUp(page, request, project);
-  await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  await shot(5, 2).click();
-  await step('Plan');
-  await where('Diner');
-  const offer = room.getByRole('region', { name: 'Own scene' });
-  await expect(shot(5, 2)).toHaveAccessibleName(/at Diner/);
-  await expect(offer).toHaveCount(0);
-  await shot(5, 3).click();
-  await step('Plan');
-  await where('Diner');
-  await expect(offer).toContainText('2 of 3 shots are at Diner. Make this its own scene?');
-  await offer.getByRole('button', { name: 'Make it a scene' }).click();
-
-  // The room follows the shot into its new scene, where the diner is simply the scene's place.
-  await expect(shot(6, 2)).toHaveAttribute('aria-current', 'true');
-  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene (Diner)');
-  await expect(offer).toHaveCount(0);
-  await expect(shot(5, 2)).toHaveCount(0);
-  const scenes = (await read()).nodes[script.id].artifacts.scenes;
-  expect(scenes[5].locationId).toBe(diner.id);
-  expect(scenes[5].slugline).toContain('DINER');
-});

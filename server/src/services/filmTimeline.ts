@@ -129,41 +129,6 @@ export function playTakeAt(project: FilmProject, timelineId: string, clipId: str
   if (doc.filmAlternatives) delete doc.filmAlternatives[clip.id];
 }
 
-/** Shots and script lines moved from one scene to another: their clips and layers keep their edits and follow. */
-export function moveFilmPanels(project: FilmProject, move: {
-  scriptId: string; from: VersionNode; to: VersionNode; plans: ShotPlan[]; shotIds: ReadonlySet<string>; elementIds: string[];
-}) {
-  const { scriptId, from, to, shotIds } = move;
-  const renamed = new Map<string, string>();
-  const rename = (...parts: string[]) => renamed.set(
-    identity(scriptId, from.artifacts.scriptSceneId!, ...parts), identity(scriptId, to.artifacts.scriptSceneId!, ...parts));
-  for (const plan of move.plans) rename('panel', plan.coverageGroupId ?? plan.id);
-  for (const id of move.elementIds) { rename('dialogue', id); rename('sound', id); }
-  const key = (id: string) => renamed.get(id) ?? id;
-  const planIds = new Set(move.plans.map((plan) => plan.id));
-  for (const node of Object.values(project.nodes)) {
-    const origin = node.filmTimelineSource;
-    if (origin?.ownerId === from.id && planIds.has(origin.itemId)) origin.ownerId = to.id;
-  }
-  for (const doc of Object.values(project.timelines)) {
-    for (const clip of doc.sequence) {
-      if (!renamed.has(clip.id) && !shotIds.has(clip.shotId ?? '')) continue;
-      clip.id = key(clip.id);
-      clip.sceneId = to.sceneId;
-      if (clip.panelOrigin?.ownerId === from.id) clip.panelOrigin.ownerId = to.id;
-    }
-    for (const layer of doc.layers) {
-      layer.id = key(layer.id);
-      if (layer.attachmentId) layer.attachmentId = key(layer.attachmentId);
-    }
-    if (doc.filmSources) doc.filmSources = doc.filmSources.map(key);
-    if (doc.filmEdited) doc.filmEdited = doc.filmEdited.map(key);
-    if (doc.filmAlternatives) {
-      doc.filmAlternatives = Object.fromEntries(Object.entries(doc.filmAlternatives).map(([id, value]) => [key(id), value]));
-    }
-  }
-}
-
 /** The cut versions of one Script, oldest first. */
 export function scriptCutIds(project: FilmProject, scriptId: string) {
   return Object.keys(project.timelines).filter((id) => project.timelines[id].filmSources && project.timelines[id].filmScriptId === scriptId);

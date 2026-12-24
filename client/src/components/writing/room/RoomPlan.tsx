@@ -26,7 +26,6 @@ import {
   SelectValue,
 } from "../../ui/select";
 import { coveredLines } from "../shotRoomModel";
-import { OwnSceneOffer } from "./OwnSceneOffer";
 import { RoomLayout } from "./RoomLayout";
 import { SketchPad } from "./SketchPad";
 import { SketchTray } from "./SketchTray";
@@ -47,7 +46,6 @@ export function RoomPlan({
   busy,
   flush,
   buildError,
-  onOwnScene,
 }: {
   project: FilmProject;
   scene: VersionNode; sceneIndex: number;
@@ -62,7 +60,6 @@ export function RoomPlan({
   noCamera?: () => void;
   busy: boolean;
   flush: () => Promise<boolean>;
-  onOwnScene: (project: FilmProject, sceneNodeId: string) => void;
 }) {
   const [drawing, setDrawing] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -275,14 +272,6 @@ export function RoomPlan({
             plan={plan}
             plans={draft.plans}
             onPatchPlan={draft.patchPlan}
-          />
-          <OwnSceneOffer
-            project={project}
-            scene={scene}
-            plan={plan}
-            plans={draft.plans}
-            flush={flush}
-            onSplit={onOwnScene}
           />
           <fieldset className="space-y-2">
             <legend>In this shot</legend>

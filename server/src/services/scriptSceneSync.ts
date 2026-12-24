@@ -129,7 +129,7 @@ function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
 }
 
 /** Binds assets a scene would otherwise lose, following their default look. Those left out on purpose stay out. */
-export function bindMissing(project: FilmProject, scene: VersionNode, assetIds: string[]): void {
+function bindMissing(project: FilmProject, scene: VersionNode, assetIds: string[]): void {
   const here = new Set([...resolveNodeAssets(project, scene.id).map((entry) => entry.asset.id), ...(scene.excludedAssetIds ?? [])]);
   const missing = assetIds.filter((id) => !here.has(id));
   if (missing.length) scene.assetBindings = [...(scene.assetBindings ?? []), ...missing.map((assetId) => ({ assetId }))];
