@@ -1451,7 +1451,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             value={prompt}
                             onChange={(e) => handleTextChangeWithUrlExtraction(1, e.target.value, setPrompt)}
                             placeholder="A story, a scene, a character. What do you have in mind?"
-                            className="block min-h-40 w-full resize-none border-0 bg-transparent p-0 text-xl leading-relaxed text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:min-h-48 sm:text-2xl"
+                            className="block min-h-40 w-full resize-none border-0 bg-transparent p-0 text-xl leading-relaxed text-text-primary placeholder:text-text-muted focus:outline-none sm:min-h-48 sm:text-2xl"
                           />
                           <ReferenceLinks urls={stepUrls[1] || []} onRemove={(url) => removeUrl(1, url)} />
                           <p className="text-xs text-text-muted">

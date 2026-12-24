@@ -35,7 +35,7 @@ export function StoryTone({
           onBlur={() => setFeelFocused(false)}
           onChange={(e) => onChangeFeel(e.target.value)}
           placeholder={mood ? `${mood}, from the brief` : 'How should the film feel?'}
-          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted focus:outline-none"
         />
         {feelFocused && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 rounded-lg border border-subtle bg-surface p-2 shadow-lg">
@@ -57,7 +57,7 @@ export function StoryTone({
           onBlur={() => setPaceFocused(false)}
           onChange={(e) => onChangePace(e.target.value)}
           placeholder="e.g. Unhurried, 4–8s shots with 1.5s holds"
-          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+          className="w-full bg-transparent text-writing text-text-primary placeholder:text-text-muted focus:outline-none"
         />
         {paceFocused && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 rounded-lg border border-subtle bg-surface p-2 shadow-lg">

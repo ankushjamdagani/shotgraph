@@ -684,7 +684,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
 
                 {previewUrl && (
-                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-subtle bg-surface/90 px-1.5 py-0.5 text-xs text-text-secondary">
+                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-subtle bg-surface/95 px-1.5 py-0.5 text-xs text-text-secondary">
                     <button
                       type="button"
                       aria-label="Zoom out"
@@ -730,7 +730,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
 
                 {selectedVariant?.media?.width && selectedVariant?.media?.height && (
-                  <span className="absolute bottom-2 right-2 rounded border border-subtle bg-surface/90 px-1.5 py-0.5 text-xs font-mono text-text-muted">
+                  <span className="absolute bottom-2 right-2 rounded border border-subtle bg-surface/95 px-1.5 py-0.5 text-xs font-mono text-text-muted">
                     {selectedVariant.media.width}×{selectedVariant.media.height}
                   </span>
                 )}
@@ -1253,7 +1253,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   {generateBlockedReason}
                 </p>
               )}
-              {jobError && <p role="alert" className="text-xs text-destructive">{jobError}</p>}
+              {jobError && <p role="alert" className="text-xs text-danger">{jobError}</p>}
 
               <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-subtle bg-card/50 hover:border-text-muted hover:bg-card py-1.5 text-xs text-text-muted hover:text-text-primary cursor-pointer transition">
                 <Upload className="w-3.5 h-3.5" /> Import image for this look

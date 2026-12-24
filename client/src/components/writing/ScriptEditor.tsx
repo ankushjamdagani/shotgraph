@@ -1084,7 +1084,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               className: cn(
                                 CARD_TITLE,
                                 // Wraps where the card on the stage does, which keeps room for its arrow.
-                                'mr-6 block max-h-[calc(var(--title-lines,3)*1.4em)] shrink-0 resize-none overflow-hidden bg-transparent p-0 group-hover/card:group-data-[tight]/card:max-h-[1.4em] group-data-[tight]/card:focus:!max-h-[calc(var(--title-lines,3)*1.4em)] placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                                'mr-6 block max-h-[calc(var(--title-lines,3)*1.4em)] shrink-0 resize-none overflow-hidden bg-transparent p-0 group-hover/card:group-data-[tight]/card:max-h-[1.4em] group-data-[tight]/card:focus:!max-h-[calc(var(--title-lines,3)*1.4em)] placeholder:text-text-muted focus:outline-none focus-visible:bg-white/[0.04]',
                                 issue && 'underline decoration-amber-400 decoration-wavy',
                               ),
                               style: {
@@ -1095,7 +1095,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               className: cn(
                                 CARD_NOTE,
                                 // On a card with no line to spare it takes the heading's second one while pointed at or edited.
-                                'mt-2 block max-h-[calc(var(--note-lines,2)*1.4em)] w-full shrink-0 resize-none overflow-hidden bg-transparent p-0 group-data-[tight]/card:hidden group-hover/card:group-data-[tight]/card:block group-data-[tight]/card:focus:!block placeholder:text-transparent focus:outline-none focus:placeholder:text-text-muted/60 focus-visible:bg-white/[0.04] group-hover/card:placeholder:text-text-muted/60',
+                                'mt-2 block max-h-[calc(var(--note-lines,2)*1.4em)] w-full shrink-0 resize-none overflow-hidden bg-transparent p-0 group-data-[tight]/card:hidden group-hover/card:group-data-[tight]/card:block group-data-[tight]/card:focus:!block placeholder:text-transparent focus:outline-none focus:placeholder:text-text-muted focus-visible:bg-white/[0.04] group-hover/card:placeholder:text-text-muted',
                               ),
                             })}
                           </div>
@@ -1179,7 +1179,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           {headField(activeScene, sceneIndex, 'slugline', {
                             'aria-invalid': sceneHasInvalidSlugline || undefined,
                             className: cn(
-                              'min-w-0 flex-1 resize-none rounded bg-transparent px-1 text-writing font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                              'min-w-0 flex-1 resize-none rounded bg-transparent px-1 text-writing font-bold uppercase leading-[1.5] tracking-[0.03em] text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:bg-white/[0.04]',
                               sceneHasInvalidSlugline && 'underline decoration-amber-400 decoration-wavy',
                             ),
                           })}
@@ -1189,7 +1189,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         <SceneFaces sceneId={activeScene.id} className="mt-2 px-1" />
                         {headField(activeScene, sceneIndex, 'objective', {
                           className:
-                            'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-sm italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]',
+                            'mt-1.5 block w-full resize-none rounded bg-transparent px-1 text-sm italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted focus:outline-none focus-visible:bg-white/[0.04]',
                         })}
                       </div>
                     </div>
@@ -1281,7 +1281,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Action description…"
-                              className={`block w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none ${
+                              className={`block w-full resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted focus:outline-none ${
                                 elIssue?.field === 'description'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1345,7 +1345,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="CHARACTER"
-                              className={`block w-full rounded bg-transparent px-1 text-writing font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted/60 focus:outline-none ${
+                              className={`block w-full rounded bg-transparent px-1 text-writing font-bold uppercase tracking-[0.02em] text-text-primary placeholder:text-text-muted focus:outline-none ${
                                 elIssue?.field === 'speaker'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1382,7 +1382,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   }))
                                 }
                                 placeholder="(beat / delivery)"
-                                className="ml-[16%] block w-[72%] rounded bg-transparent px-1 text-writing italic leading-[1.4] text-text-secondary placeholder:text-text-muted/50 focus:outline-none sm:ml-[27%] sm:w-[42%]"
+                                className="ml-[16%] block w-[72%] rounded bg-transparent px-1 text-writing italic leading-[1.4] text-text-secondary placeholder:text-text-muted focus:outline-none sm:ml-[27%] sm:w-[42%]"
                               />
                             )}
                             {/* Dialogue Block: Industry Indent (~17% left, ~58% width) */}
@@ -1411,7 +1411,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="Dialogue…"
-                              className={`ml-[10%] block w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:ml-[17%] sm:w-[58%] ${
+                              className={`ml-[10%] block w-[82%] resize-none rounded bg-transparent px-1 text-text-primary placeholder:text-text-muted focus:outline-none sm:ml-[17%] sm:w-[58%] ${
                                 elIssue?.field === 'line'
                                   ? 'underline decoration-amber-400 decoration-wavy'
                                   : ''
@@ -1449,7 +1449,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="(Silence / pause…)"
-                              className="block w-full resize-none rounded bg-transparent px-1 italic text-text-secondary placeholder:text-text-muted/60 focus:outline-none"
+                              className="block w-full resize-none rounded bg-transparent px-1 italic text-text-secondary placeholder:text-text-muted focus:outline-none"
                             />
                           </div>
                         );
@@ -1483,7 +1483,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="SFX / CUE:"
-                              className="block w-full resize-none rounded bg-transparent px-1 text-right text-writing font-semibold uppercase tracking-wider text-text-secondary placeholder:text-text-muted/60 focus:outline-none"
+                              className="block w-full resize-none rounded bg-transparent px-1 text-right text-writing font-semibold uppercase tracking-wider text-text-secondary placeholder:text-text-muted focus:outline-none"
                             />
                           </div>
                         );

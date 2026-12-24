@@ -492,7 +492,7 @@ function SoundItemEditor({
           value={prompt}
           onChange={(e) => stage('prompt', e.target.value)}
           placeholder="Describe sound cue (e.g., Rain on tin roof, distant thunder, heavy wooden door creak)..."
-          className="w-full rounded-lg border border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          className="w-full rounded-lg border border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary"
         />}
 
         {role === 'sfx' && <div className="flex flex-wrap items-center justify-between gap-2">
@@ -505,7 +505,7 @@ function SoundItemEditor({
                 className={cn(
                   'rounded-md px-2 py-1 text-xs font-mono border transition',
                   durationSec === sec
-                    ? 'border-primary bg-primary/15 text-text-primary'
+                    ? 'border-accent-primary bg-accent-primary/15 text-text-primary'
                     : 'border-subtle bg-surface text-text-muted hover:text-text-primary',
                 )}
               >
@@ -576,7 +576,7 @@ function SoundItemEditor({
                       className={cn(
                         'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
                         isSelected
-                          ? 'border-primary bg-primary text-primary-foreground'
+                          ? 'border-accent-primary bg-accent-primary text-app'
                           : 'border-subtle',
                       )}
                     >
@@ -600,7 +600,7 @@ function SoundItemEditor({
                     label="Delete take"
                     onClick={() => void handleDeleteTake(take.id)}
                   >
-                    <Trash2 className="size-3 text-text-muted hover:text-destructive" />
+                    <Trash2 className="size-3 text-text-muted hover:text-danger" />
                   </IconButton>
                 </li>
               );
@@ -620,7 +620,7 @@ function SoundItemEditor({
             className={cn(
               'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition',
               loop
-                ? 'border-primary bg-primary/15 text-text-primary'
+                ? 'border-accent-primary bg-accent-primary/15 text-text-primary'
                 : 'border-subtle bg-surface text-text-muted',
             )}
           >
@@ -641,7 +641,7 @@ function SoundItemEditor({
             step={1}
             value={gainDb}
             onChange={(e) => stage('gainDb', Number(e.target.value))}
-            className="w-full accent-primary"
+            className="w-full accent-accent-primary"
           />
         </label>
 

@@ -275,7 +275,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
         value={draft.title}
         onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
         placeholder="Untitled Film"
-        className="block w-full rounded-lg bg-transparent text-film font-semibold tracking-[-0.035em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+        className="block w-full rounded-lg bg-transparent text-film font-semibold tracking-[-0.035em] text-text-primary placeholder:text-text-muted focus:outline-none"
       />
       <BriefSentence key={briefSave.key} label="Creative brief" value={ideaNode?.creativeBrief ?? {}} onSave={briefSave.onSave} />
     </div>
