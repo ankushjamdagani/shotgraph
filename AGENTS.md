@@ -54,8 +54,6 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Dialog content mounts late**: an effect in the component that renders a `Dialog` runs before the dialog's content exists, so a ref to an element inside it is still null and never triggers the effect again. Keep the element in state (`ref={setStage}`) and depend on it.
 
-**No see-through theme colours**: theme colours are plain CSS variables, so `bg-surface/90` and the like produce no background at all. Use the solid colour.
-
 **3D places**: `server/places-runtime/` is plain browser JavaScript shared by the headless checker and the client. Anything that affects the picture (shadows, tone mapping, environment) belongs in `loadPlace.js`, or the app will differ from what was checked. Fastify's default request limit is 1 MB; the place route raises its own.
 
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 4 workers by default; `STUDIO_E2E_WORKERS=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
