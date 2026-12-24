@@ -2779,7 +2779,7 @@ server.post('/api/projects/:id/nodes/:nodeId/activate-variant', async (req, repl
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'This project changed. Reload before switching variants.' });
   activateNodeVariant(project, nodeId, input);
-  await ProjectService.saveProject(project);
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Switched variant', historyDetail: project.nodes[nodeId].title });
   return { success: true, project };
 });
 

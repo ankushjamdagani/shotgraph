@@ -338,9 +338,9 @@ export interface FilmProject {
   activeWorkingCutId?: string;
   variantChoices?: Record<string, Record<string, string>>;
   aiActionModels?: Record<string, string>;
-  variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  /** Per cut and Previs: how the scene was cut while that Previs was chosen. */
+  sceneEdits?: Record<string, Record<string, import('../../server/src/services/sceneEdits').SceneEdit>>;
   scriptCuts?: Record<string, string>;
-  variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, TimelineDocument>;
   assets?: Record<string, ProjectAsset>;
   builtPlaces?: Record<string, import('../../server/src/domain/builtPlace').BuiltPlace>;

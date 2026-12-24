@@ -14,6 +14,7 @@ import { collectMediaReferences, hardReferences } from './mediaReferences.js';
 import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
+import { leaveDeletedVariants } from './nodeVariants.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
@@ -294,12 +295,12 @@ export interface FilmProject {
   activeWorkingCutId?: string;
   variantChoices?: Record<string, Record<string, string>>;
   aiActionModels?: Record<string, string>;
-  variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  /** Per cut and Previs: how the scene was cut while that Previs was chosen. */
+  sceneEdits?: Record<string, Record<string, import('./sceneEdits.js').SceneEdit>>;
   /** The cut version last open for each Script; Story and Script variants keep their own cuts. */
   scriptCuts?: Record<string, string>;
   /** Past exports, newest first (Export popover history). */
   exportHistory?: import('../domain/exportRecord.js').ExportRecord[];
-  variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;
   builtPlaces?: Record<string, import('../domain/builtPlace.js').BuiltPlace>;
@@ -1223,6 +1224,7 @@ export class ProjectService {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
     if (project.activeScriptId === nodeId) project.activeScriptId = fallbackActiveScript(project, new Set([nodeId]));
+    leaveDeletedVariants(project, new Set([nodeId]));
     removeDeletedCutReferences(project, nodeId);
 
     if (deleteFilesFromSystem) {

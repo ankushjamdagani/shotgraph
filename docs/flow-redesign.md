@@ -175,6 +175,7 @@ Position is a pure function of scroll (`stageLayout.ts`), so scrolling back rewi
 - Audio: preferred dialogue line takes and SFX cue takes are placed under their shots. **Music** is a timeline layer from the music library, with license and credits kept. Gain, fades and loop are set here.
 - Layers: Title (native text), Image/Video overlay (Asset), Animated overlay (code source). Blend, opacity and timing are timeline properties.
 - **Cut versions:** dropdown. Story and Script variants each keep their own cut versions. Each cut has its own Previs choices and its own ★ takes (`timelines[cut].takes`); a new cut starts with those of the open one.
+- **Switching a Previs or a Scene** keeps the scene's clips and attached layers for the one that is left (`project.sceneEdits`, `services/sceneEdits.ts`) and brings back those of the chosen one. The first time, the clips keep their order and lengths and play the new branch's pictures. A Story without a Script has no cut of its own yet.
 
 ### Export (header popover)
 | Part | Content |

@@ -13,6 +13,20 @@ export interface ChoiceProject<N extends PlanNode = PlanNode> {
 export const choiceScope = (project: Omit<ChoiceProject, 'nodes'>) =>
   project.activeWorkingCutId ?? project.activeScriptId ?? 'project';
 
+/** Choices are kept under the family's identity, which outlives its original. */
+const familyKey = (node: PlanNode) => node.variantFamilyId ?? node.id;
+
+/** The version of each of a Script's Scenes that the open cut plays, in no particular order. */
+export function activeScenes<N extends PlanNode>(project: ChoiceProject<N>, scriptId: string): N[] {
+  const choices = project.variantChoices ?? {};
+  return Object.values(project.nodes).filter(node => {
+    if (node.stage !== 'scene' || node.parentId !== scriptId) return false;
+    const key = familyKey(node);
+    const chosen = choices[project.activeWorkingCutId ?? scriptId]?.[key] ?? choices[scriptId]?.[key];
+    return project.nodes[chosen ?? ''] ? chosen === node.id : !node.versionOfId;
+  });
+}
+
 function previsFamily<N extends PlanNode>(project: ChoiceProject<N>, sceneId: string) {
   const family = Object.values(project.nodes).filter(node => node.stage === 'previs' && node.parentId === sceneId);
   const root = family.find(node => !node.versionOfId || !family.some(other => other.id === node.versionOfId)) ?? family[0];
@@ -26,7 +40,7 @@ function previsFamily<N extends PlanNode>(project: ChoiceProject<N>, sceneId: st
 export function activePrevis<N extends PlanNode>(project: ChoiceProject<N>, sceneId: string): N | undefined {
   const { family, root } = previsFamily(project, sceneId);
   if (!root) return undefined;
-  const chosen = project.variantChoices?.[choiceScope(project)]?.[root.id];
+  const chosen = project.variantChoices?.[choiceScope(project)]?.[familyKey(root)];
   return family.find(node => node.id === chosen) ?? root;
 }
 
@@ -35,7 +49,7 @@ export function withPrevis<P extends ChoiceProject>(project: P, previs: PlanNode
   const root = previs?.stage === 'previs' && previsFamily(project, previs.parentId ?? '').root;
   if (!previs || !root) return project;
   const scope = choiceScope(project);
-  return { ...project, variantChoices: { ...project.variantChoices, [scope]: { ...project.variantChoices?.[scope], [root.id]: previs.id } } };
+  return { ...project, variantChoices: { ...project.variantChoices, [scope]: { ...project.variantChoices?.[scope], [familyKey(root)]: previs.id } } };
 }
 
 const plansShot = (node: PlanNode, planId: string) => node.stage === 'shot' && node.artifacts?.metadata?.planId === planId;

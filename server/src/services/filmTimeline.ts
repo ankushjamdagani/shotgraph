@@ -1,5 +1,5 @@
 import { planPreviewPicture } from '../domain/planPicture.js';
-import { activeShot } from '../domain/activeChoices.js';
+import { activeScenes, activeShot } from '../domain/activeChoices.js';
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
 import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -33,14 +33,10 @@ type Candidate = {
 
 const identity = (...parts: string[]) => 'film_' + createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
 
-function activeChildren(project: FilmProject, parentId: string, stage: VersionNode['stage']) {
-  return Object.values(project.nodes).filter((node) => {
-    if (node.stage !== stage || node.parentId !== parentId || node.filmTimelineSource) return false;
-    const scope = project.activeWorkingCutId ?? parentId;
-    const selected = node.variantFamilyId && (project.variantChoices?.[scope]?.[node.variantFamilyId]
-      ?? project.variantChoices?.[parentId]?.[node.variantFamilyId]);
-    return selected ? selected === node.id : !node.versionOfId;
-  });
+/** The placement ids a Scene's shot list and its stand-in have in a cut. */
+export function scenePictureKeys(scene: VersionNode) {
+  const prefix = [scene.parentId ?? '', scene.artifacts.scriptSceneId ?? ''];
+  return [identity(...prefix, 'scene'), ...(scene.shotList ?? []).map((panel) => identity(...prefix, 'panel', panel.coverageGroupId ?? panel.id))];
 }
 
 function pinSource(project: FilmProject, candidate: Candidate) {
@@ -58,7 +54,7 @@ function pinSource(project: FilmProject, candidate: Candidate) {
   return id;
 }
 
-function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan, key: string, sceneTitle: string | undefined,
+export function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan, key: string, sceneTitle: string | undefined,
   index: number, duration: number): Candidate {
   const picture = planPreviewPicture(project, board, panel, project.aspectRatio);
   const file = picture.kind === 'frame' || picture.kind === 'reference' ? picture.file : undefined;
@@ -69,7 +65,7 @@ function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan,
   };
 }
 
-function bindPicture(project: FilmProject, clip: TimelineClip, picture: Candidate, sourceId?: string) {
+export function bindPicture(project: FilmProject, clip: TimelineClip, picture: Candidate, sourceId?: string) {
   clip.sourceId = sourceId ?? pinSource(project, picture);
   clip.panelOrigin = { ownerId: picture.origin.ownerId, itemId: picture.origin.itemId };
   const shot = project.nodes[picture.shotId ?? ''];
@@ -195,18 +191,29 @@ function addCut(project: FilmProject, id: string, title: string, scriptId: strin
   return id;
 }
 
-function activateCut(project: FilmProject, id: string) {
+export function activateCut(project: FilmProject, id: string) {
   project.activeWorkingCutId = id;
   project.activeSinkNodeId = id;
   const scriptId = project.timelines[id]?.filmScriptId;
   if (scriptId) (project.scriptCuts ??= {})[scriptId] = id;
 }
 
+/** The cut a Script was last seen in, or its first one. */
+function scriptCut(project: FilmProject, scriptId: string | undefined) {
+  const remembered = project.scriptCuts?.[scriptId ?? ''];
+  if (remembered && project.timelines[remembered]?.filmScriptId === scriptId) return remembered;
+  return scriptId ? scriptCutIds(project, scriptId)[0] : undefined;
+}
+
+/** Opens the active Script's cut, or the active Story's empty one while it has no Script. */
 export function openFilmTimeline(project: FilmProject): boolean {
   const active = project.activeWorkingCutId;
-  const existing = active && project.timelines[active] ? active : Object.keys(project.timelines)[0];
-  if (existing && project.timelines[existing].filmSources && active === existing) return false;
-  const id = existing ?? addCut(project, identity('timeline', project.id), 'Cut 1', project.activeScriptId);
+  if (active && project.timelines[active]?.filmSources) return false;
+  const first = identity('timeline', project.id);
+  const own = identity('timeline', project.id, project.activeScriptId ?? project.activeStoryId ?? '');
+  const free = Object.keys(project.timelines).find((id) => !project.timelines[id].filmSources);
+  const id = (active && project.timelines[active] ? active : undefined) ?? scriptCut(project, project.activeScriptId) ?? free
+    ?? (project.timelines[own] ? own : addCut(project, project.timelines[first] ? own : first, 'Cut 1', project.activeScriptId));
   project.timelines[id].filmSources ??= [];
   activateCut(project, id);
   return true;
@@ -221,7 +228,7 @@ export function createCutVersion(project: FilmProject, title: string, start: 'co
   const from = project.activeWorkingCutId!;
   if (start === 'copy') {
     addCut(project, id, title, scriptId, current);
-    if (project.variantSceneStates?.[from]) project.variantSceneStates[id] = structuredClone(project.variantSceneStates[from]);
+    if (project.sceneEdits?.[from]) project.sceneEdits[id] = structuredClone(project.sceneEdits[from]);
   } else {
     const blank = emptyTimeline(current.fps, current.width, current.height);
     addCut(project, id, title, scriptId, { ...blank, filmSources: [], takes: current.takes });
@@ -240,7 +247,7 @@ export function deleteCutVersion(project: FilmProject, cutId: string) {
   for (const node of Object.values(project.nodes)) if (node.parentId === cutId) delete project.nodes[node.id];
   delete project.nodes[cutId];
   delete project.variantChoices?.[cutId];
-  delete project.variantSceneStates?.[cutId];
+  delete project.sceneEdits?.[cutId];
   for (const edge of Object.keys(project.edges ?? {})) {
     const entry = project.edges![edge];
     if (entry.sourceNodeId === cutId || entry.targetNodeId === cutId) delete project.edges![edge];
@@ -250,21 +257,19 @@ export function deleteCutVersion(project: FilmProject, cutId: string) {
 }
 
 /** Switching the Active Script opens that Script's last cut version, or its first one. */
-function followActiveScript(project: FilmProject) {
+export function followActiveScript(project: FilmProject) {
   const active = project.timelines[project.activeWorkingCutId ?? ''];
   const scriptId = project.activeScriptId;
-  if (!active?.filmSources || !scriptId || project.nodes[scriptId]?.stage !== 'script') return;
-  if (!active.filmScriptId || active.filmScriptId === scriptId) {
+  if (!scriptId || project.nodes[scriptId]?.stage !== 'script' || active && !active.filmSources) return;
+  if (!active && !Object.values(project.timelines).some((doc) => doc.filmSources)) return;
+  if (active && (active.filmScriptId === scriptId || !active.filmScriptId && !scriptCut(project, scriptId))) {
     active.filmScriptId = scriptId;
     activateCut(project, project.activeWorkingCutId!);
     return;
   }
-  const remembered = project.scriptCuts?.[scriptId];
-  const next = remembered && project.timelines[remembered]?.filmScriptId === scriptId
-    ? remembered
-    : scriptCutIds(project, scriptId)[0] ?? addCut(project, identity('timeline', project.id, scriptId), 'Cut 1', scriptId,
-      { ...emptyTimeline(active.fps, active.width, active.height), filmSources: [] });
-  activateCut(project, next);
+  const own = identity('timeline', project.id, scriptId);
+  activateCut(project, scriptCut(project, scriptId) ?? addCut(project, project.timelines[own] ? identity(own, randomUUID()) : own, 'Cut 1', scriptId,
+    active && { ...emptyTimeline(active.fps, active.width, active.height), filmSources: [] }));
 }
 
 /** Collect after projecting the active cut, while the project save lock is held. */
@@ -277,6 +282,9 @@ export function collectOrphanFilmPictures(project: FilmProject) {
     for (const layer of timeline.layers) referenced.add(layer.nodeId);
     for (const alternative of Object.values(timeline.filmAlternatives ?? {})) referenced.add(alternative);
   }
+  for (const edit of Object.values(project.sceneEdits ?? {}).flatMap((edits) => Object.values(edits))) {
+    for (const { item } of edit.clips) if (item.sourceId) referenced.add(item.sourceId);
+  }
   for (const [id, node] of Object.entries(project.nodes)) {
     if (node.type === 'source.film-picture' && classifyTimelineSource(node) === 'placeholder' &&
         !node.artifacts.mediaUrl && !node.artifacts.audioUrl && !referenced.has(id)) {
@@ -287,15 +295,16 @@ export function collectOrphanFilmPictures(project: FilmProject) {
 
 /**
  * Best available picture: wherever a Shot is placed, the placement plays the Shot's ★ take. A placement the
- * user edited keeps its source and is offered the ★ take as an update instead; so is one the take cannot cover.
+ * user edited keeps its take and is offered the ★ take as an update instead; so is one the take cannot cover.
  * Clearing or archiving the ★ take returns an unedited placement to its stand-in picture.
  */
-function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edited: Set<string>, alternatives: Record<string, string>) {
+export function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edited: Set<string>, alternatives: Record<string, string>) {
   for (const clip of doc.sequence) {
     const shot = project.nodes[clip.shotId ?? ''];
     if (shot?.stage !== 'shot') continue;
     const take = project.nodes[doc.takes?.[shot.id] ?? ''];
     const current = project.nodes[clip.sourceId ?? ''];
+    const standIn = !!current?.filmTimelineSource && clip.sourceStartSec === 0;
     const onTake = !!current && !current.filmTimelineSource && (current.parentId === shot.id || current.shotId === shot.id);
     if (!isTakeForShot(take, shot.id)) {
       if (onTake && !edited.has(clip.id) && clip.panelOrigin) {
@@ -313,7 +322,7 @@ function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edite
     const duration = videoSourceDuration(take);
     const start = alignedSourceStart(take, clip.frames, doc.fps, duration).sourceStartSec;
     const covers = Number.isFinite(duration) && duration + 0.001 >= start + framesToSeconds(clip.frames, doc.fps);
-    if (!edited.has(clip.id) && covers && (!current || current.filmTimelineSource || onTake)) {
+    if ((!edited.has(clip.id) || standIn) && covers && (!current || current.filmTimelineSource || onTake)) {
       clip.sourceId = take.id;
       clip.sourceStartSec = start;
       clip.shotId = shot.id;
@@ -324,35 +333,18 @@ function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edite
   }
 }
 
-/** Points a Scene's clips at the Shots of its active Previs. They keep their ids, order and lengths. */
-export function followPrevis(project: FilmProject, timelineId: string, sceneNodeId: string) {
-  const doc = project.timelines[timelineId];
-  const board = project.nodes[sceneNodeId];
-  const panels = board?.shotList ?? [];
-  const moved = doc.sequence.filter((clip) => {
-    const planId = clip.panelOrigin?.ownerId === sceneNodeId ? clip.angle ?? clip.panelOrigin.itemId
-      : clip.sceneId === board?.sceneId ? project.nodes[clip.shotId ?? '']?.artifacts.metadata?.planId : undefined;
-    const panel = panels.find((entry) => entry.id === planId);
-    if (!panel) return false;
-    const title = project.nodes[clip.sourceId ?? '']?.filmTimelineSource?.sceneTitle;
-    bindPicture(project, clip, panelPicture(project, board, panel, clip.id, title, panels.indexOf(panel), framesToSeconds(clip.frames, doc.fps)));
-    clip.sourceStartSec = 0;
-    if (doc.filmAlternatives) delete doc.filmAlternatives[clip.id];
-    return true;
-  });
-  followPreferredTakes(project, { ...doc, sequence: moved }, new Set(), {});
-}
-
 /** Runs inside the project save lock, after screenplay dialogue has been refreshed. */
 export function populateFilmTimeline(project: FilmProject) {
   followActiveScript(project);
   const doc = project.timelines[project.activeWorkingCutId ?? ''];
   if (!doc?.filmSources) return;
+  // A Story without a Script has an empty film, never another Story's.
+  if (!project.activeScriptId && project.activeStoryId) return;
   const script = project.nodes[project.activeScriptId ?? doc.filmScriptId ?? '']
     ?? Object.values(project.nodes).find((node) => node.stage === 'script' && !node.versionOfId);
   const scenes = script?.stage === 'script' ? script.artifacts.scenes ?? [] : [];
   if (!script || script.stage !== 'script') return;
-  const sceneNodes = activeChildren(project, script.id, 'scene');
+  const sceneNodes = activeScenes(project, script.id);
   const seen = new Set(doc.filmSources);
   const edited = new Set(doc.filmEdited);
   const alternatives: Record<string, string> = {};

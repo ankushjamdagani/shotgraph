@@ -2,7 +2,7 @@ import type { ShotPlan } from './storyboard.js';
 import type { PanelLinkNode } from './variantFamilies.js';
 import { activePrevis, shotInPrevis, type ChoiceProject } from './activeChoices.js';
 
-export type PlanNode = PanelLinkNode & { versionOfId?: string; previsShots?: Record<string, unknown> };
+export type PlanNode = PanelLinkNode & { versionOfId?: string; variantFamilyId?: string; previsShots?: Record<string, unknown> };
 
 export interface ResolvedPlan<N extends PlanNode> {
   scene: N;

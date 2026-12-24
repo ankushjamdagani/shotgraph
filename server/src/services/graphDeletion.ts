@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
+import { leaveDeletedVariants } from './nodeVariants.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { containedPath, moveToTrash } from './fileSafety.js';
@@ -79,6 +80,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
     throw Object.assign(new Error(impact.blocker), { statusCode: 409 });
   }
   const removed = new Set(impact.nodes.map(node => node.id));
+  leaveDeletedVariants(project, removed);
   const removedScenes = new Set(impact.sceneIds);
   const sequence=project.timelines;
   {

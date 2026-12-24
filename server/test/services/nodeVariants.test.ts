@@ -1,5 +1,5 @@
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
-import {emptyTimeline,layerFrames} from '../../src/domain/timeline.js';
+import {emptyTimeline} from '../../src/domain/timeline.js';
 import { test, expect } from 'vitest';
 import type {
   FilmProject,
@@ -85,24 +85,6 @@ function fixture(): FilmProject {
   } as unknown as FilmProject;
 }
 
-test('switching shot variants preserves the placement and restores each choice and trim', () => {
-  const p = fixture();
-  activateNodeVariant(p, 'shotB');
-  expect(p.timelines.cut.sequence[0]).toMatchObject({
-    shotId: 'shotB',
-    id: 'slot',
-    frames:72,
-    sourceStartSec: 0,
-  });
-  activateNodeVariant(p, 'shot');
-  expect(p.timelines.cut.sequence[0]).toMatchObject({
-    shotId: 'shot',
-    sourceId: 'take',
-    sourceStartSec: 1,
-    id: 'slot',
-  });
-  expect(p.nodes.take.parentId).toBe('shot');
-});
 test('switching a scene replaces its slot and restores the earlier assembly', () => {
   const p = fixture();
   activateNodeVariant(p, 'sceneB');
@@ -117,16 +99,6 @@ test('source selection changes the current cut and preserves independent cuts', 
   activateNodeVariant(p, 'soundB');
   expect(p.timelines.cut.layers[0].nodeId).toBe('soundB');
   expect(p.timelines.other.layers[0].nodeId).toBe('sound');
-});
-test('multiple shot placements require an explicit target', () => {
-  const p = fixture();
-  const shots = p.timelines.cut.sequence;
-  shots.push({ ...shots[0], id: 'slot2' });
-  expect(() => activateNodeVariant(p, 'shotB')).toThrow(
-    'Choose a timeline placement',
-  );
-  activateNodeVariant(p,'shotB',{placementId:'slot2'});
-  expect(shots.map((s) => s.shotId)).toEqual(['shot', 'shotB']);
 });
 test('Idea cannot be activated as a variant and independent shots remain independent', () => {
   const p = fixture();
@@ -150,21 +122,6 @@ test('family identity survives deletion of its original node', () => {
   ]);
   expect(p.nodes.shotB.variantFamilyId).toBe('shot');
 });
-test('attached layers stay with the timeline slot when changing a shot direction', () => {
-  const p = fixture();
-  p.timelines.cut.layers.push(layerFrames(p.timelines.cut,
-    {
-      id: 'title',
-      nodeId: 'sound',
-      kind: 'sound',
-      offsetSec: 0,
-      durationSec: 2,
-    },'slot'));
-  activateNodeVariant(p, 'shotB');
-  expect(p.timelines.cut.layers[1]?.id).toBe('title');
-  activateNodeVariant(p, 'shot');
-  expect(p.timelines.cut.layers[1]?.id).toBe('title');
-});
 test('returning to a story restores its selected script and cut', () => {
   const p = fixture();
   p.nodes.otherCut = {
@@ -177,8 +134,13 @@ test('returning to a story restores its selected script and cut', () => {
   p.timelines.otherCut = structuredClone(
     p.timelines.cut,
   );
-  p.activeWorkingCutId = 'otherCut';
+  p.timelines.cut.filmSources = [];
+  Object.assign(p.timelines.otherCut, { filmSources: [], filmScriptId: 'script' });
+  activateNodeVariant(p, 'otherCut');
   activateNodeVariant(p, 'storyB');
+  // Story B has no Script, so no film of its own yet.
+  expect(p.activeScriptId).toBeUndefined();
+  expect(p.activeWorkingCutId).toBeUndefined();
   activateNodeVariant(p, 'story');
   expect(p.activeScriptId).toBe('script');
   expect(p.activeWorkingCutId).toBe('otherCut');
@@ -208,21 +170,11 @@ test('shared source selection only changes the requested consumer', () => {
   expect(p.timelines.cut.layers[0].nodeId).toBe('sound');
   expect(p.edges.one.sourceNodeId).toBe('soundB');
 });
-test('planning can select a shot variant before it is placed in a cut', () => {
-  const p = fixture();
-  p.timelines.cut.sequence = [];
-  activateNodeVariant(p, 'shotB');
-  expect(p.variantChoices?.cut.shot).toBe('shotB');
-  expect(p.timelines.cut.sequence).toEqual([]);
-});
-
-test('coverage reports each distinct placed Shot Variant regardless of the family choice', () => {
+test('coverage reports each distinct placed Shot Variant once', () => {
   const p = fixture();
   const [slot] = p.timelines.cut.sequence;
   p.timelines.cut.sequence.push({ ...slot, id: 'slot2' }, { ...slot, id: 'slot3' });
-  p.variantChoices = { cut: { shot: 'shot' } };
-  activateNodeVariant(p, 'shotB', { placementId: 'slot2' });
+  p.timelines.cut.sequence[1] = { ...slot, id: 'slot2', shotId: 'shotB', sourceId: undefined };
   expect(evaluateProjectReadiness(p).items
     .filter(item => item.id.startsWith('no-real-take:')).map(item => item.nodeId)).toEqual(['shot', 'shotB']);
-  expect(p.variantChoices.cut.shot).toBe('shot');
 });

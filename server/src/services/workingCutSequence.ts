@@ -2,6 +2,7 @@ import { supportsVideoSource, videoSourceDuration } from '../domain/videoSources
 import { z } from 'zod';
 import { timelineSchema, timelineIssues, framesToSeconds, timelineFrames, type TimelineDocument } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
+import { forgetInSceneEdits } from './sceneEdits.js';
 export const workingCutSchema = timelineSchema;
 export const workingCutSequenceSchema = z.record(timelineSchema);
 export type WorkingCut = TimelineDocument;
@@ -50,6 +51,7 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
 }
 export function removeDeletedCutReferences(project: FilmProject, nodeId: string) {
     delete project.timelines[nodeId];
+    forgetInSceneEdits(project, nodeId);
     for (const doc of Object.values(project.timelines)) {
         if (doc.takes) doc.takes = Object.fromEntries(Object.entries(doc.takes).filter(pick => !pick.includes(nodeId)));
         const removed = new Set(doc.sequence.filter(c => c.shotId === nodeId || c.sourceId === nodeId).map(c => c.id));
