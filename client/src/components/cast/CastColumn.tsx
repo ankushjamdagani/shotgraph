@@ -16,7 +16,7 @@ const COLUMN_WIDTH = 76;
 /** Below this the page needs the width, and the header opens the cast instead. */
 const COLUMN_FROM = '(min-width: 1024px)';
 
-/** The width the column takes from the page: 0 while it is hidden. */
+/** The gutter the page keeps clear for the faces: 0 while it is hidden. */
 export function useCastWidth(): number {
   const [shown, setShown] = useState(() => window.matchMedia(COLUMN_FROM).matches);
   useEffect(() => {
@@ -34,7 +34,7 @@ export const missingText = (missing: Missing[]) =>
 
 const itemClass = 'rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
 
-/** Everyone and everywhere in the current scene or the film, along the right edge at every step. */
+/** Everyone and everywhere in the current scene or the film, floating at the top right of every step. */
 export function CastColumn({
   project,
   entries,
@@ -45,6 +45,7 @@ export function CastColumn({
   onSelect,
   listOpen,
   onOpenList,
+  top,
   bottom,
 }: {
   project: FilmProject;
@@ -57,7 +58,9 @@ export function CastColumn({
   onSelect: (assetId: string) => void;
   listOpen: boolean;
   onOpenList: () => void;
-  /** Kept clear for the film strip. */
+  /** Kept clear for the outline. */
+  top: number;
+  /** Kept clear for the film strip and the tools. */
   bottom: number;
 }) {
   const bar = useRef<HTMLDivElement>(null);
@@ -91,13 +94,13 @@ export function CastColumn({
         const id = event.target instanceof HTMLElement ? event.target.dataset.castItem : undefined;
         if (id) setStop(id);
       }}
-      style={{ width: COLUMN_WIDTH, bottom }}
-      className="absolute right-0 top-0 z-20 flex flex-col border-l border-subtle bg-app"
+      style={{ width: COLUMN_WIDTH, top: top + 8, bottom: bottom + 8 }}
+      className="pointer-events-none absolute right-0 z-20 flex flex-col items-center gap-1.5 [&>*]:pointer-events-auto"
     >
       <DropdownMenu>
         <DropdownMenuTrigger
           {...item('scope')}
-          className={cn(itemClass, 'm-1 h-8 shrink-0 text-xs text-text-secondary hover:bg-hover hover:text-text-primary')}
+          className={cn(itemClass, 'h-7 shrink-0 px-2 text-xs text-text-secondary hover:bg-hover hover:text-text-primary')}
         >
           {scope.kind === 'film' ? 'Film' : `Scene ${scope.sceneIndex + 1}`}
         </DropdownMenuTrigger>
@@ -116,7 +119,7 @@ export function CastColumn({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-2 py-1 [scrollbar-width:none]">
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto overflow-x-hidden p-2 pb-5 -mb-3 [scrollbar-width:none]">
         {entries.map(({ asset, variant, missing }) => {
           const selected = asset.id === selectedId;
           return (
@@ -128,30 +131,25 @@ export function CastColumn({
               aria-label={[asset.name, missingText(missing)].filter(Boolean).join(', ')}
               title={[asset.name, missingText(missing)].filter(Boolean).join(': ')}
               onClick={() => onSelect(asset.id)}
-              className={cn(itemClass, 'group block w-full pb-0.5 text-center')}
+              className={cn(itemClass, 'group relative block size-11 shrink-0 rounded-full')}
             >
-              <span className="relative mx-auto block w-12">
-                <AssetFace
-                  project={project}
-                  asset={asset}
-                  variant={variant}
-                  className={cn(
-                    'size-12 text-sm transition-shadow duration-fast',
-                    selected || asset.id === ringedId ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-app' : 'group-hover:border-control',
-                  )}
-                />
-                {missing.length > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-app bg-warning" />
+              <AssetFace
+                project={project}
+                asset={asset}
+                variant={variant}
+                className={cn(
+                  'size-11 rounded-full text-sm shadow-preview transition-shadow duration-fast',
+                  selected || asset.id === ringedId ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-app' : 'group-hover:border-control',
                 )}
-              </span>
-              <span className={cn('mt-1 block truncate text-xs', selected ? 'text-text-primary' : 'text-text-secondary')}>
-                {asset.name}
-              </span>
+              />
+              {missing.length > 0 && (
+                <span className="absolute right-0 top-0 size-2.5 rounded-full border-2 border-app bg-warning" />
+              )}
             </button>
           );
         })}
         {entries.length === 0 && (
-          <p className="px-1 pt-2 text-center text-xs text-text-muted">No one here yet</p>
+          <p className="text-center text-xs text-text-muted">No one here yet</p>
         )}
       </div>
 
@@ -163,11 +161,10 @@ export function CastColumn({
         onClick={onOpenList}
         className={cn(
           itemClass,
-          'm-2 shrink-0 border border-subtle bg-card py-1.5 text-xs font-medium text-text-primary hover:bg-hover',
+          'grid size-11 shrink-0 place-items-center rounded-full border border-subtle bg-card text-xs font-medium text-text-primary shadow-preview hover:bg-hover',
           listOpen && 'border-text-primary',
         )}
       >
-        <span className="block font-mono tabular-nums">{total}</span>
         All
       </button>
     </div>

@@ -27,7 +27,7 @@ async function openEmpty(page: Page, request: APIRequestContext, scratch: string
     return (Object.values(saved.nodes) as { stage: string }[]).map((node) => node.stage).sort();
   };
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
-  const nav = page.getByRole('complementary', { name: 'Writing sections' });
+  const nav = page.getByRole('navigation', { name: 'Writing sections' });
   const main = page.getByRole('main', { name: 'Writing document' });
   const toEnd = () => main.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   return { projectId: project.id as string, stages, click, nav, toEnd };
@@ -149,7 +149,7 @@ test('each step opens only once the one before it is written', async ({ page, re
 
   await writeStory(page, SYNOPSIS);
   await startScript(page);
-  const names = await nav.locator('[data-nav-section]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.navSection));
+  const names = await nav.locator('[data-outline-step]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.outlineStep));
   expect(names).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'previs', 'takes', 'edit']);
   expect(await stages()).toEqual(['ideation', 'story', 'treatment']);
 
@@ -315,9 +315,11 @@ test('the way on ends the page, as wide as the idea, and scrolls with it', async
   // Nothing lies over its buttons.
   await bar.getByRole('button', { name: 'Skip to the story' }).click({ trial: true });
   await bar.getByRole('button', { name: 'Choose the look' }).click({ trial: true });
-  // Once the page is longer than the window, the bar waits at its end, and the partner's button makes room only there.
+  // Once the page is longer than the window, the bar waits at its end. The tools stand beside it, or on a narrow page make room for it there.
   const askAi = page.getByRole('button', { name: 'Ask AI', exact: true });
   await page.setViewportSize({ width: 1280, height: 520 });
+  await expect.poll(async () => (await askAi.boundingBox())!.x - (await bar.boundingBox())!.x - (await bar.boundingBox())!.width).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 900, height: 520 });
   const doc = page.getByRole('main', { name: 'Writing document' });
   await doc.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
   await expect(bar).not.toBeInViewport();

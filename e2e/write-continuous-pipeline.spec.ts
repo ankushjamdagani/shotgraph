@@ -150,7 +150,7 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await expect(card).toHaveAccessibleName(/Make a frame/);
 
   // 6. The same frame walks through the steps, and opens on the step it is showing.
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const sections = page.getByRole('navigation', { name: 'Writing sections' });
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
   await expect(stage).toHaveAttribute('data-film-stage', 'previs');
   await capture('05-previs');
@@ -184,25 +184,13 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await expect(room.getByText('Rooftop skyline').first()).toBeVisible();
 });
 
-test('a small desktop starts with the sidebar collapsed and keeps the scene cards beside the script', async ({
-  page,
-  project,
-}) => {
+test('a small desktop keeps every step in the outline and the scene cards beside the script', async ({ page, project }) => {
   await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const sections = page.getByRole('navigation', { name: 'Writing sections' });
   const card = page.getByRole('navigation', { name: 'Scene blocks' }).locator('[data-scene-card="0"]');
+  for (const button of await sections.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
   await expect(card.getByLabel('Scene heading')).toBeInViewport();
-
-  // Open or collapsed, the page has one layout, and the choice outlives a reload.
-  await sections.getByRole('button', { name: 'Expand sidebar' }).click();
-  await expect(card.getByLabel('Scene heading')).toBeInViewport();
-  await page.reload();
-  await expect(sections.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-  // It was never chosen for a wide window, but a choice counts everywhere.
-  await sections.getByRole('button', { name: 'Collapse sidebar' }).click();
-  await page.setViewportSize({ width: 1720, height: 900 });
-  await expect(sections.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
 });

@@ -378,7 +378,7 @@ export function VariantPill({
 /** A step's name at the top of its part of the page, with the variant in use beside it. */
 export function StepTitle({ children, pill, className }: { children: string; pill?: React.ReactNode; className?: string }) {
   return (
-    <div data-step-title className={cn('flex min-h-9 min-w-0 items-center gap-3.5', className)}>
+    <div data-step-title className={cn('flex min-h-9 min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1', className)}>
       <h2 className="shrink-0 text-section font-semibold tracking-[-0.03em] text-text-primary">{children}</h2>
       {pill}
     </div>

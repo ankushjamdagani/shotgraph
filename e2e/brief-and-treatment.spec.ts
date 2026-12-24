@@ -264,7 +264,7 @@ test('looks can be renamed, copied and deleted', async ({ page }) => {
   await inUse('Day');
   await expect(words).toHaveValue('Sun-bleached');
   await page.reload();
-  await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
   await inUse('Day');
   await expect(words).toHaveValue('Sun-bleached');
 
@@ -276,7 +276,7 @@ test('looks can be renamed, copied and deleted', async ({ page }) => {
   for (const reloaded of [false, true]) {
     if (reloaded) {
       await page.reload();
-      await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
     }
     await inUse('Look');
     await expect(words).toHaveValue('');

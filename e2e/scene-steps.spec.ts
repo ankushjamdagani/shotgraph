@@ -52,7 +52,7 @@ async function openWritten(page: Page, request: APIRequestContext, scratch: stri
     expect(saved.ok(), await saved.text()).toBeTruthy();
   };
   const shots = async (index: number) => (await read()).nodes[nodes[`sc_${names[index]}`].id].shotList ?? [];
-  const nav = page.getByRole('complementary', { name: 'Writing sections' });
+  const nav = page.getByRole('navigation', { name: 'Writing sections' });
   const step = (name: string) => nav.getByRole('button', { name, exact: true });
   const open = () => page.goto(`/?projectId=${base.split('/').pop()}&workspace=linear`);
   return { base, nodes, save, shots, step, nav, open };

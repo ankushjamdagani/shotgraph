@@ -137,7 +137,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       </div>
 
       {/* Center: Linear | Nodes */}
-      <nav aria-label="Primary workspaces" className="flex h-full items-stretch gap-1 sm:gap-2">
+      <nav aria-label="Primary workspaces" className="flex items-center gap-1">
         {(
           [
             { id: 'linear', label: 'Linear' },
@@ -151,19 +151,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSwitchWorkspace(item.id)}
-              className={`relative flex items-center px-3.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white ${
+              className={`relative flex h-8 items-center rounded-md px-3.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white ${
                 isActive
-                  ? 'text-text-primary'
+                  ? 'bg-hover text-text-primary'
                   : 'text-text-muted hover:text-text-primary'
               }`}
             >
               <span>{item.label}</span>
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-text-primary"
-                />
-              )}
             </button>
           );
         })}

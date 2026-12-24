@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
@@ -46,4 +46,18 @@ export async function renameVariant(page: Page, kind: Kind, name: string, of = '
   await (await openVariants(page, kind, of)).getByRole('textbox', { name: /^Rename / }).fill(name);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
+}
+
+/**
+ * Clicks a button on the film stage once it stands still. When Playwright retries a click it scrolls the button to an
+ * edge of the page, and on the pinned stage that turns the page to another step.
+ */
+export async function clickOnStage(button: Locator) {
+  let last = '';
+  await expect.poll(async () => {
+    const before = last;
+    last = JSON.stringify(await button.boundingBox({ timeout: 1000 }).catch(() => null));
+    return last !== 'null' && last === before;
+  }, { intervals: [150], timeout: 30_000 }).toBe(true);
+  await button.click();
 }

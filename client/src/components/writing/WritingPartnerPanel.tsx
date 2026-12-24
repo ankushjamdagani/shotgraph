@@ -88,8 +88,6 @@ interface WritingPartnerPanelProps {
   raised?: boolean;
   /** The page ends in the bar of the next step, whose buttons this must not cover. */
   aboveBar?: boolean;
-  /** The open shot room has its own Ask AI button. */
-  hideLauncher?: boolean;
   /** What stands along the right edge, for the panel to stay clear of. */
   rightInset?: number;
 }
@@ -181,7 +179,6 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   prefillRequest,
   raised = false,
   aboveBar,
-  hideLauncher = false,
   rightInset = 0,
 }) => {
   const [messagesByScope, setMessagesByScope] = useState<Record<string, PartnerMessage[]>>({});
@@ -239,6 +236,11 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
       threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [expanded, messages.length]);
+
+  // Opened from the page's tools or the shot room, it is ready to type in.
+  useEffect(() => {
+    if (expanded) composerRef.current?.focus({ preventScroll: true });
+  }, [expanded]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -319,21 +321,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
       style={rightInset ? { right: rightInset + 16 } : undefined}
       className={`pointer-events-none fixed right-4 z-30 flex justify-end transition-[bottom] duration-fast motion-reduce:transition-none sm:right-6 ${aboveBar ? 'bottom-[172px] sm:bottom-[116px]' : raised ? 'bottom-[94px]' : 'bottom-4 sm:bottom-6'}`}
     >
-      {!expanded ? hideLauncher ? null : (
-        <button
-          type="button"
-          data-art-exclusion
-          onClick={() => {
-            onExpandedChange(true);
-            requestAnimationFrame(() => composerRef.current?.focus());
-          }}
-          aria-label="Ask AI"
-          className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-subtle bg-surface px-4 py-2.5 text-xs font-medium text-text-primary shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:border-control hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
-        >
-          <Sparkles className="size-3.5 text-text-primary" aria-hidden="true" />
-          <span>Ask AI</span>
-        </button>
-      ) : (
+      {expanded && (
       <div
         data-art-exclusion
         className="pointer-events-auto flex w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-subtle bg-surface/95 text-text-primary shadow-2xl backdrop-blur-md transition-all duration-200"

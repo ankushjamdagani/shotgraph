@@ -97,7 +97,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   const [firstTake, secondTake] = film.takes['p-wait'];
   const linear = async (step: string) => {
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
-    await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: step, exact: true }).click();
+    await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: step, exact: true }).click();
   };
   const inUse = (id: string) => card(page, id).getByLabel('Variant status').getByText('Active', { exact: true });
   const activate = (id: string) => card(page, id).getByRole('button', { name: /^Activate/ }).press('Enter');

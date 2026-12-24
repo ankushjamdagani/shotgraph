@@ -14,7 +14,7 @@ async function openEdit(page: Page, projectId: string) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
   await page.goto(`/?projectId=${projectId}&workspace=linear`);
-  await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.locator('[data-section="edit"]');
   await expect(edit.getByRole('button', { name: 'Play', exact: true })).toBeEnabled({ timeout: 40_000 });
   return edit;

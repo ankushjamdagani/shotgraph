@@ -877,11 +877,12 @@ export function FilmStage({
       className="pointer-events-none relative"
       style={{ height: height + plan.length, marginTop: -overlap }}
     >
-      {/* Where each step has fully arrived, for the left navigation to follow. */}
+      {/* Where each step has fully arrived, for the outline to follow. */}
       {([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => plan.spans[id].to > plan.spans[id].from && (
         <div
           key={id}
           data-step-anchor={section}
+          data-turn={plan.spans[id].to - plan.spans[id].from}
           aria-hidden="true"
           className="absolute"
           style={{ top: plan.spans[id].to }}

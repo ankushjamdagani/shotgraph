@@ -1,6 +1,6 @@
 import type { FilmProject } from '../../types';
-import type { PipelineFlowModel } from './pipelineFlowModel';
-import { sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
+import type { PipelineFlowModel, SceneFlowEntry } from './pipelineFlowModel';
+import { cameraSettled, sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
 export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
@@ -100,4 +100,35 @@ export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
     hasPlannedScene: model.scenes.some((scene) => !sceneGap(scene, 'shots')),
     hasCut: Boolean(cut && (cut.sequence.length || cut.layers.length)),
   };
+}
+
+export interface UpNext {
+  step: LockableStep;
+  label: string;
+  count?: number;
+  scene?: SceneFlowEntry;
+  planId?: string;
+}
+
+/** The first thing the film still needs, on the way from its idea to its edit. Nothing once every shot has a take. */
+export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowModel): UpNext | undefined {
+  const writing = firstClosed('scene', open);
+  if (!open[writing]) {
+    if (writing === 'story' && !open.treatment) return { step: 'treatment', label: 'Choose the look' };
+    return { step: writing, label: { story: 'Start the story', script: 'Start the script' }[writing as string] ?? 'Plan the shots' };
+  }
+  const unplanned = model.scenes.filter((scene) => sceneGap(scene, 'shots'));
+  const several = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  if (unplanned.length) {
+    return { step: 'scene', label: several(unplanned.length, 'scene needs its shots', 'scenes need their shots'), count: unplanned.length, scene: unplanned[0] };
+  }
+  const left = (step: 'previs' | 'takes', done: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
+    const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter((shot) => !done(shot)).length, 0);
+    const scene = model.scenes.find((entry) => entry.shots.some((shot) => !done(shot)));
+    return scene && { step, count, scene, planId: sceneGap(scene, step)?.planId };
+  };
+  const cameras = left('previs', cameraSettled);
+  if (cameras) return { ...cameras, label: several(cameras.count, 'camera to approve', 'cameras to approve') };
+  const takes = left('takes', (shot) => shot.bestLayer === 'take');
+  return takes && { ...takes, label: several(takes.count, 'shot needs a take', 'shots need a take') };
 }

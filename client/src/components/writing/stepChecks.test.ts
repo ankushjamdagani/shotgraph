@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countWords, firstClosed, openSteps, premiseReady, storyGap, type StepFacts } from './stepChecks';
+import { countWords, firstClosed, nextUp, openSteps, premiseReady, storyGap, type StepFacts } from './stepChecks';
 
 const nothing: StepFacts = {
   hasStory: false, hasTreatment: false, hasScript: false,
@@ -59,5 +59,19 @@ describe('step checks', () => {
     expect(firstClosed('takes', { ...open, script: true, scene: true, previs: true })).toBe('takes');
     // It comes before the story.
     expect(firstClosed('treatment', open)).toBe('treatment');
+  });
+  it('says what comes next, from the look to the last take', () => {
+    const shot = (id: string, extra = {}) => ({ plan: { id, action: 'Waits.' }, rehearsalState: 'none', bestLayer: 'plan', dots: {}, ...extra });
+    const film = (...shots: object[][]) => ({ scenes: shots.map((list, index) => ({ index, shots: list, uncoveredBeats: [] })) }) as unknown as Parameters<typeof nextUp>[1];
+    const all = openSteps({ hasStory: true, hasTreatment: true, hasScript: true, reach: ['takes'], hasPlannedScene: true, hasCut: true });
+    expect(nextUp(openSteps(nothing), film())).toMatchObject({ step: 'treatment' });
+    expect(nextUp(openSteps({ ...nothing, hasTreatment: true }), film())).toMatchObject({ step: 'story' });
+    expect(nextUp(openSteps({ ...nothing, hasStory: true }), film())).toMatchObject({ step: 'script' });
+    expect(nextUp(openSteps({ ...nothing, hasStory: true, hasScript: true }), film([]))).toEqual({ step: 'scene', label: 'Plan the shots' });
+    expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', count: 1, scene: { index: 1 } });
+    const settled = { rehearsalState: 'approved' };
+    expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'previs', label: '2 cameras to approve', planId: 'b' });
+    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' }), shot('b', settled)]))).toMatchObject({ step: 'takes', label: '1 shot needs a take', planId: 'b' });
+    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' })]))).toBeUndefined();
   });
 });

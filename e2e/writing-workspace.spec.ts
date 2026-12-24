@@ -486,21 +486,20 @@ test('one document branches a passage, compares, previews and activates without 
   await expectProse(premise, 'Before sunrise');
   const inUse = (kind: 'Story' | 'Screenplay', name: string) => expect(variantPill(page, kind)).toHaveAccessibleName(`${kind} variant: ${name}`);
   await expect(page.getByRole('button', { name: 'Switch draft' })).toHaveCount(0);
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const sections = page.getByRole('navigation', { name: 'Writing sections' });
   // The new branch is in use at once, and the first story keeps its own idea.
   await inUse('Story', 'Dawn');
   const active = await snapshot();
   expect(active.activeScriptId).not.toBe(before.activeScriptId);
   expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards the last train home with a stolen letter.');
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
-  const reminder = sections.getByRole('button', { name: 'Idea updated', exact: true });
+  const reminder = page.getByRole('button', { name: 'Idea changed', exact: true });
   await reminder.click();
-  await expect(page.getByText('Idea updated · Your story is unchanged')).toBeVisible();
-  await click('Preview AI review prompt');
+  await click('Suggest a revision');
   await expect(page.getByLabel('Ask anything', { exact: true })).toHaveValue(/Review the story/);
   await click('Collapse writing partner');
   await reminder.click();
-  await click('Keep as-is');
+  await click('Keep story');
   await expect(reminder).toHaveCount(0);
   await expectProse(premise, 'Before sunrise');
   await click('Sharpen idea');
@@ -701,7 +700,7 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
   await page.getByLabel('Action line 1').last().fill('She walks.');
   await expect.poll(async () => (await saved()).length).toBe(2);
   await page
-    .getByRole('complementary', { name: 'Writing sections' })
+    .getByRole('navigation', { name: 'Writing sections' })
     .getByRole('button', { name: 'Script', exact: true })
     .click();
   await expect(page.locator('nav[aria-label="Scene blocks"] [data-scene-card]')).toHaveCount(2);

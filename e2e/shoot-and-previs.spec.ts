@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
+import { clickOnStage } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -196,7 +197,7 @@ test('Previs on the film page shows cameras nobody has approved, and what comes 
   test.setTimeout(90_000);
   const { room } = await setUp(page, request, project);
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const sections = page.getByRole('navigation', { name: 'Writing sections' });
   await expect(sections.locator('.lucide-lock')).toHaveCount(0);
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
   await expect(page.locator('[data-film-stage]')).toHaveAttribute('data-film-stage', 'previs');
@@ -210,7 +211,6 @@ test('Previs on the film page shows cameras nobody has approved, and what comes 
   await frame.click();
   await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(sections).toBeHidden();
-  await expect(sections.locator('ol button').filter({ visible: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(sections).toBeVisible();
 });
@@ -220,7 +220,7 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   const { alley, previs, read, ok, base, room } = await setUp(page, request, project);
   await ok(await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: alley.id, planId: 'p-close' } }));
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const sections = page.getByRole('navigation', { name: 'Writing sections' });
   const card = page.locator('[data-scene-card="4"]');
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
   await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Go to scene 5/ }).click();
@@ -303,18 +303,18 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     }
 
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
-    const sections = page.getByRole('complementary', { name: 'Writing sections' });
+    const sections = page.getByRole('navigation', { name: 'Writing sections' });
     const card = page.locator('[data-scene-card="4"]');
     const stage = page.locator('[data-film-stage]');
     await sections.getByRole('button', { name: 'Previs', exact: true }).click();
 
     // The step ends with the action that starts the next one, which first says what is missing.
-    await card.getByRole('button', { name: 'Make the frames' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Make the frames' }));
     await expect(page.getByText('Approve the camera of shot 1 of scene 5.')).toBeVisible();
-    await card.getByRole('button', { name: 'Approve all cameras of scene 5' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Approve all cameras of scene 5' }));
     await expect(card.getByRole('button', { name: /Approve all/ })).toHaveCount(0, { timeout: 40_000 });
     await expect(card.getByRole('button', { name: /^Approving/ })).toHaveCount(0, { timeout: 40_000 });
-    await card.getByRole('button', { name: 'Make the frames' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Make the frames' }));
 
     // Takes opens by itself. One frame failed, and it can be made again where it is.
     await expect(stage).toHaveAttribute('data-film-stage', 'takes', { timeout: 20_000 });
@@ -322,12 +322,12 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     await expect(again.filter({ visible: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Approve the frame of shot 1 of scene 5' })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('frames.png') });
-    await card.getByRole('button', { name: 'Make the missing frames of scene 5' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Make the missing frames of scene 5' }));
     await expect(page.getByRole('button', { name: 'Approve the frame of shot 2 of scene 5' })).toBeVisible({ timeout: 20_000 });
-    await card.getByRole('button', { name: 'Approve the frames of scene 5' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Approve the frames of scene 5' }));
 
     // Nothing runs until the button that says how much it is.
-    await card.getByRole('button', { name: 'Make takes for scene 5' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Make takes for scene 5' }));
     const summary = page.getByRole('dialog', { name: 'Takes for scene 5' });
     await expect(summary).toContainText('Test video');
     await expect(summary).toContainText('Shots2');
@@ -340,7 +340,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     for (const n of [1, 2]) {
       if (n === 2) {
         // Trying a failed take again says what it involves first.
-        await page.getByRole('button', { name: 'Make the take of shot 2 of scene 5 again' }).click({ timeout: 30_000 });
+        await clickOnStage(page.getByRole('button', { name: 'Make the take of shot 2 of scene 5 again' }));
         await expect(summary).toContainText('Shots1');
         expect(made.filter((kind) => kind === 'video')).toHaveLength(2);
         await summary.getByRole('button', { name: 'Make 1 take' }).click();
@@ -356,7 +356,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     expect(made.filter((kind) => kind === 'video')).toHaveLength(3);
 
     // The other scenes are not finished, so the last action says where to go on.
-    await card.getByRole('button', { name: 'Review the cut' }).click();
+    await clickOnStage(card.getByRole('button', { name: 'Review the cut' }));
     await expect(page.getByText('Make a frame for shot 1 of scene 1.')).toBeVisible();
     await expect(stage).toHaveAttribute('data-film-stage', 'previs');
   } finally {
