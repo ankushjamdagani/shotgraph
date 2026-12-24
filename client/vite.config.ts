@@ -44,6 +44,10 @@ export default defineConfig(({ command, mode }) => ({
   },
   // Parallel e2e workers each run a Vite server; separate dependency caches keep them from racing.
   ...(process.env.STUDIO_VITE_CACHE_DIR ? { cacheDir: process.env.STUDIO_VITE_CACHE_DIR } : {}),
+  // Only the 3D place viewer uses these, and it loads on demand. Found late, they make the dev server reload the page.
+  optimizeDeps: {
+    include: ['three/addons/loaders/GLTFLoader.js', 'three/addons/lights/RectAreaLightUniformsLib.js'],
+  },
   server: {
     host: '127.0.0.1',
     port: Number(process.env.STUDIO_CLIENT_PORT || 3000),

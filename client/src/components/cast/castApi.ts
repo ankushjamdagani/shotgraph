@@ -13,7 +13,10 @@ import type { FilmProject } from '../../types';
 import type { ScriptDraftState } from '../writing/ScriptEditor';
 
 export type AssetPatch = Partial<Pick<ProjectAsset,
-  'name' | 'category' | 'coreDescription' | 'negativeGuards' | 'aliases' | 'tags' | 'defaultVariantId'>> & { updateText?: boolean };
+  'name' | 'category' | 'coreDescription' | 'negativeGuards' | 'aliases' | 'tags' | 'defaultVariantId'>> & {
+    builtPlaceId?: string | null;
+    updateText?: boolean;
+  };
 
 /** Everything else the asset routes accept, so voice, studio and uploads use the same queue. */
 export type AssetSettings = Partial<Pick<ProjectAsset, 'voiceProfile' | 'voiceVariants' | 'defaultVoiceVariantId'>> & {
@@ -55,6 +58,8 @@ export interface CastActions {
   /** Saves open edits, checks the script draft and returns the revision the counts belong to. */
   prepareRename(assetId: string): Promise<CastResult<{ revision: number; uses: ReturnType<typeof assetNameUses> }>>;
   rename(assetId: string, name: string, updateText: boolean, revision: number): Promise<CastResult>;
+  patchPlace(placeId: string, patch: { name?: string; versionId?: string }): Promise<CastResult>;
+  deletePlace(placeId: string): Promise<CastResult>;
 }
 
 export interface CastDeps {
@@ -183,5 +188,22 @@ export function createCastActions(deps: CastDeps): CastActions {
       run(true, async (revision) => ({ revision, uses: assetNameUses(deps.getProject(), assetId) })),
     rename: (assetId, name, updateText, revision) =>
       run(true, async () => void (await send(asset(assetId), 'PATCH', { revision, name, updateText }))),
+    patchPlace: (placeId, patch) =>
+      run(false, async (revision) =>
+        void (await send(`/built-places/${encodeURIComponent(placeId)}`, 'PATCH', { revision, ...patch }))),
+    deletePlace: (placeId) =>
+      inOrder(async () => {
+        const blocked = await ready(false);
+        if (blocked) return blocked;
+        try {
+          await send(`/built-places/${encodeURIComponent(placeId)}`, 'DELETE');
+          return { ok: true, value: undefined };
+        } catch (error) {
+          if (decisionRequired(error)) {
+            return { ok: false, reason: 'refused', message: error instanceof Error ? error.message : 'This 3D place is still in use.' };
+          }
+          return failure(error);
+        }
+      }),
   };
 }

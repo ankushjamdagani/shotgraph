@@ -30,6 +30,7 @@ import type { CastActions, CastResult } from './castApi';
 import { allTags, assetUses, lookRows, whereUsed } from './castModel';
 import { DeleteAssetDialog } from './DeleteAssetDialog';
 import { LooksByScene } from './LooksByScene';
+import { PlaceSection } from '../places/PlaceSection';
 import { TagInput } from './TagInput';
 import { useSavedText } from './useSavedText';
 
@@ -285,6 +286,10 @@ export function CastEditor({
             </div>
             {at('looks')}
           </Section>
+
+          {asset.category === 'environment' && (
+            <PlaceSection project={project} asset={asset} actions={actions} />
+          )}
 
           <Section title="Scene by scene">
             <LooksByScene project={project} flow={flow} asset={asset} actions={actions} />

@@ -73,3 +73,17 @@ export function zoneFile(placeId: string, sha256: string): string {
   assertValidPlaceId(sha256, 'sha256');
   return `assets/places/${placeId}/zones/${sha256}.glb.gz`;
 }
+
+const PLACE_SENSOR_WIDTH_MM = 36;
+const PLACE_BASE_ASPECT = 16 / 9;
+
+/** Vertical field of view (degrees) for a 36 mm wide sensor at 16:9, keeping the full 16:9 frame visible. */
+export function placeFov(mm: number, aspect: number): number {
+  const safeMm = Number.isFinite(mm) && mm > 0 ? mm : 35;
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : PLACE_BASE_ASPECT;
+  const halfHeight =
+    safeAspect < PLACE_BASE_ASPECT
+      ? PLACE_SENSOR_WIDTH_MM / 2 / safeAspect
+      : PLACE_SENSOR_WIDTH_MM / PLACE_BASE_ASPECT / 2;
+  return (2 * Math.atan(halfHeight / safeMm) * 180) / Math.PI;
+}

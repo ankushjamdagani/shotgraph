@@ -3,12 +3,12 @@ import type { FilmProject } from '../../types';
 export interface ProjectJob {
   id: string;
   jobId?: string;
-  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice';
+  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice' | 'place';
   nodeId: string;
   assetId?: string;
   planId?: string;
   title?: string;
-  kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images';
+  kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
   cancellationRequested?: boolean;

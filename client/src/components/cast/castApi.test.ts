@@ -86,4 +86,27 @@ describe('cast saves', () => {
     expect(status()).toBe('saved');
     expect(await cast.deleteAsset('mara', true)).toMatchObject({ ok: true });
   });
+
+  it('link, unlink, switch version, rename and delete a 3D place, including refused delete', async () => {
+    const { cast, status } = await actions();
+    expect(await cast.patchAsset('courtyard', { builtPlaceId: 'place-1' })).toEqual({ ok: true, value: undefined });
+    expect(sent[0]).toMatchObject({ method: 'PATCH', url: '/api/projects/' + project.id + '/assets/courtyard', body: { revision: 1, builtPlaceId: 'place-1' } });
+
+    expect(await cast.patchAsset('courtyard', { builtPlaceId: null })).toEqual({ ok: true, value: undefined });
+    expect(sent[1]).toMatchObject({ method: 'PATCH', url: '/api/projects/' + project.id + '/assets/courtyard', body: { revision: 2, builtPlaceId: null } });
+
+    expect(await cast.patchPlace('place-1', { versionId: 'v2' })).toEqual({ ok: true, value: undefined });
+    expect(sent[2]).toMatchObject({ method: 'PATCH', url: '/api/projects/' + project.id + '/built-places/place-1', body: { revision: 3, versionId: 'v2' } });
+
+    expect(await cast.patchPlace('place-1', { name: 'Old Courtyard' })).toEqual({ ok: true, value: undefined });
+    expect(sent[3]).toMatchObject({ method: 'PATCH', url: '/api/projects/' + project.id + '/built-places/place-1', body: { revision: 4, name: 'Old Courtyard' } });
+
+    answer = () => json({ error: 'Used by 1 location. Unlink them first.', needsDecision: [{ assetId: 'courtyard', name: 'Courtyard' }] }, 409);
+    expect(await cast.deletePlace('place-1')).toEqual({ ok: false, reason: 'refused', message: 'Used by 1 location. Unlink them first.' });
+    expect(status()).toBe('saved');
+
+    answer = saved;
+    expect(await cast.deletePlace('place-1')).toEqual({ ok: true, value: undefined });
+    expect(sent[5]).toMatchObject({ method: 'DELETE', url: '/api/projects/' + project.id + '/built-places/place-1' });
+  });
 });

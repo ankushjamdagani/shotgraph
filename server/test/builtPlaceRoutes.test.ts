@@ -323,4 +323,18 @@ describe('builtPlaceRoutes', () => {
     expect(cancelled?.status).toBe('cancelled');
     expect(cancelled?.kind).toBe('place');
   });
+
+  it('accepts the several MB a detailed place takes', async () => {
+    const stub = vi.fn(() => new Promise<never>(() => {}));
+    const { app, root, projectId } = await createApp(stub);
+    dirs.push(root);
+    const source = { ...makeSource(), note: 'x'.repeat(8 * 1024 * 1024) };
+    const res = await app.inject({
+      method: 'POST', url: `/api/projects/${projectId}/built-places`,
+      payload: { name: 'Big', assetIds: ['loc1'], source, views: makeViews() },
+    });
+    expect(res.statusCode, res.body.slice(0, 200)).toBe(202);
+    cancelProjectJob(await ProjectService.loadProject(root), res.json().job.id);
+    await app.close();
+  });
 });

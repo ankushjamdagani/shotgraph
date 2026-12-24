@@ -69,11 +69,11 @@ A contrasting interior, such as a diner, from a new script brief.
 
 **Pass:** two scenes share one place, and changing one leaves the other alone. Saved cameras and light look the same after reopening.
 
-**First part proven outside the app, 2026-12-24:** a real script and shot list, with empty location descriptions, became a checked plan with nine cameras and then a detailed street, without hints or repairs by hand. The saved street is 107 MB, over the 40 MB limit. Details: [experiments/previs-places](../experiments/previs-places/README.md).
+**First part proven outside the app, 2026-12-24:** a real script and shot list, with empty location descriptions, became a checked plan with nine cameras and then a detailed street, without hints or repairs by hand. The saved street was 107 MB, over the 40 MB limit; compressed in the app it is 33 MB. Details: [experiments/previs-places](../experiments/previs-places/README.md).
 
 **Proposed order in the app:**
 
-1. Store a place on the location Asset: versions, zones, locks, compressed files. Several locations may share one place.
+1. Store a place on the location Asset: versions, zones, locks, compressed files. Several locations may share one place. **Done, 2026-12-24:** the street from the script saves in 42 s at 33 MB, shows as the location's picture, and opens in 1.5 s to look around and jump to its saved views. Locks and rebuilding one part come with step 3.
 2. "Plan this place": script and shots to a checked plan, shown as boxes with stand-ins. The owner adjusts and approves before any detail is built.
 3. "Build detail": rounds with measured cost returned to the model, then rebuild or lock one part.
 4. Show the saved place in the Previs viewport, with scouting and "Use as shot camera".

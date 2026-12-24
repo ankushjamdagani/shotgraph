@@ -42,7 +42,8 @@ const patchBuiltPlaceBodySchema = z
 export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPlaceRoutesDeps): void {
   const runner = deps.savePlace ?? saveBuiltPlace;
 
-  server.post('/api/projects/:id/built-places', async (req, reply) => {
+  // A detailed place is several MB of description; the service checks the exact limit.
+  server.post('/api/projects/:id/built-places', { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = createBuiltPlaceBodySchema.parse(req.body ?? {});
     const { project } = await deps.resolveProjectRoot(id);
