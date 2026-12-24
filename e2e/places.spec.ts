@@ -341,7 +341,8 @@ test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the 
   await viewer.getByRole('group', { name: 'Lens' }).getByRole('button', { name: '50', exact: true }).click();
   await viewer.getByRole('button', { name: 'Save view' }).click();
   const nameInput = viewer.getByRole('textbox', { name: 'View name' });
-  await expect(nameInput).toBeVisible();
+  // Its picture is drawn in software here, which is slow beside other tests.
+  await expect(nameInput).toBeVisible({ timeout: 30_000 });
   await nameInput.fill('Gate 50');
   await nameInput.press('Enter');
   await expect(viewer.getByRole('button', { name: 'Gate 50' })).toBeVisible();
