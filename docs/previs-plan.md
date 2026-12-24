@@ -89,6 +89,8 @@ A contrasting interior, such as a diner, from a new script brief.
 
 **Pass:** capture survives retries and edits made meanwhile. The request sent to a mock provider contains the right clip and stills. Later, when the owner runs real takes, they keep the path, the pump wipe and the layout better than today's stills do.
 
+**Built, 2026-12-24:** approving a shot saves both clips behind the stills, in 4 to 7 seconds a shot on the detailed street. A browser test makes the save fail and changes the project meanwhile; the clip and the change both survive. Another sends the start frame, end frame and both clips to a mock ComfyUI and checks each input got its own file. Only ComfyUI can follow a clip, and only through a workflow that maps the new inputs (see the README). The Kling, Higgsfield and Veo requests are previews with no field for a video, and say so. **Open:** the owner's real takes.
+
 **Only the owner starts video generation**, because it is expensive. Agents may connect a provider (Codex is approved) and test it with mock responses, but never make a real call. Phases 0 to 4 need no video model. When the owner chooses to try it, compare the Phase 0 clip with the detailed clip to see what the extra detail buys.
 
 ## Cut from the original plans

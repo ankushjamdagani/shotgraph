@@ -54,6 +54,12 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Two editors, one cut**: Linear's Edit step (`timeline/edit/EditStep.tsx`) and the node workspace (`AssemblyWorkspace.tsx`) are separate screens over `TimelineEditorWorkspace`. Put a change to how a cut is edited in `assemblyModel.ts` or `assemblyState.ts`, not in one of them. `e2e/editFilm.ts` seeds a film with takes, frames and cameras, and a fake video provider.
 
+**Work that draws many frames must not wait on timers**: a hidden tab gives `setTimeout`, `requestAnimationFrame` and `canvas.toBlob` about one turn a second. Use `toDataURL` and yield with a `MessageChannel` (`previsFrames.ts`).
+
+**Long client jobs that end in a project write** (`services/moveClips.ts`): keep uploads and encoding out of `isAuthoringWrite` and the server's revision check, then make one short write with `rebases` and retry it on a 409. Without that, the 409 marks the project as in conflict and the result is lost.
+
+**Linear generates a take in one click; the node workspace shows a review first.** Anything the user must know before paying goes beside Linear's button too (`unsentShotInputs`).
+
 **Dialog content mounts late**: an effect in the component that renders a `Dialog` runs before the dialog's content exists, so a ref to an element inside it is still null and never triggers the effect again. Keep the element in state (`ref={setStage}`) and depend on it.
 
 **3D places**: `server/places-runtime/` is plain browser JavaScript shared by the headless checker and the client. Anything that affects the picture (shadows, tone mapping, environment) belongs in `loadPlace.js`, or the app will differ from what was checked. Fastify's default request limit is 1 MB; the place route raises its own. Saving must give the same bytes for the same description, whatever was drawn before: three.js adds properties such as `_listeners` to materials it has drawn. A part rebuild keeps the saved files of all other parts (`keepOtherParts`). Places, their plans and bookmarks measure lenses on a 36 mm wide sensor; a shot's lens is for the film's own sensor (Super 35 by default). Convert through the field of view, never compare the numbers.
