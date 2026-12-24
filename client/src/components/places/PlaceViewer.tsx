@@ -8,10 +8,13 @@ import {
   loadPlace,
   type PlaceCamera,
   type PlaceManifest,
+  type PlaceStandInPose,
+  type PlaceViewAbout,
 } from '../../../../server/places-runtime/loadPlace.js';
 import { mediaUrl } from '../timeline/productionAssembly';
 import { Button, Dialog, DialogContent, DialogTitle } from '../ui';
 import { fetchGzipZone, formatViewName } from './placeModel';
+import { createStandInManager, type StandInManager } from './standIns';
 
 export interface PlaceViewerProps {
   open: boolean;
@@ -37,6 +40,10 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
   const [status, setStatus] = useState<ViewerStatus>({ kind: 'loading', loaded: 0, total: 0 });
   const [views, setViews] = useState<SavedView[]>([]);
   const [activeView, setActiveView] = useState<string | null>(null);
+  const [standInView, setStandInView] = useState<string | null>(null);
+  const [showPeople, setShowPeople] = useState(true);
+  const [hasStandIns, setHasStandIns] = useState(false);
+  const [viewAbout, setViewAbout] = useState<Record<string, PlaceViewAbout>>({});
   const [attempt, setAttempt] = useState(0);
 
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -45,6 +52,8 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
   const renderNowRef = useRef<() => void>(() => {});
   const glideFrameRef = useRef<number | null>(null);
   const programmaticRef = useRef(false);
+  const standInManagerRef = useRef<StandInManager | null>(null);
+  const standInsScoutsRef = useRef<Record<string, PlaceStandInPose[]>>({});
 
   const stillSrc = mediaUrl(projectId, placeFiles(place.id, place.versionId).still);
 
@@ -64,6 +73,10 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
     setStatus({ kind: 'loading', loaded: 0, total: 0 });
     setViews([]);
     setActiveView(null);
+    setStandInView(null);
+    setHasStandIns(false);
+    setViewAbout({});
+    standInsScoutsRef.current = {};
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -122,6 +135,9 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
 
     let disposeEnv: (() => void) | undefined;
     let disposePlace: (() => void) | undefined;
+    const standInManager = createStandInManager();
+    standInManagerRef.current = standInManager;
+    scene.add(standInManager.root);
 
     void (async () => {
       try {
@@ -163,6 +179,10 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
           camera: cam,
         }));
         setViews(savedViews);
+        setViewAbout(manifest.views?.about ?? {});
+        const standInScouts = manifest.views?.standIns?.scouts ?? {};
+        standInsScoutsRef.current = standInScouts;
+        setHasStandIns(Boolean(manifest.views?.standIns));
 
         const first = savedViews[0];
         if (first) {
@@ -173,6 +193,8 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
           controls.update();
           programmaticRef.current = false;
           setActiveView(first.key);
+          setStandInView(first.key);
+          standInManager.update(standInScouts[first.key] ?? [], showPeople);
         }
 
         syncSize();
@@ -198,6 +220,9 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
       controlsRef.current = null;
       cameraRef.current = null;
       renderNowRef.current = () => {};
+      standInManager.dispose();
+      standInManagerRef.current = null;
+      standInsScoutsRef.current = {};
       disposePlace?.();
       disposeEnv?.();
       renderer.dispose();
@@ -207,6 +232,14 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
     // A rename while the view is open must not load the place again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, stage, projectId, place.id, place.versionId, attempt]);
+
+  useEffect(() => {
+    const manager = standInManagerRef.current;
+    if (!manager) return;
+    const poses = standInView ? (standInsScoutsRef.current[standInView] ?? []) : [];
+    manager.update(poses, showPeople);
+    renderNowRef.current();
+  }, [standInView, showPeople]);
 
   const moveToView = (view: SavedView) => {
     const camera = cameraRef.current;
@@ -219,6 +252,7 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
     }
 
     setActiveView(view.key);
+    setStandInView(view.key);
 
     const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reducedMotion) {
@@ -304,23 +338,43 @@ export function PlaceViewer({ open, onOpenChange, projectId, place }: PlaceViewe
               </div>
             </div>
           )}
-          {status.kind === 'ready' && views.length > 0 && (
-            <div
-              role="group"
-              aria-label="Saved views"
-              className="absolute bottom-4 left-1/2 flex max-w-[calc(100%-32px)] -translate-x-1/2 flex-wrap justify-center gap-1.5 rounded-lg border border-subtle bg-surface p-1.5 shadow-dialog"
-            >
-              {views.map((view) => (
-                <Button
-                  key={view.key}
-                  size="sm"
-                  variant={activeView === view.key ? 'primary' : 'quiet'}
-                  aria-pressed={activeView === view.key}
-                  onClick={() => moveToView(view)}
-                >
-                  {view.label}
-                </Button>
-              ))}
+          {status.kind === 'ready' && (views.length > 0 || hasStandIns) && (
+            <div className="absolute bottom-4 left-1/2 flex max-w-[calc(100%-32px)] -translate-x-1/2 flex-col items-center gap-2">
+              {activeView && viewAbout[activeView] && (
+                <div className="rounded-lg border border-subtle bg-surface px-3 py-1.5 text-center shadow-dialog">
+                  <p className="text-sm font-medium text-text-primary">{viewAbout[activeView].label}</p>
+                  {viewAbout[activeView].why && (
+                    <p className="mt-0.5 text-xs text-text-secondary">{viewAbout[activeView].why}</p>
+                  )}
+                </div>
+              )}
+              <div
+                role="group"
+                aria-label="Saved views"
+                className="flex flex-wrap justify-center gap-1.5 rounded-lg border border-subtle bg-surface p-1.5 shadow-dialog"
+              >
+                {views.map((view) => (
+                  <Button
+                    key={view.key}
+                    size="sm"
+                    variant={activeView === view.key ? 'primary' : 'quiet'}
+                    aria-pressed={activeView === view.key}
+                    onClick={() => moveToView(view)}
+                  >
+                    {view.label}
+                  </Button>
+                ))}
+                {hasStandIns && (
+                  <Button
+                    size="sm"
+                    variant={showPeople ? 'primary' : 'quiet'}
+                    aria-pressed={showPeople}
+                    onClick={() => setShowPeople((prev) => !prev)}
+                  >
+                    People
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </div>

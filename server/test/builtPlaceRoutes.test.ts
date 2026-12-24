@@ -110,7 +110,7 @@ describe('builtPlaceRoutes', () => {
       const now = new Date().toISOString();
       const updated = await ProjectService.mutateProject(proj.projectRoot, (fresh) => {
         fresh.builtPlaces = fresh.builtPlaces ?? {};
-        const ver = { id: versionId, createdAt: now, cost: { draws: 2, triangles: 12, bytes: 256, lights: 0 } };
+        const ver = { id: versionId, kind: 'detail' as const, createdAt: now, cost: { draws: 2, triangles: 12, bytes: 256, lights: 0 } };
         if (fresh.builtPlaces[placeId]) {
           fresh.builtPlaces[placeId].name = opts.name;
           fresh.builtPlaces[placeId].versionId = versionId;
@@ -271,7 +271,7 @@ describe('builtPlaceRoutes', () => {
           id: placeId,
           name: opts.name,
           versionId,
-          versions: [{ id: versionId, createdAt: now, cost: { draws: 1, triangles: 6, bytes: 128, lights: 0 } }],
+          versions: [{ id: versionId, kind: 'detail' as const, createdAt: now, cost: { draws: 1, triangles: 6, bytes: 128, lights: 0 } }],
           createdAt: now,
           updatedAt: now,
         };

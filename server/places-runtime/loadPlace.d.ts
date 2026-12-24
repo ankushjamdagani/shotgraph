@@ -34,9 +34,33 @@ export interface PlaceCamera {
   mm: number;
 }
 
+export interface PlaceStandInPose {
+  name: string;
+  height: number;
+  position: [number, number, number];
+}
+
+export interface PlaceStandInTrack {
+  name: string;
+  height: number;
+  keys: Array<{ t: number; position: [number, number, number] }>;
+}
+
+export interface PlaceStandIns {
+  scouts: Record<string, PlaceStandInPose[]>;
+  track: PlaceStandInTrack[];
+}
+
+export interface PlaceViewAbout {
+  label: string;
+  why?: string;
+}
+
 export interface PlaceViews {
   scouts: Record<string, PlaceCamera>;
   track: Array<PlaceCamera & { t: number }>;
+  standIns?: PlaceStandIns;
+  about?: Record<string, PlaceViewAbout>;
 }
 
 export interface LoadedPlace {

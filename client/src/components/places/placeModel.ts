@@ -1,4 +1,4 @@
-import type { BuiltPlace } from '../../../../server/src/domain/builtPlace';
+import type { BuiltPlaceVersion } from '../../../../server/src/domain/builtPlace';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 
@@ -9,6 +9,11 @@ export function formatViewName(key: string): string {
   if (trimmed === 'high') return 'From above';
   const spaced = trimmed.replace(/-/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Readable kind label for a built place version. */
+export function formatVersionKind(version: Pick<BuiltPlaceVersion, 'kind'>): 'Plan' | 'Detail' {
+  return version.kind === 'plan' ? 'Plan' : 'Detail';
 }
 
 /** Locations in the project that link to `placeId`. */
@@ -43,6 +48,44 @@ export function alsoUsedByText(
   return `Also used by ${formatPlaceUserList(others)}`;
 }
 
+/** Number of scenes in the active script that use each location (directly or via a shot). */
+export function locationSceneCounts(
+  project: Pick<FilmProject, 'activeScriptId' | 'nodes'>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  const activeScriptId = project.activeScriptId;
+  const nodes = project.nodes ?? {};
+  const scriptNode = activeScriptId ? nodes[activeScriptId] : undefined;
+  if (!scriptNode || scriptNode.stage !== 'script') return counts;
+
+  const scriptScenes = Array.isArray(scriptNode.artifacts?.scenes) ? scriptNode.artifacts.scenes : [];
+  const sceneNodeByScriptId = new Map<string, (typeof nodes)[string]>();
+  for (const node of Object.values(nodes)) {
+    if (!node || node.stage !== 'scene' || node.orphaned) continue;
+    const ssid = node.artifacts?.scriptSceneId;
+    if (!ssid) continue;
+    const existing = sceneNodeByScriptId.get(ssid);
+    if (!existing || node.parentId === activeScriptId) {
+      sceneNodeByScriptId.set(ssid, node);
+    }
+  }
+
+  for (const sc of scriptScenes) {
+    const locIds = new Set<string>();
+    if (sc.locationId) locIds.add(sc.locationId);
+    const sceneNode = sceneNodeByScriptId.get(sc.id);
+    for (const sh of sceneNode?.shotList ?? []) {
+      const effectivePlace = sh.locationId || sc.locationId;
+      if (effectivePlace) locIds.add(effectivePlace);
+    }
+    for (const id of locIds) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+
+  return counts;
+}
+
 function throwIfAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
   if (signal.reason instanceof Error) throw signal.reason;
@@ -73,24 +116,55 @@ export async function fetchGzipZone(
   return buffer;
 }
 
+function matchesPlaceAsset(job: ProjectJob, assetId: string): boolean {
+  if (job.registry !== 'place' && job.kind !== 'place') return false;
+  if (Array.isArray(job.assetIds) && job.assetIds.includes(assetId)) return true;
+  return job.assetId === assetId;
+}
+
+/** Active `place` job for this location when running, else null. */
+export function placeJobForAsset(
+  jobs: readonly ProjectJob[],
+  asset: Pick<ProjectAsset, 'id'>,
+): ProjectJob | null {
+  for (const job of jobs) {
+    if (!matchesPlaceAsset(job, asset.id)) continue;
+    if (isActiveProjectJob(job)) return job;
+  }
+  return null;
+}
+
 /** Active `place` job phase for this location when known, else null. */
 export function placeJobPhaseForAsset(
   jobs: readonly ProjectJob[],
   asset: Pick<ProjectAsset, 'id'>,
-  place?: Pick<BuiltPlace, 'name'>,
 ): string | null {
+  const job = placeJobForAsset(jobs, asset);
+  if (!job) return null;
+  const title = job.title ?? '';
+  const colon = title.indexOf(': ');
+  const phase = colon >= 0 ? title.slice(colon + 2) : '';
+  return phase || 'Building…';
+}
+
+/** Latest failed `place` job error for this location when no newer job exists, else null. */
+export function placeJobErrorForAsset(
+  jobs: readonly ProjectJob[],
+  asset: Pick<ProjectAsset, 'id'>,
+): string | null {
+  let latest: ProjectJob | null = null;
+  let latestTs = -Infinity;
   for (const job of jobs) {
-    if (job.registry !== 'place' && job.kind !== 'place') continue;
-    if (!isActiveProjectJob(job)) continue;
-    const title = job.title ?? '';
-    const colon = title.indexOf(': ');
-    const jobName = colon >= 0 ? title.slice(0, colon) : '';
-    const phase = colon >= 0 ? title.slice(colon + 2) : '';
-    const matchesAsset = job.assetId === asset.id;
-    const matchesPlace = Boolean(place && jobName && jobName === place.name);
-    if (matchesAsset || matchesPlace) {
-      return phase || 'Building…';
+    if (!matchesPlaceAsset(job, asset.id)) continue;
+    if (isActiveProjectJob(job)) return null;
+    const ts = job.updatedAt ?? job.startedAt;
+    if (ts >= latestTs) {
+      latestTs = ts;
+      latest = job;
     }
+  }
+  if (latest?.status === 'failed') {
+    return latest.error ?? 'Failed to plan 3D place.';
   }
   return null;
 }

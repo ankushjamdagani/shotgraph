@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset } from './fixtures';
 
+test.describe.configure({ mode: 'parallel' });
+
 const view = (position: number[], target = [0, 1, 0]) => ({ position, target, mm: 35 });
 
 /** A yard with one tower, which gives versions something to differ in. */
@@ -166,4 +168,24 @@ test('An earlier version can be brought back, and a damaged one says so and reco
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
   await look();
+});
+
+test('A location without a 3D place offers to plan one with others, and says what is missing', async ({ page, request, project }) => {
+  test.slow();
+  const { edit, section, base } = await places(page, request, project);
+  let sent: any;
+  await page.route(`**${base}/built-places/plan`, async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 400, json: { success: false, error: 'Plan the shots of these scenes first.' } });
+  });
+  await edit('Harbour');
+  await section.getByRole('button', { name: 'Plan this place', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Plan this place' });
+  await expect(dialog.getByRole('checkbox', { name: /Harbour/ })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /Harbour/ })).toBeDisabled();
+  // No scene takes place there, so there is nothing to plan it from.
+  await expect(dialog.getByRole('checkbox', { name: /Yard gate/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Plan', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Plan the shots of these scenes first.');
+  expect(sent.assetIds).toHaveLength(1);
 });

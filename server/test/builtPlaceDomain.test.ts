@@ -52,6 +52,7 @@ function makeMinimalProject(): FilmProject {
         versions: [
           {
             id: 'ver_1',
+            kind: 'detail',
             createdAt: now,
             cost: { draws: 10, triangles: 200, bytes: 4096, lights: 1 },
           },
@@ -73,6 +74,7 @@ describe('builtPlace domain', () => {
       versions: [
         {
           id: 'ver_1',
+          kind: 'detail',
           createdAt: now,
           note: 'Initial bake',
           cost: { draws: 5, triangles: 120, bytes: 2048, lights: 1 },
@@ -112,6 +114,7 @@ describe('builtPlace domain', () => {
       manifest: 'assets/places/place_1/versions/ver_2/manifest.json',
       source: 'assets/places/place_1/versions/ver_2/source.json.gz',
       still: 'assets/places/place_1/versions/ver_2/still.jpg',
+      plan: 'assets/places/place_1/versions/ver_2/plan.json.gz',
     });
 
     const hash = 'a'.repeat(64);

@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const PLACE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const placeIdSchema = z.string().regex(PLACE_ID_RE, 'Id must match ^[A-Za-z0-9_-]{1,64}$');
 
+export const PLACE_NOTE_MAX = 2000;
+
 export const PLACE_BUDGET = {
   draws: 1500,
   triangles: 2_500_000,
@@ -20,11 +22,15 @@ export const builtPlaceCostSchema = z
   .strict();
 export type BuiltPlaceCost = z.infer<typeof builtPlaceCostSchema>;
 
+export const builtPlaceVersionKindSchema = z.enum(['plan', 'detail']);
+export type BuiltPlaceVersionKind = z.infer<typeof builtPlaceVersionKindSchema>;
+
 export const builtPlaceVersionSchema = z
   .object({
     id: placeIdSchema,
+    kind: builtPlaceVersionKindSchema,
     createdAt: z.string().min(1),
-    note: z.string().max(500).optional(),
+    note: z.string().max(PLACE_NOTE_MAX).optional(),
     cost: builtPlaceCostSchema,
   })
   .strict();
@@ -57,6 +63,7 @@ export function placeFiles(placeId: string, versionId: string): {
   manifest: string;
   source: string;
   still: string;
+  plan: string;
 } {
   assertValidPlaceId(placeId, 'placeId');
   assertValidPlaceId(versionId, 'versionId');
@@ -65,6 +72,7 @@ export function placeFiles(placeId: string, versionId: string): {
     manifest: `${base}/manifest.json`,
     source: `${base}/source.json.gz`,
     still: `${base}/still.jpg`,
+    plan: `${base}/plan.json.gz`,
   };
 }
 

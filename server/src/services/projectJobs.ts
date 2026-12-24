@@ -17,6 +17,7 @@ export interface NormalizedProjectJob {
   registry: JobRegistryKind;
   nodeId: string;
   assetId?: string;
+  assetIds?: string[];
   planId?: string;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
@@ -239,6 +240,7 @@ export async function listProjectJobs(
       registry: 'place',
       kind: 'place',
       nodeId: '',
+      ...(job.assetIds?.length ? { assetIds: job.assetIds } : {}),
       ...mapped,
       startedAt: parseTs(job.createdAt, now),
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),

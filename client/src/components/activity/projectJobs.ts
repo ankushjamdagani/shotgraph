@@ -6,6 +6,7 @@ export interface ProjectJob {
   registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice' | 'place';
   nodeId: string;
   assetId?: string;
+  assetIds?: string[];
   planId?: string;
   title?: string;
   kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';

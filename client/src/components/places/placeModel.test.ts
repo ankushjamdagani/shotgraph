@@ -6,9 +6,15 @@ import {
   alsoUsedByText,
   fetchGzipZone,
   formatPlaceUserList,
+  formatVersionKind,
   formatViewName,
+  locationSceneCounts,
+  placeJobErrorForAsset,
+  placeJobForAsset,
+  placeJobPhaseForAsset,
   placeUsers,
 } from './placeModel';
+import type { ProjectJob } from '../activity/projectJobs';
 
 describe('formatViewName', () => {
   it('turns saved view keys into readable names', () => {
@@ -102,5 +108,86 @@ describe('fetchGzipZone', () => {
     const pending = fetchGzipZone('/slow.glb.gz', midController.signal, hangingFetch as unknown as typeof fetch);
     midController.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('locationSceneCounts', () => {
+  it('counts scenes per location from the active script and shot overrides', () => {
+    const project = {
+      activeScriptId: 'script_active',
+      nodes: {
+        script_active: {
+          stage: 'script',
+          artifacts: {
+            scenes: [
+              { id: 'sc_1', locationId: 'loc_a' },
+              { id: 'sc_2', locationId: 'loc_a' },
+              { id: 'sc_3', locationId: 'loc_b' },
+            ],
+          },
+        },
+        scene_1: {
+          stage: 'scene',
+          parentId: 'script_active',
+          artifacts: { scriptSceneId: 'sc_1' },
+          shotList: [{ id: 's1' }, { id: 's2', locationId: 'loc_c' }],
+        },
+        scene_orphaned: {
+          stage: 'scene',
+          orphaned: true,
+          artifacts: { scriptSceneId: 'sc_2' },
+          shotList: [{ id: 's3', locationId: 'loc_d' }],
+        },
+      },
+    } as unknown as FilmProject;
+
+    const counts = locationSceneCounts(project);
+    expect(counts.get('loc_a')).toBe(2);
+    expect(counts.get('loc_b')).toBe(1);
+    expect(counts.get('loc_c')).toBe(1);
+    expect(counts.get('loc_d')).toBeUndefined();
+  });
+});
+
+describe('placeJobPhaseForAsset and placeJobErrorForAsset', () => {
+  it('matches place jobs by assetIds instead of comparing names', () => {
+    const jobs: ProjectJob[] = [
+      {
+        id: 'j1',
+        registry: 'place',
+        kind: 'place',
+        nodeId: '',
+        assetIds: ['loc_a', 'loc_b'],
+        title: 'Harbour: Fixing the plan (2 of 4)',
+        status: 'waiting',
+        startedAt: 100,
+      },
+      {
+        id: 'j2',
+        registry: 'place',
+        kind: 'place',
+        nodeId: '',
+        assetIds: ['loc_c'],
+        title: 'Alley: Failed',
+        status: 'failed',
+        error: 'The plan still has 2 problems: bad camera',
+        startedAt: 90,
+        updatedAt: 95,
+      },
+    ];
+
+    expect(placeJobForAsset(jobs, { id: 'loc_b' })?.id).toBe('j1');
+    expect(placeJobPhaseForAsset(jobs, { id: 'loc_a' })).toBe('Fixing the plan (2 of 4)');
+    expect(placeJobPhaseForAsset(jobs, { id: 'loc_b' })).toBe('Fixing the plan (2 of 4)');
+    expect(placeJobPhaseForAsset(jobs, { id: 'loc_c' })).toBeNull();
+    expect(placeJobErrorForAsset(jobs, { id: 'loc_c' })).toBe('The plan still has 2 problems: bad camera');
+    expect(placeJobErrorForAsset(jobs, { id: 'loc_a' })).toBeNull();
+  });
+});
+
+describe('formatVersionKind', () => {
+  it('formats plan and detail version labels', () => {
+    expect(formatVersionKind({ kind: 'plan' })).toBe('Plan');
+    expect(formatVersionKind({ kind: 'detail' })).toBe('Detail');
   });
 });

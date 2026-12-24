@@ -60,6 +60,13 @@ export interface CastActions {
   rename(assetId: string, name: string, updateText: boolean, revision: number): Promise<CastResult>;
   patchPlace(placeId: string, patch: { name?: string; versionId?: string }): Promise<CastResult>;
   deletePlace(placeId: string): Promise<CastResult>;
+  planPlace(input: {
+    assetIds: string[];
+    placeId?: string;
+    change?: string;
+    engine?: string;
+    model?: string;
+  }): Promise<CastResult<{ jobId: string }>>;
 }
 
 export interface CastDeps {
@@ -204,6 +211,11 @@ export function createCastActions(deps: CastDeps): CastActions {
           }
           return failure(error);
         }
+      }),
+    planPlace: (input) =>
+      run(false, async () => {
+        const data = await send('/built-places/plan', 'POST', input);
+        return { jobId: (data.job?.id ?? data.jobId) as string };
       }),
   };
 }

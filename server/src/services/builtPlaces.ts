@@ -14,11 +14,14 @@ import {
   type BuiltPlace,
   type BuiltPlaceCost,
   type BuiltPlaceVersion,
+  type BuiltPlaceVersionKind,
 } from '../domain/builtPlace.js';
+import type { PlacePlanStoredData } from '../domain/placePlan.js';
 import { currentTraceId } from '../observability/trace.js';
 import { containedPath, serialized } from './fileSafety.js';
 import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import { emitJobChange } from './jobEvents.js';
+import { planBuiltPlace, type PlanBuiltPlaceOptions } from './placePlan/plan.js';
 import { ProjectService, type FilmProject } from './projectService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -137,14 +140,104 @@ export function validatePlaceSource(source: unknown): Record<string, unknown> {
   return doc;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateStandInPose(item: unknown, label: string): void {
+  if (!isPlainObject(item)) {
+    throw badRequest(`${label}: must be an object`);
+  }
+  if (typeof item.name !== 'string' || !item.name.trim()) {
+    throw badRequest(`${label}.name: must be a non-empty string`);
+  }
+  if (typeof item.height !== 'number' || !Number.isFinite(item.height) || item.height <= 0) {
+    throw badRequest(`${label}.height: must be a positive finite number`);
+  }
+  assertVec3(item.position, `${label}.position`);
+}
+
+function validateViewsStandIns(standIns: unknown, scoutNames: string[]): void {
+  if (!isPlainObject(standIns)) {
+    throw badRequest('views.standIns must be an object');
+  }
+  if (!isPlainObject(standIns.scouts)) {
+    throw badRequest('views.standIns.scouts must be an object');
+  }
+  for (const name of Object.keys(standIns.scouts)) {
+    if (!scoutNames.includes(name)) {
+      throw badRequest(`views.standIns.scouts: unknown view "${name}"`);
+    }
+    const list = standIns.scouts[name];
+    if (!Array.isArray(list)) {
+      throw badRequest(`views.standIns.scouts.${name} must be an array`);
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      validateStandInPose(list[i], `views.standIns.scouts.${name}[${i}]`);
+    }
+  }
+  if (!Array.isArray(standIns.track)) {
+    throw badRequest('views.standIns.track must be an array');
+  }
+  for (let i = 0; i < standIns.track.length; i += 1) {
+    const entry = standIns.track[i];
+    const p = `views.standIns.track[${i}]`;
+    if (!isPlainObject(entry)) {
+      throw badRequest(`${p}: must be an object`);
+    }
+    if (typeof entry.name !== 'string' || !entry.name.trim()) {
+      throw badRequest(`${p}.name: must be a non-empty string`);
+    }
+    if (typeof entry.height !== 'number' || !Number.isFinite(entry.height) || entry.height <= 0) {
+      throw badRequest(`${p}.height: must be a positive finite number`);
+    }
+    if (!Array.isArray(entry.keys) || entry.keys.length === 0) {
+      throw badRequest(`${p}.keys: must be a non-empty array`);
+    }
+    let prevT = -Infinity;
+    for (let j = 0; j < entry.keys.length; j += 1) {
+      const k = entry.keys[j];
+      if (!isPlainObject(k)) {
+        throw badRequest(`${p}.keys[${j}]: must be an object`);
+      }
+      if (typeof k.t !== 'number' || !Number.isFinite(k.t)) {
+        throw badRequest(`${p}.keys[${j}].t: must be a finite number`);
+      }
+      if (j > 0 && k.t <= prevT) {
+        throw badRequest(`${p}.keys[${j}].t must be strictly greater than previous key`);
+      }
+      prevT = k.t;
+      assertVec3(k.position, `${p}.keys[${j}].position`);
+    }
+  }
+}
+
+function validateViewsAbout(about: unknown, scoutNames: string[]): void {
+  if (!isPlainObject(about)) {
+    throw badRequest('views.about must be an object');
+  }
+  for (const name of Object.keys(about)) {
+    if (!scoutNames.includes(name)) {
+      throw badRequest(`views.about: unknown view "${name}"`);
+    }
+    const entry = about[name];
+    if (!isPlainObject(entry)) {
+      throw badRequest(`views.about.${name} must be an object`);
+    }
+    if (typeof entry.label !== 'string' || !entry.label.trim()) {
+      throw badRequest(`views.about.${name}.label: must be a non-empty string`);
+    }
+    if (entry.why !== undefined && typeof entry.why !== 'string') {
+      throw badRequest(`views.about.${name}.why: must be a string`);
+    }
+  }
+}
+
 export function validatePlaceViews(views: unknown): Record<string, unknown> {
   if (!views || typeof views !== 'object' || Array.isArray(views)) {
     throw badRequest('views must be an object');
   }
   const v = views as Record<string, unknown>;
-  if ('standIns' in v && v.standIns !== undefined) {
-    throw badRequest('views must not include standIns');
-  }
   if (!Array.isArray(v.ids)) {
     throw badRequest('views.ids must be an array of strings');
   }
@@ -196,6 +289,12 @@ export function validatePlaceViews(views: unknown): Record<string, unknown> {
       throw badRequest('views.trackTimes: two times give the same picture name');
     }
     stillNames.add(label);
+  }
+  if (v.standIns !== undefined) {
+    validateViewsStandIns(v.standIns, scoutNames);
+  }
+  if (v.about !== undefined) {
+    validateViewsAbout(v.about, scoutNames);
   }
   return v;
 }
@@ -679,6 +778,8 @@ export interface SaveBuiltPlaceOptions {
   views: unknown;
   placeId?: string;
   note?: string;
+  kind?: BuiltPlaceVersionKind;
+  planData?: PlacePlanStoredData;
   assetIds?: string[];
   signal?: AbortSignal;
   breakMode?: 'light' | 'zone' | 'piece' | 'color' | null;
@@ -781,6 +882,9 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
     await fs.mkdir(tmpVersionDir, { recursive: true });
     await fs.writeFile(path.join(tmpVersionDir, 'manifest.json'), JSON.stringify(baked.manifest, null, 2) + '\n', 'utf8');
     await fs.writeFile(path.join(tmpVersionDir, 'source.json.gz'), deterministicGzip(JSON.stringify(validSource)));
+    if (options.planData) {
+      await fs.writeFile(path.join(tmpVersionDir, 'plan.json.gz'), deterministicGzip(JSON.stringify(options.planData)));
+    }
     await fs.writeFile(path.join(tmpVersionDir, 'still.jpg'), baked.stillJpeg);
     await fs.rename(tmpVersionDir, absVersionDir);
     versionDirCreated = true;
@@ -813,6 +917,7 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
   const now = new Date().toISOString();
   const versionEntry: BuiltPlaceVersion = {
     id: versionId,
+    kind: options.kind ?? 'detail',
     createdAt: now,
     ...(options.note?.trim() ? { note: options.note.trim() } : {}),
     cost: baked.manifest.cost,
@@ -876,6 +981,7 @@ export interface PlaceJobRecord {
   name: string;
   placeId?: string;
   versionId?: string;
+  assetIds?: string[];
   status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
   phaseLabel: string;
   error?: string;
@@ -913,10 +1019,10 @@ export function cancelPlaceJob(projectId: string, jobId: string): PlaceJobRecord
   return job;
 }
 
-export function startPlaceBuildJob(
+function runPlaceJob(
   project: FilmProject,
-  options: Omit<SaveBuiltPlaceOptions, 'signal' | 'onPhase'>,
-  runner: (project: FilmProject, opts: SaveBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult> = saveBuiltPlace,
+  meta: { name: string; placeId?: string; assetIds?: string[]; initialPhase: string },
+  execute: (hooks: { signal: AbortSignal; onPhase: (phase: string) => void }) => Promise<SaveBuiltPlaceResult>,
 ): PlaceJobRecord {
   const jobId = `pjob_${nanoid(8)}`;
   const controller = new AbortController();
@@ -924,10 +1030,11 @@ export function startPlaceBuildJob(
   const job: PlaceJobRecord = {
     id: jobId,
     projectId: project.id,
-    name: options.name.trim() || '3D Place',
-    ...(options.placeId ? { placeId: options.placeId } : {}),
+    name: meta.name.trim() || '3D Place',
+    ...(meta.placeId ? { placeId: meta.placeId } : {}),
+    ...(meta.assetIds?.length ? { assetIds: [...meta.assetIds] } : {}),
     status: 'running',
-    phaseLabel: 'Queued',
+    phaseLabel: meta.initialPhase,
     createdAt: now,
     updatedAt: now,
     traceId: currentTraceId(),
@@ -938,8 +1045,7 @@ export function startPlaceBuildJob(
 
   void (async () => {
     try {
-      const result = await runner(project, {
-        ...options,
+      const result = await execute({
         signal: controller.signal,
         onPhase: (phase) => {
           if (controller.signal.aborted || job.status === 'cancelled') return;
@@ -951,6 +1057,7 @@ export function startPlaceBuildJob(
       // The place is in the project by now, so a cancel that came too late is reported as done.
       job.placeId = result.placeId;
       job.versionId = result.versionId;
+      job.name = result.place.name;
       job.status = 'complete';
       job.phaseLabel = 'Complete';
       job.updatedAt = new Date().toISOString();
@@ -972,7 +1079,7 @@ export function startPlaceBuildJob(
       await recordFailedAttemptSafely(project.projectRoot, {
         attemptId: jobId,
         kind: 'place',
-        ...(options.placeId ? { ref: { placeId: options.placeId } } : {}),
+        ...(meta.placeId ? { ref: { placeId: meta.placeId } } : {}),
         error: message,
         target: job.name,
       });
@@ -982,4 +1089,42 @@ export function startPlaceBuildJob(
   })();
 
   return job;
+}
+
+export function startPlaceBuildJob(
+  project: FilmProject,
+  options: Omit<SaveBuiltPlaceOptions, 'signal' | 'onPhase'>,
+  runner: (project: FilmProject, opts: SaveBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult> = saveBuiltPlace,
+): PlaceJobRecord {
+  return runPlaceJob(
+    project,
+    {
+      name: options.name,
+      placeId: options.placeId,
+      assetIds: options.assetIds,
+      initialPhase: 'Queued',
+    },
+    ({ signal, onPhase }) => runner(project, { ...options, signal, onPhase }),
+  );
+}
+
+export function startPlacePlanJob(
+  project: FilmProject,
+  options: Omit<PlanBuiltPlaceOptions, 'signal' | 'onPhase'>,
+  runner: (project: FilmProject, opts: PlanBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult> = planBuiltPlace,
+): PlaceJobRecord {
+  const existingName = options.placeId ? project.builtPlaces?.[options.placeId]?.name : undefined;
+  const firstAssetName = options.assetIds
+    .map((id) => project.assets?.[id]?.name)
+    .find((n): n is string => Boolean(n));
+  return runPlaceJob(
+    project,
+    {
+      name: existingName || firstAssetName || '3D Place',
+      placeId: options.placeId,
+      assetIds: options.assetIds,
+      initialPhase: 'Planning',
+    },
+    ({ signal, onPhase }) => runner(project, { ...options, signal, onPhase }),
+  );
 }

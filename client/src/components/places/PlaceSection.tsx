@@ -3,6 +3,8 @@ import { MoreHorizontal, Trash2 } from 'lucide-react';
 import { placeFiles, type BuiltPlace } from '../../../../server/src/domain/builtPlace';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { useProjectJobs } from '../activity/useProjectJobs';
+import { AiActionButton } from '../ai/AiActionButton';
+import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import type { CastActions } from '../cast/castApi';
 import { mediaUrl } from '../timeline/productionAssembly';
 import {
@@ -27,10 +29,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Input,
+  Textarea,
 } from '../ui';
 import {
   alsoUsedByText,
   formatPlaceUserList,
+  formatVersionKind,
+  locationSceneCounts,
+  placeJobErrorForAsset,
+  placeJobForAsset,
   placeJobPhaseForAsset,
   placeUsers,
 } from './placeModel';
@@ -112,23 +119,75 @@ export function PlaceSection({
   asset: ProjectAsset;
   actions: CastActions & { busy: boolean };
 }) {
-  const { jobs } = useProjectJobs(project.id);
+  const { jobs, cancel, refresh } = useProjectJobs(project.id);
+  const aiAction = useAiAction(project, 'place.plan');
   const [viewerOpen, setViewerOpen] = useState(false);
   const [renaming, setRenaming] = useState<{ place: BuiltPlace; value: string } | null>(null);
   const [pickingOther, setPickingOther] = useState(false);
   const [deleting, setDeleting] = useState<BuiltPlace | null>(null);
+  const [planningOpen, setPlanningOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([asset.id]);
+  const [changingOpen, setChangingOpen] = useState(false);
+  const [changeText, setChangeText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [hideJobError, setHideJobError] = useState(false);
 
   const allPlaces = Object.values(project.builtPlaces ?? {});
   const place = asset.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
   const otherPlaces = place ? allPlaces.filter((entry) => entry.id !== place.id) : allPlaces;
-  const jobPhase = placeJobPhaseForAsset(jobs, asset, place);
+  const activeJob = placeJobForAsset(jobs, asset);
+  const jobPhase = placeJobPhaseForAsset(jobs, asset);
+  const jobError = activeJob || hideJobError ? null : placeJobErrorForAsset(jobs, asset);
+  const currentVersion = place?.versions.find((v) => v.id === place.versionId);
+  const isPlanVersion = currentVersion?.kind === 'plan';
+  const sceneCounts = locationSceneCounts(project);
+  const locationAssets = Object.values(project.assets ?? {}).filter((entry) => entry.category === 'environment');
 
-  const runAction = async (work: Promise<{ ok: boolean; message?: string }>): Promise<boolean> => {
+  const runAction = async <T,>(work: Promise<{ ok: boolean; value?: T; message?: string }>): Promise<boolean> => {
     setProblem(null);
     const result = await work;
     if (!result.ok) setProblem(result.message ?? 'The change could not be saved.');
     return result.ok;
+  };
+
+  const openPlanDialog = () => {
+    setSelectedIds([asset.id]);
+    setProblem(null);
+    setPlanningOpen(true);
+  };
+
+  const confirmPlan = async () => {
+    setHideJobError(true);
+    const ok = await runAction(
+      actions.planPlace({
+        assetIds: selectedIds,
+        engine: textModelEngine(aiAction.model?.id),
+      }),
+    );
+    if (ok) {
+      setPlanningOpen(false);
+      setHideJobError(false);
+      void refresh();
+    }
+  };
+
+  const confirmChangePlan = async () => {
+    if (!place) return;
+    setHideJobError(true);
+    const ok = await runAction(
+      actions.planPlace({
+        assetIds: [asset.id],
+        placeId: place.id,
+        change: changeText.trim() || undefined,
+        engine: textModelEngine(aiAction.model?.id),
+      }),
+    );
+    if (ok) {
+      setChangingOpen(false);
+      setChangeText('');
+      setHideJobError(false);
+      void refresh();
+    }
   };
 
   const confirmRename = async () => {
@@ -156,10 +215,19 @@ export function PlaceSection({
     <section aria-label="3D place">
       <h3 className="text-sm font-semibold">3D place</h3>
       <div className="mt-2 space-y-2">
-        {jobPhase && (
-          <p role="status" className="text-xs text-text-secondary">
-            {jobPhase}
-          </p>
+        {activeJob && jobPhase && (
+          <div className="flex items-center justify-between gap-2">
+            <p role="status" className="text-xs text-text-secondary">
+              {jobPhase}
+            </p>
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={() => void cancel(activeJob)}
+            >
+              Cancel
+            </Button>
+          </div>
         )}
 
         {place ? (
@@ -181,6 +249,9 @@ export function PlaceSection({
             <div className="mt-2 flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{place.name}</p>
+                {isPlanVersion && (
+                  <p className="mt-0.5 text-xs text-text-secondary">Plan: plain boxes, no detail yet</p>
+                )}
                 {alsoUsedBy && (
                   <p className="mt-0.5 text-xs text-text-secondary">{alsoUsedBy}</p>
                 )}
@@ -209,7 +280,9 @@ export function PlaceSection({
                         {[...place.versions].reverse().map((version) => (
                           <DropdownMenuRadioItem key={version.id} value={version.id}>
                             <span className="min-w-0">
-                              <span className="block text-sm">{formatVersionDate(version.createdAt)}</span>
+                              <span className="block text-sm">
+                                {formatVersionKind(version)} · {formatVersionDate(version.createdAt)}
+                              </span>
                               {version.note && (
                                 <span className="block max-w-52 truncate text-xs text-text-secondary">
                                   {version.note}
@@ -235,25 +308,55 @@ export function PlaceSection({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-          </div>
-        ) : allPlaces.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs text-text-secondary">Use a 3D place from this project</p>
-            <PlacePickerList
-              project={project}
-              places={allPlaces}
-              busy={actions.busy}
-              onSelect={(builtPlaceId) => void runAction(actions.patchAsset(asset.id, { builtPlaceId }))}
-              onRequestDelete={(target) => setDeleting(target)}
-            />
+            {isPlanVersion && (
+              <div className="mt-2">
+                <AiActionButton
+                  action={aiAction}
+                  label="Change the plan"
+                  size="sm"
+                  variant="secondary"
+                  busy={Boolean(activeJob)}
+                  disabled={actions.busy || Boolean(activeJob)}
+                  onClick={() => {
+                    setProblem(null);
+                    setChangingOpen(true);
+                  }}
+                />
+              </div>
+            )}
           </div>
         ) : (
-          <p className="text-sm text-text-secondary">No 3D place yet.</p>
+          <div className="space-y-3">
+            {allPlaces.length === 0 && (
+              <p className="text-sm text-text-secondary">No 3D place yet.</p>
+            )}
+            <AiActionButton
+              action={aiAction}
+              label="Plan this place"
+              size="sm"
+              variant="secondary"
+              busy={Boolean(activeJob)}
+              disabled={actions.busy || Boolean(activeJob)}
+              onClick={openPlanDialog}
+            />
+            {allPlaces.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs text-text-secondary">Use a 3D place from this project</p>
+                <PlacePickerList
+                  project={project}
+                  places={allPlaces}
+                  busy={actions.busy}
+                  onSelect={(builtPlaceId) => void runAction(actions.patchAsset(asset.id, { builtPlaceId }))}
+                  onRequestDelete={(target) => setDeleting(target)}
+                />
+              </div>
+            )}
+          </div>
         )}
 
-        {problem && (
+        {!planningOpen && !changingOpen && (problem ?? jobError) && (
           <p role="alert" className="text-xs text-danger">
-            {problem}
+            {problem ?? jobError}
           </p>
         )}
       </div>
@@ -316,6 +419,94 @@ export function PlaceSection({
                 }}
               />
             </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {planningOpen && (
+        <Dialog open onOpenChange={(open) => { if (!open && !actions.busy) setPlanningOpen(false); }}>
+          <DialogContent className="max-w-md">
+            <DialogTitle>Plan this place</DialogTitle>
+            <p className="mt-2 text-sm text-text-secondary">
+              Tick the locations that are part of the same place, such as a street and its sidewalk. Planning takes a few minutes and you can keep working.
+            </p>
+            <ul className="mt-4 max-h-60 space-y-2 overflow-y-auto">
+              {locationAssets.map((loc) => {
+                const count = sceneCounts.get(loc.id) ?? 0;
+                const isCurrent = loc.id === asset.id;
+                const checked = isCurrent || selectedIds.includes(loc.id);
+                const disabled = isCurrent || count === 0;
+                return (
+                  <li key={loc.id}>
+                    <label className="flex items-center justify-between gap-3 rounded-md border border-subtle bg-card px-3 py-2 text-sm">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={(event) => {
+                            if (event.target.checked) {
+                              setSelectedIds((prev) => (prev.includes(loc.id) ? prev : [...prev, loc.id]));
+                            } else {
+                              setSelectedIds((prev) => prev.filter((id) => id !== loc.id));
+                            }
+                          }}
+                        />
+                        <span className="truncate font-medium text-text-primary">{loc.name}</span>
+                      </span>
+                      <span className="shrink-0 text-xs text-text-secondary">
+                        {count} {count === 1 ? 'scene' : 'scenes'}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {problem && <p role="alert" className="mt-3 text-xs text-danger">{problem}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="quiet" disabled={actions.busy} onClick={() => setPlanningOpen(false)}>
+                Cancel
+              </Button>
+              <Button loading={actions.busy} onClick={() => void confirmPlan()}>
+                Plan
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {changingOpen && (
+        <Dialog open onOpenChange={(open) => { if (!open && !actions.busy) setChangingOpen(false); }}>
+          <DialogContent className="max-w-md">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void confirmChangePlan();
+              }}
+            >
+              <DialogTitle>Change the plan</DialogTitle>
+              <div className="mt-4">
+                <Textarea
+                  aria-label="What should change?"
+                  placeholder="What should change?"
+                  maxLength={2000}
+                  autoFocus
+                  value={changeText}
+                  disabled={actions.busy}
+                  onChange={(event) => setChangeText(event.target.value)}
+                />
+              </div>
+              <p className="mt-2 text-xs text-text-secondary">Leave it empty to follow the latest script and shots.</p>
+              {problem && <p role="alert" className="mt-3 text-xs text-danger">{problem}</p>}
+              <div className="mt-5 flex justify-end gap-2">
+                <Button type="button" variant="quiet" disabled={actions.busy} onClick={() => setChangingOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" loading={actions.busy}>
+                  Change
+                </Button>
+              </div>
+            </form>
           </DialogContent>
         </Dialog>
       )}
