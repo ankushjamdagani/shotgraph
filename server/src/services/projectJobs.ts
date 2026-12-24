@@ -6,9 +6,10 @@ import { cancelPrevisBatchJob, listPrevisBatchJobs, type PrevisBatchJob } from '
 import { cancelShotPlanBatch, listShotPlanBatches, type ShotPlanBatchJob } from './shotPlanBatch.js';
 import { cancelTakeBatch, listTakeBatches, type TakeBatchJob } from './takeBatch.js';
 import { cancelVoiceJob, listVoiceJobs } from './voiceGenerationService.js';
+import { cancelPlaceJob, listPlaceJobs } from './builtPlaces.js';
 import type { FilmProject } from './projectService.js';
 
-export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice';
+export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice' | 'place';
 
 export interface NormalizedProjectJob {
   id: string;
@@ -26,7 +27,7 @@ export interface NormalizedProjectJob {
   error?: string;
   traceId?: string;
   title?: string;
-  kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images';
+  kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';
   counts?: import('../routes/storyboardRoutes.js').KeyframeJob['counts'];
   /** Where each part of a batch stands: a scene being planned, or a shot whose camera, frame or take is being made. */
   items?: ProjectJobItem[];
@@ -230,6 +231,23 @@ export async function listProjectJobs(
     });
   }
 
+  for (const job of listPlaceJobs(project.id)) {
+    const mapped = mapQueueStatus(job.status);
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'place',
+      kind: 'place',
+      nodeId: '',
+      ...mapped,
+      startedAt: parseTs(job.createdAt, now),
+      updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.traceId ? { traceId: job.traceId } : {}),
+      title: `${job.name}: ${job.phaseLabel}`,
+    });
+  }
+
   const recordedComfy = await listMediaJobs(project);
   const comfyJobs = options.refreshComfy === false
     ? recordedComfy
@@ -342,6 +360,24 @@ export async function cancelProjectJob(
       startedAt: parseTs(motion.startedAt, Date.now()),
       ...(motion.error ? { error: motion.error } : {}),
       ...(motion.traceId ? { traceId: motion.traceId } : {}),
+    };
+  }
+
+  const place = cancelPlaceJob(project.id, jobId);
+  if (place) {
+    const mapped = mapQueueStatus(place.status);
+    return {
+      id: place.id,
+      jobId: place.id,
+      registry: 'place',
+      kind: 'place',
+      nodeId: '',
+      ...mapped,
+      startedAt: parseTs(place.createdAt, Date.now()),
+      updatedAt: parseTs(place.updatedAt, Date.now()),
+      ...(place.error ? { error: place.error } : {}),
+      ...(place.traceId ? { traceId: place.traceId } : {}),
+      title: `${place.name}: ${place.phaseLabel}`,
     };
   }
 

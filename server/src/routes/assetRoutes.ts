@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, buildProjectAsset, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant } from '../domain/assets.js';
+import { placeIdSchema } from '../domain/builtPlace.js';
 import { assetReferenceUses, blocksDeletion, countAssetUses, removeFromShots } from '../domain/assetReferences.js';
 import { renameAsset } from '../domain/assetRename.js';
 import { markScriptScenesChanged } from '../services/scriptSceneSync.js';
@@ -109,6 +110,7 @@ const patchAssetBodySchema = z
       .optional(),
     modelName: z.string().trim().max(200).optional(),
     defaultVariantId: z.string().min(1).optional(),
+    builtPlaceId: placeIdSchema.nullable().optional(),
     voiceProfile: assetVoiceProfileSchema.nullable().optional(),
     voiceVariants: z.array(assetVoiceVariantSchema).optional(),
     defaultVoiceVariantId: z.string().min(1).nullable().optional(),
@@ -332,6 +334,23 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       markScriptScenesChanged(project, renameAsset(project, assetId, body.name, { updateText: body.updateText }));
     }
     const baseAsset = { ...asset };
+    const nextCategory = body.category ?? asset.category;
+    if (body.category !== undefined && body.category !== 'environment') {
+      if (body.builtPlaceId) {
+        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D place.' });
+      }
+      delete baseAsset.builtPlaceId;
+    } else if (body.builtPlaceId === null) {
+      delete baseAsset.builtPlaceId;
+    } else if (body.builtPlaceId !== undefined) {
+      if (nextCategory !== 'environment') {
+        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D place.' });
+      }
+      if (!project.builtPlaces?.[body.builtPlaceId]) {
+        return reply.code(400).send({ success: false, error: `Built place "${body.builtPlaceId}" not found.` });
+      }
+      baseAsset.builtPlaceId = body.builtPlaceId;
+    }
     if (body.voiceVariants !== undefined) {
       baseAsset.voiceVariants = body.voiceVariants;
     }

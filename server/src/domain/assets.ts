@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
+import { placeIdSchema } from './builtPlace.js';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import type { ShotPlan } from './storyboard.js';
 import { findAssetMentions } from './assetMentions.js';
@@ -107,11 +108,15 @@ export const projectAssetSchema = z.object({
   modelName: z.string().optional(),
   defaultVariantId: z.string().min(1),
   variants: z.array(assetVariantSchema).min(1),
+  builtPlaceId: placeIdSchema.optional(),
   voiceProfile: assetVoiceProfileSchema.optional(),
   voiceVariants: z.array(assetVoiceVariantSchema).optional(),
   defaultVoiceVariantId: z.string().min(1).optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
+}).refine((asset) => !asset.builtPlaceId || asset.category === 'environment', {
+  message: 'builtPlaceId is only allowed on environment assets',
+  path: ['builtPlaceId'],
 });
 export type ProjectAsset = z.infer<typeof projectAssetSchema>;
 

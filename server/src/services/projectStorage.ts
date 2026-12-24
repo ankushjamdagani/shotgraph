@@ -25,6 +25,7 @@ const GENERATED_ROOTS: Array<{ prefix: string; kind: GenerationKind | ((relPath:
   { prefix: 'assets/audio/foley_', kind: 'foley' },
   { prefix: 'assets/overlays/', kind: 'overlay' },
   { prefix: 'assets/library/', kind: 'image' },
+  { prefix: 'assets/places/', kind: 'place' },
 ];
 
 const IMPORTED_ROOTS = ['raw_footage/', 'references/', 'assets/video_clips/'];

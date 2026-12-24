@@ -291,6 +291,7 @@ export interface FilmProject {
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;
+  builtPlaces?: Record<string, import('../domain/builtPlace.js').BuiltPlace>;
   nodes: Record<string, VersionNode>;
   basePresetId?: string;
   styleOverrides?: Record<string, any>;

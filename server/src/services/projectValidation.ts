@@ -8,6 +8,7 @@ import { creativeBriefSchema } from '../domain/creativeBrief.js';
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
 import { projectAssetSchema } from '../domain/assets.js';
+import { builtPlaceSchema } from '../domain/builtPlace.js';
 import { AI_ACTION_IDS, type AiActionId } from '../domain/aiActions.js';
 import { CURRENT_PROJECT_SCHEMA_VERSION } from './projectFormat.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
@@ -38,12 +39,27 @@ export const projectSchema = z.object({
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(CURRENT_PROJECT_SCHEMA_VERSION), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
+    builtPlaces: z.record(builtPlaceSchema).optional(),
     exportHistory: z.array(exportRecordSchema).optional(),
     nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly']), parentId: z.string().nullable().optional(), creativeBrief: creativeBriefSchema.optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
+    for (const [placeId, place] of Object.entries(project.builtPlaces ?? {})) {
+        if (place.id !== placeId) {
+            throw Object.assign(new Error(`Built place "${placeId}" identity is invalid.`), { statusCode: 400 });
+        }
+    }
+    for (const asset of Object.values(project.assets ?? {})) {
+        if (!asset.builtPlaceId) continue;
+        if (asset.category !== 'environment') {
+            throw Object.assign(new Error(`Asset "${asset.name}" cannot link to a 3D place unless its category is environment.`), { statusCode: 400 });
+        }
+        if (!project.builtPlaces?.[asset.builtPlaceId]) {
+            throw Object.assign(new Error(`Asset "${asset.name}" references missing 3D place "${asset.builtPlaceId}".`), { statusCode: 400 });
+        }
+    }
     for (const node of Object.values(project.nodes)) {
         if (node.soundItems) {
             if (node.stage !== 'scene') throw Object.assign(new Error('Sound items belong to a Scene.'), { statusCode: 400 });

@@ -15,7 +15,7 @@ import { containedPath, serialized } from './fileSafety.js';
 
 export const GENERATION_KINDS = [
   'frame', 'shotVideo', 'motionRender', 'motionSource', 'export', 'voiceTake', 'voiceCache', 'voiceSample',
-  'soundTake', 'foley', 'overlay', 'image',
+  'soundTake', 'foley', 'overlay', 'image', 'place',
 ] as const;
 export type GenerationKind = typeof GENERATION_KINDS[number];
 
@@ -30,6 +30,8 @@ const generationRefSchema = z.object({
   assetId: z.string().optional(),
   variantId: z.string().optional(),
   nodeId: z.string().optional(),
+  placeId: z.string().optional(),
+  versionId: z.string().optional(),
 }).strict();
 export type GenerationRef = z.infer<typeof generationRefSchema>;
 
