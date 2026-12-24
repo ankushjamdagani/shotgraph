@@ -156,6 +156,7 @@ export function ShotFramesPanel({
                   showOverlay={false}
                   names="hidden"
                   viewMode="viewfinder"
+                  place={snapshot.context?.builtPlace ? { projectId: project.id, ...snapshot.context.builtPlace } : undefined}
                   blocking={snapshot.blocking}
                   detailLevel={snapshot.detailLevel}
                   durationSec={snapshot.durationSec}

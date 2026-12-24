@@ -1,5 +1,8 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { test, expect, createAsset } from './fixtures';
+import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -188,4 +191,121 @@ test('A location without a 3D place offers to plan one with others, and says wha
   await dialog.getByRole('button', { name: 'Plan', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Plan the shots of these scenes first.');
   expect(sent.assetIds).toHaveLength(1);
+});
+
+test('A shot can be staged in a planned 3D place, survives reload, and approves a non-blank still', async ({ page, request, project }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
+  const base = `/api/projects/${project.id}`;
+  const load = async () => (await request.get(base)).json();
+
+  const gate = await createAsset(request, base, { name: 'Yard gate', category: 'environment' });
+  await createAsset(request, base, { name: 'Alice', category: 'character' });
+  await build(request, base, { assetIds: [gate.id], source: yard(2) });
+
+  let current = await load();
+  const placeId = current.assets[gate.id].builtPlaceId as string;
+  const versionId = current.builtPlaces[placeId].versionId as string;
+
+  // Create a scene at Yard gate with one shot in cut
+  const script = Object.values(current.nodes).find((n: any) => n.stage === 'script') as any;
+  const { sc_yard: yardScene } = await writeScriptScenes(request, base, script.id, [
+    { id: 'sc_yard', name: 'Alice crosses the yard.', locationId: gate.id },
+  ]);
+  const shotPlanId = 'shot-1';
+  const patchedScene = await request.patch(`${base}/nodes/${yardScene.id}`, {
+    data: {
+      shotList: [{ id: shotPlanId, label: 'Yard wide', shotType: 'WS', action: 'Alice walks across the yard.', notes: '', duration: 4, locationId: gate.id }],
+    },
+  });
+  expect(patchedScene.ok(), await patchedScene.text()).toBeTruthy();
+
+  const createdPrevis = await request.post(`${base}/nodes`, {
+    data: { stage: 'previs', parentId: yardScene.id, planId: shotPlanId },
+  });
+  expect(createdPrevis.ok(), await createdPrevis.text()).toBeTruthy();
+  const { node: previs } = await createdPrevis.json();
+
+  // Save a plan.json.gz for the built place and mark the version as kind: 'plan'
+  const planData = {
+    input: { places: [{ name: 'Yard' }], scenes: [{ slugline: 'EXT. YARD - DAY', shots: [{ id: shotPlanId }] }] },
+    plan: {
+      name: 'Yard',
+      period: 'modern',
+      summary: 'A yard with a brick tower.',
+      area: { min: [-7, -7], max: [7, 7] },
+      objects: [],
+      small: [],
+      light: 'daylight',
+      performers: [{ name: 'Alice', height: 1.7 }],
+      shots: [
+        {
+          id: shotPlanId,
+          why: 'Wide view of the yard and tower',
+          camera: [
+            { t: 0, position: [0, 2.2, 8], target: [0.5, 1, 0], mm: 35 },
+            { t: 4, position: [2, 2.2, 8], target: [0.5, 1, 0], mm: 35 },
+          ],
+          marks: [
+            {
+              name: 'Alice',
+              keys: [
+                { t: 0, position: [-1, 0, 1] },
+                { t: 4, position: [1, 0, 1] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  await fs.writeFile(
+    path.join(project.projectRoot, 'assets', 'places', placeId, 'versions', versionId, 'plan.json.gz'),
+    gzipSync(JSON.stringify(planData)),
+  );
+  const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
+  const projectJson = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
+  projectJson.builtPlaces[placeId].versions[0].kind = 'plan';
+  await fs.writeFile(projectJsonPath, JSON.stringify(projectJson, null, 2));
+
+  const openShotPrevis = async () => {
+    await page.goto(`/?projectId=${project.id}&workspace=linear`);
+    const strip = page.getByRole('navigation', { name: 'Film strip' });
+    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    const room = page.getByRole('region', { name: 'Shot room' });
+    await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+    return room;
+  };
+
+  let room = await openShotPrevis();
+  await room.getByRole('button', { name: 'Stage in Yard' }).click();
+  await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
+
+  // The open editor must take over the staged camera, not autosave its old one over it.
+  await page.waitForTimeout(4000);
+  const stagedShot = (await load()).nodes[previs.id].previsShots[shotPlanId];
+  expect(stagedShot.stagedIn).toBe(placeId);
+  expect(stagedShot.camera.path?.keys).toHaveLength(2);
+
+  // Reload and verify still staged
+  await page.reload();
+  const strip = page.getByRole('navigation', { name: 'Film strip' });
+  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  room = page.getByRole('region', { name: 'Shot room' });
+  await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+  await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
+
+  // Approve rehearsal and verify stored still is not blank
+  await room.getByRole('button', { name: /Approve/ }).click();
+  await expect.poll(async () => {
+    const fresh = await load();
+    return fresh.nodes[previs.id]?.previsShots?.[shotPlanId]?.approvedRehearsal?.frames?.startUrl;
+  }, { timeout: 30_000 }).toBeTruthy();
+
+  current = await load();
+  const startUrl = current.nodes[previs.id].previsShots[shotPlanId].approvedRehearsal.frames.startUrl as string;
+  const stillBytes = await fs.readFile(path.join(project.projectRoot, startUrl));
+  expect(stillBytes.byteLength).toBeGreaterThan(2000);
 });

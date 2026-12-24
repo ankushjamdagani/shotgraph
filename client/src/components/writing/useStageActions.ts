@@ -245,7 +245,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
             approved = fresh;
             const rehearsal = fresh.nodes[previsNode.id]?.previsShots?.[planId]?.approvedRehearsal;
             if (!rehearsal) throw new Error('The approved camera is missing.');
-            return renderRehearsalStills(rehearsal, projectShowTransform(fresh));
+            return renderRehearsalStills(rehearsal, projectShowTransform(fresh), { projectId: fresh.id });
           },
         });
         onUpdateProject(result.project);

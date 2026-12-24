@@ -21,7 +21,9 @@ export function useDraftStills(project: FilmProject, model: PipelineFlowModel, a
       shots.flatMap(({ plan, rehearsalState }) => {
         if (!sceneNode || !previsNode || !plan || rehearsalState !== 'draft') return [];
         const rehearsal = draftRehearsal(project, sceneNode, previsNode, plan);
-        return rehearsal ? [{ planId: plan.id, key: JSON.stringify([rehearsal, transform]), rehearsal, transform }] : [];
+        return rehearsal
+          ? [{ planId: plan.id, projectId: project.id, key: JSON.stringify([rehearsal, transform, project.id]), rehearsal, transform }]
+          : [];
       }),
     );
   }, [project, model]);
@@ -35,7 +37,13 @@ export function useDraftStills(project: FilmProject, model: PipelineFlowModel, a
       try {
         const { renderRehearsalStills } = await import('../../utils/three/previsFrames');
         if (!live) return;
-        still = renderRehearsalStills(next.rehearsal, next.transform, { longEdge: LONG_EDGE, startOnly: true }).startBase64;
+        const stills = await renderRehearsalStills(next.rehearsal, next.transform, {
+          longEdge: LONG_EDGE,
+          startOnly: true,
+          projectId: next.projectId,
+        });
+        if (!live) return;
+        still = stills.startBase64;
       } catch (error) {
         console.warn('Could not draw a draft camera.', error);
       }

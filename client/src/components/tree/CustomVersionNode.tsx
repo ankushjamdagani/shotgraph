@@ -1,5 +1,6 @@
 import { MarkdownText } from '../ui/markdown-text';
 import { plainProse } from '../../utils/markdown';
+import { shotBuiltPlace } from '../../../../server/src/domain/placeStaging';
 import { previsAt, shotLayout } from '../../../../server/src/domain/shotSet';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
@@ -269,11 +270,14 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";
       const aperture = overrides.aperture || cameraDefaults.aperture || "f/2.8";
 
+      const stagedPlace = data.project ? shotBuiltPlace(data.project, node, panel) : undefined;
+
       return (
         <div className="space-y-2.5">
           <div className="relative grid aspect-video overflow-hidden rounded-md bg-black">
           {panel && (!reference || activePlan || paused || isPrevisPlaying || isSelected) ? <PrevisViewport3D fill showOverlay={false}
             key={panel.id}
+            place={stagedPlace && data.project ? { projectId: data.project.id, ...stagedPlace } : undefined}
             onEnded={() => {
               if (!next) setIsPrevisPlaying(false);
               setActivePlan(next?.id);

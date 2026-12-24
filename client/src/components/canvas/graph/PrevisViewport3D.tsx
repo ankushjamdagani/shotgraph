@@ -7,6 +7,7 @@ import { useCallback, useMemo, useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { acquirePlace, type AcquiredPlace } from '../../../utils/three/placeCache.js';
 import { createPrevisPost } from '../../../utils/three/previsPost.js';
 import {
   applyPrevisCutaways,
@@ -49,12 +50,44 @@ export interface PrevisViewport3DProps {
   onDrawPath?: (points: THREE.Vector3[]) => void;
   onBlockingChange?: (layout: PrevisLayout) => void;
   onProgress?: (progress0to1: number, currentSec: number) => void;
+  /** Built 3D place to load and render around the shot's performers. */
+  place?: { projectId: string; placeId: string; versionId: string };
   /** Fill the parent at the frame's aspect ratio instead of a small fixed-width frame. */
   fill?: boolean;
   /** Set with a new `id` to move the playhead to `sec`. */
   seek?: { sec: number; id: number };
   /** Called once when playback reaches the end. With it set, playback stops there instead of looping. */
   onEnded?: () => void;
+}
+
+function performerPoints(blocking: PrevisLayout | undefined): [number, number, number][] {
+  if (!blocking?.objects.length) return [];
+  const performers = blocking.objects.filter(
+    (object) => object.kind === 'actor' || object.kind === 'bird' || object.kind === 'vehicle',
+  );
+  const targets = performers.length ? performers : blocking.objects;
+  return targets.flatMap((object) => [
+    object.position,
+    ...(object.endPosition ? [object.endPosition] : []),
+    ...(object.motion ?? []).map((mark) => mark.position),
+  ]);
+}
+
+function performerOrbitCenter(blocking: PrevisLayout | undefined): THREE.Vector3 {
+  const points = performerPoints(blocking);
+  if (!points.length) return new THREE.Vector3(0, 1, 0);
+  const box = new THREE.Box3();
+  for (const point of points) box.expandByPoint(new THREE.Vector3(...point));
+  return box.getCenter(new THREE.Vector3());
+}
+
+function performerOrbitRadius(blocking: PrevisLayout | undefined): number {
+  const points = performerPoints(blocking);
+  if (!points.length) return 4.8;
+  const box = new THREE.Box3();
+  for (const point of points) box.expandByPoint(new THREE.Vector3(...point));
+  const size = box.getSize(new THREE.Vector3());
+  return Math.max(4, Math.hypot(size.x, size.z) * 1.5);
 }
 
 export function PrevisViewport3D({
@@ -81,6 +114,7 @@ export function PrevisViewport3D({
   onDrawPath,
   pathHandle,
   onMoveHandle,
+  place,
   fill = false,
   seek: seekRequest,
   onEnded,
@@ -106,8 +140,8 @@ export function PrevisViewport3D({
   const canEditBlocking = Boolean(onBlockingChange);
   // The playhead lives in a ref so playback renders without a React re-render per frame.
   const timeRef = useRef(0);
-  const frameInputs = useRef({ viewMode, durationSec, onProgress, onBlockingChange, onEnded });
-  frameInputs.current = { viewMode, durationSec, onProgress, onBlockingChange, onEnded };
+  const frameInputs = useRef({ staged: Boolean(place), blocking, viewMode, durationSec, onProgress, onBlockingChange, onEnded });
+  frameInputs.current = { staged: Boolean(place), blocking, viewMode, durationSec, onProgress, onBlockingChange, onEnded };
 
   const aspectParts = aspectRatio.split(':').map(Number);
   const ratio = aspectParts[0] / aspectParts[1];
@@ -116,12 +150,62 @@ export function PrevisViewport3D({
   const [unavailable, setUnavailable] = useState(false);
   useEffect(()=>onUnavailable?.(unavailable),[unavailable,onUnavailable]);
 
+  const placeKey = place ? `${place.projectId}/${place.placeId}/${place.versionId}` : '';
+  const [placeAttempt, setPlaceAttempt] = useState(0);
+  const [placeState, setPlaceState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [loadedPlace, setLoadedPlace] = useState<{ key: string; place: AcquiredPlace } | null>(null);
+
+  useEffect(() => {
+    if (!place) {
+      setPlaceState('idle');
+      setLoadedPlace((prev) => {
+        prev?.place.release();
+        return null;
+      });
+      return;
+    }
+    const controller = new AbortController();
+    let acquired: AcquiredPlace | undefined;
+    setPlaceState('loading');
+    void acquirePlace(place, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) {
+          result.release();
+          return;
+        }
+        acquired = result;
+        setLoadedPlace((prev) => {
+          prev?.place.release();
+          return { key: placeKey, place: result };
+        });
+        setPlaceState('ready');
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setLoadedPlace((prev) => {
+          prev?.place.release();
+          return null;
+        });
+        setPlaceState('error');
+      });
+    return () => {
+      controller.abort();
+      if (acquired) {
+        acquired.release();
+      }
+    };
+    // Only reload when the place identity or retry attempt changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey, placeAttempt]);
+
+  const activePlace = loadedPlace && loadedPlace.key === placeKey ? loadedPlace.place : undefined;
+
   const captions = useRef<HTMLDivElement>(null);
   const refreshNames = useRef(()=>{});
   const renderFrame = useCallback(() => {
     const camera = cameraRef.current, scene = sceneRef.current, renderer = rendererRef.current;
     if (!camera || !scene || !renderer) return;
-    const { viewMode: mode, durationSec: duration } = frameInputs.current;
+    const { viewMode: mode, durationSec: duration, staged, blocking: layout } = frameInputs.current;
     const sec = Math.min(duration, timeRef.current);
     let focus = 3;
     if (mode === 'viewfinder') {
@@ -138,9 +222,10 @@ export function PrevisViewport3D({
     } else {
       // Keep the scripted orbit during playback.
       const angle = (sec / duration) * Math.PI * 0.4;
-      const radius = 4.8;
-      camera.position.set(Math.sin(angle) * radius, 3.2, Math.cos(angle) * radius);
-      camera.lookAt(0, 1.0, 0);
+      const center = staged ? performerOrbitCenter(layout) : new THREE.Vector3(0, 1.0, 0);
+      const radius = staged ? performerOrbitRadius(layout) : 4.8;
+      camera.position.set(center.x + Math.sin(angle) * radius, center.y + 2.2, center.z + Math.cos(angle) * radius);
+      camera.lookAt(center);
       focus = Math.hypot(radius, 2.2);
       camera.fov = 48;
       camera.updateProjectionMatrix();
@@ -198,8 +283,15 @@ export function PrevisViewport3D({
 
   useEffect(() => {
     if (!rendererRef.current) return;
+    if (placeKey && placeState === 'loading') return;
     const scene = new THREE.Scene();
-    setupPrevisScene(scene, blocking, detailLevel, renderConfig);
+    setupPrevisScene(
+      scene,
+      blocking,
+      detailLevel,
+      renderConfig,
+      activePlace ? { place: { root: activePlace.root, environment: activePlace.environment } } : undefined,
+    );
     configurePrevisRenderer(rendererRef.current, scene);
     sceneRef.current = scene;
     return () => {
@@ -207,7 +299,7 @@ export function PrevisViewport3D({
       disposePrevisScene(scene);
       sceneRef.current = null;
     };
-  }, [blocking, detailLevel, renderConfig]);
+  }, [blocking, detailLevel, renderConfig, activePlace, placeKey, placeState]);
 
   useEffect(() => {
     trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics, path);
@@ -222,16 +314,20 @@ export function PrevisViewport3D({
       post?.dispose();
       postRef.current = undefined;
     };
-  }, [blocking, detailLevel, lensLabel, apertureLabel, optics]);
+  }, [blocking, detailLevel, lensLabel, apertureLabel, optics, activePlace, placeState]);
 
   useEffect(() => {
     const camera = cameraRef.current, canvas = canvasRef.current;
     if (!camera || !canvas || viewMode !== 'god_view' || isPlaying) return;
-    camera.position.set(0, 3.2, 4.8);
+    // Read through the ref: moving a stand-in must not reset the view the user has orbited to.
+    const layout = frameInputs.current.blocking;
+    const target = placeKey ? performerOrbitCenter(layout) : new THREE.Vector3(0, 1, 0);
+    const radius = placeKey ? performerOrbitRadius(layout) : 4.8;
+    camera.position.set(target.x, target.y + (placeKey ? Math.max(2.2, radius * 0.65) : 2.2), target.z + radius);
     camera.fov = 48;
     camera.updateProjectionMatrix();
     const orbit = new OrbitControls(camera, canvas);
-    orbit.target.set(0, 1, 0);
+    orbit.target.copy(target);
     orbit.maxPolarAngle = Math.PI / 2;
     orbit.update();
     orbitRef.current = orbit;
@@ -241,7 +337,7 @@ export function PrevisViewport3D({
       orbit.dispose();
       orbitRef.current = null;
     };
-  }, [isPlaying, viewMode, renderFrame]);
+  }, [isPlaying, viewMode, renderFrame, placeKey]);
 
   useEffect(() => {
     const orbit = orbitRef.current, scene = sceneRef.current, canvas = canvasRef.current;
@@ -395,7 +491,7 @@ export function PrevisViewport3D({
   // Redraw the still frame whenever the scene, camera plan or view changes.
   useEffect(() => {
     renderFrame();
-  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, optics, apertureLabel, path, isPlaying, canEditBlocking, pathHandle, transformMode]);
+  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, optics, apertureLabel, path, isPlaying, canEditBlocking, pathHandle, transformMode, activePlace, placeState]);
 
   // Playback: advance the ref-held playhead inside the renderer's loop and only
   // push the HUD clock to React when its displayed tenth changes.
@@ -534,6 +630,19 @@ export function PrevisViewport3D({
           <svg className="pointer-events-none size-full"><polyline points={trace} fill="none" stroke="#ffb020" strokeWidth="3" /></svg>
         </div>}
         {unavailable && <p role="status" className="absolute inset-0 grid place-items-center p-3 text-center text-xs text-zinc-300">3D viewport unavailable. Enable WebGL to view the rehearsal.</p>}
+        {placeState === 'loading' && (
+          <p role="status" className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-xs text-white">
+            Loading 3D place…
+          </p>
+        )}
+        {placeState === 'error' && (
+          <div role="alert" className="absolute left-2 top-2 flex items-center gap-2 rounded bg-black/80 px-2.5 py-1.5 text-xs text-white">
+            <span>The 3D place could not be loaded.</span>
+            <button type="button" className="underline" onClick={() => setPlaceAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
 
         {/* Optical Viewfinder or God View Telemetry Overlay */}
         {showOverlay && (

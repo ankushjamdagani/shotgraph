@@ -34,6 +34,10 @@ export function moveShotPlaces(project: FilmProject, scene: VersionNode, next: S
         const elsewhere = { ...rest, ...(shot.changes ? { [from]: shot.changes } : {}) };
         shot.changes = returning ?? (people.length ? { added: people } : undefined);
         shot.elsewhere = Object.keys(elsewhere).length ? elsewhere : undefined;
+        if (shot.stagedIn) {
+          delete shot.stagedIn;
+          if (shot.camera) delete shot.camera.path;
+        }
         delete shot.approvedRehearsal;
       }
       if (node.stage === 'footage' && plan.linkedShotId && node.shotId === plan.linkedShotId && node.generatedAgainst) {

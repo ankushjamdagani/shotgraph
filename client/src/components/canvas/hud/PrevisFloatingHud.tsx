@@ -15,6 +15,8 @@ import { StageMap } from './BlockingEditor';
 import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
+import { shotPlaceId } from '../../../../../server/src/domain/assets';
+import { shotBuiltPlace } from '../../../../../server/src/domain/placeStaging';
 import { previsAt } from '../../../../../server/src/domain/shotSet';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
@@ -28,7 +30,7 @@ import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services
 import { renderRehearsalStills } from '../../../utils/three/previsFrames.js';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { markAtPlayhead } from './ActionMarksEditor';
 import { sortActionMarks, invalidActionMarks, type ActionMark } from '../../../../../server/src/domain/generationTiming';
@@ -37,6 +39,8 @@ import type { FilmProject, VersionNode } from '../../../types';
 import type { PrevisShot } from '../../../../../server/src/services/projectService';
 import { toast } from '../../../services/toastService';
 import { ArrowRight, Box, ChevronDown } from 'lucide-react';
+
+const PlaceViewer = lazy(() => import('../../places/PlaceViewer'));
 
 const detailOptions = {
   blocking: { label: 'Blocking', description: 'Simple shapes for timing and camera movement.' },
@@ -118,7 +122,9 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
       </div>
     );
   }
-  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={activePlanId} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
+  // Staging a shot in a 3D place replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
+  const stagedIn = props.node.previsShots?.[activePlanId]?.stagedIn ?? '';
+  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
 
 const stateMark: Record<ShotState, string> = {
@@ -414,7 +420,7 @@ function PrevisShotWorkspace({
           approvedProject = fresh;
           const approved = fresh.nodes[node.id]?.previsShots?.[planId]?.approvedRehearsal;
           if (!approved) throw new Error('The approved rehearsal is missing.');
-          return Promise.resolve(renderRehearsalStills(approved, projectShowTransform(fresh)));
+          return renderRehearsalStills(approved, projectShowTransform(fresh), { projectId: fresh.id });
         },
       });
       setSpecFailure(undefined);
@@ -489,6 +495,135 @@ function PrevisShotWorkspace({
   const locked = lightPreview !== null || recording || dirty || blockingDirty || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
   const cut = plans.filter(inCut);
   const nextPlan = inCut(panel) ? cut[cut.indexOf(panel) + 1] : undefined;
+  const stagedPlaceRef = useMemo(() => shotBuiltPlace(project, node, panel), [project, node, panel]);
+  const viewportPlace = useMemo(
+    () => (stagedPlaceRef ? { projectId: project.id, ...stagedPlaceRef } : undefined),
+    [project.id, stagedPlaceRef],
+  );
+  const panelLocationId = shotPlaceId(project, scene, panel);
+  const panelPlaceAsset = panelLocationId ? project.assets?.[panelLocationId] : undefined;
+  const panelBuiltPlace = panelPlaceAsset?.builtPlaceId ? project.builtPlaces?.[panelPlaceAsset.builtPlaceId] : undefined;
+  const hasBuiltPlacePlan = Boolean(panelBuiltPlace?.versions.some((version) => version.kind === 'plan'));
+  const qualifyingShotIds = useMemo(
+    () =>
+      cut
+        .filter((item) => {
+          const locId = shotPlaceId(project, scene, item);
+          const bpId = locId ? project.assets?.[locId]?.builtPlaceId : undefined;
+          const bp = bpId ? project.builtPlaces?.[bpId] : undefined;
+          return Boolean(bp?.versions.some((v) => v.kind === 'plan')) && !node.previsShots?.[item.id]?.stagedIn;
+        })
+        .map((item) => item.id),
+    [cut, project, scene, node.previsShots],
+  );
+  const [stagingBusy, setStagingBusy] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [pendingStageConfirm, setPendingStageConfirm] = useState<{ planIds: string[]; replaceCount: number } | null>(null);
+
+  const executeStageInPlace = async (planIds: string[], replace: boolean) => {
+    setStagingBusy(true);
+    setPendingStageConfirm(null);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/stage-in-place`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planIds, replace, revision: project.revision ?? 0 }),
+      });
+      const result = (await response.json()) as {
+        project?: FilmProject;
+        staged?: string[];
+        skipped?: Array<{ planId: string; reason: string }>;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(result.error || 'Could not stage in 3D place.');
+      if (result.project) onUpdateProject(result.project);
+      if (result.skipped?.length) {
+        const reasons = [...new Set(result.skipped.map((item) => item.reason))];
+        toast.info(reasons.join(' '));
+      } else if (result.staged?.length) {
+        toast.success(result.staged.length === 1 ? `Staged in ${panelBuiltPlace?.name ?? '3D place'}` : `Staged ${result.staged.length} shots`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not stage in 3D place.');
+    } finally {
+      setStagingBusy(false);
+    }
+  };
+
+  const requestStageInPlace = (planIds: string[]) => {
+    const replaceCount = planIds.filter((id) => {
+      const shotRecord = node.previsShots?.[id];
+      return Boolean(shotRecord?.approvedRehearsal || shotRecord?.camera?.path || shotRecord?.stagedIn);
+    }).length;
+    if (replaceCount > 0) {
+      setPendingStageConfirm({ planIds, replaceCount });
+      return;
+    }
+    void executeStageInPlace(planIds, false);
+  };
+
+  const leaveBuiltPlace = async () => {
+    setStagingBusy(true);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: project.revision ?? 0, stagedIn: null }),
+      });
+      const result = (await response.json()) as { project?: FilmProject; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not leave the 3D place.');
+      if (result.project) onUpdateProject(result.project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not leave the 3D place.');
+    } finally {
+      setStagingBusy(false);
+    }
+  };
+
+  const placeStagingControls = panelBuiltPlace && hasBuiltPlacePlan ? (
+    <div className="space-y-2 rounded-lg border border-subtle p-2.5 text-xs">
+      {stagedPlaceRef ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-text-primary">In {panelBuiltPlace.name}</span>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => setViewerOpen(true)}>
+              Look around
+            </Button>
+            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => void leaveBuiltPlace()}>
+              Leave the 3D place
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => requestStageInPlace([planId])}>
+            Stage in {panelBuiltPlace.name}
+          </Button>
+          {qualifyingShotIds.length > 1 && (
+            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => requestStageInPlace(qualifyingShotIds)}>
+              Stage all {qualifyingShotIds.length} shots
+            </Button>
+          )}
+        </div>
+      )}
+      {pendingStageConfirm && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
+          <span className="text-text-secondary">
+            This replaces the camera and stand-in positions of {pendingStageConfirm.replaceCount}{' '}
+            {pendingStageConfirm.replaceCount === 1 ? 'shot' : 'shots'}.
+          </span>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => setPendingStageConfirm(null)}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" disabled={stagingBusy} onClick={() => void executeStageInPlace(pendingStageConfirm.planIds, true)}>
+              Replace
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  ) : null;
   const [playScene, setPlayScene] = useState(true);
   const shotState = previsShotState(project, node, planId);
   const complete = !captureError && isCurrent && !dirty && Boolean(approvedRehearsal?.frames?.startUrl);
@@ -592,9 +727,21 @@ function PrevisShotWorkspace({
         </button>}
       </div>}
   </>;
+  const placeViewerDialog = viewerOpen && panelBuiltPlace ? (
+    <Suspense fallback={null}>
+      <PlaceViewer
+        open={viewerOpen}
+        onOpenChange={setViewerOpen}
+        projectId={project.id}
+        place={panelBuiltPlace}
+      />
+    </Suspense>
+  ) : null;
+
   const controls = (
     <>
       <Tabs.Content value={tab} className={room?'space-y-5 text-sm':'min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs'}>
+        {!room && (tab === 'spline' || tab === 'stage') && placeStagingControls}
         {wide && beat && !recording && <section className="space-y-2">
           <div className="flex justify-between"><strong>Beat · {beat.atSec.toFixed(2)}s</strong>
           <button onClick={()=>setActionMarks(actionMarks.filter(m=>m!==beat))}>Delete beat</button></div>
@@ -781,6 +928,7 @@ function PrevisShotWorkspace({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="h-[clamp(150px,27vh,320px)] bg-canvas">
           <PrevisViewport3D key={retry} fill showOverlay={false} names="auto" onUnavailable={setFailed}
+            place={viewportPlace}
             viewMode="viewfinder" path={path} optics={optics} renderConfig={renderConfig} blocking={stageLayout}
             detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={plannedDuration}
             cameraOffset={cameraOffset} targetOffset={targetOffset} shotType={shotType} aspectRatio={aspectRatio}
@@ -815,9 +963,11 @@ function PrevisShotWorkspace({
           {specBlocked && <p role="alert" className="text-danger">{specFailure?.reasons[0]}</p>}
           {(blockingDirty || lightPreview!==null) && <p className="text-warning">Return to the workspace to apply or discard your edits.</p>}
           <button className="w-full rounded-md border border-subtle py-2 hover:bg-card" onClick={onExpand}>Open Previs workspace ↗</button>
+          {placeStagingControls}
         </div>
       </div>
       {approvalFooter}
+      {placeViewerDialog}
     </section>;
   }
   const playback = (
@@ -864,6 +1014,7 @@ function PrevisShotWorkspace({
               onUndo={history.length ? () => { setPath(history[history.length - 1]); setHistory(history.slice(0,-1)); } : undefined}
               view={{
                 names:clean || recording || playing ? undefined : names, hoveredObject:tab==='stage'?hovered:undefined,
+                place: viewportPlace,
                 onUnavailable:setFailed, selectedObject: tab==='stage' ? selected : undefined, onSelectObject:selectActor,
                 showOverlay: !clean && guides && tab !== 'stage',
                 path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType,
@@ -887,6 +1038,7 @@ function PrevisShotWorkspace({
     <RoomLayout picture={<div className={clean?'fixed inset-0 z-50 grid bg-canvas':'absolute inset-0 grid'}>{picture}</div>}
       tray={<><div ref={setTray} hidden={!fine} className="space-y-2"/>{!clean && playback}</>}
       fields={<>
+        {placeStagingControls}
         <SimpleCamera size={shotType} lens={lens} height={framing?.angle} move={moveType} customMove={!!path} disabled={pending || recording}
           onSize={value=>setShotType(value as typeof shotType)} onLens={setLens} onMove={setMoveType}
           onHeight={angle=>editFraming({angle})} onSimpleMove={()=>changePath()}/>
@@ -899,6 +1051,7 @@ function PrevisShotWorkspace({
         </div>
         <div hidden={!fine} className="space-y-5">{tools}<div inert={recording}>{controls}</div></div>
       </>} action={approvalFooter}/>
+      {placeViewerDialog}
   </Tabs.Root>;
   return (
     <Tabs.Root value={tab} onValueChange={value => {
@@ -928,6 +1081,7 @@ function PrevisShotWorkspace({
           {picture}
           <div className={clean || collapsed || recording ? "hidden" : "flex min-h-0 min-w-0 flex-col"} inert={recording}>{controls}</div>
         </div>
+        {placeViewerDialog}
     </Tabs.Root>
   );
 }

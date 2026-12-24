@@ -1,5 +1,7 @@
 import { pathFrames } from '../domain/previs/camera.js';
-export { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
+import { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
+export { currentGenerationRehearsal };
+import { shotBuiltPlace } from '../domain/placeStaging.js';
 import { previsAt } from '../domain/shotSet.js';
 import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
@@ -35,8 +37,10 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
   const subjects = planCast(project, board, panel, previs);
   const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
+  const builtPlace = previs && shotBuiltPlace(project, previs, panel);
   return {
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, panel.lens?.trim() || camera?.lensFocalLength),
+    ...(builtPlace ? { builtPlace } : {}),
     panel: rehearsalPanelIntent(panel, aspectRatio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),

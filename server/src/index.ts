@@ -56,7 +56,10 @@ import { evaluateVideoDelivery } from './domain/timelineSummary.js';
 import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourceDuration } from './domain/videoSources.js';
 import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
-import { resolveNodeAssets } from './domain/assets.js';
+import { resolveNodeAssets, shotPlaceId } from './domain/assets.js';
+import { placeFiles } from './domain/builtPlace.js';
+import type { PlacePlanStoredData } from './domain/placePlan.js';
+import { stageShotInPlace, shotsInCut } from './domain/placeStaging.js';
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
@@ -147,6 +150,7 @@ import { testModelConnection } from './services/modelConnection.js';
 import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { containedPath } from './services/fileSafety.js';
 import { resolveProjectMedia } from './services/mediaServe.js';
 import { acquireServerLock } from './services/serverLock.js';
@@ -1545,6 +1549,7 @@ server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, repl
     camera: z.object({ path: cameraPathSchema.optional(), cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
     plannedDurationSec: z.number().finite().positive().max(300).optional(),
     actionMarks: z.array(actionMarkSchema).max(40).optional(),
+    stagedIn: z.null().optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const previs = project?.nodes[previsId];
@@ -1571,8 +1576,95 @@ server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, repl
     plan.duration = input.plannedDurationSec;
   }
   if (input.actionMarks) shot.actionMarks = sortActionMarks(input.actionMarks);
+  if (input.stagedIn === null) {
+    delete shot.stagedIn;
+    if (shot.camera) delete shot.camera.path;
+    delete shot.changes;
+  }
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Previs camera' });
   return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:previsId/stage-in-place', async (req, reply) => {
+  const { id, previsId } = req.params as { id: string; previsId: string };
+  const input = z.object({
+    planIds: z.array(z.string().min(1)).optional(),
+    replace: z.boolean().optional(),
+    revision: z.number().int().nonnegative().optional(),
+  }).strict().parse(req.body ?? {});
+  const { project } = await resolveProjectRoot(id);
+  const previs = project?.nodes[previsId];
+  const scene = project?.nodes[previs?.parentId ?? ''];
+  if (!project || previs?.stage !== 'previs' || !scene) {
+    return reply.code(404).send({ error: 'Previs not found.' });
+  }
+  if (input.revision !== undefined && input.revision !== (project.revision ?? 0)) {
+    return reply.code(409).send({ error: 'The project changed. Reopen the Previs before saving.' });
+  }
+
+  const staged: string[] = [];
+  const skipped: Array<{ planId: string; reason: string }> = [];
+  const targetPlans: Array<{ id: string; plan?: import('./domain/storyboard.js').ShotPlan }> = input.planIds
+    ? input.planIds.map((planId) => ({ id: planId, plan: (scene.shotList ?? []).find((p) => p.id === planId) }))
+    : shotsInCut(scene).map((plan) => ({ id: plan.id, plan }));
+
+  const loadedPlans = new Map<string, PlacePlanStoredData | null>();
+  for (const entry of targetPlans) {
+    if (!entry.plan) {
+      skipped.push({ planId: entry.id, reason: 'Shot plan not found in this scene.' });
+      continue;
+    }
+    const plan = entry.plan;
+    const locationId = shotPlaceId(project, scene, plan);
+    const asset = locationId ? project.assets?.[locationId] : undefined;
+    const placeId = asset?.builtPlaceId;
+    const place = placeId ? project.builtPlaces?.[placeId] : undefined;
+    if (!placeId || !place) {
+      skipped.push({ planId: plan.id, reason: 'Location has no 3D place.' });
+      continue;
+    }
+    const cacheKey = `${placeId}:${place.versionId}`;
+    let planData = loadedPlans.get(cacheKey);
+    if (planData === undefined) {
+      try {
+        const planAbs = containedPath(project.projectRoot, placeFiles(placeId, place.versionId).plan);
+        const gz = await fs.readFile(planAbs);
+        const parsed = JSON.parse(gunzipSync(gz).toString('utf8')) as PlacePlanStoredData;
+        planData = parsed?.plan ? parsed : null;
+      } catch {
+        planData = null;
+      }
+      loadedPlans.set(cacheKey, planData);
+    }
+    if (!planData) {
+      skipped.push({ planId: plan.id, reason: 'This 3D place has no plan.' });
+      continue;
+    }
+    const result = stageShotInPlace({
+      project,
+      scene,
+      previs,
+      plan,
+      placeId,
+      placePlan: planData.plan,
+      replace: input.replace,
+    });
+    if (result.status === 'skipped') {
+      skipped.push({ planId: plan.id, reason: result.reason });
+      continue;
+    }
+    const shot = ensurePrevisShot(project, previs, scene, plan);
+    shot.stagedIn = result.stagedIn;
+    shot.changes = result.changes;
+    shot.camera = { ...shot.camera, path: result.path };
+    if (input.replace) delete shot.approvedRehearsal;
+    staged.push(plan.id);
+  }
+
+  if (staged.length > 0) {
+    await ProjectService.saveProject(project, undefined, { historyLabel: 'Staged shots in 3D place' });
+  }
+  return { success: true, project, staged, skipped };
 });
 
 server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {

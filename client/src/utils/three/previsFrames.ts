@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { previsRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { RehearsalSnapshot } from '../../../../server/src/services/projectService';
 import { applyPrevisCutaways, applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, updatePrevisSubjectMarkers } from './cameraSpline.js';
+import { acquirePlace, type AcquiredPlace } from './placeCache.js';
 import { createPrevisPost } from './previsPost.js';
 
 type TrajectoryMove = Parameters<typeof createRehearsalTrajectory>[0];
@@ -24,20 +25,36 @@ export function stillSize(aspectRatio: string, longEdge = STILL_LONG_EDGE): { wi
  * Each frame is a pure function of its time: the same trajectory and blocking evaluation as the viewport and the
  * MP4 export. Returns PNG data URLs (end omitted when the shot is static, since both frames would be equal).
  */
-export function renderRehearsalStills(
+export async function renderRehearsalStills(
   rehearsal: Pick<RehearsalSnapshot, 'blocking' | 'detailLevel' | 'aspectRatio' | 'camera' | 'durationSec'> & {
     context?: RehearsalSnapshot['context'];
   },
   transform: ShowTransform = 'aces_filmic',
-  { longEdge, startOnly = false }: { longEdge?: number; startOnly?: boolean } = {},
-): PrevisStills {
+  { longEdge, startOnly = false, projectId }: { longEdge?: number; startOnly?: boolean; projectId?: string } = {},
+): Promise<PrevisStills> {
   const { width, height } = stillSize(rehearsal.aspectRatio, longEdge);
+  const builtPlace = rehearsal.context?.builtPlace;
+  let acquiredPlace: AcquiredPlace | undefined;
+  if (builtPlace) {
+    if (!projectId) throw new Error('The 3D place could not be loaded.');
+    try {
+      acquiredPlace = await acquirePlace({ projectId, ...builtPlace });
+    } catch {
+      throw new Error('The 3D place could not be loaded.');
+    }
+  }
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   let post: ReturnType<typeof createPrevisPost>;
   try {
     const renderConfig = previsRenderConfig(rehearsal.context?.scene?.environment?.lightRig, transform);
-    setupPrevisScene(scene, rehearsal.blocking, rehearsal.detailLevel, renderConfig);
+    setupPrevisScene(
+      scene,
+      rehearsal.blocking,
+      rehearsal.detailLevel,
+      renderConfig,
+      acquiredPlace ? { place: { root: acquiredPlace.root, environment: acquiredPlace.environment } } : undefined,
+    );
     configurePrevisRenderer(renderer, scene);
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
@@ -65,5 +82,6 @@ export function renderRehearsalStills(
     post?.dispose();
     disposePrevisScene(scene);
     disposePrevisRenderer(renderer);
+    acquiredPlace?.release();
   }
 }

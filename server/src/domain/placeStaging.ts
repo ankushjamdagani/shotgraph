@@ -1,0 +1,296 @@
+import { shotPlaceId, type AssetNodeLike, type AssetProjectLike, type ProjectAsset } from './assets.js';
+import { placeFov, type BuiltPlace } from './builtPlace.js';
+import type { PlacePlan, PlacePlanMark, PlacePlanShot } from './placePlan.js';
+import type { CameraPath, CameraPathKey } from './previs/camera.js';
+import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
+import { applyChanges, inheritedLayout, isPerformer, shotChanges, shotLayout, withItemIds, type ShotSetChanges } from './shotSet.js';
+import { inCut, type ShotPlan } from './storyboard.js';
+import { previsLayoutSchema, previsSubjectKey, type PrevisLayout, type PrevisObject } from '../services/previsLayout.js';
+
+export interface ShotBuiltPlaceRef {
+  placeId: string;
+  versionId: string;
+}
+
+type StagingProjectLike = Pick<AssetProjectLike, 'assets' | 'nodes' | 'aspectRatio'> & {
+  builtPlaces?: Record<string, Pick<BuiltPlace, 'id' | 'versionId'>>;
+};
+
+type StagingPrevisLike = AssetNodeLike & {
+  previsBlocking?: PrevisLayout;
+  places?: Record<string, { previsBlocking?: PrevisLayout }>;
+  previsShots?: Record<string, {
+    stagedIn?: string;
+    changes?: ShotSetChanges;
+    camera?: {
+      path?: CameraPath;
+      aspectRatio?: string;
+      [key: string]: unknown;
+    };
+    approvedRehearsal?: unknown;
+  }>;
+};
+
+/**
+ * The built 3D place a shot is staged in, if `stagedIn` is set, the place still exists,
+ * and the shot's location Asset currently links to that same `builtPlaceId`.
+ */
+export function shotBuiltPlace(
+  project: StagingProjectLike,
+  previs: StagingPrevisLike | undefined,
+  plan: Pick<ShotPlan, 'id' | 'locationId'> | undefined,
+): ShotBuiltPlaceRef | undefined {
+  if (!previs || !plan) return undefined;
+  const stagedIn = previs.previsShots?.[plan.id]?.stagedIn;
+  if (!stagedIn) return undefined;
+  const place = project.builtPlaces?.[stagedIn];
+  if (!place) return undefined;
+  const scene = previs.parentId ? project.nodes[previs.parentId] : undefined;
+  const locationId = shotPlaceId(project, scene, plan);
+  const asset = locationId ? project.assets?.[locationId] : undefined;
+  if (asset?.builtPlaceId !== stagedIn) return undefined;
+  return { placeId: stagedIn, versionId: place.versionId };
+}
+
+function parseAspectRatio(aspectRatio: string): number {
+  const [w, h] = aspectRatio.split(':').map(Number);
+  return Number.isFinite(w / h) && w / h > 0 ? w / h : 16 / 9;
+}
+
+function yawDegBetween(from: readonly [number, number, number], to: readonly [number, number, number]): number | undefined {
+  const dx = to[0] - from[0];
+  const dz = to[2] - from[2];
+  if (Math.hypot(dx, dz) < 1e-6) return undefined;
+  return (Math.atan2(dx, dz) * 180) / Math.PI;
+}
+
+function downsampleKeys<T>(keys: readonly T[], maxCount = 12): T[] {
+  if (keys.length <= maxCount) return [...keys];
+  const out: T[] = [];
+  for (let i = 0; i < maxCount; i += 1) {
+    const idx = i === maxCount - 1 ? keys.length - 1 : Math.round((i * (keys.length - 1)) / (maxCount - 1));
+    out.push(keys[idx]);
+  }
+  return out;
+}
+
+function clampCoord(value: number): number {
+  return Math.max(-600, Math.min(600, value));
+}
+
+function feetToCenter(point: readonly [number, number, number], height: number): [number, number, number] {
+  return [clampCoord(point[0]), clampCoord(point[1] + height / 2), clampCoord(point[2])];
+}
+
+function findCharacterAsset(assets: Record<string, ProjectAsset> | undefined, name: string): ProjectAsset | undefined {
+  const key = previsSubjectKey(name);
+  if (!key || !assets) return undefined;
+  return Object.values(assets).find(
+    (asset) =>
+      asset.category === 'character' &&
+      (previsSubjectKey(asset.name) === key || (asset.aliases ?? []).some((alias) => previsSubjectKey(alias) === key)),
+  );
+}
+
+function performerHeight(placePlan: PlacePlan, name: string, fallback = 1.7): number {
+  const key = previsSubjectKey(name);
+  const found =
+    placePlan.performers.find((p) => p.name === name) ??
+    placePlan.performers.find((p) => previsSubjectKey(p.name) === key);
+  return found && Number.isFinite(found.height) && found.height > 0 ? found.height : fallback;
+}
+
+function buildCameraPath(plannedShot: PlacePlanShot, aspectRatio: string): CameraPath | undefined {
+  if (!plannedShot.camera.length) return undefined;
+  const aspect = parseAspectRatio(aspectRatio);
+  const firstT = plannedShot.camera[0].t;
+  const lastT = plannedShot.camera[plannedShot.camera.length - 1].t;
+  const span = lastT - firstT;
+  const keys: CameraPathKey[] = plannedShot.camera.map((key, index) => {
+    const at =
+      plannedShot.camera.length === 1 || span <= 0
+        ? index === 0
+          ? 0
+          : index / (plannedShot.camera.length - 1)
+        : Math.max(0, Math.min(1, (key.t - firstT) / span));
+    return {
+      at,
+      position: [...key.position],
+      target: [...key.target],
+      fov: placeFov(key.mm, aspect),
+    };
+  });
+  return {
+    easing: keys.length === 2 ? 'smooth' : 'linear',
+    keys,
+  };
+}
+
+function buildStagedPerformer(
+  mark: PlacePlanMark,
+  placePlan: PlacePlan,
+  existing: PrevisObject | undefined,
+  assets: Record<string, ProjectAsset> | undefined,
+  cameraFirstPos: readonly [number, number, number],
+): PrevisObject | undefined {
+  if (!mark.keys.length) return undefined;
+  const height = performerHeight(placePlan, mark.name, existing?.size[1] ?? 1.7);
+  const characterAsset = findCharacterAsset(assets, mark.name);
+  const size: [number, number, number] = existing
+    ? [existing.size[0], height, existing.size[2]]
+    : [Math.min(0.52, Number((height * 0.3).toFixed(4))), height, Math.min(0.36, Number((height * 0.3).toFixed(4)))];
+
+  const base: Omit<PrevisObject, 'position' | 'endPosition' | 'motion' | 'facingDeg' | 'lookAt'> = existing
+    ? {
+        ...(existing.id ? { id: existing.id } : {}),
+        name: existing.name,
+        ...(existing.subjectId ? { subjectId: existing.subjectId } : characterAsset ? { subjectId: characterAsset.id } : {}),
+        ...(existing.marks ? { marks: existing.marks } : {}),
+        shape: existing.shape,
+        ...(existing.kind ? { kind: existing.kind } : {}),
+        ...(existing.material ? { material: existing.material } : {}),
+        color: existing.color,
+        size,
+      }
+    : {
+        name: mark.name,
+        ...(characterAsset ? { subjectId: characterAsset.id } : {}),
+        shape: 'cylinder',
+        kind: 'actor',
+        color: '#75869b',
+        size,
+      };
+
+  const sampledKeys = downsampleKeys(mark.keys, 12);
+  if (sampledKeys.length === 1) {
+    const position = feetToCenter(sampledKeys[0].position, height);
+    const facingDeg = yawDegBetween(position, cameraFirstPos) ?? 0;
+    return { ...base, position, facingDeg };
+  }
+
+  const firstT = sampledKeys[0].t;
+  const lastT = sampledKeys[sampledKeys.length - 1].t;
+  const span = lastT - firstT;
+  const positions = sampledKeys.map((k) => feetToCenter(k.position, height));
+  const fallbackFacing = yawDegBetween(positions[0], cameraFirstPos) ?? 0;
+  const motion = sampledKeys.map((k, index) => {
+    const at = span <= 0 ? index / (sampledKeys.length - 1) : Math.max(0, Math.min(1, (k.t - firstT) / span));
+    const nextPos = positions[Math.min(positions.length - 1, index + 1)];
+    const prevPos = positions[Math.max(0, index - 1)];
+    const travelYaw =
+      index < positions.length - 1
+        ? yawDegBetween(positions[index], nextPos)
+        : yawDegBetween(prevPos, positions[index]);
+    return {
+      at: index === 0 ? 0 : index === sampledKeys.length - 1 ? 1 : at,
+      position: positions[index],
+      facingDeg: travelYaw ?? fallbackFacing,
+    };
+  });
+  return {
+    ...base,
+    position: motion[0].position,
+    facingDeg: motion[0].facingDeg,
+    motion,
+  };
+}
+
+export interface StageShotInPlaceInput {
+  project: StagingProjectLike;
+  scene: AssetNodeLike;
+  previs: StagingPrevisLike;
+  plan: ShotPlan;
+  placeId: string;
+  placePlan: PlacePlan;
+  replace?: boolean;
+}
+
+export type StageShotInPlaceResult =
+  | {
+      status: 'staged';
+      stagedIn: string;
+      path: CameraPath;
+      changes: ShotSetChanges;
+      layout: PrevisLayout;
+    }
+  | {
+      status: 'skipped';
+      reason: string;
+    };
+
+export function stageShotInPlace({
+  project,
+  scene,
+  previs,
+  plan,
+  placeId,
+  placePlan,
+  replace = false,
+}: StageShotInPlaceInput): StageShotInPlaceResult {
+  const existingShot = previs.previsShots?.[plan.id];
+  if (!replace) {
+    if (existingShot?.stagedIn) return { status: 'skipped', reason: 'Already staged in a 3D place.' };
+    if (existingShot?.camera?.path) return { status: 'skipped', reason: 'Already has a custom camera path.' };
+    if (existingShot?.approvedRehearsal) return { status: 'skipped', reason: 'Already has an approved rehearsal.' };
+  }
+
+  const plannedShot = placePlan.shots.find((s) => s.id === plan.id);
+  if (!plannedShot) return { status: 'skipped', reason: 'Shot is not in the 3D place plan.' };
+
+  const aspectRatio = rehearsalPanelAspectRatio(
+    plan,
+    existingShot?.camera?.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio,
+    project.aspectRatio,
+  );
+  const path = buildCameraPath(plannedShot, aspectRatio);
+  if (!path) return { status: 'skipped', reason: 'Planned shot has no camera keys.' };
+
+  const plans = scene.shotList ?? [];
+  const inherited = inheritedLayout(previs, plans, plan.id);
+  const current = shotLayout(previs, plans, plan.id);
+  const currentPerformers = (current?.objects ?? []).filter(isPerformer);
+  const inheritedNonPerformers = (inherited ? withItemIds(inherited).objects : []).filter((o) => !isPerformer(o));
+
+  const matchedIds = new Set<string>();
+  const stagedPerformers: PrevisObject[] = [];
+  const cameraFirstPos = plannedShot.camera[0].position;
+
+  for (const mark of plannedShot.marks) {
+    const characterAsset = findCharacterAsset(project.assets, mark.name);
+    const markKey = previsSubjectKey(mark.name);
+    const found = currentPerformers.find((candidate) => {
+      const key = candidate.id ?? candidate.name;
+      if (matchedIds.has(key)) return false;
+      if (characterAsset && candidate.subjectId === characterAsset.id) return true;
+      if (candidate.subjectId && previsSubjectKey(candidate.subjectId) === markKey) return true;
+      return previsSubjectKey(candidate.name) === markKey;
+    });
+    if (found) matchedIds.add(found.id ?? found.name);
+    const built = buildStagedPerformer(mark, placePlan, found, project.assets, cameraFirstPos);
+    if (built) stagedPerformers.push(built);
+  }
+
+  const nextLayoutUnchecked: PrevisLayout = {
+    ...(current?.axis ? { axis: current.axis } : {}),
+    ...(current?.camera ? { camera: current.camera } : {}),
+    objects: [...inheritedNonPerformers, ...stagedPerformers],
+  };
+  const changes: ShotSetChanges = {
+    ...(shotChanges(inherited, nextLayoutUnchecked) ?? {}),
+    hideSet: true,
+  };
+  const applied = applyChanges(inherited, changes) ?? { objects: stagedPerformers };
+  const layout = previsLayoutSchema.parse(applied);
+
+  return {
+    status: 'staged',
+    stagedIn: placeId,
+    path,
+    changes,
+    layout,
+  };
+}
+
+export function shotsInCut(scene: AssetNodeLike): ShotPlan[] {
+  return (scene.shotList ?? []).filter(inCut);
+}

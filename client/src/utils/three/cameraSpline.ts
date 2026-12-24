@@ -1,3 +1,4 @@
+import { applyPlaceEnvironment, configurePlaceRenderer } from '../../../../server/places-runtime/loadPlace.js';
 import { previsRenderConfig, type PrevisRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
@@ -11,6 +12,13 @@ import { birdWingPose, createPrevisProxy, isSharedPrevisGeometry, poseBirdWings,
 export { updatePrevisSubjectMarkers } from './previsMarkers.js';
 export { CameraSplineTrajectory, createDefaultTrajectory, createRehearsalTrajectory } from '../../../../server/src/domain/previs/trajectory';
 
+export interface SetupPrevisSceneOptions {
+  place?: {
+    root: THREE.Group;
+    environment?: unknown;
+  };
+}
+
 /**
  * Builds procedural low-poly staging proxies for director blocking.
  */
@@ -19,6 +27,7 @@ export function setupPrevisScene(
   blocking?: PrevisLayout,
   detailLevel: PrevisDetailLevel = 'blocking',
   renderConfig?: PrevisRenderConfig,
+  options?: SetupPrevisSceneOptions,
 ): void {
   disposePrevisScene(scene);
   const look = detailLevel === 'look';
@@ -27,6 +36,33 @@ export function setupPrevisScene(
   scene.userData.previsFocusSubject = resolvePrevisCameraSubjects(blocking)[0]?.name;
   scene.userData.previsLayout = blocking;
   scene.userData.previsRenderConfig = config;
+
+  if (options?.place) {
+    scene.userData.previsPlaceRoot = options.place.root;
+    scene.userData.previsPlaceEnvironment = options.place.environment;
+    scene.userData.previsStagedInPlace = true;
+    scene.add(options.place.root);
+    if (blocking) {
+      const performers = blocking.objects.filter(
+        (object) => object.kind === 'actor' || object.kind === 'bird' || object.kind === 'vehicle',
+      );
+      const unmarked = new Set<PrevisLayout['objects'][number]>();
+      const nests = new Set<PrevisLayout['objects'][number]>();
+      for (const proxy of performers) {
+        // Bare blocks are unreadable against a finished place, so people are figures here even at Blocking detail.
+        const object = createPrevisProxy(proxy, detailLevel === 'blocking' ? 'staging' : detailLevel);
+        object.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+        scene.add(object);
+      }
+      addPrevisSubjectMarkers(scene, resolvePrevisCameraSubjects(blocking), unmarked, nests);
+    }
+    return;
+  }
   // Outdoors the backdrop is sky: a dark studio void would swallow a hawk or a sparrow seen from below.
   const exterior = (blocking?.objects ?? []).some(object => object.kind === 'building' || object.kind === 'road' || object.kind === 'bridge');
   scene.background = new THREE.Color(exterior ? (look ? 0x8a9bb0 : 0x5b6b7e) : look ? 0x28313a : 0x0a0c10);
@@ -204,11 +240,26 @@ function threeToneMapping(transform?: ShowTransform): THREE.ToneMapping {
 }
 
 export function configurePrevisRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  const prevDisposeEnv = scene.userData.previsPlaceDisposeEnv as (() => void) | undefined;
+  if (prevDisposeEnv) {
+    prevDisposeEnv();
+    delete scene.userData.previsPlaceDisposeEnv;
+  }
+  if (scene.userData.previsStagedInPlace) {
+    configurePlaceRenderer(renderer);
+    scene.userData.previsPlaceDisposeEnv = applyPlaceEnvironment(
+      scene,
+      renderer,
+      scene.userData.previsPlaceEnvironment,
+    );
+    return;
+  }
   const look = scene.userData.previsDetailLevel === 'look';
   const config = scene.userData.previsRenderConfig as PrevisRenderConfig | undefined;
   renderer.shadowMap.enabled = look;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = look ? threeToneMapping(config?.toneMapping) : THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene.environment = look ? roomEnvironment(renderer) : null;
   scene.environmentIntensity = 0.45;
@@ -222,6 +273,19 @@ export function disposePrevisRenderer(renderer: THREE.WebGLRenderer) {
 }
 
 export function disposePrevisScene(scene: THREE.Scene) {
+  const placeRoot = scene.userData.previsPlaceRoot as THREE.Object3D | undefined;
+  if (placeRoot) {
+    placeRoot.removeFromParent();
+    delete scene.userData.previsPlaceRoot;
+  }
+  const disposePlaceEnv = scene.userData.previsPlaceDisposeEnv as (() => void) | undefined;
+  if (disposePlaceEnv) {
+    disposePlaceEnv();
+    delete scene.userData.previsPlaceDisposeEnv;
+  }
+  delete scene.userData.previsPlaceEnvironment;
+  delete scene.userData.previsStagedInPlace;
+
   const materials = new Set<THREE.Material>();
   scene.traverse(object => {
     const rig = object.userData.previsActorRig as PrevisActorRig | undefined;
@@ -247,6 +311,7 @@ export function disposePrevisScene(scene: THREE.Scene) {
  * of the camera position and the playhead, so exports and frame captures match the live viewport.
  */
 export function applyPrevisCutaways(scene: THREE.Scene, camera: THREE.Camera | undefined, timeSec: number, durationSec: number) {
+  if (scene.userData.previsStagedInPlace) return;
   const layout = scene.userData.previsLayout as PrevisLayout | undefined;
   if (!layout) return;
   const progress = THREE.MathUtils.clamp(timeSec / Math.max(0.01, durationSec), 0, 1);

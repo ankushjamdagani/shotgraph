@@ -90,6 +90,8 @@ export interface RehearsalFrames {
 
 /** One shot's camera and rehearsal inside a Scene's Previs, keyed by shot plan id. */
 export interface PrevisShot {
+  /** Built place id whose coordinates this shot's camera path and performers use. */
+  stagedIn?: string;
   changes?: import('../domain/shotSet.js').ShotSetChanges;
   /** Set edits put aside when the shot moved to another place, by the place they belong to ('' is the scene's). */
   elsewhere?: Record<string, import('../domain/shotSet.js').ShotSetChanges>;

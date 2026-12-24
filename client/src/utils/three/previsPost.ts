@@ -33,6 +33,7 @@ export function createPrevisPost(
   apertureLabel = 'f/2.8',
   optics = effectiveOptics(undefined, undefined, camera.aspect, lensLabel),
 ) {
+  if (scene.userData.previsStagedInPlace) return;
   const look = scene.userData.previsDetailLevel === 'look';
   const fisheye = optics.projection === 'fisheye';
   if (!look && !fisheye) return;
