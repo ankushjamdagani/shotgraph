@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { effectiveBrief } from '../../../../server/src/domain/creativeBrief';
 import { answersText, resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { describeStructure, type StoryStructure } from '../../../../server/src/domain/story';
@@ -38,8 +38,6 @@ interface StoryEditorProps {
   onTyped?: (parts: StoryParts) => void;
   /** Titles of the idea's stories. */
   storyTitles: string[];
-  /** Says that the idea changed after this story was written. */
-  notice?: ReactNode;
   /** The step's name and the story in use, over the story's own title. */
   heading?: React.ReactNode;
 }
@@ -83,7 +81,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onChoiceShown,
   onTyped,
   storyTitles,
-  notice,
   heading,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
@@ -327,7 +324,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             placeholder="Untitled Story"
             className="min-w-24 max-w-full bg-transparent [field-sizing:content] text-section font-semibold tracking-[-0.03em] text-text-primary placeholder:text-text-muted focus:outline-none"
           />
-          {!shown && notice}
         </div>
         {shown && <p className="story-suggested text-writing">{shown.angle || shown.summary}</p>}
         <div hidden={Boolean(shown)}>

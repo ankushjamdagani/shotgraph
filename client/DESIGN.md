@@ -27,7 +27,7 @@ In the Linear writing sections, size follows what the text is, not which section
 |---|---|---|---|
 | Film title | `text-film` | 32–48px | The project title in Idea, nowhere else. The only size that scales with width |
 | Section title | `text-section` | 28px | The Story title |
-| Heading | `text-heading` | 20px | A group's heading, the current question, a look's name |
+| Heading | `text-heading` | 20px | A step's name, a group's heading, the current question, a look's name |
 | Writing | `text-writing` | 17px | Everything written for the film: brief, premise, answers, angle, synopsis, feel, pace, screenplay, what a shot shows |
 | Interface | `text-sm` | 14px | Labels, fields, buttons, options, notices, scene cards, section navigation |
 | Small | `text-xs` | 12px | Times, counts, hints, shot names, card actions. Nothing is smaller, except a scene card's heading while its row collapses |

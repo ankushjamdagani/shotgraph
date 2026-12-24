@@ -202,11 +202,17 @@ test('the variant pill works from the keyboard, with nine variants, long names a
 
   await pill.press('Enter');
   await expect(row(long)).toBeFocused();
+  await expect(row(long)).toBeInViewport();
   await page.keyboard.press('ArrowUp');
   await expect(row('Eight')).toBeFocused();
   await expect(row('Eight')).toBeInViewport();
   await page.keyboard.press('Home');
   await expect(row('Pier')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'New story', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const actions = (name: string) => page.getByRole('group', { name: `Actions for ${name}`, exact: true });
+  await expect(actions('Pier').getByRole('button', { name: 'Rename' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(pill).toBeFocused();
   expect((await call('GET', base)).nodes[story].title).toBe('Pier');
@@ -224,16 +230,43 @@ test('the variant pill works from the keyboard, with nine variants, long names a
   await name.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Choose a different name.');
   await name.press('Escape');
-  await expect(row('Eight')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(row('Eight')).toBeFocused();
+
+  // Rename and delete a different story without changing the one in use.
+  const current = (await call('GET', base)).activeStoryId;
+  await page.keyboard.press('End');
+  await expect(row(long)).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await actions('Two').getByRole('button', { name: 'Rename' }).click();
+  const other = page.getByRole('textbox', { name: 'Rename Two' });
+  await other.fill('Harbour');
+  await other.press('Enter');
+  await expect(row('Harbour')).toBeFocused();
+  await expect(row('Eight')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pill).toHaveAccessibleName('Story variant: Eight');
+  expect((await call('GET', base)).activeStoryId).toBe(current);
+
+  await row('Pier').focus();
+  await row('Harbour').hover();
+  await actions('Harbour').getByRole('button', { name: 'Delete' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Delete “Harbour”?');
+  await expect(dialog).not.toContainText('will switch');
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(pill).toHaveAccessibleName('Story variant: Eight');
+  await expect(pill).toHaveAccessibleDescription('7 of 8');
+  expect((await call('GET', base)).activeStoryId).toBe(current);
   await switchTo(page, 'Story', long);
   await expect(pill).toHaveAccessibleName(`Story variant: ${long}`);
 
   for (const width of [1440, 1053, 640, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await pill.scrollIntoViewIfNeeded();
-    await openVariants(page, 'Story');
-    for (const el of [pill, page.getByRole('dialog', { name: 'Story variants' })]) {
+    const variants = await openVariants(page, 'Story');
+    await expect(row(long)).toBeFocused();
+    for (const el of [pill, variants]) {
       const box = (await el.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);

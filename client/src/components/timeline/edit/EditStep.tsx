@@ -214,14 +214,14 @@ export function EditStep({
         void onImport(file);
       }}>
       <p className="sr-only" aria-live="polite">{notice}</p>
-      <header className="flex h-10 shrink-0 items-center justify-between gap-4 text-sm">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex h-10 shrink-0 items-center justify-between gap-2 text-sm sm:gap-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <Button variant="quiet" size="sm" className="-ml-2 text-sm" onClick={onBack}><ChevronLeft />Takes</Button>
           <StepTitle pill={cutMenu}>Edit</StepTitle>
         </div>
         <div className="flex min-w-0 items-center gap-1">
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm" variant="quiet" disabled={!canEdit}><Plus />Add</Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="quiet" disabled={!canEdit}><Plus /><span className="max-sm:sr-only">Add</span></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">
               <DropdownMenuItem onSelect={addTitle}>Title</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onPickSource('audio')}>Dialogue or sound…</DropdownMenuItem>
@@ -251,7 +251,7 @@ export function EditStep({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="quiet" size="sm" className="-mr-2 min-w-0 text-sm tabular-nums" disabled={!nextWaiting}
+          <Button variant="quiet" size="sm" className="-mr-2 min-w-0 max-w-16 text-sm tabular-nums sm:max-w-none" disabled={!nextWaiting}
             title={nextWaiting ? 'Go to the next shot without a take' : undefined}
             onClick={() => {
               if (!nextWaiting) return;

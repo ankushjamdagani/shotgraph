@@ -1,6 +1,7 @@
 import type { FilmProject } from '../../types';
 import { apiJson, projectRevision } from '../../services/api';
 import { switchVariant } from '../../services/switchVariant';
+import { cutLook } from '../variants/variantLooks';
 import { VariantPill } from '../variants/VariantPill';
 
 /** The cuts of the active Script. A new one is assembled afresh from the shot lists; a duplicate keeps the edit. */
@@ -12,8 +13,10 @@ export function CutVersionMenu({ project, cutId, flush, onUpdateProject }: {
   onUpdateProject: (project: FilmProject) => void;
 }) {
   const scriptId = project.timelines[cutId]?.filmScriptId;
-  const cuts = Object.keys(project.timelines).filter((id) => project.timelines[id].filmScriptId === scriptId)
-    .map((id) => ({ id, name: project.nodes[id]?.title ?? 'Cut' }));
+  const ids = Object.keys(project.timelines).filter((id) => project.timelines[id].filmSources && project.timelines[id].filmScriptId === scriptId);
+  const cuts = ids.map((id) => ({
+    id, name: project.nodes[id]?.title ?? 'Cut', ...cutLook(project.timelines[id]), can: { delete: ids.length > 1 },
+  }));
   const names = new Set(cuts.map((cut) => cut.name.toLowerCase()));
   const free = (name: (n: number) => string, from: number) => {
     let n = from;
@@ -29,9 +32,12 @@ export function CutVersionMenu({ project, cutId, flush, onUpdateProject }: {
   const send = async (method: string, url: string, body?: object) => (await apiJson<{ project: FilmProject }>(url, {
     method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined,
   })).project;
-  const at = cuts.findIndex((cut) => cut.id === cutId);
-  const next = cuts[at + 1] ?? cuts[at - 1];
-  const current = cuts[at]?.name ?? 'Cut';
+  const previewDelete = async (id: string) => {
+    const at = cuts.findIndex((cut) => cut.id === id);
+    const next = cuts[at + 1] ?? cuts[at - 1];
+    const handover = id === cutId && next ? ` The film will switch to “${next.name}”.` : '';
+    return { text: `Its edits are removed.${handover} Takes and shots stay. You can restore it from the project’s history.` };
+  };
 
   return (
     <VariantPill
@@ -40,14 +46,15 @@ export function CutVersionMenu({ project, cutId, flush, onUpdateProject }: {
       currentId={cutId}
       onPick={(id) => change(() => switchVariant(project.id, id))}
       onCreate={() => change((revision) => send('POST', base, { revision, title: free((n) => `Cut ${n}`, cuts.length + 1), start: 'assembly' }))}
-      onDuplicate={() => change((revision) => send('POST', base, {
-        revision, title: free((n) => `${current.slice(0, 70)} copy${n > 1 ? ` ${n}` : ''}`, 1), start: 'copy',
-      }))}
+      onDuplicate={(from) => change((revision) => {
+        const name = project.nodes[from].title.slice(0, 70);
+        return send('POST', base, {
+          revision, from, title: free((n) => `${name} copy${n > 1 ? ` ${n}` : ''}`, 1), start: 'copy',
+        });
+      })}
       onRename={(id, title) => change((revision) => send('PATCH', `${base}/${id}`, { revision, title: title.slice(0, 80) }))}
-      onPreviewDelete={next && (async () => ({
-        text: `Its edits are removed. The film will switch to “${next.name}”. Takes and shots stay. You can restore it from the project’s history.`,
-      }))}
-      onDelete={next && ((id) => change((revision) => send('DELETE', `${base}/${id}?revision=${revision}`)))}
+      onPreviewDelete={previewDelete}
+      onDelete={(id) => change((revision) => send('DELETE', `${base}/${id}?revision=${revision}`))}
     />
   );
 }

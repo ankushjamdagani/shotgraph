@@ -184,21 +184,25 @@ export function openFilmTimeline(project: FilmProject): boolean {
   return true;
 }
 
-/** A new cut version of the active Script: a copy of the open cut, or a fresh assembly. Both start with its Previs and takes. */
-export function createCutVersion(project: FilmProject, title: string, start: 'copy' | 'assembly') {
+/** A new cut version of the active Script: a copy of a sibling cut, or a fresh assembly from the open cut. */
+export function createCutVersion(project: FilmProject, title: string, start: 'copy' | 'assembly', from?: string) {
   const current = project.timelines[project.activeWorkingCutId ?? ''];
   if (!current?.filmSources) fail('Open the timeline before adding a cut version.', 409);
+  const sourceId = from ?? project.activeWorkingCutId!;
+  const source = project.timelines[sourceId];
+  if (!source?.filmSources) fail('Cut version not found.', 404);
+  if (source.filmScriptId !== current.filmScriptId) fail('Choose a cut of the same script.', 409);
+  if (from && start !== 'copy') fail('A fresh assembly starts from the open cut.', 409);
   const scriptId = current.filmScriptId ?? project.activeScriptId;
   const id = identity('timeline', project.id, randomUUID());
-  const from = project.activeWorkingCutId!;
   if (start === 'copy') {
-    addCut(project, id, title, scriptId, current);
-    if (project.sceneEdits?.[from]) project.sceneEdits[id] = structuredClone(project.sceneEdits[from]);
+    addCut(project, id, title, scriptId, source);
+    if (project.sceneEdits?.[sourceId]) project.sceneEdits[id] = structuredClone(project.sceneEdits[sourceId]);
   } else {
     const blank = emptyTimeline(current.fps, current.width, current.height);
     addCut(project, id, title, scriptId, { ...blank, filmSources: [], takes: current.takes });
   }
-  if (project.variantChoices?.[from]) project.variantChoices[id] = structuredClone(project.variantChoices[from]);
+  if (project.variantChoices?.[sourceId]) project.variantChoices[id] = structuredClone(project.variantChoices[sourceId]);
   activateCut(project, id);
   return id;
 }

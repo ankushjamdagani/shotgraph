@@ -1235,13 +1235,14 @@ server.post('/api/projects/:id/film-timeline', async (req, reply) => {
 // Cut versions: a different edit of the active Script, picked from the timeline's dropdown.
 server.post('/api/projects/:id/timelines', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const { revision, title, start } = z.object({
+  const { revision, title, start, from } = z.object({
+    from: z.string().min(1).optional(),
     revision: z.number().int().nonnegative(), title: z.string().trim().min(1).max(80), start: z.enum(['copy', 'assembly']),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before adding a cut version.' });
-  const cutId = createCutVersion(project, title, start);
+  const cutId = createCutVersion(project, title, start, from);
   await ProjectService.saveProject(project, undefined, { historyLabel: `Added cut version ${title}` });
   return { success: true, cutId, project };
 });

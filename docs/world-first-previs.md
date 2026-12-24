@@ -187,7 +187,7 @@ When over budget, profile first. Reduce distant detail, instance repetitions, co
 ### Verification and handoff per phase
 
 1. Run focused schema, resolver, camera or rendering tests for the changed code. Extend [previs handoff](../e2e/previs-handoff.spec.ts) and [project history and Save As](../e2e/project-history-save-as.spec.ts) where relevant. Add a dedicated world fixture using worker-local ports and mock services.
-2. Run the affected browser specs serially by command during implementation. At phase completion run `npm run check`, `npm run lint`, `npm test` and one full Playwright run. Compare its JSON report using `node scripts/e2e-diff.mjs <report>`. Keep logs in scratch storage.
+2. Run the affected browser specs serially by command during implementation. At phase completion run `npm run check`, `npm run lint`, `npm test` and the affected browser specs. The full Playwright run comes once, before merging to main. Compare its JSON report using `node scripts/e2e-diff.mjs <report>`. Keep logs in scratch storage.
 3. Review the evidence on the selected hardware and headless path. Record the commit, fixture revision, scores, performance, regressions, unresolved visual gaps and the next decision. Refresh Graphify after structural changes. Commit each verified phase separately.
 4. Keep world support opt-in until the production gates pass. A project without a world uses the existing path. On a failed adoption, restore the prior pin and retain its captures. Do not delete history-referenced models during cleanup.
 

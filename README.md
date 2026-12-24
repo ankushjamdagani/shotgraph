@@ -30,7 +30,8 @@ npm run check
 npm run lint
 npm run analyze:unused
 npm test
-npm run test:e2e
+npm run test:e2e -- e2e/<name>.spec.ts   # the specs your change touches
+npm run test:e2e:full                    # all of them, before merging to main
 npm run build
 ```
 

@@ -25,6 +25,7 @@
     "check": "npm --workspace=server run check && npm --workspace=client run check",
     "test": "npm --workspace=server test && npm run test:client",
     "test:e2e": "playwright test",
+    "test:e2e:full": "STUDIO_E2E_FULL=1 playwright test",
     "ast-grep": "ast-grep",
     "repomix": "repomix",
     "rtk": "rtk",

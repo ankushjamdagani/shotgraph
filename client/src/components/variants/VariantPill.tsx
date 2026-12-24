@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, MoreHorizontal, Plus } from 'lucide-react';
+import { Check, ChevronDown, Plus } from 'lucide-react';
 import { toast } from '../../services/toastService';
 import {
   AlertDialog,
@@ -10,20 +10,17 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '../ui/alert-dialog';
-import { IconButton } from '../ui/button';
+import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 
 export interface PillVariant {
   id: string;
   name: string;
+  title?: string;
+  line?: string;
+  warning?: string;
+  can?: { rename?: boolean; duplicate?: boolean; archive?: boolean; delete?: boolean };
 }
 
 export interface VariantPillProps {
@@ -49,13 +46,8 @@ export interface VariantPillProps {
   onDelete?: (id: string) => Promise<unknown>;
 }
 
-const ROW = 28;
 const FOCUS = 'focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-focus';
 
-/**
- * The variant in use, beside the title of what it is a variant of. It opens a small wheel of the others, with what can
- * be done to this one below it.
- */
 export function VariantPill({
   kind,
   of,
@@ -76,20 +68,24 @@ export function VariantPill({
   const [working, setWorking] = useState(false);
   const [draft, setDraft] = useState<string>();
   const [deleting, setDeleting] = useState<{ variant: PillVariant; text: string; blocked?: boolean }>();
-  const wheel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  // The menu gives focus back to its button when it closes, but renaming and deleting take it elsewhere.
-  const keepFocus = useRef(false);
+  const hover = useRef<number | undefined>(undefined);
   const renaming = useRef(false);
+  const [pointedId, setPointedId] = useState<string>();
+  const [focusedId, setFocusedId] = useState<string>();
 
   const at = variants.findIndex((variant) => variant.id === currentId);
   const current = variants[at];
+  const pointed = variants.find((variant) => variant.id === pointedId) ?? current ?? variants[0];
   const disabled = busy || working;
   const label = kind[0].toUpperCase() + kind.slice(1);
   const place = of ? ` of ${of}` : '';
-  const hasActions = Boolean(current && (onRename || onDuplicate || onArchive || onDelete));
-  const taken = (name: string) =>
-    variants.some((variant) => variant.id !== currentId && variant.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const taken = draft !== undefined && variants.some((variant) =>
+    variant.id !== pointed?.id && variant.name.trim().toLowerCase() === draft.trim().toLowerCase());
+
+  const cancelHover = () => window.clearTimeout(hover.current);
+  useEffect(() => cancelHover, []);
 
   const run = async (task: () => unknown) => {
     setWorking(true);
@@ -104,100 +100,172 @@ export function VariantPill({
     }
   };
   const close = () => {
+    cancelHover();
+    renaming.current = false;
     setOpen(false);
     setDraft(undefined);
   };
-  const pick = (id: string) => {
+  const choose = (task?: () => unknown) => {
     close();
-    if (id !== currentId) void run(() => onPick(id));
+    if (task) void run(task);
   };
-  const stopRenaming = () => {
-    // Removing the field reports it as left, which must not save it.
+
+  const focusRow = (index: number) => {
+    const viewport = list.current;
+    const row = viewport?.children[index];
+    if (!viewport || !(row instanceof HTMLButtonElement)) return;
+    row.focus({ preventScroll: true });
+    // Scroll just the list so changing focus never moves the writing page.
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < viewport.scrollTop) viewport.scrollTop = row.offsetTop;
+    else if (bottom > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = bottom - viewport.clientHeight;
+  };
+  const navigate = (event: KeyboardEvent, index: number) => {
+    const to = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: variants.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    focusRow(Math.max(0, Math.min(variants.length - 1, to)));
+  };
+
+  const finishRename = (save: boolean) => {
+    // Removing the field also blurs it. Escape must never commit the draft.
+    if (!renaming.current || draft === undefined || !pointed || !onRename) return;
+    if (save && taken) return;
     renaming.current = false;
     setDraft(undefined);
-    requestAnimationFrame(() => wheel.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true }));
-  };
-  const rename = () => {
-    if (!current || draft === undefined || !renaming.current || !onRename) return;
     const name = draft.trim();
-    if (name && name !== current.name) {
-      if (taken(name)) return;
-      void run(() => onRename(current.id, name));
-    }
-    stopRenaming();
+    if (save && name && name !== pointed.name) void run(() => onRename(pointed.id, name));
+    focusRow(variants.indexOf(pointed));
   };
 
-  const centre = (row: Element | null | undefined) => row?.scrollIntoView({ block: 'center' });
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => centre(wheel.current?.querySelector('[aria-pressed="true"]')));
-  }, [open, currentId]);
-
-  const turn = (event: KeyboardEvent) => {
-    const rows = [...(wheel.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
-    const from = rows.indexOf(document.activeElement as HTMLButtonElement);
-    const to = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: rows.length - 1 }[event.key];
-    if (to === undefined || from < 0) return;
-    event.preventDefault();
-    const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
-    row.focus({ preventScroll: true });
-    centre(row);
-  };
+  const actions = pointed ? [
+    { label: 'Rename', available: onRename && pointed.can?.rename !== false, click: () => {
+      cancelHover();
+      renaming.current = true;
+      setDraft(pointed.name);
+    } },
+    { label: 'Duplicate', available: onDuplicate && pointed.can?.duplicate !== false,
+      click: () => choose(() => onDuplicate?.(pointed.id)) },
+    { label: 'Archive', available: onArchive && pointed.can?.archive !== false,
+      click: () => choose(() => onArchive?.(pointed.id)) },
+    { label: 'Delete', available: onDelete && onPreviewDelete && pointed.can?.delete !== false,
+      click: () => choose(async () => {
+        if (onPreviewDelete) setDeleting({ variant: pointed, ...(await onPreviewDelete(pointed.id)) });
+      }) },
+  ].filter((action) => action.available) : [];
 
   return (
     <>
-      <Popover open={open} onOpenChange={(next) => (next ? !disabled && setOpen(true) : close())}>
+      <Popover open={open} onOpenChange={(next) => {
+        if (!next) {
+          finishRename(true);
+          close();
+        } else if (!disabled) {
+          const initial = current ?? variants[0];
+          setPointedId(initial?.id);
+          setFocusedId(initial?.id);
+          setOpen(true);
+        }
+      }}>
         <PopoverTrigger asChild>
           <button
             ref={trigger}
             type="button"
-            // Not `disabled`: focus comes back here while the switch is being saved.
+            // Focus comes back here while the switch is being saved.
             aria-disabled={disabled}
             aria-label={`${label} variant${place}: ${current?.name ?? 'none'}`}
             aria-description={current && variants.length > 1 ? `${at + 1} of ${variants.length}` : undefined}
             title={current?.name}
             className={cn(
-              'inline-flex min-w-0 max-w-full shrink items-center rounded-full bg-card font-sans font-medium text-text-primary transition-colors duration-fast hover:bg-hover aria-disabled:opacity-60 data-[state=open]:bg-hover',
-              small ? 'h-6 gap-1 px-2 text-xs' : 'h-[30px] gap-2 px-3 text-sm',
+              'inline-flex min-w-0 max-w-full shrink items-center font-sans font-medium transition-colors duration-fast aria-disabled:opacity-60',
+              small
+                ? 'h-6 gap-1 rounded-full bg-card px-2 text-xs text-text-primary hover:bg-hover data-[state=open]:bg-hover'
+                : 'h-9 gap-2 rounded text-heading tracking-[-0.02em] text-text-muted hover:text-text-primary focus-visible:text-text-primary data-[state=open]:text-text-primary',
               FOCUS,
               className,
             )}
           >
-            <span data-pill-name className="min-w-0 max-w-60 truncate">{current?.name ?? `Choose a ${kind}`}</span>
-            {variants.length > 1 && <span className="shrink-0 tabular-nums text-text-muted">{variants.length}</span>}
-            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-text-muted" />
+            <span data-pill-name className={cn('min-w-0 truncate', small && 'max-w-60')}>{current?.name ?? `Choose a ${kind}`}</span>
+            {small && variants.length > 1 && <span className="shrink-0 tabular-nums text-text-muted">{variants.length}</span>}
+            <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0', small && 'text-text-muted')} />
           </button>
         </PopoverTrigger>
         <PopoverContent
           side="bottom"
-          align="center"
+          align="start"
           sideOffset={6}
           aria-label={`${label} variants${place}`}
-          className="w-max min-w-[150px] max-w-[260px] overflow-hidden rounded-xl"
+          className="max-h-[var(--radix-popover-content-available-height)] w-[540px] overflow-y-auto"
           onOpenAutoFocus={(event) => {
+            if (!variants.length) return;
             event.preventDefault();
-            const row = wheel.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? wheel.current?.querySelector('button');
-            (row ?? (event.currentTarget as HTMLElement).querySelector('button'))?.focus({ preventScroll: true });
+            focusRow(Math.max(0, at));
+          }}
+          onInteractOutside={(event) => {
+            if (taken) event.preventDefault();
           }}
           onEscapeKeyDown={(event) => {
             if (draft === undefined) return;
             event.preventDefault();
-            stopRenaming();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (keepFocus.current) event.preventDefault();
-            keepFocus.current = false;
+            finishRename(false);
           }}
         >
-          <div role="group" aria-label={`${label} variants${place}`}>
-            {variants.length > 0 && (
-              <div className="px-1.5 py-2">
-                {draft !== undefined && current ? (
-                  <>
+          <div role="group" aria-label={`${label} variants${place}`} className="flex flex-col text-sm min-[560px]:flex-row">
+            <div className="shrink-0 border-b border-subtle p-1 min-[560px]:w-[220px] min-[560px]:border-b-0 min-[560px]:border-r">
+              <div ref={list} className="relative max-h-[252px] overflow-y-auto overscroll-contain">
+                {variants.map((variant, index) => (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    aria-pressed={variant.id === currentId}
+                    aria-label={`Switch to ${kind} ${variant.name}`}
+                    title={variant.name}
+                    tabIndex={variant.id === focusedId ? 0 : -1}
+                    aria-disabled={disabled}
+                    onFocus={() => {
+                      cancelHover();
+                      setFocusedId(variant.id);
+                      if (!renaming.current) setPointedId(variant.id);
+                    }}
+                    onKeyDown={(event) => navigate(event, index)}
+                    onMouseEnter={() => {
+                      // Allow a diagonal crossing on the way to the actions.
+                      cancelHover();
+                      if (!renaming.current) hover.current = window.setTimeout(() => setPointedId(variant.id), 120);
+                    }}
+                    onMouseLeave={cancelHover}
+                    onClick={() => {
+                      if (!disabled) choose(variant.id === currentId ? undefined : () => onPick(variant.id));
+                    }}
+                    className={cn('flex h-9 w-full items-center gap-2 rounded-md px-3 text-left', FOCUS, variant === pointed && 'bg-hover')}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{variant.name}</span>
+                    {variant.warning && <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-warning" />}
+                    {variant.id === currentId && <Check aria-hidden="true" className="size-4 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+              {onCreate && (
+                <div className={cn(variants.length > 0 && 'mt-1 border-t border-subtle pt-1')}>
+                  <Button variant="quiet" disabled={disabled} className="h-9 w-full justify-start text-sm" onClick={() => choose(onCreate)}>
+                    <Plus aria-hidden="true" /> New {kind}
+                  </Button>
+                </div>
+              )}
+            </div>
+            {pointed && (
+              <div className="flex min-h-[232px] min-w-0 flex-1 flex-col gap-1.5 px-4 pb-2 pt-3.5">
+                {draft === undefined ? (
+                  <p className="line-clamp-2 break-words text-heading font-semibold tracking-[-0.02em]" title={pointed.title ?? pointed.name}>
+                    {pointed.title ?? pointed.name}
+                  </p>
+                ) : (
+                  <div>
                     <input
                       autoFocus
                       type="text"
-                      aria-label={`Rename ${current.name}`}
-                      aria-invalid={taken(draft)}
+                      aria-label={`Rename ${pointed.name}`}
+                      aria-invalid={taken}
                       maxLength={100}
                       value={draft}
                       onFocus={(event) => event.target.select()}
@@ -205,132 +273,34 @@ export function VariantPill({
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') {
                           event.preventDefault();
-                          rename();
+                          finishRename(true);
                         }
                       }}
-                      onBlur={rename}
-                      className="h-8 w-56 max-w-full rounded-md border border-control bg-card px-2 text-center text-sm text-text-primary outline-none focus-visible:border-focus"
+                      onBlur={(event) => {
+                        if (taken && renaming.current) event.target.focus();
+                        else finishRename(true);
+                      }}
+                      className="h-9 w-full rounded-md border border-control bg-surface px-2 text-heading font-semibold focus:outline-focus"
                     />
-                    {taken(draft) && <p role="alert" className="px-1 pt-1.5 text-center text-xs text-warning">Choose a different name.</p>}
-                  </>
-                ) : (
-                  <div
-                    ref={wheel}
-                    onKeyDown={turn}
-                    className={cn(
-                      'snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]',
-                      variants.length > 3 && '[mask-image:linear-gradient(to_bottom,transparent,black_35%,black_65%,transparent)]',
-                    )}
-                    style={{ height: Math.min(3, variants.length) * ROW }}
-                  >
-                    {/* Room for the first and the last to reach the middle of a wheel that turns. */}
-                    {variants.length > 3 && <div style={{ height: ROW }} />}
-                    {variants.map((variant) => {
-                      const chosen = variant.id === currentId;
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          aria-pressed={chosen}
-                          aria-label={`Switch to ${kind} ${variant.name}`}
-                          title={variant.name}
-                          disabled={disabled}
-                          onClick={() => pick(variant.id)}
-                          style={{ height: ROW }}
-                          className={cn(
-                            'block w-full snap-center truncate rounded-md px-3 text-center transition-colors duration-fast hover:text-text-primary',
-                            chosen ? 'text-[15px] font-semibold text-text-primary' : 'text-sm text-text-muted',
-                            FOCUS,
-                          )}
-                        >
-                          {variant.name}
-                        </button>
-                      );
-                    })}
-                    {variants.length > 3 && <div style={{ height: ROW }} />}
+                    {taken && <p role="alert" className="text-danger">Choose a different name.</p>}
                   </div>
                 )}
-              </div>
-            )}
-            {(onCreate || hasActions) && (
-              <div className={cn('flex h-9 items-center justify-center gap-2', variants.length > 0 && 'border-t border-subtle')}>
-                {onCreate && (
-                  <IconButton
-                    size="icon-sm"
-                    variant="quiet"
-                    label={`New ${kind}`}
-                    disabled={disabled}
-                    onClick={() => {
-                      close();
-                      void run(onCreate);
-                    }}
-                  >
-                    <Plus aria-hidden="true" />
-                  </IconButton>
+                {pointed.line && <p className="line-clamp-4 break-words text-text-muted">{pointed.line}</p>}
+                {pointed.warning && (
+                  <p className="flex items-center gap-2">
+                    <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-warning" />
+                    {pointed.warning}
+                  </p>
                 )}
-                {hasActions && current && (
-                  <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild>
-                      <IconButton size="icon-sm" variant="quiet" label={`Actions for ${current.name}`} disabled={disabled}>
-                        <MoreHorizontal aria-hidden="true" />
-                      </IconButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="center"
-                      onCloseAutoFocus={(event) => {
-                        if (keepFocus.current) event.preventDefault();
-                        keepFocus.current = false;
-                      }}
-                    >
-                      <div className="max-w-60 truncate px-2 py-1.5 text-xs text-text-muted">{current.name}</div>
-                      {onRename && (
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            keepFocus.current = true;
-                            renaming.current = true;
-                            setDraft(current.name);
-                          }}
-                        >
-                          Rename
-                        </DropdownMenuItem>
-                      )}
-                      {onDuplicate && (
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            close();
-                            void run(() => onDuplicate(current.id));
-                          }}
-                        >
-                          Duplicate
-                        </DropdownMenuItem>
-                      )}
-                      {onArchive && (
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            close();
-                            void run(() => onArchive(current.id));
-                          }}
-                        >
-                          Archive
-                        </DropdownMenuItem>
-                      )}
-                      {onDelete && onPreviewDelete && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            destructive
-                            onSelect={() => {
-                              keepFocus.current = true;
-                              close();
-                              void run(async () => setDeleting({ variant: current, ...(await onPreviewDelete(current.id)) }));
-                            }}
-                          >
-                            Delete
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                {actions.length > 0 && (
+                  <div role="group" aria-label={`Actions for ${pointed.name}`} className="-mx-2 mt-auto flex flex-wrap">
+                    {actions.map(({ label, click }) => (
+                      <Button key={label} variant="quiet" size="sm" disabled={disabled || draft !== undefined}
+                        className={cn('text-sm', label === 'Delete' && 'text-danger hover:text-danger')} onClick={click}>
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
@@ -376,11 +346,20 @@ export function VariantPill({
 }
 
 /** A step's name at the top of its part of the page, with the variant in use beside it. */
-export function StepTitle({ children, pill, className }: { children: string; pill?: React.ReactNode; className?: string }) {
+export function StepTitle({ children, pill, status, className }: {
+  children: string;
+  pill?: React.ReactNode;
+  status?: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <div data-step-title className={cn('flex min-h-9 min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1', className)}>
-      <h2 className="shrink-0 text-section font-semibold tracking-[-0.03em] text-text-primary">{children}</h2>
-      {pill}
+    <div data-step-title className={cn('flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 gap-y-1', className)}>
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
+        <h2 className="shrink-0 text-heading font-semibold tracking-[-0.02em] text-text-primary">{children}</h2>
+        {pill && <span aria-hidden="true" className="text-heading text-control">/</span>}
+        {pill}
+      </div>
+      {status && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-4 empty:hidden">{status}</div>}
     </div>
   );
 }

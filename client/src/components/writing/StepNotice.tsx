@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { cn } from '../ui/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { quietButton } from './StorySuggestions';
 
@@ -17,11 +18,11 @@ export function StepNotice({ label, detail, muted, status, actions, onOpen }: {
   const [open, setOpen] = useState(false);
   const face = (
     <>
-      <span aria-hidden="true" className={`size-[7px] shrink-0 rounded-full ${muted ? 'bg-text-muted' : 'bg-warning'}`} />
+      <span aria-hidden="true" className={`size-[7px] shrink-0 rounded-full ${muted ? 'border-[1.5px] border-text-muted' : 'bg-warning'}`} />
       <span className="truncate">{label}</span>
     </>
   );
-  const button = `${quietButton} min-w-0 max-w-full`;
+  const button = cn(quietButton, 'min-w-0 max-w-full', !muted && 'text-text-primary');
   return (
     <span data-script-draft-status={status} className="inline-flex min-w-0 max-w-full">
       {detail || actions?.length ? (

@@ -118,6 +118,33 @@ describe('timeline dialogue clips from script dialogue lines', () => {
     expect(p2.activeWorkingCutId).toBe(cutA);
   });
 
+  it('duplicates another cut of the same script with its edits and choices', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cut-source-'));
+    tempDirs.push(root);
+    const project = await ProjectService.initProject(root, 'Cut source', { initGit: false, basePresetId: 'naturalist_doc' });
+    openFilmTimeline(project);
+    populateFilmTimeline(project);
+    const source = project.activeWorkingCutId!;
+    const open = createCutVersion(project, 'Open', 'copy');
+    project.timelines[source].sequence[0].frames += 7;
+    project.sceneEdits = { [source]: { scene: {
+      fps: project.fps, clips: [], layers: [], lanes: [], leads: {}, sources: [], edited: [], plans: ['one'],
+    } } };
+    project.variantChoices = { [source]: { scene: 'alternate' }, [open]: { scene: 'original' } };
+    project.timelines.other = { ...project.timelines[source], filmScriptId: 'other-script' };
+    expect(() => createCutVersion(project, 'Missing', 'copy', 'missing')).toThrow(expect.objectContaining({ statusCode: 404 }));
+    expect(() => createCutVersion(project, 'Wrong script', 'copy', 'other')).toThrow(expect.objectContaining({ statusCode: 409 }));
+    expect(project.activeWorkingCutId).toBe(open);
+
+    const copy = createCutVersion(project, 'Festival', 'copy', source);
+    expect(project.activeWorkingCutId).toBe(copy);
+    expect(project.timelines[copy]).toEqual(project.timelines[source]);
+    expect(project.sceneEdits[copy]).toEqual(project.sceneEdits[source]);
+    expect(project.sceneEdits[copy].scene).not.toBe(project.sceneEdits[source].scene);
+    expect(project.variantChoices[copy]).toEqual(project.variantChoices[source]);
+    expect(project.variantChoices[copy]).not.toBe(project.variantChoices[source]);
+  });
+
   it('cut versions copy or reassemble the open cut, stay with their Script and keep at least one', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cut-versions-'));
     tempDirs.push(root);

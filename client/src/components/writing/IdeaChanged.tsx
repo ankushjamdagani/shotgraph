@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { cn } from '../ui/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { quietButton } from './StorySuggestions';
 
@@ -14,7 +15,7 @@ export function IdeaChanged({ reason, onReview, onKeep }: { reason?: string; onR
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={`${quietButton} shrink-0 whitespace-nowrap`}>
+        <button type="button" className={cn(quietButton, 'shrink-0 whitespace-nowrap text-text-primary')}>
           <span aria-hidden="true" className="size-[7px] rounded-full bg-warning" />
           Idea changed
         </button>

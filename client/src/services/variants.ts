@@ -75,6 +75,6 @@ export const deleteVariant = async (projectId: string, nodeId: string) =>
   (await deletion<{ project: FilmProject }>(projectId, nodeId, 'remove')).project;
 
 /** The version of a scene the film plays has to stay while its script still has the scene. */
-export const canDelete = (project: FilmProject, node: VersionNode) =>
-  variantsOf(project, node).length > 1 || node.stage === 'footage';
+export const canDelete = (node: VersionNode, familySize: number) =>
+  node.stage === 'footage' ? !node.artifacts.mediaUrl : familySize > 1;
 

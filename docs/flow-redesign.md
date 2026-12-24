@@ -22,7 +22,7 @@ You write a variant, generate a version, shoot an alternate and edit a cut versi
 
 Switching a variant is one action, the same in Linear and on the canvas (`switchVariant`, `activateNodeVariant`): it is in use at once, and the steps after it follow to its own branch. All Stories are variants of each other, and so are all Looks. A Look restyles the Story it is switched in and starts no branch. A Story made or copied in Linear is in use from the start. Each Story keeps the Idea it was written from. `isActiveVariant` in `activeChoices.ts` says which one is in use.
 
-In Linear the variant in use is a pill beside a title (`components/variants/VariantPill.tsx`): the step's title for Look, Story, Script and Edit, the scene's for Scenes and Previs, the shot's for Takes. It opens a wheel of the others with new, rename, duplicate and delete. A new Scene or Previs starts as a copy of the one in use. A take with media is archived, not deleted.
+In Linear the Look, Story, Script and Edit headers show the step and the variant in use as a path. Scenes, Previs and Takes use a small pill beside the scene or shot title. Both open the same switcher (`components/variants/VariantPill.tsx`). Hover or focus a row to preview that variant and see its actions. Click the row to switch. A new Scene or Previs starts as a copy of the one in use. A take with media is archived, not deleted.
 
 ### Status
 

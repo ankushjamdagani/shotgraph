@@ -58,7 +58,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Switching a variant** goes through `switchVariant` (client) and `activateNodeVariant` (server) only. It makes the whole branch above the node active, saves the scene's clips under the branch that is left (`project.sceneEdits`) and brings back those of the chosen one. Deleting must call `leaveDeletedVariants` first, for the same hand-over.
 
-**Variant pills in e2e**: use the helpers in `e2e/steps.ts` (`switchTo`, `newVariant`, `actOnVariant`, `variantPill`). The box closes after each choice. On the canvas, a small card's Activate button is too small to click in a large film: `press('Enter')` on it.
+**Variant switchers in e2e** use the helpers in `e2e/steps.ts`. Use `variantPill` for the trigger, `switchTo` or `newVariant` to change variants, and `actOnVariant` or `renameVariant` for the one in use. To act on another variant, use `openVariants`, focus or hover its row, then choose a button in the “Actions for <name>” group. Rename keeps the box open. On the canvas, a small card's Activate button is too small to click in a large film: `press('Enter')` on it.
 
 **Work that draws many frames must not wait on timers**: a hidden tab gives `setTimeout`, `requestAnimationFrame` and `canvas.toBlob` about one turn a second. Use `toDataURL` and yield with a `MessageChannel` (`previsFrames.ts`).
 
@@ -75,8 +75,9 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 **Clicks on the film stage in e2e**: use `clickOnStage` (`e2e/steps.ts`) for buttons that may still be moving. A retried Playwright click force-scrolls the button to an edge, which turns the pinned stage back a step. It looks like the page jumping from Takes to Previs; the app does not do it.
 
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 4 workers by default; `STUDIO_E2E_WORKERS=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
-- Per slice, run only the specs the slice touches. Run the full suite once at the end of a phase (about 5 min).
-- Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npx playwright test --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
+- While working, and at the end of a slice or phase, run only the specs the change touches: `npx playwright test e2e/<name>.spec.ts …`. A run that names no spec is refused.
+- The whole suite (about 5 min) runs once, on the branch, right before it is merged to main: `npm run test:e2e:full`. Run it in the background, from the branch's own worktree with `STUDIO_E2E_PORT_SHIFT=10000`, so the main folder stays free to use. After fixing what it found, rerun only the failed specs.
+- Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npm run --silent test:e2e:full -- --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
 - Two sessions in this folder share the e2e ports and `.tmp-e2e`: before a run, check `ps` for another `playwright test`. Collisions look like random timeouts, or a page from the other session's branch.
 - Worktrees have their own `.tmp-e2e` but share the ports: run with `STUDIO_E2E_PORT_SHIFT=10000` beside another worktree's run.
 - Prose fields (Premise, Synopsis, Pitch…) are CodeMirror editors, not text boxes: `fill` works, but use `expectProse` from `e2e/prose.ts` instead of `toHaveValue`.

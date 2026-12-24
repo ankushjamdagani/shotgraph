@@ -8,6 +8,7 @@ import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } fr
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { scriptLook, storyLook, treatmentLook } from '../variants/variantLooks';
 import { StepTitle, VariantPill } from '../variants/VariantPill';
 import { draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
 import { answersText, withAnswers } from '../../../../server/src/domain/idea';
@@ -741,7 +742,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     const look = latest.nodes[variant.id]?.stage === 'treatment';
     const stories = storiesWithLook(variant.id);
     return describeDeletion(latest, variant.id, impact, {
-      active: look ? stories.length > 0 : variant.active,
+      active: variant.active,
       nameOf: (id) => siblings.find((item) => item.id === id)?.name ?? '',
       note: look && stories.length && siblings.length < 2
         ? needsLook(stories)
@@ -788,7 +789,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const lookPill = looks.length > 0 && (
     <VariantPill
       kind="look"
-      variants={looks}
+      variants={looks.map(({ id, name }) => ({ id, name, ...treatmentLook(project.nodes[id]) }))}
       currentId={chain.treatment?.id}
       busy={switchingTreatment}
       onPick={(id) => handlePickTreatment(id)}
@@ -799,10 +800,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       onDelete={(id) => deleteLook(named(looks, id))}
     />
   );
-  const writingPill = (stage: 'story' | 'script', list: readonly WritingVariant[], currentId?: string) => (
+  const writingPill = (stage: 'story' | 'script', list: readonly WritingVariant[], currentId?: string) => list.length > 0 && (
     <VariantPill
       kind={stage === 'story' ? 'story' : 'screenplay'}
-      variants={list}
+      variants={list.map(({ id, name }) => ({ id, name, ...(stage === 'story' ? storyLook : scriptLook)(project.nodes[id]) }))}
       currentId={currentId}
       busy={draftingScript}
       onPick={(id) => pickWriting(id, stage)}
@@ -1740,15 +1741,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     </p>
                   )}
                   <StoryEditor
-                    heading={<StepTitle pill={storyPill}>Story</StepTitle>}
+                    heading={
+                      <StepTitle pill={storyPill} status={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
+                        <IdeaChanged reason={chain.activeStory.staleReason} onReview={reviewStory} onKeep={() => void keepStory()} />
+                      )}>Story</StepTitle>
+                    }
                     onTyped={typedStory}
                     onChooseDirection={handleCreateStoryFromDirection}
                     choosing={choosingStory}
                     onChoiceShown={storyChoiceShown}
                     storyTitles={chain.stories.map((story) => story.title)}
-                    notice={chain.activeStory?.isStale && hasStoryContent(chain.activeStory) && (
-                      <IdeaChanged reason={chain.activeStory.staleReason} onReview={reviewStory} onKeep={() => void keepStory()} />
-                    )}
                     project={project}
                     storyNode={chain.activeStory}
                     ideaNode={chain.activeIdea}
@@ -1795,7 +1797,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 {!showScriptStart && (
                   <>
                   <div data-art-exclusion className={PAGE_COLUMN}>
-                    <StepTitle className="mb-5" pill={<>{writingPill('script', storyCard?.scripts ?? [], scriptId)}{scriptReminders}</>}>Script</StepTitle>
+                    <StepTitle className="mb-5" pill={writingPill('script', storyCard?.scripts ?? [], scriptId)} status={scriptReminders}>Script</StepTitle>
                   </div>
                   <ScriptEditor
                     key={chain.activeStory?.id}
