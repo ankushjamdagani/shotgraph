@@ -35,7 +35,7 @@ function fail(message: string, statusCode = 422): never {
 }
 
 function target(project: FilmProject, id: string) {
-  const found = resolvePlan(project.nodes, id);
+  const found = resolvePlan(project, id);
   const shot = project.nodes[id];
   if (!found || shot?.stage !== 'shot') fail('Shot or plan not found.', 404);
   return { ...found, shot };
@@ -55,7 +55,7 @@ function batchPlan(project: FilmProject, sceneId: string, input: Batch) {
   const panels = (board.shotList ?? []).filter(panel =>
     input.scope === 'selected' ? input.planIds?.includes(panel.id) : input.scope === 'all' || inCut(panel)
   ).map(panel => {
-    const shot = planById(project.nodes, sceneId, panel.id)?.shot;
+    const shot = planById(project, sceneId, panel.id)?.shot;
     const keys = shot?.keyframes;
     const requested: KeyframeEnd[] = input.which === 'both' || (!input.which && (keys?.endFrame ?? panel.endFrame) === 'wanted')
       ? ['start', 'end'] : [input.which ?? 'start'];
@@ -216,7 +216,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       const { panels } = batchPlan(fresh, nodeId, input);
       let changed = false;
       for (const row of panels) {
-        const { shot, plan, planOwner } = planById(fresh.nodes, nodeId, row.planId)!;
+        const { shot, plan, planOwner } = planById(fresh, nodeId, row.planId)!;
         if (!shot) {
           createShot(fresh, planOwner, plan);
           changed = true;

@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
-import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../domain/rehearsalIntent.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
@@ -28,8 +29,7 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   options: Partial<VersionNode> & { owner?: VersionNode } = {}): VersionNode {
   const existing = project.nodes[sourcePanel.linkedShotId ?? ''];
   if (existing?.stage === 'shot') return existing;
-  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
-  const candidate = options.owner ?? scenePrevis(project.nodes, board.id, choices);
+  const candidate = options.owner ?? activePrevis(project, board.id);
   const rehearsal = candidate?.stage === 'previs' ? currentGenerationRehearsal(project, candidate, sourcePanel.id) : undefined;
   const owner = candidate && rehearsal ? candidate : board;
   const nodeId = options.id ?? 'shot_' + nanoid(12);
@@ -66,7 +66,7 @@ export function adoptRehearsal(
   shot: VersionNode,
   candidate: { previs?: VersionNode; planId: string },
 ) {
-  const source = resolvePlan(project.nodes, shot.id);
+  const source = resolvePlan(project, shot.id);
   const approved = candidate.previs && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
   if (!source || !candidate.previs || candidate.previs.stage !== 'previs' ||
     candidate.previs.parentId !== source.planOwner.id || !approved) {

@@ -43,7 +43,7 @@ export function planSignature(project: FilmProject, board: VersionNode, panel: S
 }
 
 export function shotFingerprint(project: FilmProject, shotId: string) {
-  const found = resolvePlan(project.nodes, shotId);
+  const found = resolvePlan(project, shotId);
   if (!found?.shot) throw Object.assign(new Error('Shot plan not found.'), { statusCode: 404 });
   return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id, shotCastSignature(project, found.shot)]);
 }
@@ -77,7 +77,7 @@ function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNo
 /** Everything standing between this shot and a complete bundle. */
 export function shotBundleGaps(project: FilmProject, shot: VersionNode, approvalStatus?: ApprovalStatus): ShotBundleGap[] {
   const gaps: ShotBundleGap[] = [];
-  const found = resolvePlan(project.nodes, shot.id);
+  const found = resolvePlan(project, shot.id);
   if (!found) {
     return [{ code: 'no_panel', message: `${shot.title} is not linked to a shot plan, so it has no keyframe.` }];
   }

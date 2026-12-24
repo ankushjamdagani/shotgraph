@@ -6,7 +6,7 @@ import { currentGenerationRehearsal, rehearsalCameraFrames } from '../services/r
 import { plannedDirections, resolvePrevisCameraSubjects } from './previs/camera.js';
 import { isStillTravel, shotSpecFromPanel, type SpecLook, type SpecTravel } from './shotSpec.js';
 import type { ShotPlan } from './storyboard.js';
-import { scenePrevis } from './shotPlan.js';
+import { activePrevis } from './activeChoices.js';
 
 type Break = NonNullable<ShotPlan['continuityBreaks']>[number];
 export interface ScreenFacts {
@@ -117,9 +117,8 @@ export function cutIssues(facts: ScreenFacts[], panels: ShotPlan[]): CutIssue[] 
 export function boardCuts(project: FilmProject, board: VersionNode, plan = rehearsalCameraFrames) {
   const panels = (board.shotList ?? []).filter(inCut);
   if (panels.length < 2) return [];
-  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const cast = Object.values(project.assets ?? {}).filter(asset => asset.category === 'character');
-  const previs = scenePrevis(project.nodes, board.id, choices);
+  const previs = activePrevis(project, board.id);
   const endpoints = panels.map(panel => {
     const rehearsal = currentGenerationRehearsal(project, previs, panel.id);
     const selected = panel.subjectAssetIds?.[0];

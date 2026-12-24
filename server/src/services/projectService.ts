@@ -1,6 +1,7 @@
 import { conformTimelineOutput } from '../domain/timeline.js';
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
-import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { ideaAnswers, IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { BRIEF_FIELDS, BRIEF_LABELS, creativeBriefSchema, type CreativeBrief } from '../domain/creativeBrief.js';
@@ -1162,7 +1163,7 @@ export class ProjectService {
     project.nodes[newNodeId] = newNode;
     if (parent.stage === 'scene') {
       // A Scene variant gets its own Previs, starting from the original's set and light.
-      const source = scenePrevis(project.nodes, parent.id);
+      const source = activePrevis(project, parent.id);
       const { node: previs } = ensureScenePrevis(project, newNode, { modelEngine: source?.modelEngine ?? newNode.modelEngine, modelName: source?.modelName });
       if (source?.previsBlocking) previs.previsBlocking = structuredClone(source.previsBlocking);
       if (source?.lightRig) previs.lightRig = structuredClone(source.lightRig);
@@ -1251,7 +1252,7 @@ export class ProjectService {
       await tombstoneGenerations(root, ledger.filter((entry) => isMediaLedgerEntry(entry) && trashed.has(entry.path)).map((entry) => entry.id));
     }
 
-    const plan = resolvePlan(project.nodes, nodeId)?.plan;
+    const plan = resolvePlan(project, nodeId)?.plan;
     if (plan?.linkedShotId === nodeId) delete plan.linkedShotId;
 
     // Re-link children to parent

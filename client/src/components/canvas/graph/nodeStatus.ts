@@ -134,7 +134,7 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
   }
 
   if (node.stage === 'shot') {
-    const resolved = resolvePlan(project.nodes, node.id);
+    const resolved = resolvePlan(project, node.id);
     const previs = resolved?.previs;
     const rehearsal = currentGenerationRehearsal(project, previs, resolved?.plan.id);
     const ready = Boolean(rehearsal && rehearsal.id === node.sourceRehearsal?.id);

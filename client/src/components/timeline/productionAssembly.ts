@@ -50,7 +50,7 @@ export function forcePictureLayer(project: FilmProject, doc: TimelineDocument, l
         if (only && clip.id !== only) return clip;
         const owner = project.nodes[clip.panelOrigin?.ownerId ?? ''];
         const plan = owner?.shotList?.find((entry) => entry.id === (clip.angle ?? clip.panelOrigin?.itemId));
-        const picture = owner && plan ? layerPicture(project.nodes, owner, plan, layer) : undefined;
+        const picture = owner && plan ? layerPicture(project, owner, plan, layer) : undefined;
         const id = `layer:${layer}:${clip.id}`;
         const title = project.nodes[clip.shotId ?? '']?.title ?? plan?.label ?? project.nodes[clip.sourceId ?? '']?.title ?? 'Shot';
         const video = !!picture?.video && !/\.(png|jpe?g|webp)$/i.test(picture.file);

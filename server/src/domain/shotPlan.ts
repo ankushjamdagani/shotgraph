@@ -1,5 +1,6 @@
 import type { ShotPlan } from './storyboard.js';
 import type { PanelLinkNode } from './variantFamilies.js';
+import { activePrevis, type ChoiceProject } from './activeChoices.js';
 
 export type PlanNode = PanelLinkNode & { versionOfId?: string; previsShots?: Record<string, unknown> };
 
@@ -14,20 +15,9 @@ export interface ResolvedPlan<N extends PlanNode> {
   shot?: N;
 }
 
-/**
- * The Previs that stands for a Scene: one per Scene, with variants as siblings. `choices` maps a variant family root
- * to the selected variant; without a choice the original (the one no other Previs was branched from) wins.
- */
-export function scenePrevis<N extends PlanNode>(nodes: Record<string, N>, sceneId: string, choices?: Record<string, string>): N | undefined {
-  const family = Object.values(nodes).filter(node => node.stage === 'previs' && node.parentId === sceneId);
-  const root = family.find(node => !node.versionOfId || !family.some(other => other.id === node.versionOfId)) ?? family[0];
-  if (!root) return undefined;
-  return family.find(node => node.id === choices?.[root.id]) ?? root;
-}
-
-function linkedPlan<N extends PlanNode>(nodes: Record<string, N>, scene: N, plan: ShotPlan, previs?: N): ResolvedPlan<N> {
-  const shot = nodes[plan.linkedShotId ?? ''];
-  const owner = previs ?? scenePrevis(nodes, scene.id);
+function linkedPlan<N extends PlanNode>(project: ChoiceProject<N>, scene: N, plan: ShotPlan, previs?: N): ResolvedPlan<N> {
+  const shot = project.nodes[plan.linkedShotId ?? ''];
+  const owner = previs ?? activePrevis(project, scene.id);
   return {
     planOwner: scene, plan, scene,
     previs: owner,
@@ -36,31 +26,31 @@ function linkedPlan<N extends PlanNode>(nodes: Record<string, N>, scene: N, plan
   };
 }
 
-export function planById<N extends PlanNode>(nodes: Record<string, N>, ownerId: string, planId: string): ResolvedPlan<N> | undefined {
-  const owner = nodes[ownerId];
-  const scene = owner?.stage === 'previs' ? nodes[owner.parentId ?? ''] : owner;
+export function planById<N extends PlanNode>(project: ChoiceProject<N>, ownerId: string, planId: string): ResolvedPlan<N> | undefined {
+  const owner = project.nodes[ownerId];
+  const scene = owner?.stage === 'previs' ? project.nodes[owner.parentId ?? ''] : owner;
   if (scene?.stage !== 'scene') return;
   const plan = scene.shotList?.find(entry => entry.id === planId);
-  return plan && linkedPlan(nodes, scene, plan, owner?.stage === 'previs' ? owner : undefined);
+  return plan && linkedPlan(project, scene, plan, owner?.stage === 'previs' ? owner : undefined);
 }
 
 /**
  * The shot plan a Scene or Shot stands for. A Scene selects its first plan in strip order; use planById for an
  * explicit selection, and for a Previs, which holds every plan of its Scene.
  */
-export function resolvePlan<N extends PlanNode>(nodes: Record<string, N>, nodeId: string): ResolvedPlan<N> | undefined {
-  const node = nodes[nodeId];
+export function resolvePlan<N extends PlanNode>(project: ChoiceProject<N>, nodeId: string): ResolvedPlan<N> | undefined {
+  const node = project.nodes[nodeId];
   if (node?.stage === 'scene') {
     const first = node.shotList?.[0];
-    return first && linkedPlan(nodes, node, first);
+    return first && linkedPlan(project, node, first);
   }
   if (node?.stage !== 'shot') return;
-  const parent = nodes[node.parentId ?? ''];
+  const parent = project.nodes[node.parentId ?? ''];
   const previs = parent?.stage === 'previs' ? parent : undefined;
-  const scene = previs ? nodes[previs.parentId ?? ''] : parent;
+  const scene = previs ? project.nodes[previs.parentId ?? ''] : parent;
   if (scene?.stage !== 'scene') return;
   const plan = scene.shotList?.find(p => p.linkedShotId === node.id)
     ?? scene.shotList?.find(p => p.id === node.artifacts?.metadata?.planId);
   if (!plan) return;
-  return { ...linkedPlan(nodes, scene, plan, previs), shot: node };
+  return { ...linkedPlan(project, scene, plan, previs), shot: node };
 }

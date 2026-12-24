@@ -128,7 +128,7 @@ function resolveOutputRecord(
     for (const node of nodes) {
       const take = node.keyframes?.takes.find(frame => frame.id === id);
       if (take) return {
-        nodeId: node.id, planId: resolvePlan(project.nodes, node.id)?.plan.id, traceId: take.traceId, lineage: take.lineage,
+        nodeId: node.id, planId: resolvePlan(project, node.id)?.plan.id, traceId: take.traceId, lineage: take.lineage,
         validTraceIds: take.traceId ? [take.traceId] : [], hasTrace: candidate => take.traceId === candidate,
       };
       if (node.stage !== 'scene') continue;

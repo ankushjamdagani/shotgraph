@@ -40,14 +40,14 @@ export function standIn(project: FilmProject, clip: AssemblyShot, found: ReturnT
   if (clip.placeholder || !found) return 'No shots yet';
   const { sceneNode } = found.scene;
   if (!sceneNode || !found.shot.plan) return 'Sketch';
-  return layerPicture(project.nodes, sceneNode, found.shot.plan, 'keyframe') ? 'Frame'
-    : layerPicture(project.nodes, sceneNode, found.shot.plan, 'previs') ? 'Previs' : 'Sketch';
+  return layerPicture(project, sceneNode, found.shot.plan, 'keyframe') ? 'Frame'
+    : layerPicture(project, sceneNode, found.shot.plan, 'previs') ? 'Previs' : 'Sketch';
 }
 
 /** The approved picture of a level, to look at beside the cut. */
 export function levelPicture(project: FilmProject, { scene, shot }: { scene: SceneFlowEntry; shot: SceneShotEntry }, level: 'camera' | 'frame'): string | undefined {
   if (!scene.sceneNode || !shot.plan) return undefined;
-  return layerPicture(project.nodes, scene.sceneNode, shot.plan, level === 'camera' ? 'previs' : 'keyframe')?.file;
+  return layerPicture(project, scene.sceneNode, shot.plan, level === 'camera' ? 'previs' : 'keyframe')?.file;
 }
 
 /** What changed under the take a clip plays since it was made. */

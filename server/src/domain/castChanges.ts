@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { resolveNodeAssets, sceneLocationId, shotCast, shotPlaceId, toggledSubjects, type AssetNodeLike, type AssetProjectLike } from './assets.js';
-import { scenePrevis } from './shotPlan.js';
+import { activePrevis } from './activeChoices.js';
 import { normalizeShotSubjects } from './shotSubjects.js';
 
 export const castChangeSchema = z.discriminatedUnion('kind', [
@@ -81,7 +81,7 @@ export function applyCastChanges(project: AssetProjectLike, changes: readonly Ca
     const linked = next.nodes[plan.linkedShotId ?? ''];
     const shot = linked?.stage === 'shot' ? linked : undefined;
     // Shots take their cast from the scene's Previs, which may leave people out or add its own.
-    const source = scenePrevis(next.nodes, scene.id) ?? scene;
+    const source = activePrevis(next, scene.id) ?? scene;
     if (change.present && !inside(source, asset.id)) {
       // Shots that show everyone keep showing who they showed: only this one gains someone.
       for (const other of scene.shotList!) {

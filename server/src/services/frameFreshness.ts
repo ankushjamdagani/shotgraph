@@ -31,7 +31,7 @@ export function frameFreshness(
 export function shotKeyframeFreshness(project: FilmProject, shot: VersionNode, frame: StoryboardFrame | undefined, which: KeyframeEnd): FrameFreshness {
   if (!frame || frame.kind !== 'keyframe' || frame.which !== which) return 'missing';
   if (frame.source === 'imported') return 'imported';
-  const found = resolvePlan(project.nodes, shot.id);
+  const found = resolvePlan(project, shot.id);
   if (!found || frame.compositionSource?.rehearsalId !== shot.sourceRehearsal?.id) return 'stale';
   return frameFreshness(project, found.planOwner, found.plan, frame, which, {}, shot);
 }
@@ -52,7 +52,7 @@ export function shotApprovalState(project: FilmProject, shot: VersionNode): Shot
   const start = shotKeyframeFreshness(project, shot, first, 'start');
   const end = approval.endFrameId ? shotKeyframeFreshness(project, shot, last, 'end') : undefined;
   const result = (status: ShotApprovalState['status'], ...reasons: string[]) => ({ status, reasons, start, end });
-  const found = resolvePlan(project.nodes, shot.id);
+  const found = resolvePlan(project, shot.id);
   if (!found || start === 'missing' || end === 'missing') return result('invalid', 'Approved frame missing or assigned to the wrong end.');
   if (keys.endFrame === 'wanted' && !end) return result('incomplete', 'A current end keyframe is required.');
   const gate = keyframeStyleGate(project, shot.id);

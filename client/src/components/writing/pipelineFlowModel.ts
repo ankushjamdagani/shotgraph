@@ -2,7 +2,7 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { scenePrevis } from '../../../../server/src/domain/shotPlan';
+import { activePrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
@@ -145,20 +145,20 @@ function resolveBestLayer(
   sceneNode: VersionNode,
   plan: ShotPlan,
 ): { bestLayer: BestCutLayer; previewPath?: string } {
-  const take = layerPicture(project.nodes, sceneNode, plan, 'take');
+  const take = layerPicture(project, sceneNode, plan, 'take');
   if (take) {
     // A video take uses the shot's approved keyframe or previs still as a thumbnail preview if needed.
     const thumb =
-      layerPicture(project.nodes, sceneNode, plan, 'keyframe')?.file ??
-      layerPicture(project.nodes, sceneNode, plan, 'previs')?.file ??
-      layerPicture(project.nodes, sceneNode, plan, 'sketch')?.file;
+      layerPicture(project, sceneNode, plan, 'keyframe')?.file ??
+      layerPicture(project, sceneNode, plan, 'previs')?.file ??
+      layerPicture(project, sceneNode, plan, 'sketch')?.file;
     return { bestLayer: 'take', previewPath: thumb ?? take.file };
   }
-  const keyframe = layerPicture(project.nodes, sceneNode, plan, 'keyframe');
+  const keyframe = layerPicture(project, sceneNode, plan, 'keyframe');
   if (keyframe) return { bestLayer: 'keyframe', previewPath: keyframe.file };
-  const previs = layerPicture(project.nodes, sceneNode, plan, 'previs');
+  const previs = layerPicture(project, sceneNode, plan, 'previs');
   if (previs) return { bestLayer: 'previs', previewPath: previs.file };
-  const sketch = layerPicture(project.nodes, sceneNode, plan, 'sketch');
+  const sketch = layerPicture(project, sceneNode, plan, 'sketch');
   if (sketch) return { bestLayer: 'sketch', previewPath: sketch.file };
   return { bestLayer: 'slate' };
 }
@@ -170,10 +170,10 @@ function resolveLayers(
   previsNode: VersionNode | undefined,
 ): SceneShotEntry['layers'] {
   // Without its shot or previs, the plan resolves to its own sketch, reference or schematic.
-  const planned = planPreviewPicture({}, sceneNode, { ...plan, linkedShotId: undefined }, project.aspectRatio);
+  const planned = planPreviewPicture({ nodes: {} }, sceneNode, { ...plan, linkedShotId: undefined }, project.aspectRatio);
   const camera = previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   const shoot =
-    layerPicture(project.nodes, sceneNode, plan, 'take') ?? layerPicture(project.nodes, sceneNode, plan, 'keyframe');
+    layerPicture(project, sceneNode, plan, 'take') ?? layerPicture(project, sceneNode, plan, 'keyframe');
   // A frame nobody has approved still shows, so that it can be approved where it is.
   const waiting = workingFrame(project.nodes[plan.linkedShotId ?? ''])?.mediaUrl;
   return {
@@ -209,8 +209,6 @@ export function buildPipelineFlowModel(
     ? scriptNode.artifacts.scenes
     : [];
   const takesByShot = indexShotTakes(project);
-  const cutChoice =
-    project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
 
   const scenes: SceneFlowEntry[] = scriptScenes.map((scriptScene, index) => {
     const sceneNode = resolveSceneNodeForScriptScene(project, scriptNode, scriptScene.id);
@@ -218,7 +216,7 @@ export function buildPipelineFlowModel(
       ? nodeStatus(project, sceneNode, jobForNode(project, jobs, sceneNode.id), { takesByShot })
       : undefined;
 
-    const previsNode = sceneNode ? scenePrevis(project.nodes, sceneNode.id, cutChoice) : undefined;
+    const previsNode = sceneNode ? activePrevis(project, sceneNode.id) : undefined;
     const previsStatus = previsNode
       ? nodeStatus(project, previsNode, jobForNode(project, jobs, previsNode.id), { takesByShot })
       : undefined;
@@ -239,20 +237,20 @@ export function buildPipelineFlowModel(
             ? nodeStatus(project, shotNode, jobForNode(project, jobs, shotNode.id), { takesByShot })
             : ({ state: 'empty', label: 'Planned' } satisfies NodeStatus);
 
-          const hasSketch = Boolean(layerPicture(project.nodes, sceneNode, plan, 'sketch'));
+          const hasSketch = Boolean(layerPicture(project, sceneNode, plan, 'sketch'));
           const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
           const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
-          const hasKeyframe = Boolean(layerPicture(project.nodes, sceneNode, plan, 'keyframe'));
+          const hasKeyframe = Boolean(layerPicture(project, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
             ? (takesByShot.get(shotNode.id) ?? usableShotTakes(project, shotNode.id))
             : [];
           const hasTake =
-            Boolean(layerPicture(project.nodes, sceneNode, plan, 'take')) || usableTakes.length > 0;
+            Boolean(layerPicture(project, sceneNode, plan, 'take')) || usableTakes.length > 0;
 
           const { bestLayer, previewPath } = resolveBestLayer(project, sceneNode, plan);
           const picture = previewPath
             ? undefined
-            : planPreviewPicture(project.nodes, sceneNode, plan, project.aspectRatio);
+            : planPreviewPicture(project, sceneNode, plan, project.aspectRatio);
           const durationSec =
             rehearsalDuration(plan, previsNode?.previsShots?.[plan.id]) ??
             shotNode?.plannedDurationSec ??

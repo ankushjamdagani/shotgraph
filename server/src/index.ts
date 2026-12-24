@@ -1145,7 +1145,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return { success: true, node, project };
   }
   const directShot = stage === 'shot' && owner.stage === 'scene';
-  const resolved = stage === 'shot' && typeof nodeData.planId === 'string' ? planById(project.nodes, owner.id, nodeData.planId) : undefined;
+  const resolved = stage === 'shot' && typeof nodeData.planId === 'string' ? planById(project, owner.id, nodeData.planId) : undefined;
   const sourcePanel = resolved?.plan;
   const rehearsal = stage === 'shot' && !directShot ? currentGenerationRehearsal(project, owner, sourcePanel?.id) : undefined;
   if (stage === 'shot') {
@@ -1400,7 +1400,7 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   const { rehearsalId, previsId } = z.object({ rehearsalId: z.string(), previsId: z.string().optional() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
-  const source = project && shot?.stage === 'shot' ? resolvePlan(project.nodes, shot.id) : undefined;
+  const source = project && shot?.stage === 'shot' ? resolvePlan(project, shot.id) : undefined;
   const candidate = project && shot && source && (previsId !== undefined
     ? { previs: project.nodes[previsId], planId: source.plan.id }
     : shotRehearsalCandidate(project, shot));
@@ -1715,7 +1715,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/set-visibility', asyn
   const { project } = await resolveProjectRoot(id);
   const node = project?.nodes[nodeId];
   if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  const match = planById(project.nodes, nodeId, planId);
+  const match = planById(project, nodeId, planId);
   if (!match) return reply.code(404).send({ error: 'Shot plan not found.' });
   const { hideSet } = z.object({ hideSet: z.boolean() }).parse(req.body);
   const shot = ensurePrevisShot(project, node, match.planOwner, match.plan);
@@ -1743,7 +1743,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const { project } = await resolveProjectRoot(id);
   const node = project?.nodes[nodeId];
   if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  const { planOwner: board, plan: panel } = planById(project.nodes, node.id, planId) ?? {};
+  const { planOwner: board, plan: panel } = planById(project, node.id, planId) ?? {};
   const shotRecord = board && panel ? ensurePrevisShot(project, node, board, panel) : undefined;
   const durationSec = rehearsalDuration(panel, shotRecord);
   if (!board || !panel || !durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
@@ -2029,7 +2029,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const previsSeed = resolveShotPrevisSeed(project, shot, node.artifacts.metadata?.motion?.durationSec);
     const brief = shotGenerationBrief(project, shot.id);
     const shotAction = [brief?.action || shot.prompt, shot.extraDirection?.trim()].filter(Boolean).join('\n');
-    const planning = { shot: { title: shot.title, prompt: shotAction, ...(shot.extraDirection?.trim() ? { extraDirection: shot.extraDirection.trim() } : {}), plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project.nodes, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
+    const planning = { shot: { title: shot.title, prompt: shotAction, ...(shot.extraDirection?.trim() ? { extraDirection: shot.extraDirection.trim() } : {}), plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
     let ancestor = project.nodes[shot.parentId ?? ''];
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: (ancestor.stage === 'story' ? storyText(ancestor.artifacts) : ancestor.artifacts.synopsis) || ancestor.artifacts.logLine || ancestor.artifacts.pitch || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff, answers: ideaAnswers(ancestor.artifacts.ideaTurns), formatNotes: ancestor.artifacts.formatNotes, tags: ancestor.artifacts.tags } : {}), ...(ancestor.stage === 'story' ? { angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     await withSpan('context.resolve motion-planning', 'context', { 'studio.shot.id': shot.id, 'studio.scene.id': scene?.id }, span => recordInput({ planning, ancestorIds: planningAncestorIds(project, shot), previsSeed: Boolean(previsSeed) }, span));

@@ -4,7 +4,8 @@ import { placeIdSchema } from './builtPlace.js';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import type { ShotPlan } from './storyboard.js';
 import { findAssetMentions } from './assetMentions.js';
-import { resolvePlan, scenePrevis } from './shotPlan.js';
+import { activePrevis, type ChoiceProject } from './activeChoices.js';
+import { resolvePlan } from './shotPlan.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -181,7 +182,7 @@ export interface AssetNodeLike {
   staleReason?: string;
 }
 
-export interface AssetProjectLike {
+export interface AssetProjectLike extends Omit<ChoiceProject, 'nodes'> {
   assets?: Record<string, ProjectAsset>;
   nodes: Record<string, AssetNodeLike>;
   styleTokens?: Record<string, any>;
@@ -343,7 +344,7 @@ function linkedShot(project: AssetProjectLike, scene: AssetNodeLike, plan: ShotP
   const linked = project.nodes[plan.linkedShotId ?? ''];
   return linked?.stage === 'shot' ? linked : Object.values(project.nodes).find((node) => {
     if (node.stage !== 'shot') return false;
-    const found = resolvePlan(project.nodes, node.id);
+    const found = resolvePlan(project, node.id);
     return found?.scene.id === scene.id && found.plan.id === plan.id;
   });
 }
@@ -356,7 +357,7 @@ export function planCast(
   project: AssetProjectLike, scene: AssetNodeLike, plan: ShotPlan, previs?: AssetNodeLike,
 ): ResolvedAssetEntry[] {
   const shot = linkedShot(project, scene, plan);
-  const source = previs ?? (shot && shotSource(project, shot)) ?? scenePrevis(project.nodes, scene.id) ?? scene;
+  const source = previs ?? (shot && shotSource(project, shot)) ?? activePrevis(project, scene.id) ?? scene;
   const cast = shotCast(project, scene, plan, resolveNodeAssets(project, source.id));
   return shot ? withOwnBindings(project, shot, cast) : cast;
 }
@@ -475,7 +476,7 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
     if (!from) return withOwnBindings(project, node, []);
     let inherited = resolveNodeAssets(project, from.id);
     if (node.stage === 'shot') {
-      const found = resolvePlan(project.nodes, node.id);
+      const found = resolvePlan(project, node.id);
       const scene = found?.scene ?? findOwnershipAncestor(project, node, 'scene') ?? (from.stage === 'scene' ? from : undefined);
       const plan = found?.plan ?? scene?.shotList?.find((entry) => entry.linkedShotId === node.id);
       if (scene && plan) inherited = shotCast(project, scene, plan, inherited);

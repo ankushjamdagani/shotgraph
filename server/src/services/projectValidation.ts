@@ -199,7 +199,7 @@ export function validateProject(project: FilmProject) {
                 error('Previs shots must belong to the Scene\'s shot plans.');
         }
         if (node.stage === 'shot') {
-            const resolved = resolvePlan(project.nodes, node.id);
+            const resolved = resolvePlan(project, node.id);
             if (!resolved || (node.sceneId && node.sceneId !== resolved.planOwner.sceneId) || ![resolved.previs?.id, resolved.planOwner.id].includes(node.parentId ?? ''))
                 return error('Every Shot must belong to one shot plan.');
             const key = JSON.stringify([resolved.planOwner.id, resolved.plan.id]);
@@ -216,7 +216,7 @@ export function validateProject(project: FilmProject) {
             ids.add(panel.id);
             if (panel.linkedShotId !== undefined) {
                 const linked = project.nodes[panel.linkedShotId];
-                const resolved = resolvePlan(project.nodes, panel.linkedShotId);
+                const resolved = resolvePlan(project, panel.linkedShotId);
                 if (linked?.stage !== 'shot' || resolved?.planOwner !== node || resolved.plan !== panel ||
                     (linked.artifacts.metadata?.planId !== undefined && linked.artifacts.metadata.planId !== panel.id))
                     error('The linked Shot must belong to its shot plan.');

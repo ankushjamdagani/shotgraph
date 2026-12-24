@@ -4,7 +4,7 @@ import { formatSlugline } from '../domain/assetReferences.js';
 import { resolveNodeAssets, sceneLocationId } from '../domain/assets.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { shotCastSignature, shotFingerprint } from '../domain/shotBundleReadiness.js';
-import { scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
 import { keepCamera, rehearsalChange } from '../domain/shotRehearsal.js';
 import { previsAt } from '../domain/shotSet.js';
 import {
@@ -60,7 +60,7 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
   if (!moving.length) refuse('No shot happens at this place.');
   if (!staying.length) refuse('Every shot happens there. Change the place of the scene in the Script instead.');
 
-  const oldPrevis = scenePrevis(project.nodes, scene.id);
+  const oldPrevis = activePrevis(project, scene.id);
   const shots = plans.map(plan => project.nodes[plan.linkedShotId ?? '']).filter(node => node?.stage === 'shot');
   const holding = {
     cameras: oldPrevis ? plans.filter(plan => rehearsalChange(project, oldPrevis, plan.id) === 'current') : [],
@@ -102,7 +102,7 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
 
   const node = Object.values(project.nodes).find(item =>
     item.stage === 'scene' && item.parentId === script.id && item.artifacts.scriptSceneId === added.id)!;
-  const previs = scenePrevis(project.nodes, node.id)!;
+  const previs = activePrevis(project, node.id)!;
 
   const ratio = (plan: ShotPlan) => rehearsalPanelAspectRatio(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
   /** The place is now the scene's, not the shot's: a sketch or frame drawn there still matches its plan. */

@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
 import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
@@ -16,8 +16,7 @@ export function ensureScenePrevis(
   scene: VersionNode,
   options: { id?: string; position?: { x: number; y: number }; modelEngine?: string; modelName?: string } = {},
 ): { node: VersionNode; created: boolean } {
-  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
-  const existing = scenePrevis(project.nodes, scene.id, choices);
+  const existing = activePrevis(project, scene.id);
   if (existing) return { node: existing, created: false };
   const nodeId = options.id || `node_previs_${nanoid(6)}`;
   project.nodes[nodeId] = {

@@ -52,7 +52,7 @@ export function resolveShotPrevisSeed(
   fallbackDurationSec?: number,
 ): ShotPrevisSeed | undefined {
   if (!shot || shot.stage !== 'shot') return undefined;
-  const { previs: previsNode, previsShot, planOwner, plan } = resolvePlan(project.nodes, shot.id) ?? {};
+  const { previs: previsNode, previsShot, planOwner, plan } = resolvePlan(project, shot.id) ?? {};
   const rehearsal = shot.sourceRehearsal ?? previsShot?.approvedRehearsal;
   const blocking =
     shot.sourceRehearsal?.blocking ??

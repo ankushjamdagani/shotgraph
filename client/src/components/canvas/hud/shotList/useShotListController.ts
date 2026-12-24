@@ -3,7 +3,7 @@ import type { ScreenplayScene } from '../../../../../../server/src/domain/screen
 import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src/domain/shotPlannerInput';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
-import { scenePrevis } from '../../../../../../server/src/domain/shotPlan';
+import { activePrevis } from '../../../../../../server/src/domain/activeChoices';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../../types';
 import { apiFetch } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
@@ -176,7 +176,7 @@ export function useShotListController({
 
   // The Scene's selected Previs, when it is rehearsing this plan.
   const previsFor = (plan: ShotPlan) => {
-    const previs = scenePrevis(project.nodes, scene.id, project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project']);
+    const previs = activePrevis(project, scene.id);
     return previs?.previsShots?.[plan.id] ? previs : undefined;
   };
 

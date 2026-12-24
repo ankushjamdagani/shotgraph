@@ -119,7 +119,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const blockers: string[] = [];
   const warnings: string[] = [];
 
-  const found = resolvePlan(project.nodes, shot.id);
+  const found = resolvePlan(project, shot.id);
   for (const gap of shotBundleGaps(project, shot, shotApprovalState(project, shot).status)) {
     if (gap.code === 'keyframe_not_current' || gap.code === 'no_panel' || gap.code === 'no_keyframe' || gap.code === 'keyframe_missing_image') blockers.push(gap.message);
     else warnings.push(gap.message);

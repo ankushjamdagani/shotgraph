@@ -1,5 +1,6 @@
 import { applyChanges, inheritedLayout, isPerformer, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
-import { planById, scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
+import { planById } from '../domain/shotPlan.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
@@ -232,7 +233,7 @@ export async function generatePrevisLayout(options: {
   if (!engine.success) {
     throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
   }
-  const { planOwner: board, plan: panel } = planById(project.nodes, nodeId, options.planId) ?? {};
+  const { planOwner: board, plan: panel } = planById(project, nodeId, options.planId) ?? {};
   if (!board || !panel) {
     throw Object.assign(new Error('Choose a saved shot plan before suggesting blocking.'), {
       statusCode: 422,
@@ -624,8 +625,7 @@ async function runPrevisBatchJob(
                     skipReason = 'panel.removed';
                     return false;
                   }
-                  const choices = fresh.variantChoices?.[fresh.activeWorkingCutId ?? fresh.activeScriptId ?? 'project'];
-                  const existing = scenePrevis(fresh.nodes, freshBoard.id, choices);
+                  const existing = activePrevis(fresh, freshBoard.id);
                   const record = existing?.previsShots?.[freshPanel.id];
                   if (existing && record) {
                     previsId = existing.id;
@@ -794,7 +794,7 @@ export function startPrevisBatchJob(options: {
     nodeId: options.nodeId,
     status: 'queued',
     panels: requestedIds.map((planId) => {
-      const previs = scenePrevis(options.project.nodes, board.id);
+      const previs = activePrevis(options.project, board.id);
       return {
         planId,
         status: 'queued',

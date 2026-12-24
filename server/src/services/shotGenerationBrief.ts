@@ -6,7 +6,7 @@ import type { FilmProject } from './projectService.js';
 export function shotGenerationBrief(project: FilmProject, shotId: string) {
   const shot = project.nodes[shotId];
   if (shot?.stage !== 'shot') return undefined;
-  const { previs, plan: panel, scene } = resolvePlan(project.nodes, shot.id) ?? {};
+  const { previs, plan: panel, scene } = resolvePlan(project, shot.id) ?? {};
   const script = project.nodes[scene?.parentId ?? ''];
   const story = project.nodes[script?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);

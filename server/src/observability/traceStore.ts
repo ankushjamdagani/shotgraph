@@ -278,7 +278,7 @@ export async function lineage(
     step.trace = await summaryOf(step.traceId);
     if (node.id === target.id && node.keyframes) {
       const keys = node.keyframes;
-      const plan = resolvePlan(project.nodes, node.id)?.plan;
+      const plan = resolvePlan(project, node.id)?.plan;
       const frame = keys.takes.find(t => t.id === options.frameId) ?? keys.takes.find(t => t.traceId && t.traceId === step.traceId) ?? keys.takes.find(t => t.id === keys.selection.startFrameId);
       if (plan && (!planId || planId === plan.id)) step.panel = { id: plan.id, frameId: frame?.id, frameTraceId: frame?.traceId, frameTrace: await summaryOf(frame?.traceId), prompt: frame?.prompt };
     } else if (node.id === target.id && planId) {

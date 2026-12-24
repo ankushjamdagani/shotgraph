@@ -3,6 +3,7 @@ import { resolveAncestorIdea } from '../domain/idea.js';
 import { refreshActiveStoryStyle } from './styleRefresh.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
+import { choiceScope } from '../domain/activeChoices.js';
 import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 function fail(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
@@ -23,7 +24,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     rememberVariantContext(project);
     const previousStoryId = project.activeStoryId;
     const before = captureShotTreatment(project), family = variantFamily(project.nodes, nodeId), ids = new Set(family.map(n => n.id));
-    const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? project.activeScriptId ?? 'project', root = variantRoot(project.nodes, nodeId);
+    const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? choiceScope(project), root = variantRoot(project.nodes, nodeId);
     project.variantChoices ??= {};
     project.variantChoices[scope] ??= {};
     if (node.stage === 'previs') {

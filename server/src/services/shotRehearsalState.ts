@@ -1,4 +1,5 @@
-import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
 
@@ -10,11 +11,10 @@ export type ShotRehearsalState =
 
 /** The Previs a Shot rehearses in (its parent, else the Scene's selected Previs) and its shot plan there. */
 export function shotRehearsalCandidate(project: FilmProject, shot: VersionNode) {
-  const resolved = resolvePlan(project.nodes, shot.id);
+  const resolved = resolvePlan(project, shot.id);
   if (!resolved) return undefined;
   const parent = project.nodes[shot.parentId ?? ''];
-  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
-  const previs = parent?.stage === 'previs' ? parent : scenePrevis(project.nodes, resolved.scene.id, choices);
+  const previs = parent?.stage === 'previs' ? parent : activePrevis(project, resolved.scene.id);
   return previs ? { previs, planId: resolved.plan.id } : undefined;
 }
 

@@ -153,7 +153,7 @@ export function ShotFloatingHud({
     placement && cut && takeAlignment
       ? alignedSourceStart(currentTakeWithMarks, placement.frames, cut.fps, mediaDurationSec)
       : undefined;
-  const resolvedPlan = resolvePlan(project.nodes, node.id);
+  const resolvedPlan = resolvePlan(project, node.id);
   const previs = resolvedPlan?.previs;
   const rehearsalState = shotRehearsalState(project, node);
   const needsRehearsal = rehearsalState.kind !== 'adopted';

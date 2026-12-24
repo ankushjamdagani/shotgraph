@@ -414,7 +414,7 @@ async function validateGeneratedMotionUntraced(project: FilmProject, nodeId: str
 function planningSignature(project: FilmProject, nodeId: string) {
   const node = motionNode(project, nodeId);
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
-  const linked = resolvePlan(project.nodes, shot.id);
+  const linked = resolvePlan(project, shot.id);
   let current = shot;
   while (current) {
     ancestors.push({

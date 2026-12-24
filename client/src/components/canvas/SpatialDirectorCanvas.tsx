@@ -1496,7 +1496,8 @@ function SpatialDirectorCanvasInner({
         onSelectNode(id);
         return;
       }
-      if (!target) {
+      // A Previs is chosen for the open cut, whatever already uses it.
+      if (!target && current.nodes[id]?.stage !== "previs") {
         const node = current.nodes[id];
         const familyIds = new Set(
           variantFamily(current.nodes, id).map((n) => n.id),
@@ -1575,7 +1576,8 @@ function SpatialDirectorCanvasInner({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             revision: projectRevision(current.id) || current.revision || 0,
-            ...target,
+            placementId: target?.placementId,
+            consumerId: target?.consumerId,
           }),
         },
       );

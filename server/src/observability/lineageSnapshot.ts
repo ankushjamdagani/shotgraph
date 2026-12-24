@@ -139,7 +139,7 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, planI
   if (!resolved) return undefined;
   let panel: PanelInputs | undefined;
   if (planId) {
-    const source = resolved.target.stage === 'shot' ? resolvePlan(project.nodes, nodeId)?.plan
+    const source = resolved.target.stage === 'shot' ? resolvePlan(project, nodeId)?.plan
       : resolved.target.shotList?.find(entry => entry.id === planId);
     if (!source || source.id !== planId) return;
     const fields = Object.fromEntries(panelInputsSchema.keyof().options.flatMap(key => (key in source ? [[key, source[key]]] : [])));

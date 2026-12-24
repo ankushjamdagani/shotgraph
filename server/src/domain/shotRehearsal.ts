@@ -66,7 +66,7 @@ function withoutAssets({ assets: _assets, ...context }: NonNullable<RehearsalSna
 }
 
 function sceneInputs(project: FilmProject, previs: VersionNode, planId: string) {
-  const match = planById(project.nodes, previs.id, planId);
+  const match = planById(project, previs.id, planId);
   if (!match) return;
   const { planOwner: board, plan } = match;
   const shot = previs.previsShots?.[planId];
@@ -92,7 +92,7 @@ export function rehearsalChange(project: FilmProject, previs: VersionNode, planI
   const shot = previs.previsShots?.[planId];
   const approved = shot?.approvedRehearsal;
   if (!shot || !approved) return 'none';
-  const panel = planById(project.nodes, previs.id, planId)?.plan;
+  const panel = planById(project, previs.id, planId)?.plan;
   const cameraChanged = approved.ownCamera !== undefined
     ? stableStringify(shot.camera ?? {}) !== stableStringify(approved.ownCamera)
     : stableStringify(cameraPlan(shot.camera, rehearsalCameraDefaults(panel, shot.camera))) !== stableStringify(cameraPlan(approved.camera));

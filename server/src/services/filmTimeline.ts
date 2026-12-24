@@ -59,7 +59,7 @@ function pinSource(project: FilmProject, candidate: Candidate) {
 
 function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan, key: string, sceneTitle: string | undefined,
   index: number, duration: number): Candidate {
-  const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
+  const picture = planPreviewPicture(project, board, panel, project.aspectRatio);
   const file = picture.kind === 'frame' || picture.kind === 'reference' ? picture.file : undefined;
   return {
     key, origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle,

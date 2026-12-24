@@ -1,7 +1,8 @@
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
-import { scenePrevis, type PlanNode } from './shotPlan.js';
+import { activePrevis, type ChoiceProject } from './activeChoices.js';
+import type { PlanNode } from './shotPlan.js';
 
 export type PlanPicture =
   | { kind: 'frame'; file: string }
@@ -10,14 +11,14 @@ export type PlanPicture =
   | { kind: 'schematic'; url: string };
 
 export function planPreviewPicture(
-  nodes: Record<string, PlanNode & { keyframes?: ShotKeyframes; previsShots?: Record<string, { approvedRehearsal?: { frames?: { startUrl?: string } } }> }>,
+  project: ChoiceProject<LayerNode>,
   owner: { id: string; artifacts: { metadata?: { aspectRatio?: string } } },
   plan: ShotPlan,
   projectAspectRatio?: string,
 ): PlanPicture {
-  const approved = approvedKeyframes(nodes[plan.linkedShotId ?? ''])?.start.mediaUrl;
+  const approved = approvedKeyframes(project.nodes[plan.linkedShotId ?? ''])?.start.mediaUrl;
   if (approved) return { kind: 'frame', file: approved };
-  const still = scenePrevis(nodes, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
+  const still = activePrevis(project, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   if (still) return { kind: 'previs', file: still };
   const file = plan.frame?.mediaUrl;
   if (file != null) return { kind: 'frame', file };
@@ -42,14 +43,14 @@ type LayerNode = PlanNode & {
 };
 
 /** One layer's picture for a shot plan, or undefined when that layer has not been made yet. */
-export function layerPicture(nodes: Record<string, LayerNode>, owner: { id: string }, plan: ShotPlan, layer: PictureLayer):
+export function layerPicture(project: ChoiceProject<LayerNode>, owner: { id: string }, plan: ShotPlan, layer: PictureLayer):
   { file: string; video: boolean } | undefined {
-  const shot = nodes[plan.linkedShotId ?? ''];
+  const shot = project.nodes[plan.linkedShotId ?? ''];
   const file = layer === 'sketch' ? plan.frame?.mediaUrl
-    : layer === 'previs' ? scenePrevis(nodes, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl
+    : layer === 'previs' ? activePrevis(project, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl
     : layer === 'keyframe' ? approvedKeyframes(shot)?.start.mediaUrl
     : (() => {
-      const take = nodes[shot?.preferredVideoTakeId ?? ''];
+      const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
       return take && !take.videoTakeArchived ? take.artifacts.mediaUrl : undefined;
     })();
   return file ? { file, video: layer === 'take' } : undefined;

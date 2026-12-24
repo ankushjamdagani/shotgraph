@@ -1,5 +1,5 @@
 import type { LightRig, SceneEnvironment } from './scene.js';
-import { scenePrevis } from './shotPlan.js';
+import { activePrevis } from './activeChoices.js';
 import { previsAt, type PrevisPlace } from './shotSet.js';
 
 /** The minimum a project and Scene node must carry to read a Scene's Setting. */
@@ -47,7 +47,7 @@ export function sceneSettingFacts(project: SettingProjectLike, sceneNodeId: stri
   const environment = sceneNode?.artifacts?.environment;
   // The light rig lives on the Scene's Previs.
   const nodes = Object.fromEntries(Object.entries(project.nodes).filter((entry): entry is [string, NonNullable<typeof entry[1]>] => Boolean(entry[1])));
-  const previs = scenePrevis(nodes, sceneNodeId, project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project']);
+  const previs = activePrevis({ ...project, nodes }, sceneNodeId);
   const lightRig = previs && previsAt(previs, locationId).lightRig;
   const text = (value?: string) => value?.trim() || undefined;
   return {

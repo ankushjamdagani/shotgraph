@@ -2,7 +2,7 @@ import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js'
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
-import { scenePrevis } from '../domain/shotPlan.js';
+import { activePrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
 import { orderedCast, planCast, sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
 import { MAX_FINAL_CAST_IMAGES, MAX_REFERENCE_IMAGES } from '../domain/storyboard.js';
@@ -418,7 +418,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       key: 'light_rig',
       text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(project.nodes[panel.linkedShotId ?? '']?.sourceRehearsal) : undefined)}.` : '',
       // Light comes from the Previs rig and the Treatment only.
-      source: { stage: 'previs', nodeId: sceneId ? scenePrevis(project.nodes, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
+      source: { stage: 'previs', nodeId: sceneId ? activePrevis(project, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
     },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },

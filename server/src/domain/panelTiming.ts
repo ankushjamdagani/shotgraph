@@ -1,9 +1,9 @@
-import { scenePrevis } from './shotPlan.js';
+import { activePrevis, type ChoiceProject } from './activeChoices.js';
 import { framesToSeconds, type TimelineDocument, type TimelineClip } from './timeline.js';
 import { planPreviewPicture } from './planPicture.js';
 import type { ShotPlan } from './storyboard.js';
 
-interface PanelProject {
+interface PanelProject extends Omit<ChoiceProject, 'nodes'> {
   aspectRatio?: string;
   nodes: Record<string, {
     id: string;
@@ -24,7 +24,7 @@ export function panelPreview(project: PanelProject, sourceId: string) {
   const board = project.nodes[origin.ownerId];
   const panel = board?.shotList?.find(entry => entry.id === origin.itemId);
   if (!panel) return;
-  const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
+  const picture = planPreviewPicture(project, board, panel, project.aspectRatio);
   if (picture.kind === 'previs') return { file: picture.file };
   if (picture.kind === 'schematic') return { url: picture.url };
 }
@@ -50,7 +50,7 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
     }
     const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
     if (Math.abs(fromSec - toSec) < 1e-8) continue;
-    const needsReapproval = !!(project.nodes[panel.linkedShotId ?? '']?.keyframes?.approval || scenePrevis(project.nodes, ownerId)?.previsShots?.[planId]?.approvedRehearsal);
+    const needsReapproval = !!(project.nodes[panel.linkedShotId ?? '']?.keyframes?.approval || activePrevis(project, ownerId)?.previsShots?.[planId]?.approvedRehearsal);
     changed.push({ ownerId, planId, fromSec, toSec, needsReapproval });
   }
   return { changed, ambiguous };

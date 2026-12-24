@@ -152,7 +152,7 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
   const previsShotKey = (previsId: string, planId: string) => `${previsId}:${planId}`;
   for (const [previs, planId, previsShot] of nodes.filter(node => node.stage === 'previs')
     .flatMap(node => Object.entries(node.previsShots ?? {}).map(([id, shot]) => [node, id, shot] as const))) {
-    const { planOwner: board, plan: panel } = planById(project.nodes, previs.id, planId) ?? {};
+    const { planOwner: board, plan: panel } = planById(project, previs.id, planId) ?? {};
     if (!panel || !inCut(panel)) continue;
     const ratio = rehearsalPanelAspectRatio(panel, previsShot.camera?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
     const intent = rehearsalPanelIntent(panel, ratio, {
@@ -185,7 +185,7 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
 
   const linkedPrevis = new Set<string>();
   for (const shot of shots) {
-    const resolved = resolvePlan(project.nodes, shot.id);
+    const resolved = resolvePlan(project, shot.id);
     if (resolved && !resolved.previs && inCut(resolved.plan)) {
       reportDurationDrift(shot.id, [
         { label: 'Shot plan', duration: resolved.plan.duration },
