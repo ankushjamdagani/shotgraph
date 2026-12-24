@@ -82,7 +82,7 @@ function projectIdFromRequest(url: string, body: unknown): string | undefined {
 const RATINGS_ROUTE_RE = /^\/api\/projects\/[^/]+\/ratings(?:\/|$|\?)/;
 
 /** Long-running jobs stay outside the authoring write queue. */
-function isAuthoringWrite(url: string, method: string) {
+export function isAuthoringWrite(url: string, method: string) {
     if (['GET', 'HEAD'].includes(method)) return false;
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
@@ -93,6 +93,7 @@ function isAuthoringWrite(url: string, method: string) {
     if (method === 'POST' && /\/scripts\/[^/]+\/(?:lines\/[^/]+\/voice|read)$/.test(url)) return false;
     // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.
     if (/\/plans\/[^/]+\/frames$/.test(url) || /\/plan-frames\/batch$/.test(url)) return false;
+    if (/\/move-clips\/(frames|encode)$/.test(url)) return false;
     if (/\/jobs\/[^/]+\/cancel$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|previs-blocking|workflows)(?:\/|$)/.test(url)
@@ -126,7 +127,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (prepared) headers.set('x-project-revision', String(prepared.revision));
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
-            if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
+            if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !/\/move-clips\/(frames|encode)$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
             // Rebase only the revision of a request queued behind our own writes.
             const requestBody = prepared ? prepared.body : tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined

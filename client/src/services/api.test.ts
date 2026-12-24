@@ -230,4 +230,11 @@ describe('project mutation transport', () => {
     });
   });
 
+  it('excludes move-clips frames and encode from authoring writes while keeping attach ordered', async () => {
+    const { isAuthoringWrite } = await import('./api');
+    const base = '/api/projects/p1/nodes/previs_1/shots/plan_1/move-clips';
+    expect(isAuthoringWrite(`${base}/frames`, 'POST')).toBe(false);
+    expect(isAuthoringWrite(`${base}/encode`, 'POST')).toBe(false);
+    expect(isAuthoringWrite(`${base}/attach`, 'POST')).toBe(true);
+  });
 });

@@ -12,6 +12,7 @@ import { normalizePlanPayload } from '../canvas/hud/shotList/mergePlans';
 import type { FilmStageHandle } from './FilmStage';
 import { workingFrame, type PipelineFlowModel, type SceneFlowEntry, type SceneShotEntry } from './pipelineFlowModel';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/rehearsalApproval';
+import { captureMoveClips } from '../../services/moveClips';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
 import { cameraSettled, sceneGap, sceneReach, type SceneStep } from './sceneSteps';
 
@@ -249,6 +250,18 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           },
         });
         onUpdateProject(result.project);
+        const approvedRehearsal = result.project.nodes[previsNode.id]?.previsShots?.[planId]?.approvedRehearsal;
+        if (approvedRehearsal) {
+          void captureMoveClips({
+            projectId: result.project.id,
+            previsId: previsNode.id,
+            planId,
+            rehearsal: approvedRehearsal,
+            transform: projectShowTransform(result.project),
+            apiFetch,
+            onUpdateProject,
+          });
+        }
       } catch (error) {
         refused += 1;
         if (approved) onUpdateProject(approved);

@@ -6,6 +6,15 @@ import { z } from 'zod';
 import { diffShotBundles } from '../domain/shotBundle.js';
 import { containedPath } from '../services/fileSafety.js';
 import { detectImageFormat } from '../services/imageMediaPipeline.js';
+import {
+  attachMoveClips,
+  CAPTURE_ID_RE,
+  encodeMoveClips,
+  MAX_CLIP_BATCH,
+  MAX_CLIP_FRAMES,
+  rehearsalAssetRelative,
+  saveMoveClipFrames,
+} from '../services/moveClips.js';
 import { ProjectService, type FilmProject, type RehearsalFrames } from '../services/projectService.js';
 import { listWorkflows } from '../services/comfyWorkflows.js';
 import { buildAndStoreShotBundle, previousTakeBundle } from '../services/shotBundleBuilder.js';
@@ -37,12 +46,61 @@ function decodePng(value: string, label: string): Buffer {
 
 async function writeFrame(projectRoot: string, previsId: string, rehearsalId: string, label: 'start' | 'end', bytes: Buffer) {
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-  const safe = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const relative = path.posix.join('assets', 'rehearsal', safe(previsId), `${safe(rehearsalId)}-${label}-${hash}.png`);
+  const relative = rehearsalAssetRelative(previsId, rehearsalId, label, 'png', hash);
   const absolute = containedPath(projectRoot, relative);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
   await fs.writeFile(absolute, bytes);
   return relative;
+}
+
+const moveClipFramesSchema = z.object({
+  rehearsalId: z.string().min(1),
+  captureId: z.string().regex(CAPTURE_ID_RE),
+  variant: z.enum(['standIns', 'clean']),
+  from: z.number().int().min(0),
+  frames: z.array(z.string().min(1)).min(1).max(MAX_CLIP_BATCH),
+}).strict().refine(
+  (data) => data.from + data.frames.length <= MAX_CLIP_FRAMES,
+  { message: `Frame range exceeds maximum of ${MAX_CLIP_FRAMES} frames.`, path: ['from'] },
+);
+
+const moveClipEncodeSchema = z.object({
+  rehearsalId: z.string().min(1),
+  captureId: z.string().regex(CAPTURE_ID_RE),
+  fps: z.number().positive(),
+  count: z.number().int().min(1).max(MAX_CLIP_FRAMES),
+}).strict();
+
+const moveClipAttachSchema = z.object({
+  rehearsalId: z.string().min(1),
+  captureId: z.string().regex(CAPTURE_ID_RE),
+  clips: z.object({
+    standInsUrl: z.string().min(1),
+    cleanUrl: z.string().min(1),
+    fps: z.number().positive(),
+    durationSec: z.number().positive(),
+    capturedAt: z.string().min(1),
+  }).strict(),
+}).strict();
+
+function assertApprovedRehearsal(
+  project: FilmProject | undefined,
+  previsId: string,
+  planId: string,
+  rehearsalId: string,
+): { status: 404 | 409; error: string } | { approved: NonNullable<NonNullable<FilmProject['nodes'][string]['previsShots']>[string]['approvedRehearsal']> } {
+  const previs = project?.nodes[previsId];
+  if (!project || previs?.stage !== 'previs') {
+    return { status: 404, error: 'Previs not found.' };
+  }
+  const approved = previs.previsShots?.[planId]?.approvedRehearsal;
+  if (!approved || approved.id !== rehearsalId) {
+    return {
+      status: 409,
+      error: 'Approve the rehearsal first, then capture its move clips. The approved rehearsal changed or is missing.',
+    };
+  }
+  return { approved };
 }
 
 const BOUND_FIELDS = COMFY_BINDINGS as readonly ComfyBinding[];
@@ -81,6 +139,39 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
       return reply.code(409).send({ success: false, error: 'The approved rehearsal changed while its frames were uploading.' });
     }
     return { success: true, frames, project: updated };
+  });
+
+  server.post('/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames', { bodyLimit: 34 * 1024 * 1024 }, async (req, reply) => {
+    const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
+    const body = moveClipFramesSchema.parse(req.body ?? {});
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const check = assertApprovedRehearsal(project, previsId, planId, body.rehearsalId);
+    if ('error' in check) return reply.code(check.status).send({ success: false, error: check.error, ...(check.status === 409 ? { approvalReplaced: true } : {}) });
+    const written = await saveMoveClipFrames(projectRoot, body.captureId, body.variant, body.from, body.frames);
+    return { success: true, written };
+  });
+
+  server.post('/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode', async (req, reply) => {
+    const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
+    const body = moveClipEncodeSchema.parse(req.body ?? {});
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const check = assertApprovedRehearsal(project, previsId, planId, body.rehearsalId);
+    if ('error' in check) return reply.code(check.status).send({ success: false, error: check.error, ...(check.status === 409 ? { approvalReplaced: true } : {}) });
+    const clips = await encodeMoveClips(projectRoot, previsId, body.rehearsalId, body.captureId, body.fps, body.count);
+    return { success: true, clips };
+  });
+
+  server.post('/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/attach', async (req, reply) => {
+    const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
+    const body = moveClipAttachSchema.parse(req.body ?? {});
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const check = assertApprovedRehearsal(project, previsId, planId, body.rehearsalId);
+    if ('error' in check) return reply.code(check.status).send({ success: false, error: check.error, ...(check.status === 409 ? { approvalReplaced: true } : {}) });
+    const { project: updated, replaced } = await attachMoveClips(projectRoot, previsId, planId, body.rehearsalId, body.captureId, body.clips);
+    if (replaced) {
+      return reply.code(409).send({ success: false, error: 'The approved rehearsal changed while its move clips were attaching.', approvalReplaced: true });
+    }
+    return { success: true, clips: body.clips, project: updated };
   });
 
   // Builds the ShotBundle for a Shot, stores it by hash, and shows exactly what each provider adapter would send.

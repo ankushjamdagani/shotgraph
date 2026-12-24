@@ -78,6 +78,8 @@ export interface RehearsalSnapshot {
   detailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   /** PNG frames the client captured from the previs at approval; the composition guide for keyframes. */
   frames?: RehearsalFrames;
+  /** Silent MP4 clips of the full move (`standIns` and `clean`), captured after approval. */
+  clips?: RehearsalClips;
   actionMarks?: ActionMark[];
 }
 
@@ -85,6 +87,14 @@ export interface RehearsalFrames {
   startUrl: string;
   /** Equal to `startUrl` when the client sent no separate end frame. */
   endUrl: string;
+  capturedAt: string;
+}
+
+export interface RehearsalClips {
+  standInsUrl: string;
+  cleanUrl: string;
+  fps: number;
+  durationSec: number;
   capturedAt: string;
 }
 

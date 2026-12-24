@@ -3,6 +3,7 @@ import { PrevisTabs } from './previs/PrevisTabs';
 import { SimpleCamera } from './previs/SimpleCamera';
 import { RoomLayout } from '../../writing/room/RoomLayout';
 import { Button } from '../../ui/button';
+import { Switch } from '../../ui/switch';
 import { VirtualCamera } from './VirtualCamera';
 import type { CameraPath } from '../../../../../server/src/domain/previs/camera';
 import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
@@ -34,6 +35,7 @@ import { inCut, shotViewpointSubject, type ShotPlan } from '../../../../../serve
 import { shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../server/src/services/previsLayout';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services/rehearsalApproval';
+import { captureMoveClips, moveClipKey, useMoveClipState } from '../../../services/moveClips';
 import { renderRehearsalStills } from '../../../utils/three/previsFrames.js';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
@@ -433,6 +435,18 @@ function PrevisShotWorkspace({
       });
       setSpecFailure(undefined);
       onUpdateProject(updated.project);
+      const approved = updated.project.nodes[node.id]?.previsShots?.[planId]?.approvedRehearsal;
+      if (approved) {
+        void captureMoveClips({
+          projectId: updated.project.id,
+          previsId: node.id,
+          planId,
+          rehearsal: approved,
+          transform: projectShowTransform(updated.project),
+          apiFetch,
+          onUpdateProject,
+        });
+      }
       toast.success(shot ? 'Rehearsal approved' : 'Rehearsal approved · Shot created');
     } catch (error) {
       if (approvedProject) {
@@ -455,6 +469,20 @@ function PrevisShotWorkspace({
   const optics = useMemo(() => effectiveOptics(project.camera, cameraBody, viewAspect, lens),
     [project.camera, cameraBody, viewAspect, lens]);
   const approvedRehearsal = record?.approvedRehearsal;
+  const moveClipState = useMoveClipState(moveClipKey(project.id, node.id, planId));
+  const [showCleanClip, setShowCleanClip] = useState(false);
+  const startMoveClip = () => {
+    if (!approvedRehearsal) return;
+    void captureMoveClips({
+      projectId: project.id,
+      previsId: node.id,
+      planId,
+      rehearsal: approvedRehearsal,
+      transform: projectShowTransform(project),
+      apiFetch,
+      onUpdateProject,
+    });
+  };
   const report = useMemo(() => approvedRehearsal && cameraReport(approvedRehearsal), [approvedRehearsal]);
   const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
@@ -720,6 +748,41 @@ function PrevisShotWorkspace({
         <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep-camera')}>Keep camera</Button>
       </div>}
       {(status==='shot' || (approvedRehearsal && dirty)) && <p className="text-xs text-warning">You changed this shot since approving it.</p>}
+      {isCurrent && !dirty && approvedRehearsal && (
+        <div className="space-y-1.5 border-t border-subtle px-2 py-2 text-xs">
+          {moveClipState?.kind === 'waiting' || moveClipState?.kind === 'working' ? (
+            <p role="status" className="text-text-secondary">
+              Saving move clip… {Math.round((moveClipState.kind === 'working' ? moveClipState.progress : 0) * 100)}%
+            </p>
+          ) : moveClipState?.kind === 'failed' ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-danger">
+              <span className="min-w-0 flex-1 break-words">{moveClipState.message}</span>
+              <Button size="sm" variant="secondary" onClick={startMoveClip}>Retry move clip</Button>
+            </div>
+          ) : approvedRehearsal.clips ? (
+            <div className="space-y-1.5">
+              <video
+                src={resolveMediaPreviewSrc(project.id, showCleanClip ? approvedRehearsal.clips.cleanUrl : approvedRehearsal.clips.standInsUrl)}
+                muted
+                loop
+                autoPlay
+                playsInline
+                aria-label={showCleanClip ? 'Move clip without people' : 'Move clip with stand-ins'}
+                className="max-h-32 w-full rounded border border-subtle bg-black object-contain"
+              />
+              <label className="flex items-center justify-between gap-2 text-text-secondary">
+                <span>Without people</span>
+                <Switch checked={showCleanClip} onCheckedChange={setShowCleanClip} />
+              </label>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-text-muted">No move clip yet.</span>
+              <Button size="sm" variant="secondary" onClick={startMoveClip}>Capture move clip</Button>
+            </div>
+          )}
+        </div>
+      )}
       {room && !recording && (isCurrent && !dirty && !captureError ?
         <Button className="w-full" disabled={locked || lightPreview!==null} onClick={onGoToShoot}>Go to shoot</Button> :
         <Button className="w-full" disabled={pending || failed || blockingDirty || lightPreview!==null || specBlocked || !!invalidActionMarks(actionMarks,plannedDuration).length} onClick={()=>void approve()}>{approving?'Approving…':'Approve camera'}</Button>)}

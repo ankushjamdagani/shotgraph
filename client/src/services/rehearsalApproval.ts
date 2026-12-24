@@ -3,7 +3,7 @@
 import type { PrevisSpecIssue } from '../../../server/src/services/previsLayout';
 import type { FilmProject } from '../types';
 
-export type ApiFetchLike = (url: string, init?: RequestInit & { errorToast?: boolean }) => Promise<Response>;
+export type ApiFetchLike = (url: string, init?: RequestInit & { errorToast?: boolean; rebases?: boolean }) => Promise<Response>;
 
 export interface CapturedFrames { startBase64: string; endBase64?: string }
 

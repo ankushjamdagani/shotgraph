@@ -235,7 +235,7 @@ server.addHook('preHandler', async (req, reply) => {
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove'].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove'].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
