@@ -13,9 +13,9 @@ import { useSceneFields } from './useSceneFields';
 
 const labelClass = 'block text-sm font-medium text-text-muted';
 const inputClass =
-  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 const textareaClass =
-  'w-full [field-sizing:content] min-h-16 resize-y rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full [field-sizing:content] min-h-16 resize-y rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
 function BoundSceneStrip({
   project,

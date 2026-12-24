@@ -321,7 +321,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
             value={draft.title}
             onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
             placeholder="Untitled Story"
-            className="min-w-24 max-w-full bg-transparent [field-sizing:content] text-section font-semibold tracking-[-0.03em] text-text-primary placeholder:text-text-muted/50 focus:outline-none"
+            className="min-w-24 max-w-full bg-transparent [field-sizing:content] text-section font-semibold tracking-[-0.03em] text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           {!shown && notice}
         </div>

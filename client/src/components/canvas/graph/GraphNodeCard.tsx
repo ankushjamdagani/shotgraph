@@ -283,8 +283,8 @@ export function GraphNodeCard({
       return "border-white/[0.08] hover:border-white/20";
     }
     if (isPrevisNode) {
-      if (selected || isActiveVariant) return "border-strong";
-      return "border-subtle hover:border-strong";
+      if (selected || isActiveVariant) return "border-focus";
+      return "border-subtle hover:border-focus";
     }
     if (isTakeNode) {
       if (selected)

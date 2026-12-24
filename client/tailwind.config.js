@@ -1,3 +1,15 @@
+/**
+ * A theme colour held in a CSS variable. Tailwind cannot add transparency to a plain `var(--x)`: `bg-surface/90` would
+ * produce no CSS and no error. With a modifier this mixes in the transparency, on top of any the variable already has.
+ * Without one, Tailwind passes its own `var(--tw-…-opacity)`, and the colour is used as it is.
+ */
+const themeColor =
+  (variable) =>
+  ({ opacityValue } = {}) =>
+    opacityValue === undefined || String(opacityValue).startsWith('var(--tw-')
+      ? `var(${variable})`
+      : `color-mix(in srgb, var(${variable}) calc(${opacityValue} * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
@@ -97,26 +109,28 @@ export default {
       },
       colors: {
         danger: 'rgb(var(--danger-rgb) / <alpha-value>)',
-        'danger-hover': 'var(--danger-hover)',
-        'danger-solid': 'var(--danger-solid)',
+        'danger-hover': themeColor('--danger-hover'),
+        'danger-solid': themeColor('--danger-solid'),
         warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
         success: 'rgb(var(--success-rgb) / <alpha-value>)',
-        notification: 'var(--notification)',
-        'row-hover': 'var(--row-hover)',
-        'text-secondary': 'var(--text-secondary)',
-        app: 'var(--bg-app)',
-        surface: 'var(--bg-surface)',
-        card: 'var(--bg-card)',
-        hover: 'var(--bg-hover)',
-        subtle: 'var(--border-subtle)',
-        control: 'var(--border-control)',
-        focus: 'var(--border-focus)',
-        'border-subtle': 'var(--border-subtle)',
-        'border-focus': 'var(--border-focus)',
-        'text-primary': 'var(--text-primary)',
-        'text-muted': 'var(--text-muted)',
-        'accent-primary': 'var(--accent-primary)',
-        'dot-color': 'var(--dot-color)',
+        notification: themeColor('--notification'),
+        'row-hover': themeColor('--row-hover'),
+        'text-secondary': themeColor('--text-secondary'),
+        app: themeColor('--bg-app'),
+        // The ground that fields, viewports and full-screen views sit on: the same colour as the app.
+        canvas: themeColor('--bg-app'),
+        surface: themeColor('--bg-surface'),
+        card: themeColor('--bg-card'),
+        hover: themeColor('--bg-hover'),
+        subtle: themeColor('--border-subtle'),
+        control: themeColor('--border-control'),
+        focus: themeColor('--border-focus'),
+        'border-subtle': themeColor('--border-subtle'),
+        'border-focus': themeColor('--border-focus'),
+        'text-primary': themeColor('--text-primary'),
+        'text-muted': themeColor('--text-muted'),
+        'accent-primary': themeColor('--accent-primary'),
+        'dot-color': themeColor('--dot-color'),
       },
     },
   },

@@ -102,7 +102,7 @@ export function RuntimeMenu({ value, text, error, onText, onSubmit, onStep, onPi
         <input aria-label={BRIEF_LABELS.durationSec} aria-invalid={!!error} value={text} placeholder="0:30"
           onChange={(event) => { setTyping(true); onText(event.target.value); }}
           onKeyDown={submitOnEnter(onSubmit)}
-          className={cn('min-w-0 flex-1 bg-transparent text-center tabular-nums text-text-primary placeholder:text-text-muted/60 focus:outline-none', typing && text.length > 6 ? 'text-writing' : 'text-section')} />
+          className={cn('min-w-0 flex-1 bg-transparent text-center tabular-nums text-text-primary placeholder:text-text-muted focus:outline-none', typing && text.length > 6 ? 'text-writing' : 'text-section')} />
         <button type="button" aria-label="Longer" disabled={value !== undefined && stepRuntime(value, 1) === value}
           onClick={() => onStep(stepRuntime(value, 1))} className={cn(button, 'w-10 shrink-0')}><Plus aria-hidden="true" size={15} /></button>
       </div>

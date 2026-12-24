@@ -262,7 +262,7 @@ const InlineBeatEditor: React.FC<BeatEditorProps> = ({
               }
               title="Delivery / parenthetical tone"
               placeholder="delivery tone"
-              className="w-32 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10px] font-mono text-center text-text-muted placeholder:text-text-muted/60 focus:text-text-primary focus:outline-none"
+              className="w-32 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10px] font-mono text-center text-text-muted placeholder:text-text-muted focus:text-text-primary focus:outline-none"
             />
             <span aria-hidden="true">)</span>
           </div>
@@ -306,7 +306,7 @@ const InlineBeatEditor: React.FC<BeatEditorProps> = ({
             }}
             title="What happens in the quiet pause"
             placeholder="What happens in the quiet pause..."
-            className="min-w-0 flex-1 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[11px] font-mono italic text-center text-text-muted focus:text-text-primary placeholder:text-text-muted/60 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[11px] font-mono italic text-center text-text-muted focus:text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           <span aria-hidden="true">—</span>
         </div>
@@ -352,7 +352,7 @@ const InlineBeatEditor: React.FC<BeatEditorProps> = ({
             }}
             title="Cue description"
             placeholder="Cue description..."
-            className="min-w-0 flex-1 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10.5px] font-mono uppercase tracking-wider text-right text-text-muted focus:text-text-primary placeholder:text-text-muted/60 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10.5px] font-mono uppercase tracking-wider text-right text-text-muted focus:text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           <span aria-hidden="true">]</span>
         </div>
@@ -501,7 +501,7 @@ const SceneHeaderInlineEditor: React.FC<{
               if (e.key === 'Escape') onCancel();
             }}
             placeholder="DAY / NIGHT"
-            className="w-14 shrink-0 h-5 leading-5 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10px] font-mono uppercase tracking-wider text-text-muted focus:text-text-primary placeholder:text-text-muted/60 focus:outline-none"
+            className="w-14 shrink-0 h-5 leading-5 bg-transparent p-0 border-b border-dotted border-text-muted focus:border-text-primary text-[10px] font-mono uppercase tracking-wider text-text-muted focus:text-text-primary placeholder:text-text-muted focus:outline-none"
           />
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-0.5">
@@ -805,7 +805,7 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
                   setDragOverIdx(null);
                 }}
                 className={`group flex items-start gap-1 pl-1 pr-2 rounded-md transition ${
-                  isDropTarget ? 'border-t-2 border-text-primary pt-1' : focusedBeatId === beat.id ? 'bg-primary/10 ring-1 ring-primary/50' : ''
+                  isDropTarget ? 'border-t-2 border-text-primary pt-1' : focusedBeatId === beat.id ? 'bg-accent-primary/10 ring-1 ring-accent-primary/50' : ''
                 } ${draggedIdx === beatIdx ? 'opacity-40' : ''}`}
               >
                 {/* Quiet Left Drag Handle Only */}

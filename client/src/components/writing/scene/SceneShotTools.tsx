@@ -14,7 +14,7 @@ import type { SceneFlowEntry } from '../pipelineFlowModel';
 const aspectOptions = ASPECT_RATIOS.map((id) => ({ id, label: id }));
 const labelClass = 'block text-sm font-medium text-text-muted';
 const inputClass =
-  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-text-primary focus:outline-none transition';
+  'w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
 function BoundSceneShotTools({
   project,
@@ -75,7 +75,7 @@ function BoundSceneShotTools({
           >
             <label className="block space-y-1.5">
               <span className={labelClass}>
-                Direction <span className="font-normal text-text-muted/80">(optional)</span>
+                Direction <span className="font-normal text-text-muted">(optional)</span>
               </span>
               <textarea
                 ref={directionRef}

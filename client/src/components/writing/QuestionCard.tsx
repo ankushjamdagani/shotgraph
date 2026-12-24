@@ -164,7 +164,7 @@ export function QuestionCard({ turn, index, questions, canAsk, onAnswer, onCance
                 event.preventDefault();
                 submit();
               }}
-              className="w-full max-w-[560px] resize-none bg-transparent text-center text-section [field-sizing:content] placeholder:text-text-muted/60 focus:outline-none"
+              className="w-full max-w-[560px] resize-none bg-transparent text-center text-section [field-sizing:content] placeholder:text-text-muted focus:outline-none"
             />
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

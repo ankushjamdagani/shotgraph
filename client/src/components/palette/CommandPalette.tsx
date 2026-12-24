@@ -48,7 +48,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <Command.Input
               autoFocus
               placeholder="Type a command or search action (Cmd+K)..."
-              className="w-full py-3 bg-transparent text-sm text-text-primary placeholder:text-text-muted/60 focus:outline-none"
+              className="w-full py-3 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
             />
           </div>
 
