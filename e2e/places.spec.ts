@@ -3,6 +3,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
+import { openShot } from './steps';
 import { effectiveOptics, verticalFov } from '../server/src/domain/previs/camera';
 
 test.describe.configure({ mode: 'parallel' });
@@ -279,8 +280,7 @@ async function setupStagedShot({
 
   const openShotPrevis = async () => {
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
-    const strip = page.getByRole('navigation', { name: 'Film strip' });
-    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await openShot(page, 5, 1);
     const room = page.getByRole('region', { name: 'Shot room' });
     await room.getByRole('tab', { name: 'Previs', exact: true }).click();
     return room;
@@ -306,8 +306,7 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
 
   // Reload and verify still staged
   await page.reload();
-  const strip = page.getByRole('navigation', { name: 'Film strip' });
-  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  await openShot(page, 5, 1);
   room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Previs', exact: true }).click();
   await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
@@ -464,9 +463,8 @@ test('Two scenes staged in one place can have different times of day without aff
   projectJson.builtPlaces[placeId].versions[0].kind = 'plan';
   await fs.writeFile(projectJsonPath, JSON.stringify(projectJson, null, 2));
 
-  const openShotPrevis = async (scenePattern: RegExp) => {
-    const strip = page.getByRole('navigation', { name: 'Film strip' });
-    await strip.getByRole('button', { name: scenePattern }).click();
+  const openShotPrevis = async (scene: number, shot: number) => {
+    await openShot(page, scene, shot);
     const room = page.getByRole('region', { name: 'Shot room' });
     await room.getByRole('tab', { name: 'Previs', exact: true }).click();
     return room;
@@ -481,7 +479,7 @@ test('Two scenes staged in one place can have different times of day without aff
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
 
   // Stage and approve the day scene
-  let room = await openShotPrevis(/Scene 5, shot 1/);
+  let room = await openShotPrevis(5, 1);
   await room.getByRole('button', { name: 'Stage in Yard' }).click();
   await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
   await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
@@ -494,7 +492,7 @@ test('Two scenes staged in one place can have different times of day without aff
   const dayBeforeNight = (await load()).nodes[previsDay.id];
 
   // Stage the night scene, switch its lighting to Night, apply, and approve
-  room = await openShotPrevis(/Scene 6, shot 1/);
+  room = await openShotPrevis(6, 1);
   await room.getByRole('button', { name: 'Stage in Yard' }).click();
   await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
   await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
@@ -532,7 +530,7 @@ test('Two scenes staged in one place can have different times of day without aff
 
   // After reload, rig and stored camera remain the same
   await page.reload();
-  room = await openShotPrevis(/Scene 6, shot 1/);
+  room = await openShotPrevis(6, 1);
   await openLighting(room);
   await expect(room.getByRole('button', { name: 'Night', exact: true })).toHaveAttribute('aria-pressed', 'true');
 

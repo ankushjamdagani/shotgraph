@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { FilmProject } from '../../types';
-import type { TimelineRequest } from '../canvas/workingCuts';
 import type { EditStepHost } from '../timeline/edit/EditStep';
 import { TimelineEditorWorkspace } from '../timeline/TimelineEditorWorkspace';
 
@@ -8,13 +7,11 @@ interface CombinedTimelineSectionProps extends EditStepHost {
   project: FilmProject;
   /** Opening the editor saves a cut, so it waits until the step is near. */
   forceActivate?: boolean;
-  /** Asks the player to start. */
-  request?: TimelineRequest;
   onUpdateProject: (updated: FilmProject) => void;
 }
 
 /** The Edit step. It fills the page, so the preview and the whole timeline are in view together. */
-export function CombinedTimelineSection({ project, forceActivate = false, request, onUpdateProject, ...host }: CombinedTimelineSectionProps) {
+export function CombinedTimelineSection({ project, forceActivate = false, onUpdateProject, ...host }: CombinedTimelineSectionProps) {
   const cutId = project.activeWorkingCutId;
   const [activated, setActivated] = useState(() => forceActivate || Boolean(cutId && project.timelines?.[cutId]?.filmSources));
   const [height, setHeight] = useState<number>();
@@ -45,7 +42,6 @@ export function CombinedTimelineSection({ project, forceActivate = false, reques
         <TimelineEditorWorkspace
           key={cutId ?? 'empty'}
           edit={host}
-          request={request}
           project={project}
           node={cutId ? project.nodes[cutId] : undefined}
           onUpdateProject={onUpdateProject}

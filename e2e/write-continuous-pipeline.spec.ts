@@ -94,13 +94,13 @@ test('Write navigates the whole film: script, film stage, shot room, film strip 
   await expect(blocks.locator(`[data-scene-card="${alleyIdx}"]`)).toBeInViewport();
   const lane = page.locator(`[data-lane-index="${alleyIdx}"]`);
   const stage = page.locator('[data-film-stage]');
-  const strip = page.getByRole('navigation', { name: 'Film strip' });
-  await strip.getByRole('button', { name: /Go to scene 5/ }).click();
+  await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
   await expect(lane.getByRole('button', { name: /^Scene 5:/ })).toBeInViewport();
   // Reloading comes back to the same workspace.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
-  await strip.getByRole('button', { name: /Go to scene 5/ }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+  await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
   await capture('01-shots');
 
   // 2. A frame opens into the shot room, on the step where its next work is.

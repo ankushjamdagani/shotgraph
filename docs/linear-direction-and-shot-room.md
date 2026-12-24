@@ -105,7 +105,7 @@ A fixed layout. Switching steps changes only the tools; the picture does not mov
 | Centre | The picture |
 | Under it | A tray: sketches, or the time slider, or frames and takes |
 | Right | The step's fields, with one main button at the bottom |
-| Bottom | The film strip, the only shot picker. Arrow keys move between shots |
+| Moving between shots | The arrow keys run through the whole film; the title menu lists the scene's shots |
 
 Previs and Shoot are listed once the shot has reached them. The dot is empty (not done), green (done) or amber (needs a look). It replaces the Approved and Stale badges.
 
@@ -133,7 +133,6 @@ Previs and Shoot are listed once the shot has reached them. The dot is empty (no
 - A shot can use a different place from its scene. It defaults to "same as scene" and lists the project's locations.
 - The scene's Previs holds one set and one light rig **per place**. Shots at the same place share them.
 - Changing Where after camera approval clears the approval and flags frames and takes.
-- The film strip marks these shots.
 - When more than half of a scene's shots use one other place, offer "Make this its own scene?".
 
 ### Shoot
@@ -176,7 +175,7 @@ Each slice removes what it replaces, works on its own and is verified before the
 | 3 ✅ | Shot room layout, Plan, scene strip | `ShotRoom.tsx`, `SceneSectionEditor.tsx`, `FilmStage.tsx` |
 | 4 ✅ | Shoot | Parts of `ShotFloatingHud.tsx` |
 | 5 ✅ | Previs tabs, reach by item, per-shot differences | `PrevisFloatingHud.tsx`, previs domain and routes |
-| 6 ✅ | Where, with a set and rig per place | Shot plan schema, previs domain, Plan and film strip |
+| 6 ✅ | Where, with a set and rig per place | Shot plan schema, previs domain, Plan and film stage |
 
 ## Testing
 

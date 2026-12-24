@@ -15,6 +15,12 @@ import { StoryPartField } from './StoryPartField';
 import type { StoryParts } from './stepChecks';
 import { joinSynopsis, PART_PROMPTS, splitSynopsis, standHeights, STORY_SHAPES, type StoryText } from './storyShape';
 import { StorySuggestions } from './StorySuggestions';
+import {
+  initialBoxState,
+  resolveExpandedStory,
+  syncBoxKey,
+  type ExpandedSuggestion,
+} from './storySuggestionsState';
 import { StoryTone } from './StoryTone';
 import { StructurePicker } from './StructurePicker';
 import { readField, selectInField } from './textField';
@@ -187,11 +193,17 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const shape = STORY_SHAPES[structure];
   const texts = [parts.opening, parts.middle, draft.payoff] as const;
   const written = texts.some((text) => text.trim());
+  // From what is saved: the draft still holds the story that was left when another one first shows.
+  const chosen = [storyNode?.artifacts.synopsis ?? storyNode?.artifacts.textContent, storyNode?.artifacts.payoff].some((text) => text?.trim());
+  const [boxState, setBoxState] = useState(() => initialBoxState(briefSave.key, chosen));
+  const box = syncBoxKey(boxState, briefSave.key, chosen);
+  if (box !== boxState) setBoxState(box);
   const suggestions = useStorySuggestions({
     project,
     brief,
     ideaId: ideaNode?.id,
     storyId: storyNode?.id,
+    open: box.open,
     story: {
       structure,
       feel: draft.feel,
@@ -203,13 +215,44 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   });
   /** The suggested story shown in place of the writer's own. It belongs to the story it was opened over. */
   const [preview, setPreview] = useState<{ key: number; story: DirectionOption }>();
+  const [expandedState, setExpandedState] = useState<ExpandedSuggestion>();
   const [taking, setTaking] = useState(false);
   const shown = preview?.key === briefSave.key ? preview.story : undefined;
+  const expanded = resolveExpandedStory(expandedState, briefSave.key, suggestions.stories);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (box.open || !returnFocus.current) return;
+    returnFocus.current = false;
+    triggerRef.current?.focus({ preventScroll: true });
+  }, [box.open]);
   /** The set that was left for another while a story was on show. The first of the other set takes its place. */
   const [left, setLeft] = useState<DirectionOption[]>();
   const show = (story: DirectionOption | undefined) => {
     setLeft(undefined);
     setPreview(story && { key: briefSave.key, story });
+  };
+  const expandAndShow = (story: DirectionOption) => {
+    setExpandedState({ key: briefSave.key, set: suggestions.stories, story });
+    show(story);
+  };
+  const openBox = () => {
+    if (suggestions.stories.length > 0) {
+      setBoxState({ key: briefSave.key, open: true, showOnArrival: false });
+      expandAndShow(suggestions.stories[0]);
+      return;
+    }
+    setBoxState({ key: briefSave.key, open: true, showOnArrival: true });
+    if (suggestions.ready && !suggestions.isGenerating) {
+      void suggestions.more();
+    }
+  };
+  const hideBox = () => {
+    returnFocus.current = true;
+    show(undefined);
+    // Hidden before the first story came: it must not open again when it does.
+    if (choosing) onChoiceShown();
+    setBoxState({ key: briefSave.key, open: false, showOnArrival: false });
   };
   const turnFrom = () => {
     show(undefined);
@@ -220,22 +263,33 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
     setLeft(undefined);
     setPreview({ key: briefSave.key, story: suggestions.stories[0] });
   }, [left, suggestions.stories, briefSave.key]);
+  useEffect(() => {
+    if (!box.open || !box.showOnArrival || suggestions.isGenerating || !suggestions.stories[0]) return;
+    setBoxState((prev) => (prev.key === briefSave.key ? { ...prev, showOnArrival: false } : prev));
+    setPreview({ key: briefSave.key, story: suggestions.stories[0] });
+  }, [box.open, box.showOnArrival, suggestions.isGenerating, suggestions.stories, briefSave.key]);
   const shownParts = shown && splitSynopsis(shown.synopsis, structure);
   const shownTexts = shownParts && ([shownParts.opening, shownParts.middle, shown.payoff ?? ''] as const);
   // Not over a story that was started while the suggestions were being written.
   const firstSuggestion = suggestions.isGenerating ? undefined : suggestions.stories[0];
+  useEffect(() => {
+    if (choosing && !written && !box.open) {
+      setBoxState((prev) => (prev.key === briefSave.key ? { ...prev, open: true } : prev));
+    }
+  }, [choosing, written, box.open, briefSave.key]);
   useEffect(() => {
     if (!choosing || !(written || firstSuggestion)) return;
     if (!written && firstSuggestion) setPreview({ key: briefSave.key, story: firstSuggestion });
     onChoiceShown();
   }, [choosing, written, firstSuggestion, briefSave.key, onChoiceShown]);
   const take = async (target: 'current' | 'copy') => {
-    if (!shown) return;
+    if (!expanded) return;
     setTaking(true);
     try {
-      await onChooseDirection(shown, target);
+      await onChooseDirection(expanded, target);
       show(undefined);
       setUndo(undefined);
+      setBoxState({ key: briefSave.key, open: false, showOnArrival: false });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not use this story.');
     } finally {
@@ -359,7 +413,22 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           onChangePace={(pace) => setDraft((prev) => ({ ...prev, pace }))}
         />
       </div>
-      <StorySuggestions suggestions={suggestions} shown={shown} own={storyTitles} written={written} title={draft.title} taking={taking} onShow={show} onTurn={turnFrom} onTake={(target) => void take(target)} />
+      <StorySuggestions
+        open={box.open}
+        suggestions={suggestions}
+        expanded={expanded}
+        shown={shown}
+        own={storyTitles}
+        written={written}
+        title={draft.title}
+        taking={taking}
+        triggerRef={triggerRef}
+        onOpen={openBox}
+        onHide={hideBox}
+        onExpand={expandAndShow}
+        onTurn={turnFrom}
+        onTake={(target) => void take(target)}
+      />
       </div>
 
       <div className={cn('relative', under && 'story-curve-line [@container_(min-width:860px)]:border-b')}>

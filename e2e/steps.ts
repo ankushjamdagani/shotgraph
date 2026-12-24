@@ -61,3 +61,16 @@ export async function clickOnStage(button: Locator) {
   }, { intervals: [150], timeout: 30_000 }).toBe(true);
   await button.click();
 }
+
+/** Opens a shot's room from the film stage (1-based scene and shot). Leaves an open room first. */
+export async function openShot(page: Page, scene: number, shot: number) {
+  const room = page.getByRole('region', { name: 'Shot room' });
+  if (await room.isVisible()) {
+    await page.getByRole('button', { name: 'Back to film' }).click();
+    await room.waitFor({ state: 'hidden' });
+  }
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+  const button = page.locator(`[data-lane-index="${scene - 1}"]`).getByRole('button', { name: new RegExp(`^Open shot ${shot},`) });
+  await clickOnStage(button);
+  await room.waitFor();
+}

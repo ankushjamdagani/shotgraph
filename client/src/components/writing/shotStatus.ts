@@ -30,7 +30,7 @@ export function needsLook(shot: SceneShotEntry): boolean {
   return shot.status.state === 'stale' && made;
 }
 
-/** Where a shot stands and what comes next. The stage, the shot room and the film strip all read this. */
+/** Where a shot stands and what comes next. The stage and the shot room both read this. */
 export function shotStatus(shot: SceneShotEntry): ShotStatus {
   if (shot.takeJob?.state === 'working') return { kind: 'working', label: 'Making the take', step: 'shots', tone: 'active' };
   if (shot.frameJob?.state === 'working') return { kind: 'working', label: 'Making the frame', step: 'shots', tone: 'active' };

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { openShot } from './steps';
 import { test, expect, createShotFromPanel } from './fixtures';
 
 test('sends end frame and move clips to ComfyUI, and warns when a workflow has no move clip input', async ({ request, scratch, page, ports }) => {
@@ -166,7 +167,7 @@ test('sends end frame and move clips to ComfyUI, and warns when a workflow has n
     await page.keyboard.press('Escape');
     // Linear generates in one click, so it must say this beside the button.
     await page.goto(`/?projectId=${projectId}&workspace=linear`);
-    await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 1/ }).click();
+    await openShot(page, 1, 1);
     const room = page.getByRole('region', { name: 'Shot room' });
     await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
     await expect(room.getByRole('button', { name: /^Generate/ }).last()).toBeVisible();

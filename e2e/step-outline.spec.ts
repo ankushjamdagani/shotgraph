@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { seedEditFilm, type Call } from './editFilm';
+import { openShot } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
 
@@ -80,7 +81,7 @@ test('the tools go to what is next, the generations and the writing partner, and
   await expect(page.getByRole('dialog', { name: /generations/i })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /shot 1/ }).first().click();
+  await openShot(page, 1, 1);
   await expect(page.getByRole('region', { name: 'Shot room' })).toBeVisible();
   await expect(tools).toHaveCount(0);
   await expect(outline).toBeHidden();
