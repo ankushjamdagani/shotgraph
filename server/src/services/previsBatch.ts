@@ -579,6 +579,8 @@ async function runPrevisBatchJob(
   job: PrevisBatchJob,
   options: {
     projectRoot: string;
+    /** The Previs that was active when the batch was asked for. */
+    pinned?: string;
     overwrite: boolean;
     detailLevel?: PrevisDetailLevel;
     aspectRatio?: string;
@@ -595,6 +597,9 @@ async function runPrevisBatchJob(
       job.updatedAt = nowIso();
       emitJobChange(job.projectId);
       const signal = jobControllers.get(job.id)?.signal;
+
+      // The Previs chosen when the batch started: choosing another one meanwhile does not redirect it.
+      const { pinned } = options;
 
       for (const panelState of job.panels) {
         if (signal?.aborted) {
@@ -625,7 +630,11 @@ async function runPrevisBatchJob(
                     skipReason = 'panel.removed';
                     return false;
                   }
-                  const existing = activePrevis(fresh, freshBoard.id);
+                  if (pinned && !fresh.nodes[pinned]) {
+                    skipReason = 'panel.removed';
+                    return false;
+                  }
+                  const existing = pinned ? fresh.nodes[pinned] : activePrevis(fresh, freshBoard.id);
                   const record = existing?.previsShots?.[freshPanel.id];
                   if (existing && record) {
                     previsId = existing.id;
@@ -639,7 +648,7 @@ async function runPrevisBatchJob(
                     freshPanel.noCamera = true;
                     return;
                   }
-                  const previs = ensureScenePrevis(fresh, freshBoard).node;
+                  const previs = existing ?? ensureScenePrevis(fresh, freshBoard).node;
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });
                   previsId = previs.id;
                 },
@@ -811,6 +820,7 @@ export function startPrevisBatchJob(options: {
   emitJobChange(job.projectId);
   const runPromise = runPrevisBatchJob(job, {
     projectRoot: options.projectRoot,
+    pinned: activePrevis(options.project, board.id)?.id,
     overwrite: Boolean(options.overwrite),
     detailLevel: options.detailLevel,
     aspectRatio: options.aspectRatio,

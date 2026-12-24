@@ -79,12 +79,13 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
           id: sceneNodeId, stage: 'scene', parentId: null, sceneId, title: `Board ${s + 1}`,
           versionLabel: 'v1', modelEngine: 'external', prompt: '', artifacts: {},
           metadata: { createdAt: '2026-11-25T00:00:00.000Z', status: 'ready' },
-          shotList: [{ id: 'panel', action: `Beat ${s + 1}`, notes: '', linkedShotId: shotId }],
+          shotList: [{ id: 'panel', action: `Beat ${s + 1}`, notes: ''}],
         };
+        nodes[`previs_scale_${s}`] = { ...nodes[sceneNodeId], id: `previs_scale_${s}`, stage: 'previs', parentId: sceneNodeId, shotList: undefined };
         nodes[shotId] = {
           id: shotId,
           stage: 'shot',
-          parentId: sceneNodeId,
+          parentId: `previs_scale_${s}`,
           sceneId,
           title: `Shot ${s + 1}`,
           versionLabel: 'v1.0',
@@ -92,7 +93,7 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
           modelEngine: 'external',
           plannedDurationSec: 5,
           position: { x: 400, y: s * 120 },
-          artifacts: {},
+          artifacts: { metadata: { planId: 'panel' } },
           metadata: { createdAt: '2026-11-25T00:00:00.000Z', status: 'ready' },
         };
         nodes[takeId] = {

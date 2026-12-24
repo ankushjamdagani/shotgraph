@@ -6,7 +6,7 @@ import { normalizeShotSubjects } from '../../src/domain/shotSubjects.js';
 const asset = (id: string, name: string, category: 'character' | 'environment' | 'prop' = 'character') =>
   buildProjectAsset({ id, name, category });
 const plan = (extra: Partial<ShotPlan> = {}): ShotPlan =>
-  ({ id: 'pnl-1', action: '', notes: '', duration: 2, linkedShotId: 'shot_1', ...extra }) as ShotPlan;
+  ({ id: 'pnl-1', action: '', notes: '', duration: 2, ...extra }) as ShotPlan;
 
 function film(shotPlan: ShotPlan, shot: object = {}): AssetProjectLike {
   return {
@@ -19,7 +19,7 @@ function film(shotPlan: ShotPlan, shot: object = {}): AssetProjectLike {
         elements: [{ kind: 'dialogue', speakerId: 'mara' }, { kind: 'dialogue', speakerId: 'tom' }] }] } },
       scene: { id: 'scene', stage: 'scene', parentId: 'script', title: '', artifacts: { scriptSceneId: 'sc' }, shotList: [shotPlan] },
       previs: { id: 'previs', stage: 'previs', parentId: 'scene', title: '', artifacts: {} },
-      shot_1: { id: 'shot_1', stage: 'shot', parentId: 'previs', title: '', artifacts: {}, ...shot },
+      shot_1: { id: 'shot_1', stage: 'shot', parentId: 'previs', title: '', artifacts: { metadata: { planId: 'pnl-1' } }, ...shot },
       take: { id: 'take', stage: 'footage', shotId: 'shot_1', parentId: 'shot_1', title: '', artifacts: {} },
     },
   } as AssetProjectLike;
@@ -52,11 +52,6 @@ describe('who a shot shows', () => {
   it('adds and leaves out what the linked Shot says', () => {
     expect(everywhere(film(plan({ subjectAssetIds: ['mara'] }), { assetBindings: [{ assetId: 'lamp' }] }))).toEqual(['mara', 'pier', 'lamp']);
     expect(everywhere(film(plan(), { excludedAssetIds: ['tom'] }))).toEqual(['pier', 'mara']);
-  });
-
-  it('finds a plan its Shot only names by id', () => {
-    const shot = { artifacts: { metadata: { planId: 'pnl-1' } }, assetBindings: [{ assetId: 'lamp' }] };
-    expect(everywhere(film(plan({ linkedShotId: undefined, subjectAssetIds: ['tom'] }), shot))).toEqual(['tom', 'pier', 'lamp']);
   });
 
   it('reads edits that are not saved yet', () => {
@@ -94,9 +89,10 @@ it('resolves a long film quickly', () => {
   for (let s = 0; s < 60; s += 1) {
     project.nodes.script.artifacts!.scenes!.push({ id: `sc${s}`, locationId: 'pier', elements: Array.from({ length: 30 }, (_, i) => (
       { kind: 'action', description: `Person ${(s + i) % 80} crosses the wet boards and Alias ${i} looks back at the water.` })) });
-    const plans = Array.from({ length: 5 }, (_, i) => plan({ id: `p${i}`, linkedShotId: `s${s}_${i}` }));
+    const plans = Array.from({ length: 5 }, (_, i) => plan({ id: `p${i}` }));
     project.nodes[`n${s}`] = { id: `n${s}`, stage: 'scene', parentId: 'script', title: '', artifacts: { scriptSceneId: `sc${s}` }, shotList: plans };
-    for (const p of plans) project.nodes[p.linkedShotId!] = { id: p.linkedShotId!, stage: 'shot', parentId: `n${s}`, title: '', artifacts: {} };
+    project.nodes[`v${s}`] = { id: `v${s}`, stage: 'previs', parentId: `n${s}`, title: '', artifacts: {} };
+    for (const p of plans) project.nodes[`s${s}_${p.id}`] = { id: `s${s}_${p.id}`, stage: 'shot', parentId: `v${s}`, title: '', artifacts: { metadata: { planId: p.id } } };
   }
   const start = performance.now();
   for (const node of Object.values(project.nodes)) if (node.stage === 'shot') resolveNodeAssets(project, node.id);

@@ -48,7 +48,6 @@ describe('move-clips routes and freshness', () => {
   beforeEach(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'move-clips-'));
     const initial: FilmProject = { ...shotProject(), projectRoot: root };
-    initial.nodes.board_1.shotList![0].linkedShotId = 'shot_1';
     initial.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.fps = initial.fps;
     await fs.mkdir(path.join(root, '.studio'), { recursive: true });
     await fs.writeFile(

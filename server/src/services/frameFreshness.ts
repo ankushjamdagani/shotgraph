@@ -20,7 +20,7 @@ export function frameFreshness(
   const style = STORYBOARD_FRAME_STYLES.find(value => value === options.style) ?? frame.style ?? 'storyboard_sketch';
   if (isFrameStale(panel, frame, { aspectRatio, style, styleHash: computeStyleHash(project.styleTokens) }) || !frame.promptHash) return 'stale';
   const current = buildStoryboardFramePrompt({
-    ...framePromptCut(project, board, panel),
+    ...framePromptCut(project, board, panel, shot),
     panel, style, aspectRatio,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
     refinement:frame.refinement, keyframe: !!shot, composition: shot && resolveShotComposition(project, shot, which),

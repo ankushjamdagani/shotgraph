@@ -82,21 +82,21 @@ describe('mergeAndNormalizePlans', () => {
   const picked: ShotPlan = { id: 'panel', action: '', notes: '', duration: 3 };
   const saved: ShotPlan = {
     ...picked, duration: 2, frame: first, frameTakes: [first, second],
-    frameError: 'Previous render failed', linkedShotId: 'shot',
+    frameError: 'Previous render failed',
   };
 
-  it('preserves saved frames, selection and links by panel ID while applying edits and ordering', () => {
+  it('preserves saved frames and selection by panel ID while applying edits and ordering', () => {
     const added = { id: 'new', action: '', notes: '' };
-    const result = mergeAndNormalizePlans([saved], [added, { ...picked, frame: second, linkedShotId: 'untrusted' }]);
+    const result = mergeAndNormalizePlans([saved], [added, { ...picked, frame: second }]);
     expect(result.map(panel => panel.id)).toEqual(['new', 'panel']);
     expect(result[1]).toEqual({ ...saved, duration: 3 });
     expect(mergeAndNormalizePlans([saved], [picked], { frameSelections: { panel: 'second' } })[0].frame).toEqual(second);
     expect(saved.frame).toEqual(first);
   });
 
-  it('refuses to remove a linked panel or select an unavailable frame, and permits deleting an unlinked panel', () => {
-    expect(mergeAndNormalizePlans([{ ...saved, linkedShotId: undefined }], [])).toEqual([]);
-    expect(() => mergeAndNormalizePlans([saved], [])).toThrow(
+  it('refuses to remove a panel that has a Shot or select an unavailable frame, and permits deleting any other panel', () => {
+    expect(mergeAndNormalizePlans([saved], [])).toEqual([]);
+    expect(() => mergeAndNormalizePlans([saved], [], { withShots: new Set(['panel']) })).toThrow(
       expect.objectContaining({ statusCode: 409, message: 'Remove the linked Shot before deleting its shot plan.' }),
     );
     expect(() => mergeAndNormalizePlans([saved], [picked], { frameSelections: { panel: 'missing' } })).toThrow('selected sketch take');

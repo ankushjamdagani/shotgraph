@@ -229,7 +229,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         styleMarkdown: '',
         styleTokens: {},
         nodes: {
-          board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', linkedShotId: 'shot_1', duration: 4 }] },
+          board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', duration: 4 }] },
           previs: { id: 'previs', stage: 'previs', parentId: 'board', artifacts: {},
             previsShots: { p: { plannedDurationSec: 4, camera: rehearsal.camera, approvedRehearsal: rehearsal } } },
           shot_1: {

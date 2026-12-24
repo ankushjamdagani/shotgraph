@@ -1,3 +1,4 @@
+import { activeShot } from '../../../../../server/src/domain/activeChoices';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { LookShiftSection } from './LookShiftSection';
 import { ChipListEditor } from './ChipListEditor';
@@ -335,8 +336,9 @@ export function SceneFloatingHud({
             }}
             onChipPrevis={(plan) => void shotList.handleCreatePrevis(plan)}
             onChipFrames={(plan) => {
-              if (plan.linkedShotId) {
-                onFocusNode?.(plan.linkedShotId, 'frames');
+              const shot = activeShot(project, node.id, plan.id);
+              if (shot) {
+                onFocusNode?.(shot.id, 'frames');
               } else {
                 setActiveTab('shots');
                 shotList.selectPlan(plan.id);

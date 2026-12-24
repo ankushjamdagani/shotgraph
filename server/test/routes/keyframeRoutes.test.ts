@@ -1,3 +1,4 @@
+import { activeShot } from '../../src/domain/activeChoices.js';
 import { shotLayout } from '../../src/domain/shotSet.js';
 import { registerShotKeyframeRoutes } from '../../src/routes/shotKeyframeRoutes.js';
 import fs from 'node:fs/promises';
@@ -306,10 +307,9 @@ describe('keyframes', () => {
 
   it('creates a rehearsed Shot from the selected current Previs and composes both ends', async () => {
     delete project.nodes.shot_1;
-    delete project.nodes.board_1.shotList![0].linkedShotId;
     const result = await generate({ providerId: 'fake', scope: 'default', which: 'both' }, true);
     expect(result.json().job.counts).toEqual({ completed: 2, skipped: 0, stale: 0, failed: 0 });
-    const id = project.nodes.board_1.shotList![0].linkedShotId!;
+    const id = activeShot(project, 'board_1', project.nodes.board_1.shotList![0].id)!.id;
     expect(project.nodes[id]).toMatchObject({ parentId: 'previs_1', sourceRehearsal: { id: 'rehearsal_1' } });
     expect(project.nodes[id].keyframes!.takes.map(t => t.compositionSource?.which)).toEqual(['start', 'end']);
   });
@@ -345,11 +345,11 @@ describe('keyframes', () => {
     const result = await generate({ providerId: 'fake', scope: 'all', which: 'both', onlyMissing: false }, true);
     expect(result.json().job.counts).toEqual({ completed: 1, skipped: 2, failed: 1, stale: 0 });
     expect(result.json().job.items).toEqual([{ nodeId: 'board_1', planId: 'p2', status: 'failed', error: expect.stringMatching(/end keyframe/) }]);
-    const id = project.nodes.board_1.shotList![1].linkedShotId!;
-    expect(project.nodes[id]).toMatchObject({ stage: 'shot', parentId: 'board_1', keyframes: { errors: { end: expect.stringMatching(/end keyframe/) } } });
+    const id = activeShot(project, 'board_1', project.nodes.board_1.shotList![1].id)!.id;
+    expect(project.nodes[id]).toMatchObject({ stage: 'shot', parentId: 'previs_1', keyframes: { errors: { end: expect.stringMatching(/end keyframe/) } } });
     const again = await generate({ providerId: 'fake', scope: 'all' }, true);
     expect(again.json().job.counts).toEqual({ completed: 0, skipped: 2, failed: 0, stale: 0 });
-    expect(project.nodes.board_1.shotList![1].linkedShotId).toBe(id);
+    expect(activeShot(project, 'board_1', 'p2')?.id).toBe(id);
     expect(Object.values(project.nodes).filter(n => n.stage === 'shot')).toHaveLength(2);
   });
 

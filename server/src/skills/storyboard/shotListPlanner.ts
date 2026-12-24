@@ -148,7 +148,6 @@ function normalizePanels(
       frame: existing?.frame,
       frameTakes: existing?.frameTakes,
       frameError: existing?.frameError,
-      linkedShotId: existing?.linkedShotId,
       noCamera: existing?.noCamera,
     };
   });

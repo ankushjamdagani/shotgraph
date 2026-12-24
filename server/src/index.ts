@@ -8,7 +8,7 @@ import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './service
 import { generatedAgainst } from './domain/shotBundleReadiness.js';
 import { shotApprovalState } from './services/frameFreshness.js';
 import { registerShotKeyframeRoutes } from './routes/shotKeyframeRoutes.js';
-import { shotRehearsalCandidate } from './services/shotRehearsalState.js';
+import { plansWithShots, shotInPrevis } from './domain/activeChoices.js';
 import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
 import { stableStringify } from './domain/shotBundle.js';
@@ -1150,8 +1150,8 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const rehearsal = stage === 'shot' && !directShot ? currentGenerationRehearsal(project, owner, sourcePanel?.id) : undefined;
   if (stage === 'shot') {
     if (!sourcePanel) return reply.code(422).send({ error: 'Choose the shot plan this Shot realises.' });
-    const existing = project.nodes[sourcePanel.linkedShotId ?? ''];
-    if (existing?.stage === 'shot') return { success: true, node: existing, project };
+    const existing = resolved!.shot;
+    if (existing) return { success: true, node: existing, project };
     if (!directShot && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
   }
   if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
@@ -1397,17 +1397,13 @@ server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, repl
 
 server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { rehearsalId, previsId } = z.object({ rehearsalId: z.string(), previsId: z.string().optional() }).parse(req.body);
+  const { rehearsalId } = z.object({ rehearsalId: z.string() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
   const source = project && shot?.stage === 'shot' ? resolvePlan(project, shot.id) : undefined;
-  const candidate = project && shot && source && (previsId !== undefined
-    ? { previs: project.nodes[previsId], planId: source.plan.id }
-    : shotRehearsalCandidate(project, shot));
-  const approved = project && shot && candidate && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
-  if (!project || !shot || !candidate || !approved || approved.id !== rehearsalId ||
-    !adoptRehearsal(project, shot, candidate)) {
-    return reply.code(409).send({ error: 'Choose an approved rehearsal from this Shot’s shot plan.' });
+  const approved = project && currentGenerationRehearsal(project, source?.previs, source?.plan.id);
+  if (!project || !shot || approved?.id !== rehearsalId || !adoptRehearsal(project, shot)) {
+    return reply.code(409).send({ error: 'Approve this Shot’s camera in its Previs first.' });
   }
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Shot from rehearsal' });
   return { project };
@@ -1809,7 +1805,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
     ownCamera: structuredClone(record.camera ?? {}),
     ...(record.actionMarks?.length ? { actionMarks: structuredClone(sortActionMarks(record.actionMarks)) } : {}),
   };
-  const firstApproval = !project.nodes[panel.linkedShotId ?? ''];
+  const firstApproval = !shotInPrevis(project, node.id, panel.id);
   const shot = createShot(project, board, panel, { owner: node });
   await ProjectService.saveProject(project, undefined, { historyLabel: firstApproval ? 'Approved shot and created its Shot' : 'Approved shot' });
   return { success: true, project, warnings, shotId: shot.id };
@@ -2912,7 +2908,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   if (nodePatch.shotList || sketchSelections) {
     if (existing?.stage !== 'scene') return reply.code(400).send({ error: 'Only scenes own shot lists.' });
     const savedPanels = existing?.shotList ?? [];
-    nodePatch.shotList = mergeAndNormalizePlans(savedPanels, nodePatch.shotList ?? savedPanels, { frameSelections: sketchSelections });
+    nodePatch.shotList = mergeAndNormalizePlans(savedPanels, nodePatch.shotList ?? savedPanels, { frameSelections: sketchSelections, withShots: plansWithShots(project, nodeId) });
     nodePatch.shotList = normalizeShotSubjects(project, normalizeShotPlaces(project, existing, nodePatch.shotList));
     moveShotPlaces(project, existing, nodePatch.shotList);
     nodePatch.sketchSelections = Object.fromEntries(nodePatch.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));

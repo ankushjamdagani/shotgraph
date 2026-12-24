@@ -30,6 +30,7 @@ export function ShotTitleMenu({
   rename,
   select,
   commit,
+  hasShot,
   disabled,
 }: {
   plan: ShotPlan;
@@ -37,6 +38,8 @@ export function ShotTitleMenu({
   rename: (label: string) => void;
   select: (id: string) => void;
   commit: (plans: ShotPlan[], next: string) => void;
+  /** A Shot in any Previs keeps the plan from being deleted. */
+  hasShot: boolean;
   disabled: boolean;
 }) {
   const [original, setOriginal] = useState<string>();
@@ -121,10 +124,10 @@ export function ShotTitleMenu({
         >
           Duplicate
         </DropdownMenuItem>
-        {plan.linkedShotId || plans.length === 1 ? (
+        {hasShot || plans.length === 1 ? (
           <DropdownMenuItem disabled>
             Delete ·{" "}
-            {plan.linkedShotId ? "Delete its Shot in Nodes first" : "Only shot"}
+            {hasShot ? "Delete its Shot in Nodes first" : "Only shot"}
           </DropdownMenuItem>
         ) : (
           <DropdownMenuSub>

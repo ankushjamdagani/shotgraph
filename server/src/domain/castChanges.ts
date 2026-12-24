@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { resolveNodeAssets, sceneLocationId, shotCast, shotPlaceId, toggledSubjects, type AssetNodeLike, type AssetProjectLike } from './assets.js';
-import { activePrevis } from './activeChoices.js';
+import { activePrevis, planShots } from './activeChoices.js';
 import { normalizeShotSubjects } from './shotSubjects.js';
 
 export const castChangeSchema = z.discriminatedUnion('kind', [
@@ -78,8 +78,6 @@ export function applyCastChanges(project: AssetProjectLike, changes: readonly Ca
 
     const plan = scene.shotList?.find((entry) => entry.id === change.planId) ?? refuse('This shot is no longer in the project.');
     if (asset.category === 'environment') refuse('Change where the shot happens instead.');
-    const linked = next.nodes[plan.linkedShotId ?? ''];
-    const shot = linked?.stage === 'shot' ? linked : undefined;
     // Shots take their cast from the scene's Previs, which may leave people out or add its own.
     const source = activePrevis(next, scene.id) ?? scene;
     if (change.present && !inside(source, asset.id)) {
@@ -96,8 +94,10 @@ export function applyCastChanges(project: AssetProjectLike, changes: readonly Ca
     const everyone = shotCast(next, scene, { locationId: plan.locationId }, resolveNodeAssets(next, source.id))
       .filter((entry) => entry.asset.category !== 'environment').map((entry) => entry.asset.id);
     plan.subjectAssetIds = toggledSubjects(plan.subjectAssetIds, asset.id, change.present, everyone);
-    if (change.present && shot?.excludedAssetIds?.includes(asset.id)) include(edit(shot), asset.id);
-    if (!change.present && shot?.assetBindings?.some((binding) => binding.assetId === asset.id)) unbind(edit(shot), asset.id);
+    for (const shot of planShots(next, scene.id, plan.id)) {
+      if (change.present && shot.excludedAssetIds?.includes(asset.id)) include(edit(shot), asset.id);
+      if (!change.present && shot.assetBindings?.some((binding) => binding.assetId === asset.id)) unbind(edit(shot), asset.id);
+    }
   }
 
   for (const id of changed) {

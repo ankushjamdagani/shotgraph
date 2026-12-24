@@ -36,9 +36,10 @@ async function film(): Promise<FilmProject> {
     scenes: [{ id: 'p1', name: 'One', order: 1, targetDurationSec: 10 }],
     timelines: {}, edges: {}, styleMarkdown: '', styleTokens: {}, basePresetId: 'naturalist_doc', assets: {},
     nodes: {
-      scene: node('scene', 'scene', null, { sceneId: 'p1', shotList: ids.map((id) => ({ id, action: id, notes: '', duration: 2, linkedShotId: `shot-${id}` })) }),
-      ...Object.fromEntries(ids.map((id) => [`shot-${id}`, node(`shot-${id}`, 'shot', 'scene', {
-        sceneId: 'p1',
+      scene: node('scene', 'scene', null, { sceneId: 'p1', shotList: ids.map((id) => ({ id, action: id, notes: '', duration: 2 })) }),
+      previs: node('previs', 'previs', 'scene', { sceneId: 'p1' }),
+      ...Object.fromEntries(ids.map((id) => [`shot-${id}`, node(`shot-${id}`, 'shot', 'previs', {
+        sceneId: 'p1', artifacts: { metadata: { planId: id } },
         keyframes: { takes: [frame(id)], selection: {}, ...(id === 'd' ? {} : { approval: { startFrameId: `f-${id}`, approvedAt: metadata.createdAt } }) },
       })])),
       made: node('made', 'footage', 'shot-c', { sceneId: 'p1', artifacts: { mediaUrl: 'assets/c.mp4' } }),
@@ -131,6 +132,24 @@ describe('take batch', () => {
     await waitForTakeBatch(job.id);
     expect(saved).toEqual(['job-shot-a']);
     expect(job.shots[1]).toMatchObject({ planId: 'b', status: 'skipped' });
+  });
+
+  it('finishes for the Previs it started with when another one is chosen meanwhile', async () => {
+    const project = await film();
+    const saved: string[] = [];
+    const job = startTakeBatch({
+      project, projectRoot: project.projectRoot, sceneId: 'scene', provider: provider().value, modelId: 'wf', pollMs: 1,
+      save: async (id) => {
+        saved.push(id);
+        await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+          fresh.nodes.other ??= { ...structuredClone(fresh.nodes.previs), id: 'other', versionOfId: 'previs', variantFamilyId: 'previs' };
+          fresh.variantChoices = { project: { previs: 'other' } };
+        });
+      },
+    });
+    await waitForTakeBatch(job.id);
+    expect(saved).toEqual(['job-shot-a', 'job-shot-b']);
+    expect(shotsForTakes(await ProjectService.loadProject(project.projectRoot), 'scene')).toEqual([]);
   });
 
   it('starts nothing when it is stopped while a take is being checked', async () => {

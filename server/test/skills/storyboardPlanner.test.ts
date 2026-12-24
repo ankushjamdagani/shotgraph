@@ -58,7 +58,6 @@ describe('shotListPlanner', () => {
       notes: 'Sodium vapor rim light',
       duration: 4.5,
       reference: 'assets/station.png',
-      linkedShotId: 'shot_1',
     });
     expect(valid.success).toBe(true);
 
@@ -71,7 +70,7 @@ describe('shotListPlanner', () => {
     expect(invalid.success).toBe(false);
   });
 
-  it('normalizes generated panels and preserves reference & linkedShotId on refine', async () => {
+  it('normalizes generated panels and preserves reference on refine', async () => {
     mockRunModelJson.mockResolvedValueOnce({
       panels: [
         {
@@ -113,7 +112,6 @@ describe('shotListPlanner', () => {
             beatIds: ['b3'],
             notes: '',
             reference: 'assets/ref-frame.png',
-            linkedShotId: 'shot_abc',
             aspectRatio: '4:3',
           },
           { id: 'pnl-2', label: 'Panel 02', action: 'Old second', notes: '' },
@@ -134,7 +132,6 @@ describe('shotListPlanner', () => {
       movement: 'Push-In',
       duration: 3.5,
       reference: 'assets/ref-frame.png',
-      linkedShotId: 'shot_abc',
       aspectRatio: '4:3',
       transition: 'Match Cut',
       look: 'L -> R',

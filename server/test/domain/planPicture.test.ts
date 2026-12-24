@@ -10,8 +10,8 @@ const plan = shotPlanSchema.parse({ id: 'p', duration: 2, action: 'Turn' });
 it('orders approved Shot, still, sketch and local reference', () => {
   const reference = 'assets/ref.png';
   const frame = { id: 'f', source: 'imported' as const, mediaUrl: 'pick.png', createdAt: 'today' };
-  const shot = { id: 'shot', stage: 'shot', artifacts: {}, keyframes: { selection: {}, takes: [{ ...frame, kind: 'keyframe' as const, which: 'start' as const, mediaUrl: 'approved.png' }], approval: { startFrameId: 'f', approvedAt: 'today' } } };
-  expect(planPreviewPicture({ nodes: { ...nodes, shot } }, owner, { ...plan, linkedShotId: 'shot', frame })).toEqual({ kind: 'frame', file: 'approved.png' });
+  const shot = { id: 'shot', stage: 'shot', parentId: 'v', artifacts: { metadata: { planId: 'p' } }, keyframes: { selection: {}, takes: [{ ...frame, kind: 'keyframe' as const, which: 'start' as const, mediaUrl: 'approved.png' }], approval: { startFrameId: 'f', approvedAt: 'today' } } };
+  expect(planPreviewPicture({ nodes: { ...nodes, shot } }, owner, { ...plan, frame })).toEqual({ kind: 'frame', file: 'approved.png' });
   expect(planPreviewPicture({ nodes }, owner, { ...plan, reference, frame })).toEqual({ kind: 'previs', file: 'still.png' });
   expect(planPreviewPicture({ nodes: {} }, owner, { ...plan, reference, frame })).toEqual({ kind: 'frame', file: frame.mediaUrl });
   expect(planPreviewPicture({ nodes: {} }, owner, { ...plan, reference })).toEqual({ kind: 'reference', file: reference });

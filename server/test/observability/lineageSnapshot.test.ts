@@ -40,7 +40,7 @@ function makeProject(projectRoot: string, revision: number | null = 3): FilmProj
         shotList: [{
           id: 'p1', action: 'Mara enters.', notes: 'Hold on the door', shotSize: 'MCU', lens: '50mm', duration: 4,
           reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],
-          frameError: 'old failure', linkedShotId: 'shot_9',
+          frameError: 'old failure',
           frame: { id: 'fr_1', mediaUrl: '/f.png', source: 'generated', prompt: 'SELECTED FRAME PROMPT', createdAt: '2026-12-01T00:00:00.000Z' },
           frameTakes: [{ id: 'fr_0', mediaUrl: '/f0.png', source: 'generated', prompt: 'OLD TAKE PROMPT', createdAt: '2026-11-30T00:00:00.000Z' }],
         }],
@@ -88,7 +88,7 @@ describe('buildLineageSnapshot', () => {
       reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],
     });
     const panelKeys = Object.keys(snapshot.panel!);
-    for (const key of ['id', 'frame', 'frameTakes', 'frameError', 'linkedPrevisId', 'linkedShotId']) expect(panelKeys).not.toContain(key);
+    for (const key of ['id', 'frame', 'frameTakes', 'frameError', 'linkedPrevisId']) expect(panelKeys).not.toContain(key);
     const text = JSON.stringify(snapshot);
     expect(text).not.toContain('SELECTED FRAME PROMPT');
     expect(text).not.toContain('OLD TAKE PROMPT');

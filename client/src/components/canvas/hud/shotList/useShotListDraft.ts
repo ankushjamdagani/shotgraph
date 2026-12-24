@@ -221,7 +221,6 @@ export function useShotListDraft({
       coverageDefault: undefined,
       id: `pnl-${Date.now()}`,
       label: `${source.label || `Plan ${String(index + 1).padStart(2, '0')}`} (Copy)`,
-      linkedShotId: undefined,
       frame: undefined,
       frameTakes: undefined,
       frameError: undefined,

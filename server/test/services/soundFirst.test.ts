@@ -221,10 +221,10 @@ describe('placement coverage', () => {
   });
 
   it('checks revision under lock, group membership and the full preferred take trim', async () => {
-    const { project, clip, panels, timelineId } = grouped();
-    panels[2].linkedShotId = 'shot';
+    const { project, clip, panels, board, timelineId } = grouped();
     Object.assign(project.nodes, {
-      shot: { id: 'shot', stage: 'shot', sceneId: 's', preferredVideoTakeId: 'take', artifacts: {} },
+      previs: { id: 'previs', stage: 'previs', parentId: board.id, sceneId: 's', artifacts: {} },
+      shot: { id: 'shot', stage: 'shot', parentId: 'previs', sceneId: 's', preferredVideoTakeId: 'take', artifacts: { metadata: { planId: panels[2].id } } },
       take: { id: 'take', stage: 'footage', parentId: 'shot', artifacts: { mediaUrl: 'take.mp4', metadata: { durationSec: 1 } } },
     });
     clip.sourceStartSec = 0.5;

@@ -1,4 +1,5 @@
 import { planPreviewPicture } from '../domain/planPicture.js';
+import { activeShot } from '../domain/activeChoices.js';
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
 import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -64,7 +65,7 @@ function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan,
   return {
     key, origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle,
       placeholder: picture.kind !== 'frame', reference: picture.kind === 'reference' },
-    file, duration: panel.duration ?? duration, title: panel.label || `Panel ${index + 1}`, shotId: panel.linkedShotId,
+    file, duration: panel.duration ?? duration, title: panel.label || `Panel ${index + 1}`, shotId: activeShot(project, board.id, panel.id)?.id,
   };
 }
 
@@ -84,7 +85,7 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
   const panel = angleOptions(panels, clip.panelOrigin.itemId).find(item => item.id === planId);
   if (!panel) throw Object.assign(new Error('Choose an angle from this coverage group.'), { statusCode: 422 });
   if (clip.panelOrigin.itemId !== planId) {
-    const shot = project.nodes[panel.linkedShotId ?? ''];
+    const shot = activeShot(project, board.id, panel.id);
     const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
     const useTake = shot?.stage === 'shot' && shot.sceneId === clip.sceneId && isTakeForShot(take, shot.id);
     if (useTake) {
@@ -126,9 +127,9 @@ export function playTakeAt(project: FilmProject, timelineId: string, clipId: str
 
 /** Shots and script lines moved from one scene to another: their clips and layers keep their edits and follow. */
 export function moveFilmPanels(project: FilmProject, move: {
-  scriptId: string; from: VersionNode; to: VersionNode; plans: ShotPlan[]; elementIds: string[];
+  scriptId: string; from: VersionNode; to: VersionNode; plans: ShotPlan[]; shotIds: ReadonlySet<string>; elementIds: string[];
 }) {
-  const { scriptId, from, to } = move;
+  const { scriptId, from, to, shotIds } = move;
   const renamed = new Map<string, string>();
   const rename = (...parts: string[]) => renamed.set(
     identity(scriptId, from.artifacts.scriptSceneId!, ...parts), identity(scriptId, to.artifacts.scriptSceneId!, ...parts));
@@ -136,7 +137,6 @@ export function moveFilmPanels(project: FilmProject, move: {
   for (const id of move.elementIds) { rename('dialogue', id); rename('sound', id); }
   const key = (id: string) => renamed.get(id) ?? id;
   const planIds = new Set(move.plans.map((plan) => plan.id));
-  const shotIds = new Set(move.plans.flatMap((plan) => plan.linkedShotId ?? []));
   for (const node of Object.values(project.nodes)) {
     const origin = node.filmTimelineSource;
     if (origin?.ownerId === from.id && planIds.has(origin.itemId)) origin.ownerId = to.id;
@@ -311,6 +311,25 @@ function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edite
       alternatives[clip.id] = take.id;
     }
   }
+}
+
+/** Points a Scene's clips at the Shots of its active Previs. They keep their ids, order and lengths. */
+export function followPrevis(project: FilmProject, timelineId: string, sceneNodeId: string) {
+  const doc = project.timelines[timelineId];
+  const board = project.nodes[sceneNodeId];
+  const panels = board?.shotList ?? [];
+  const moved = doc.sequence.filter((clip) => {
+    const planId = clip.panelOrigin?.ownerId === sceneNodeId ? clip.angle ?? clip.panelOrigin.itemId
+      : clip.sceneId === board?.sceneId ? project.nodes[clip.shotId ?? '']?.artifacts.metadata?.planId : undefined;
+    const panel = panels.find((entry) => entry.id === planId);
+    if (!panel) return false;
+    const title = project.nodes[clip.sourceId ?? '']?.filmTimelineSource?.sceneTitle;
+    bindPicture(project, clip, panelPicture(project, board, panel, clip.id, title, panels.indexOf(panel), framesToSeconds(clip.frames, doc.fps)));
+    clip.sourceStartSec = 0;
+    if (doc.filmAlternatives) delete doc.filmAlternatives[clip.id];
+    return true;
+  });
+  followPreferredTakes(project, { ...doc, sequence: moved }, new Set(), {});
 }
 
 /** Runs inside the project save lock, after screenplay dialogue has been refreshed. */

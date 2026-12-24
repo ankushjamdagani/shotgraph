@@ -62,7 +62,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   }
   const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
     const built = buildStoryboardFramePrompt({
-      ...framePromptCut(project, node, panel),
+      ...framePromptCut(project, node, panel, shot),
       panel, keyframe: !!shot, refinement:frameOptions.keyframe?.refinement,
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,

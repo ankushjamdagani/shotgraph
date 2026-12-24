@@ -1,7 +1,7 @@
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
-import { activePrevis, type ChoiceProject } from './activeChoices.js';
+import { activePrevis, activeShot, type ChoiceProject } from './activeChoices.js';
 import type { PlanNode } from './shotPlan.js';
 
 export type PlanPicture =
@@ -16,7 +16,7 @@ export function planPreviewPicture(
   plan: ShotPlan,
   projectAspectRatio?: string,
 ): PlanPicture {
-  const approved = approvedKeyframes(project.nodes[plan.linkedShotId ?? ''])?.start.mediaUrl;
+  const approved = approvedKeyframes(activeShot(project, owner.id, plan.id))?.start.mediaUrl;
   if (approved) return { kind: 'frame', file: approved };
   const still = activePrevis(project, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   if (still) return { kind: 'previs', file: still };
@@ -45,7 +45,7 @@ type LayerNode = PlanNode & {
 /** One layer's picture for a shot plan, or undefined when that layer has not been made yet. */
 export function layerPicture(project: ChoiceProject<LayerNode>, owner: { id: string }, plan: ShotPlan, layer: PictureLayer):
   { file: string; video: boolean } | undefined {
-  const shot = project.nodes[plan.linkedShotId ?? ''];
+  const shot = activeShot(project, owner.id, plan.id);
   const file = layer === 'sketch' ? plan.frame?.mediaUrl
     : layer === 'previs' ? activePrevis(project, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl
     : layer === 'keyframe' ? approvedKeyframes(shot)?.start.mediaUrl

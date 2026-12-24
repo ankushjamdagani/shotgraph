@@ -1,4 +1,3 @@
-import { activePrevis } from '../domain/activeChoices.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
@@ -6,22 +5,14 @@ import { currentGenerationRehearsal } from './rehearsalContext.js';
 export type ShotRehearsalState =
   | { kind: 'unrehearsed' }
   | { kind: 'adopted'; rehearsalId: string }
-  | { kind: 'update_available'; rehearsalId: string; previsId: string; planId: string }
+  | { kind: 'update_available'; rehearsalId: string }
   | { kind: 'outdated' };
 
-/** The Previs a Shot rehearses in (its parent, else the Scene's selected Previs) and its shot plan there. */
-export function shotRehearsalCandidate(project: FilmProject, shot: VersionNode) {
-  const resolved = resolvePlan(project, shot.id);
-  if (!resolved) return undefined;
-  const parent = project.nodes[shot.parentId ?? ''];
-  const previs = parent?.stage === 'previs' ? parent : activePrevis(project, resolved.scene.id);
-  return previs ? { previs, planId: resolved.plan.id } : undefined;
-}
-
+/** Whether a Shot follows the approved camera of its own Previs. */
 export function shotRehearsalState(project: FilmProject, shot: VersionNode): ShotRehearsalState {
-  const candidate = shotRehearsalCandidate(project, shot);
-  const current = candidate && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
-  if (!candidate || !current) return shot.sourceRehearsal ? { kind: 'outdated' } : { kind: 'unrehearsed' };
+  const { previs, plan } = resolvePlan(project, shot.id) ?? {};
+  const current = currentGenerationRehearsal(project, previs, plan?.id);
+  if (!current) return shot.sourceRehearsal ? { kind: 'outdated' } : { kind: 'unrehearsed' };
   if (current.id === shot.sourceRehearsal?.id) return { kind: 'adopted', rehearsalId: current.id };
-  return { kind: 'update_available', rehearsalId: current.id, previsId: candidate.previs.id, planId: candidate.planId };
+  return { kind: 'update_available', rehearsalId: current.id };
 }

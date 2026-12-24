@@ -60,8 +60,7 @@ describe('changing who is in a scene', () => {
 
   it('also takes out someone added to a Shot itself', () => {
     project.nodes.previs = { id: 'previs', stage: 'previs', parentId: 'scene', title: '', artifacts: {} } as never;
-    project.nodes.shot = { id: 'shot', stage: 'shot', parentId: 'previs', title: '', artifacts: {}, assetBindings: [{ assetId: 'tom' }] } as never;
-    scene().shotList![0].linkedShotId = 'shot';
+    project.nodes.shot = { id: 'shot', stage: 'shot', parentId: 'previs', title: '', artifacts: { metadata: { planId: 'one' } }, assetBindings: [{ assetId: 'tom' }] } as never;
     expect(shows(0)).toContain('tom');
     applyCastChanges(project, [sceneChange('tom', false)]);
     expect(shows(0)).toEqual(['mara', 'pier']);
@@ -90,8 +89,7 @@ describe('changing who is in a shot', () => {
 
   it('has the last word over what the linked Shot and the Previs say', () => {
     project.nodes.previs = { id: 'previs', stage: 'previs', parentId: 'scene', title: '', artifacts: {}, excludedAssetIds: ['mara'] } as never;
-    project.nodes.shot = { id: 'shot', stage: 'shot', parentId: 'previs', title: '', artifacts: {}, excludedAssetIds: ['mara'], assetBindings: [{ assetId: 'zoe' }] } as never;
-    scene().shotList![0].linkedShotId = 'shot';
+    project.nodes.shot = { id: 'shot', stage: 'shot', parentId: 'previs', title: '', artifacts: { metadata: { planId: 'one' } }, excludedAssetIds: ['mara'], assetBindings: [{ assetId: 'zoe' }] } as never;
     applyCastChanges(project, [shotChange('one', 'mara', true), shotChange('one', 'zoe', false)]);
     expect(shows(0)).toEqual(['mara', 'pier']);
     expect(shows(1)).toEqual(['pier']);

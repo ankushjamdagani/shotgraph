@@ -98,9 +98,6 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
-    for (const panel of node.shotList ?? []) {
-      panel.linkedShotId = clean(panel.linkedShotId);
-    }
   }
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
   syncDownstreamAssetStaleness(project);

@@ -18,7 +18,6 @@ export interface KeyframesStatusResponse {
   rehearsal: {
     kind: 'unrehearsed' | 'adopted' | 'update_available' | 'outdated';
     rehearsalId?: string;
-    previsId?: string;
   };
 }
 

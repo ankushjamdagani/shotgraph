@@ -1,3 +1,4 @@
+import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { planCast } from '../../../../../../server/src/domain/assets';
 import { Fragment, useMemo, useState, type RefObject } from 'react';
 import { Popover, Tabs } from 'radix-ui';
@@ -288,8 +289,8 @@ export function ShotListStrip({
                       projectId={project.id}
                       panels={[cutPlans[cutIndex - 1], lead]}
                       shots={[
-                        project.nodes[cutPlans[cutIndex - 1].linkedShotId ?? ''],
-                        project.nodes[lead.linkedShotId ?? ''],
+                        activeShot(project, scene.id, cutPlans[cutIndex - 1].id),
+                        activeShot(project, scene.id, lead.id),
                       ]}
                       onChange={(continuityBreaks) => onPatchPlan(lead.id, { continuityBreaks })}
                     />
@@ -304,7 +305,7 @@ export function ShotListStrip({
                       const idx = plans.indexOf(plan);
                       const alternateIndex = alternates.indexOf(plan);
                       const number = `${String(cutIndex + 1).padStart(2, '0')}${alternateIndex >= 0 ? String.fromCharCode(98 + alternateIndex) : ''}`;
-                      const shot = plan.linkedShotId ? project.nodes[plan.linkedShotId] : undefined;
+                      const shot = activeShot(project, scene.id, plan.id);
                       const approvedStartId = shot?.keyframes?.approval?.startFrameId;
                       const approvedTake = approvedStartId
                         ? shot?.keyframes?.takes?.find((take) => take.id === approvedStartId)
@@ -408,7 +409,8 @@ export function ShotListStrip({
                             project={project}
                             plan={plan}
                             previs={linkedPrevis}
-                            status={plan.linkedShotId ? shotStatuses[plan.linkedShotId] : undefined}
+                            shot={shot}
+                            status={shot && shotStatuses[shot.id]}
                             onSpec={() => onChipSpec(plan)}
                             onPrevis={() => onChipPrevis(plan)}
                             onFrames={() => onChipFrames(plan)}

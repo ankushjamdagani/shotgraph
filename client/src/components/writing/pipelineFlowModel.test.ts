@@ -62,7 +62,6 @@ describe('buildPipelineFlowModel', () => {
           action: 'She steps onto the roof.',
           notes: '',
           duration: 4.5,
-          linkedShotId: 'shot-1',
           frame: { id: 'f1', mediaUrl: 'sketches/f1.png' } as any,
         },
         {
@@ -109,6 +108,7 @@ describe('buildPipelineFlowModel', () => {
       parentId: 'previs-1',
       sceneId: 'ps-1',
       title: 'Shot 1',
+      artifacts: { metadata: { planId: 'plan-1' } },
       plannedDurationSec: 4.5,
       preferredVideoTakeId: 'take-1',
       keyframes: {

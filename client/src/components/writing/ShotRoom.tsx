@@ -1,3 +1,4 @@
+import { plansWithShots } from '../../../../server/src/domain/activeChoices';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -162,9 +163,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     (shot) => shot.plan?.id === planId,
   );
   const selectedShotNode =
-    (selectedPlan?.linkedShotId
-      ? project.nodes[selectedPlan.linkedShotId]
-      : undefined) ?? selectedShot?.shotNode;
+    selectedShot?.shotNode;
 
   const [previsTab, setPrevisTab] = useState<{
     tab?: "spline" | "stage" | "lighting";
@@ -300,7 +299,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     } else if (node?.stage === "shot") {
       const linked = scenePlans.find(
         (plan) =>
-          plan.linkedShotId === node.id ||
           plan.id === node.artifacts?.metadata?.planId,
       );
       await go({ step: "shots", ...(linked ? { planId: linked.id } : {}) });
@@ -481,6 +479,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               key={selectedPlan.id}
               plan={selectedPlan}
               plans={scenePlans}
+              hasShot={plansWithShots(project, activeScene?.sceneNode?.id ?? "").has(selectedPlan.id)}
               disabled={changing}
               rename={(label) => draft.patchPlan(selectedPlan.id, { label })}
               select={(id) => void go({ planId: id })}

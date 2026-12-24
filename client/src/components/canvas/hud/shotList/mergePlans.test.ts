@@ -50,10 +50,10 @@ describe('mergePlans', () => {
     expect([ids(both.plans), both.conflicts]).toEqual(['bac', [{ planId: '', field: 'order' }]]);
   });
 
-  it('always takes pictures and links from the server', () => {
+  it('always takes pictures from the server', () => {
     const frame = { id: 'f', mediaUrl: 'f.png', source: 'generated', createdAt: '' } as ShotPlan['frame'];
-    const { plans, conflicts } = mergePlans([a], [{ ...a, action: 'Snow.' }], [{ ...a, frame, linkedShotId: 's' }]);
-    expect(plans[0]).toMatchObject({ frame, linkedShotId: 's', action: 'Snow.' });
+    const { plans, conflicts } = mergePlans([a], [{ ...a, action: 'Snow.' }], [{ ...a, frame }]);
+    expect(plans[0]).toMatchObject({ frame, action: 'Snow.' });
     expect(conflicts).toEqual([]);
   });
 

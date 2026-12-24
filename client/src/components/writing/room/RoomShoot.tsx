@@ -179,7 +179,7 @@ export function RoomShoot({
     lastRetryRef.current = () => void generateFrame(which);
     const rehearsal = frames.status?.rehearsal;
     if (rehearsal?.kind === 'update_available' && rehearsal.rehearsalId) {
-      if (!(await takes.updateTakes('pull', rehearsal.rehearsalId, rehearsal.previsId))) return;
+      if (!(await takes.updateTakes('pull', rehearsal.rehearsalId))) return;
     }
     await frames.handleGenerate(which);
   };
@@ -470,7 +470,7 @@ export function RoomShoot({
                   variant="ghost"
                   disabled={takes.takeBusy}
                   onClick={() =>
-                    void takes.updateTakes('archive', selectedTake.id, undefined, !selectedTake.videoTakeArchived)
+                    void takes.updateTakes('archive', selectedTake.id, !selectedTake.videoTakeArchived)
                   }
                 >
                   {selectedTake.videoTakeArchived ? 'Restore' : 'Archive'}

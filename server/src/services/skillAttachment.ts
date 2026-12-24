@@ -1,3 +1,4 @@
+import { plansWithShots } from '../domain/activeChoices.js';
 import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
@@ -79,6 +80,7 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       node.shotList = normalizeShotSubjects(latest, mergeAndNormalizePlans(
         node.shotList ?? [],
         result.panels as ShotPlan[],
+        { withShots: plansWithShots(latest, node.id) },
       ), { drop: true });
       node.sketchSelections = Object.fromEntries(node.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
       attached = true;

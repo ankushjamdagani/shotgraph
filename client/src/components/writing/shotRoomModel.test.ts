@@ -35,7 +35,7 @@ describe('shot room', () => {
     expect(ids(shotAngles(makeDefault(stack, 'c'), 'a'))).toEqual(['c', 'a']);
     expect(ids(addShotAfter(stack, 'a', 'd'))).toEqual(['a', 'c', 'd', 'b']);
     const copy = duplicateShot(
-      stack.map((plan) => ({ ...plan, linkedShotId: 'node', frameError: 'error', frameTakes: [] })),
+      stack.map((plan) => ({ ...plan, frameError: 'error', frameTakes: [] })),
       'c',
       'd',
     );
@@ -43,9 +43,8 @@ describe('shot room', () => {
     expect(copy[2]).toEqual({ ...shot, id: 'd', shotType: stack[1].shotType, label: expect.any(String) });
   });
 
-  it('protects linked and last shots and promotes a surviving angle', () => {
+  it('protects the last shot and promotes a surviving angle', () => {
     expect(deleteShot([shot], 'a')).toBeUndefined();
-    expect(deleteShot([{ ...shot, linkedShotId: 'node' }, stack[2]], 'a')).toBeUndefined();
     const result = deleteShot(stack, 'a');
     expect(result?.next).toBe('c');
     expect(result?.plans[0].coverageGroupId).toBeUndefined();

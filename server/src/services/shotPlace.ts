@@ -1,3 +1,4 @@
+import { planShots } from '../domain/activeChoices.js';
 import { sceneLocationId } from '../domain/assets.js';
 import { isPerformer } from '../domain/shotSet.js';
 import type { ShotPlan } from '../domain/storyboard.js';
@@ -25,6 +26,7 @@ export function moveShotPlaces(project: FilmProject, scene: VersionNode, next: S
   for (const plan of next) {
     const old = before.get(plan.id);
     if (!old || old.locationId === plan.locationId) continue;
+    const shots = new Set(planShots(project, scene.id, plan.id).map(shot => shot.id));
     const from = old.locationId ?? '', to = plan.locationId ?? '';
     for (const node of Object.values(project.nodes)) {
       const shot = node.stage === 'previs' && node.parentId === scene.id ? node.previsShots?.[plan.id] : undefined;
@@ -40,7 +42,7 @@ export function moveShotPlaces(project: FilmProject, scene: VersionNode, next: S
         }
         delete shot.approvedRehearsal;
       }
-      if (node.stage === 'footage' && plan.linkedShotId && node.shotId === plan.linkedShotId && node.generatedAgainst) {
+      if (node.stage === 'footage' && shots.has(node.shotId ?? '') && node.generatedAgainst) {
         node.movedPlace = true;
         node.isStale = true;
         node.staleReason = 'The shot moved to another place.';

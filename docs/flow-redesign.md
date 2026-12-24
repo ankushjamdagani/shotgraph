@@ -114,7 +114,7 @@ Removed from the row: lens, movement (go to Previs), aspect ratio (project setti
 - **The physical camera and the lighting rig exist only here.** If a camera move changes the framing, the shot list's shot type label updates. It's one value, not a copy.
 - **Approval is per shot:** it locks camera and timing and captures the rehearsal clip and start/end frames.
 - Set or light changes mark only the approved shots they affect. Those keep their old capture until approved again, or until **Keep camera** accepts it.
-- **First approval of a shot creates its Shot node.**
+- **First approval of a shot creates its Shot node under this Previs.** Each Previs variant has its own Shots, with their own frames and takes; the shot list stays with the Scene. The open cut decides which Previs is active (`domain/activeChoices.ts`), and code that works on one Previs or Shot keeps using that one.
 - Prompt lighting text is derived from the rig and style, never typed.
 
 Removed: the Assets tab, the Export tab, "Use in timeline", "Create Shot", "Use this rehearsal in Shot", and the Animatic / Camera Matrix / Code ports.

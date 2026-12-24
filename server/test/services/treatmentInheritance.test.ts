@@ -238,7 +238,7 @@ describe('story style isolation and keyframe monochrome', () => {
     project.styleTokens = { imageTreatment: { renderStyle: 'photographic', monochrome: false } };
     const scene2 = project.nodes.node_scene_2;
     scene2.shotList = [
-      { id: 'pnl_2', action: 'Flashback run', notes: '', shotType: 'MCU', lens: '35mm', duration: 3, linkedShotId: 'node_shot_2a' },
+      { id: 'pnl_2', action: 'Flashback run', notes: '', shotType: 'MCU', lens: '35mm', duration: 3 },
     ];
 
     const bwPrompt = buildStoryboardFramePrompt({
@@ -348,10 +348,11 @@ describe('treatment staleness and initProject production paths', () => {
         parentId: 'node_script_01',
         sceneId: 'scene_1',
         artifacts: { scriptSceneId: 'sc_1' },
-        shotList: [{ id: 'plan_1', label: 'Shot 1', action: '', notes: '', duration: 4, linkedShotId: 'node_shot_1' }],
+        shotList: [{ id: 'plan_1', label: 'Shot 1', action: '', notes: '', duration: 4 }],
       });
+      project.nodes.node_previs_1 = makeNode('node_previs_1', 'previs', { parentId: 'node_scene_1', sceneId: 'scene_1' });
       project.nodes.node_shot_1 = makeNode('node_shot_1', 'shot', {
-        parentId: 'node_scene_1',
+        parentId: 'node_previs_1',
         sceneId: 'scene_1',
         artifacts: { metadata: { planId: 'plan_1' } },
       });
@@ -532,7 +533,6 @@ describe('treatmentReferences and generation wiring', () => {
               notes: '',
               duration: 4,
               subjectAssetIds: ['char_1', 'char_2', 'char_3'],
-              linkedShotId: 'node_shot_1',
               frame: { id: 'sk_1', mediaUrl: 'assets/sketches/sk_1.png', createdAt: '2026-12-01T00:00:00Z', source: 'generated', style: 'storyboard_sketch' },
             },
             {
@@ -541,7 +541,6 @@ describe('treatmentReferences and generation wiring', () => {
               notes: '',
               duration: 4,
               subjectAssetIds: ['char_1', 'char_2', 'char_3'],
-              linkedShotId: 'node_shot_2',
             },
           ],
         }),
@@ -560,6 +559,7 @@ describe('treatmentReferences and generation wiring', () => {
         node_shot_1: makeNode('node_shot_1', 'shot', {
           parentId: 'node_previs_1',
           sceneId: 'scene_1',
+          artifacts: { metadata: { planId: 'pnl-1' } },
           sourceRehearsal: {
             id: 'reh_1',
             aspectRatio: '16:9',

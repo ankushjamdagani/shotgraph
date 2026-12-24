@@ -1,3 +1,4 @@
+import { activeShot } from '../../src/domain/activeChoices.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,7 +133,7 @@ it('changing Where clears the approved camera, flags the take and keeps set edit
   let project = await load();
   const changes = project.nodes[previsId].previsShots!.b.changes;
   expect(changes?.items?.desk).toBeTruthy();
-  const shotId = project.nodes[sceneId].shotList![1].linkedShotId!;
+  const shotId = activeShot(project, sceneId, 'b')!.id;
   const take = { ...structuredClone(project.nodes[shotId]), id: 'take_b', stage: 'footage', parentId: shotId, shotId,
     generatedAgainst: { startFrameId: 'f1' }, artifacts: {} } as VersionNode;
   project.nodes.take_b = take;
@@ -181,7 +182,7 @@ it('makes a place its own scene without disturbing what was approved', async () 
   await request('PATCH', `/nodes/${previsId}`, { lightRig: rig, locationId: car });
   for (const id of ['a', 'b']) await request('POST', `/nodes/${previsId}/shots/${id}/approve`);
   const before = await load();
-  const shotId = before.nodes[sceneId].shotList![1].linkedShotId!;
+  const shotId = activeShot(before, sceneId, 'b')!.id;
   const cut = before.timelines[before.activeWorkingCutId!];
   const clip = cut.sequence.find(item => item.shotId === shotId)!;
   clip.frames = 99;

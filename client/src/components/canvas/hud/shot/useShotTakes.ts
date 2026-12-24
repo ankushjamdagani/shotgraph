@@ -45,7 +45,6 @@ export function useShotTakes({
   const updateTakes = async (
     operation: 'add' | 'code' | 'prefer' | 'archive' | 'pull' | 'keep',
     id?: string,
-    previsId?: string,
     archivedValue?: boolean,
   ) => {
     setTakeBusy(true);
@@ -72,7 +71,7 @@ export function useShotTakes({
             : operation === 'archive'
               ? { archived: archivedValue ?? !currentTake?.videoTakeArchived }
               : operation === 'pull'
-                ? { rehearsalId: id, ...(previsId ? { previsId } : {}) }
+                ? { rehearsalId: id }
                 : operation === 'keep'
                   ? undefined
                   : { takeId: id };

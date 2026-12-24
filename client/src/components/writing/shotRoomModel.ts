@@ -43,7 +43,6 @@ export function duplicateShot(plans: ShotPlan[], planId: string, id: string): Sh
     coverage: undefined,
     coverageGroupId: undefined,
     coverageDefault: undefined,
-    linkedShotId: undefined,
     frame: undefined,
     frameTakes: undefined,
     frameError: undefined,
@@ -53,7 +52,7 @@ export function duplicateShot(plans: ShotPlan[], planId: string, id: string): Sh
 
 export function deleteShot(plans: ShotPlan[], planId: string): { plans: ShotPlan[]; next: string } | undefined {
   const index = plans.findIndex((plan) => plan.id === planId);
-  if (index < 0 || plans.length <= 1 || plans[index].linkedShotId) return;
+  if (index < 0 || plans.length <= 1) return;
   const next = shotAngles(plans, planId).find((plan) => plan.id !== planId) ?? plans[index + 1] ?? plans[index - 1];
   return {
     plans: validateCoverage(

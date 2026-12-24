@@ -200,11 +200,10 @@ export function validateProject(project: FilmProject) {
         }
         if (node.stage === 'shot') {
             const resolved = resolvePlan(project, node.id);
-            if (!resolved || (node.sceneId && node.sceneId !== resolved.planOwner.sceneId) || ![resolved.previs?.id, resolved.planOwner.id].includes(node.parentId ?? ''))
-                return error('Every Shot must belong to one shot plan.');
-            const key = JSON.stringify([resolved.planOwner.id, resolved.plan.id]);
-            if (occupiedPlans.has(key)) error('A shot plan can own only one Shot.');
-            if (resolved.plan.linkedShotId !== node.id) error('A shot plan can own only one Shot.');
+            if (!resolved || (node.sceneId && node.sceneId !== resolved.planOwner.sceneId) || resolved.previs?.id !== node.parentId)
+                return error('Every Shot must belong to a Previs and one of its shot plans.');
+            const key = JSON.stringify([node.parentId, resolved.plan.id]);
+            if (occupiedPlans.has(key)) error('A shot plan can have only one Shot in each Previs.');
             occupiedPlans.add(key);
         }
         if (node.stage !== 'scene') continue;
@@ -214,20 +213,13 @@ export function validateProject(project: FilmProject) {
         for (const panel of node.shotList ?? []) {
             if (ids.has(panel.id)) error('Shot plan IDs must be unique within a scene.');
             ids.add(panel.id);
-            if (panel.linkedShotId !== undefined) {
-                const linked = project.nodes[panel.linkedShotId];
-                const resolved = resolvePlan(project, panel.linkedShotId);
-                if (linked?.stage !== 'shot' || resolved?.planOwner !== node || resolved.plan !== panel ||
-                    (linked.artifacts.metadata?.planId !== undefined && linked.artifacts.metadata.planId !== panel.id))
-                    error('The linked Shot must belong to its shot plan.');
-            }
         }
     }
     const directorStages: Record<string, string[]> = {
         story: ['ideation'],
         scene: ['script'],
         previs: ['scene'],
-        shot: ['previs', 'scene'],
+        shot: ['previs'],
     };
     const removedPorts: Record<string, Set<string>> = {
         previs: new Set(['out_media', 'out_spatial', 'out_code']),

@@ -2,7 +2,7 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { activePrevis } from '../../../../server/src/domain/activeChoices';
+import { activePrevis, activeShot, shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
@@ -170,12 +170,12 @@ function resolveLayers(
   previsNode: VersionNode | undefined,
 ): SceneShotEntry['layers'] {
   // Without its shot or previs, the plan resolves to its own sketch, reference or schematic.
-  const planned = planPreviewPicture({ nodes: {} }, sceneNode, { ...plan, linkedShotId: undefined }, project.aspectRatio);
+  const planned = planPreviewPicture({ nodes: {} }, sceneNode, plan, project.aspectRatio);
   const camera = previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   const shoot =
     layerPicture(project, sceneNode, plan, 'take') ?? layerPicture(project, sceneNode, plan, 'keyframe');
   // A frame nobody has approved still shows, so that it can be approved where it is.
-  const waiting = workingFrame(project.nodes[plan.linkedShotId ?? ''])?.mediaUrl;
+  const waiting = workingFrame(activeShot(project, sceneNode.id, plan.id))?.mediaUrl;
   return {
     shot: planned.kind === 'schematic' ? { schematicUrl: planned.url } : { previewPath: planned.file },
     previs: camera ? { previewPath: camera } : undefined,
@@ -232,7 +232,7 @@ export function buildPipelineFlowModel(
 
     const entries = (list: readonly ShotPlan[]): SceneShotEntry[] => sceneNode
       ? list.map((plan, shotIdx) => {
-          const shotNode = plan.linkedShotId ? project.nodes[plan.linkedShotId] : undefined;
+          const shotNode = shotInPrevis(project, previsNode?.id, plan.id);
           const status = shotNode
             ? nodeStatus(project, shotNode, jobForNode(project, jobs, shotNode.id), { takesByShot })
             : ({ state: 'empty', label: 'Planned' } satisfies NodeStatus);

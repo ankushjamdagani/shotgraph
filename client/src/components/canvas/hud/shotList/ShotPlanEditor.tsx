@@ -1,3 +1,4 @@
+import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { Popover, Tabs } from 'radix-ui';
 import {
@@ -366,7 +367,7 @@ export function ShotPlanEditor({
           const idx = selectedIndex;
           const selectedLabel = plan.label || `Plan ${idx + 1}`;
           const selectedPrevis = previsFor(plan);
-          const shot = plan.linkedShotId ? project.nodes[plan.linkedShotId] : undefined;
+          const shot = activeShot(project, scene.id, plan.id);
           const approvedStartId = shot?.keyframes?.approval?.startFrameId;
           const approvedTake = approvedStartId
             ? shot?.keyframes?.takes?.find((take) => take.id === approvedStartId)
@@ -462,29 +463,29 @@ export function ShotPlanEditor({
 
                 <button
                   type="button"
-                  disabled={spawningShotPlanId === plan.id || (!plan.linkedShotId && isDirty)}
+                  disabled={spawningShotPlanId === plan.id || (!shot && isDirty)}
                   onClick={() => void onOpenOrCreateShot(plan)}
                   className={cn(
                     'h-7 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 shrink-0 transition disabled:opacity-50',
-                    plan.linkedShotId
+                    shot
                       ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
                       : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
                   )}
                   title={
-                    plan.linkedShotId
+                    shot
                       ? 'Open Shot'
                       : "For inserts, cutaways and locked compositions. Composition will be the model's guess until a rehearsal is adopted."
                   }
                 >
                   {spawningShotPlanId === plan.id ? (
                     <Loader2 className="size-3 animate-spin" />
-                  ) : plan.linkedShotId ? (
+                  ) : shot ? (
                     <ExternalLink className="size-3" />
                   ) : (
                     <Camera className="size-3" />
                   )}
                   <span className="max-w-36 truncate">
-                    {plan.linkedShotId ? 'Open Shot' : 'Shot without previs'}
+                    {shot ? 'Open Shot' : 'Shot without previs'}
                   </span>
                 </button>
 

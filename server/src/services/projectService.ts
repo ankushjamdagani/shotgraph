@@ -1,7 +1,6 @@
 import { conformTimelineOutput } from '../domain/timeline.js';
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { activePrevis } from '../domain/activeChoices.js';
-import { resolvePlan } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { ideaAnswers, IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { BRIEF_FIELDS, BRIEF_LABELS, creativeBriefSchema, type CreativeBrief } from '../domain/creativeBrief.js';
@@ -703,7 +702,7 @@ export class ProjectService {
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
         const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, camera: { cameraMovement: 'static' } };
-        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec, linkedShotId: shotId }];
+        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec }];
         initialNodes[sceneNodeId].sketchSelections = {};
         add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
           artifacts: {}, previsShots: { [planId]: { plannedDurationSec: durationSec, approvedRehearsal: rehearsal } }, position: { x: 2120, y: 120 + index * 310 } });
@@ -1251,9 +1250,6 @@ export class ProjectService {
       const ledger = await readLedger(root);
       await tombstoneGenerations(root, ledger.filter((entry) => isMediaLedgerEntry(entry) && trashed.has(entry.path)).map((entry) => entry.id));
     }
-
-    const plan = resolvePlan(project, nodeId)?.plan;
-    if (plan?.linkedShotId === nodeId) delete plan.linkedShotId;
 
     // Re-link children to parent
     for (const node of Object.values(project.nodes)) {

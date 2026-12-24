@@ -1,3 +1,4 @@
+import { shotInPrevis } from '../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './previs/useShotSet';
 import { PrevisTabs } from './previs/PrevisTabs';
 import { SimpleCamera } from './previs/SimpleCamera';
@@ -462,7 +463,7 @@ function PrevisShotWorkspace({
   };
 
   const proposalBlocking = stageLayout;
-  const shot = project.nodes[panel.linkedShotId ?? ''];
+  const shot = shotInPrevis(project, node.id, panel.id);
   const aspectRatio = rehearsalPanelAspectRatio(panel, initialOverrides.aspectRatio ?? scene?.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const [aspectWidth, aspectHeight] = aspectRatio.split(':').map(Number);
   const viewAspect = aspectWidth / aspectHeight || 16 / 9;

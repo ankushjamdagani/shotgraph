@@ -44,7 +44,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     parentId: null, sceneId: 'scene_a', assetBindings: [{ assetId: 'asset_mara' }],
     shotList: [{
       id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotType: 'CU', lens: '85mm',
-      movement: 'Push-In', look: 'R->L', duration: 2, linkedShotId: 'shot_1',
+      movement: 'Push-In', look: 'R->L', duration: 2,
     }],
   });
   const previs = node('previs_1', 'previs', {
@@ -52,7 +52,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     previsShots: { panel_1: { plannedDurationSec: 2, approvedRehearsal: rehearsal as never, changes: shotChanges(undefined, layout as never) } },
   });
   const shot = node('shot_1', 'shot', {
-    parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', plannedDurationSec: 2,
+    parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', artifacts: { metadata: { planId: 'panel_1' } }, plannedDurationSec: 2,
     keyframes: { takes: [frame], selection: { startFrameId: frame.id },
       approval: approvedKeyframe ? { startFrameId: frame.id, approvedAt: frame.createdAt } : undefined },
     sourceRehearsal: structuredClone(rehearsal) as never,

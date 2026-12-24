@@ -1,3 +1,4 @@
+import { shotInPrevis } from '../domain/activeChoices.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -239,10 +240,8 @@ export async function attachMoveClips(
       return false;
     }
     rehearsal.clips = clips;
-    const owner = fresh.nodes[previsId];
-    const plan = fresh.nodes[owner.parentId ?? '']?.shotList?.find((item) => item.id === planId);
-    const shot = fresh.nodes[plan?.linkedShotId ?? ''];
-    if (shot?.stage === 'shot' && shot.parentId === previsId && shot.sourceRehearsal?.id === rehearsal.id) {
+    const shot = shotInPrevis(fresh, previsId, planId);
+    if (shot?.sourceRehearsal?.id === rehearsal.id) {
       shot.sourceRehearsal.clips = structuredClone(clips);
     }
   }, { historyLabel: 'Captured move clips' });

@@ -1,3 +1,4 @@
+import { activeShot } from '../domain/activeChoices.js';
 import { nanoid } from 'nanoid';
 import { inCut, type ShotPlan } from '../domain/storyboard.js';
 import { usableShotTakes } from '../domain/shotTakes.js';
@@ -5,7 +6,7 @@ import { ATTR, currentTraceId, withSpan } from '../observability/trace.js';
 import { listMediaJobs, type MediaJob } from './comfyWorkflows.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { emitJobChange } from './jobEvents.js';
-import { ProjectService, type FilmProject } from './projectService.js';
+import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
 import type { ShotVideoProvider } from './shotVideoProviders.js';
 
 export interface TakeBatchShot {
@@ -41,8 +42,7 @@ function touch(job: TakeBatchJob) {
 }
 
 /** Whether the shot has approved frames, is in the cut and has no take yet. `another` allows any angle, and one that has takes. */
-function needsTake(project: FilmProject, plan: ShotPlan, another = false): boolean {
-  const shot = project.nodes[plan.linkedShotId ?? ''];
+function needsTake(project: FilmProject, plan: ShotPlan, shot: VersionNode | undefined, another = false): shot is VersionNode {
   return shot?.stage === 'shot' && (another || (inCut(plan) && usableShotTakes(project, shot.id).length === 0))
     && shotApprovalState(project, shot).status === 'approved';
 }
@@ -54,8 +54,10 @@ export function shotsForTakes(project: FilmProject, sceneId: string, planIds?: r
   const busy = new Set([...jobs.values()].filter((job) => job.projectId === project.id && isActive(job))
     .flatMap((job) => job.shots.filter((shot) => shot.status === 'queued' || shot.status === 'running').map((shot) => shot.shotId)));
   return (scene.shotList ?? []).flatMap((plan): TakeBatchShot[] => {
-    if (busy.has(plan.linkedShotId ?? '') || (planIds && !planIds.includes(plan.id)) || !needsTake(project, plan, another)) return [];
-    return [{ planId: plan.id, shotId: plan.linkedShotId!, status: 'queued' }];
+    if (planIds && !planIds.includes(plan.id)) return [];
+    const shot = activeShot(project, scene.id, plan.id);
+    if (!needsTake(project, plan, shot, another) || busy.has(shot.id)) return [];
+    return [{ planId: plan.id, shotId: shot.id, status: 'queued' }];
   });
 }
 
@@ -101,9 +103,10 @@ async function makeTake(options: {
     touch(job);
     try {
       const project = await ProjectService.mutateProject(projectRoot, () => false);
-      // The shots before this one took a while. It may have left the cut or got a take since.
+      // The shots before this one took a while. It may have left the cut or got a take since. It keeps its own Previs
+      // even when another one was chosen meanwhile.
       const plan = project.nodes[job.nodeId]?.shotList?.find((entry) => entry.id === item.planId);
-      if (plan?.linkedShotId !== item.shotId || !needsTake(project, plan, Boolean(another))) {
+      if (!plan || !needsTake(project, plan, project.nodes[item.shotId], Boolean(another))) {
         return void Object.assign(item, { status: 'skipped', reason: 'not.needed' });
       }
       const request = { nodeId: item.shotId, modelId, seed: 0, ...(another ? { fresh: true, note: another.note } : {}) };

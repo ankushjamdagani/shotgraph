@@ -158,7 +158,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       const rehearsalState = shotRehearsalState(fresh, shot);
       if (rehearsalState.kind === 'outdated') { rejection = 'Approve the camera again first.'; return false; }
       if (rehearsalState.kind === 'update_available') {
-        adoptRehearsal(fresh, shot, { previs: fresh.nodes[rehearsalState.previsId], planId: rehearsalState.planId });
+        adoptRehearsal(fresh, shot);
       }
       approval.keptFor = shotFingerprint(fresh, shot.id);
       approval.castSignature = shotCastSignature(fresh, shot);
@@ -225,7 +225,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         // A frame is drawn against the newest approved camera, never the one the Shot happened to hold.
         const rehearsal = row.ends.length ? shotRehearsalState(fresh, shot) : undefined;
         if (rehearsal?.kind !== 'update_available') continue;
-        adoptRehearsal(fresh, shot, { previs: fresh.nodes[rehearsal.previsId], planId: rehearsal.planId });
+        adoptRehearsal(fresh, shot);
         changed = true;
       }
       if (!changed) return false;

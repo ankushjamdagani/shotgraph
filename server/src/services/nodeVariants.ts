@@ -2,8 +2,9 @@ import { writingIdea } from '../domain/writing.js';
 import { resolveAncestorIdea } from '../domain/idea.js';
 import { refreshActiveStoryStyle } from './styleRefresh.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
+import { followPrevis } from './filmTimeline.js';
 import type { FilmProject } from './projectService.js';
-import { choiceScope } from '../domain/activeChoices.js';
+import { activePrevis, choiceScope } from '../domain/activeChoices.js';
 import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 function fail(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
@@ -28,7 +29,9 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     project.variantChoices ??= {};
     project.variantChoices[scope] ??= {};
     if (node.stage === 'previs') {
+        const changed = activePrevis(project, node.parentId ?? '')?.id !== node.id;
         project.variantChoices[scope][root] = node.id;
+        if (changed && doc) followPrevis(project, timelineId!, node.parentId!);
         return;
     }
     let switchedShotPlacement = false;

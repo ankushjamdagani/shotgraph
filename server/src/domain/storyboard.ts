@@ -165,7 +165,6 @@ export const shotPlanSchema = z
     frameTakes: z.array(sketchSchema).optional(),
     frameError: z.string().max(2000).optional(),
     endFrame: z.enum(['none', 'wanted']).optional(),
-    linkedShotId: z.string().trim().min(1).optional(),
     /** Shot straight from the plan: nobody has to set up or approve a camera. Setting one up clears it. */
     noCamera: z.literal(true).optional(),
   })
@@ -349,23 +348,21 @@ export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'shotT
   return parts.length > 0 ? parts.join(' · ') : 'WS · 24mm · Static';
 }
 
-/** Apply panel edits while keeping the saved frames and production links authoritative. */
+/** Apply panel edits while keeping the saved frames authoritative. `withShots` are the plans that have a Shot and must stay. */
 export function mergeAndNormalizePlans(
   existingPanels: ShotPlan[],
   incomingPanels: ShotPlan[],
-  { frameSelections, branch }: { frameSelections?: Record<string, string>; branch?: boolean } = {},
+  { frameSelections, branch, withShots }: { frameSelections?: Record<string, string>; branch?: boolean; withShots?: ReadonlySet<string> } = {},
 ): ShotPlan[] {
   if (branch) {
-    return validateCoverage(structuredClone(incomingPanels)).map(panel => ({
-      ...panel, linkedShotId: undefined,
-    }));
+    return validateCoverage(structuredClone(incomingPanels));
   }
   const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
   const retained = new Set(incomingPanels.map(panel => panel.id));
   if (Object.keys(frameSelections ?? {}).some(id => !retained.has(id))) {
     throw Object.assign(new Error('Choose a sketch for a saved plan.'), { statusCode: 409 });
   }
-  if (existingPanels.some(panel => panel.linkedShotId && !retained.has(panel.id))) {
+  if (existingPanels.some(panel => withShots?.has(panel.id) && !retained.has(panel.id))) {
     throw Object.assign(new Error('Remove the linked Shot before deleting its shot plan.'), { statusCode: 409 });
   }
   return validateCoverage(incomingPanels, existingPanels).map(panel => {
@@ -380,7 +377,6 @@ export function mergeAndNormalizePlans(
       frame: selected ?? saved?.frame,
       frameTakes: saved?.frameTakes,
       frameError: saved?.frameError,
-      linkedShotId: saved?.linkedShotId,
     };
   });
 }

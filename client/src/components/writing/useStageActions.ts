@@ -1,3 +1,4 @@
+import { shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import type { ShotPlan } from '../../../../server/src/domain/storyboard';
@@ -230,9 +231,8 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
         // Drawing holds the page still, so let it show the progress first.
         await new Promise((resolve) => setTimeout(resolve, 30));
         const { current } = latest;
-        const plan = current.nodes[sceneNode.id]?.shotList?.find((item) => item.id === planId);
         const record = current.nodes[previsNode.id]?.previsShots?.[planId];
-        const shotId = plan?.linkedShotId;
+        const shotId = shotInPrevis(current, previsNode.id, planId)?.id;
         // Approved before, but its pictures never arrived.
         const existing = shotId && record?.approvedRehearsal && !record.approvedRehearsal.frames && planIds
           && scene.shots.some((shot) => shot.plan?.id === planId && shot.rehearsalState === 'approved') ? { project: current, shotId } : undefined;

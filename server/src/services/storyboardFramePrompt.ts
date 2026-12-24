@@ -2,7 +2,7 @@ import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js'
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
-import { activePrevis } from '../domain/activeChoices.js';
+import { activePrevis, activeShot, withPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
 import { orderedCast, planCast, sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
 import { MAX_FINAL_CAST_IMAGES, MAX_REFERENCE_IMAGES } from '../domain/storyboard.js';
@@ -234,7 +234,7 @@ export function continuityReferenceFrames(
   const place = (board: VersionNode, entry: ShotPlan) => entry.locationId ?? sceneLocationId(project, board);
   // Panel ids are only unique within a storyboard (every board has a pnl-1), so match on board and panel.
   const film = boards.flatMap(board => (board.shotList ?? []).map(entry => {
-    const approved = approvedKeyframes(project.nodes[entry.linkedShotId ?? ''])?.start;
+    const approved = approvedKeyframes(activeShot(project, board.id, entry.id))?.start;
     const sketch = (entry.frame?.style ?? style) === style ? entry.frame : undefined;
     return { board: board.id, id: entry.id, place: place(board, entry), frame: approved ?? (keyframe ? undefined : sketch) };
   }));
@@ -275,7 +275,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   // strapped to which hood), and a fully cast panel otherwise loses it.
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
-  const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
+  const directionNode = keyframe ? activeShot(project, node.id, panel.id) ?? node : node;
   const styleResult = keyframe ? treatmentReferences(project, directionNode) : { images: [] };
   if (keyframe && styleResult.skippedReason) {
     recordEvent('style_frames.skipped', {
@@ -416,7 +416,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'practicals', text: environment?.practicals ? `Practical lights in the set: ${environment.practicals}.` : '', source: fromScene('environment.practicals') },
     {
       key: 'light_rig',
-      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(project.nodes[panel.linkedShotId ?? '']?.sourceRehearsal) : undefined)}.` : '',
+      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(activeShot(project, node.id, panel.id)?.sourceRehearsal) : undefined)}.` : '',
       // Light comes from the Previs rig and the Treatment only.
       source: { stage: 'previs', nodeId: sceneId ? activePrevis(project, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
     },
@@ -549,7 +549,9 @@ function traceReferences(
 
 // The prompt uses opening/closing state and earlier frames across boards. For a
 // single alternate render, substitute it at its beat without adding another cut.
-export function framePromptCut(project: FilmProject, node: VersionNode, panel: ShotPlan) {
+// A Shot's own frame uses the light, cast and cameras of the Shot's Previs, whichever Previs is chosen now.
+export function framePromptCut(source: FilmProject, node: VersionNode, panel: ShotPlan, shot?: VersionNode) {
+  const project = withPrevis(source, source.nodes[shot?.parentId ?? '']);
   const nodes = { ...project.nodes };
   for (const board of Object.values(nodes)) {
     if (board.stage !== 'scene' || !board.shotList?.some(entry => entry.coverageGroupId)) continue;

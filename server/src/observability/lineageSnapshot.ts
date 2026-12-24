@@ -34,7 +34,7 @@ export function withLineageStoreLock<T>(projectRoot: string, action: () => Promi
 
 /** Panel inputs: the panel minus its identity, outputs (frame, takes, last error) and links to other nodes. */
 export const panelInputsSchema = shotPlanSchema.omit({
-  id: true, frame: true, frameTakes: true, frameError: true, linkedShotId: true, noCamera: true,
+  id: true, frame: true, frameTakes: true, frameError: true, noCamera: true,
 });
 export type PanelInputs = z.infer<typeof panelInputsSchema>;
 

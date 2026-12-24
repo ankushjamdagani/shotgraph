@@ -172,7 +172,6 @@ describe('bundle readiness', () => {
     expect(codes(long)).toEqual(['duration_out_of_range']);
     const orphan = shotProject();
     orphan.nodes.shot_1.parentId = null;
-    orphan.nodes.board_1.shotList![0]!.linkedShotId = undefined;
     expect(codes(orphan)).toEqual(['no_panel']);
   });
 

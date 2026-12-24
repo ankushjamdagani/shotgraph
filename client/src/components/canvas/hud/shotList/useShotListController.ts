@@ -3,7 +3,7 @@ import type { ScreenplayScene } from '../../../../../../server/src/domain/screen
 import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src/domain/shotPlannerInput';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
-import { activePrevis } from '../../../../../../server/src/domain/activeChoices';
+import { activePrevis, activeShot } from '../../../../../../server/src/domain/activeChoices';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../../types';
 import { apiFetch } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
@@ -366,8 +366,9 @@ export function useShotListController({
   };
 
   const handleOpenOrCreateShot = async (plan: ShotPlan) => {
-    if (plan.linkedShotId) {
-      onFocusNode?.(plan.linkedShotId, 'frames');
+    const shot = activeShot(project, scene.id, plan.id);
+    if (shot) {
+      onFocusNode?.(shot.id, 'frames');
       return;
     }
     if (draft.isDirty || !scene.shotList?.some((saved) => saved.id === plan.id)) {

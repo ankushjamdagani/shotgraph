@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
-import { activePrevis } from '../domain/activeChoices.js';
+import { activePrevis, shotInPrevis } from '../domain/activeChoices.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../domain/rehearsalIntent.js';
 import type { ShotPlan } from '../domain/storyboard.js';
@@ -8,6 +8,7 @@ import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
 import { placeDirectorChild } from './directorSequence.js';
 import { getDefaultPortsForType } from './graphEngine.js';
+import { ensureScenePrevis } from './scenePrevisNode.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
 export function bindPlanChild(project: FilmProject, childId: string, ownerId: string) {
@@ -25,20 +26,20 @@ export function bindPlanChild(project: FilmProject, childId: string, ownerId: st
   };
 }
 
+/** The Shot of a shot plan in one Previs (the Scene's active one unless given), made when that Previs has none. */
 export function createShot(project: FilmProject, board: VersionNode, sourcePanel: ShotPlan,
   options: Partial<VersionNode> & { owner?: VersionNode } = {}): VersionNode {
-  const existing = project.nodes[sourcePanel.linkedShotId ?? ''];
-  if (existing?.stage === 'shot') return existing;
-  const candidate = options.owner ?? activePrevis(project, board.id);
-  const rehearsal = candidate?.stage === 'previs' ? currentGenerationRehearsal(project, candidate, sourcePanel.id) : undefined;
-  const owner = candidate && rehearsal ? candidate : board;
+  const owner = options.owner?.stage === 'previs' ? options.owner : ensureScenePrevis(project, board).node;
+  const existing = shotInPrevis(project, owner.id, sourcePanel.id);
+  if (existing) return existing;
+  const rehearsal = currentGenerationRehearsal(project, owner, sourcePanel.id);
   const nodeId = options.id ?? 'shot_' + nanoid(12);
   const aspectRatio = rehearsalPanelAspectRatio(sourcePanel, options.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const intent = rehearsalPanelIntent(sourcePanel, aspectRatio, { boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens });
   const shot: VersionNode = {
     id: nodeId, stage: 'shot', parentId: owner.id, sceneId: owner.sceneId,
     ...getDefaultPortsForType('shot'),
-    title: sourcePanel.label || owner.title, prompt: (rehearsal ? rehearsal.action ?? owner.prompt : sourcePanel.action) || '',
+    title: sourcePanel.label || board.title, prompt: (rehearsal ? rehearsal.action ?? owner.prompt : sourcePanel.action) || '',
     versionLabel: options.versionLabel || 'v1.0', modelEngine: options.modelEngine || 'antigravity-cli', modelName: options.modelName,
     plannedDurationSec: rehearsal?.durationSec ?? sourcePanel.duration ?? project.scenes.find(s => s.id === owner.sceneId)?.targetDurationSec,
     position: options.position ?? placeDirectorChild(project, 'shot', owner),
@@ -50,9 +51,9 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   };
   project.nodes[nodeId] = shot;
   initializeVariantIdentity(project.nodes, nodeId);
-  sourcePanel.linkedShotId = nodeId;
   bindPlanChild(project, nodeId, owner.id);
-  for (const timeline of Object.values(project.timelines ?? {})) {
+  for (const [cutId, timeline] of Object.entries(project.timelines ?? {})) {
+    if (activePrevis({ ...project, activeWorkingCutId: cutId }, board.id)?.id !== owner.id) continue;
     for (const clip of timeline.sequence) {
       const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
       if (origin?.ownerId === board.id && origin?.itemId === sourcePanel.id) clip.shotId = nodeId;
@@ -61,21 +62,11 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   return shot;
 }
 
-export function adoptRehearsal(
-  project: FilmProject,
-  shot: VersionNode,
-  candidate: { previs?: VersionNode; planId: string },
-) {
-  const source = resolvePlan(project, shot.id);
-  const approved = candidate.previs && currentGenerationRehearsal(project, candidate.previs, candidate.planId);
-  if (!source || !candidate.previs || candidate.previs.stage !== 'previs' ||
-    candidate.previs.parentId !== source.planOwner.id || !approved) {
-    return undefined;
-  }
-  if (shot.parentId !== candidate.previs.id) {
-    bindPlanChild(project, shot.id, candidate.previs.id);
-    shot.parentId = candidate.previs.id;
-  }
+/** Brings a Shot up to the approved camera of its own Previs. */
+export function adoptRehearsal(project: FilmProject, shot: VersionNode) {
+  const { previs, plan } = resolvePlan(project, shot.id) ?? {};
+  const approved = currentGenerationRehearsal(project, previs, plan?.id);
+  if (!approved) return undefined;
   if (approved.action !== undefined) shot.prompt = approved.action;
   shot.sourceRehearsal = structuredClone(approved);
   shot.plannedDurationSec = approved.durationSec;

@@ -188,7 +188,7 @@ export function ShotFloatingHud({
   const status = rehearsalStatus(rehearsalState.kind);
   const newer =
     rehearsalState.kind === 'update_available'
-      ? project.nodes[rehearsalState.previsId]?.previsShots?.[rehearsalState.planId]?.approvedRehearsal
+      ? resolvedPlan?.previsShot?.approvedRehearsal
       : undefined;
   const openPrevis = () => {
     if (previs) onOpenPrevis?.(previs.id, plan?.id);
@@ -259,7 +259,7 @@ export function ShotFloatingHud({
               size="sm"
               variant="secondary"
               disabled={takeBusy}
-              onClick={() => void updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)}
+              onClick={() => void updateTakes('pull', rehearsalState.rehearsalId)}
             >
               Update Shot from rehearsal
             </Button>

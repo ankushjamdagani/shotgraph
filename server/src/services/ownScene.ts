@@ -4,7 +4,7 @@ import { formatSlugline } from '../domain/assetReferences.js';
 import { resolveNodeAssets, sceneLocationId } from '../domain/assets.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { shotCastSignature, shotFingerprint } from '../domain/shotBundleReadiness.js';
-import { activePrevis } from '../domain/activeChoices.js';
+import { activePrevis, activeShot } from '../domain/activeChoices.js';
 import { keepCamera, rehearsalChange } from '../domain/shotRehearsal.js';
 import { previsAt } from '../domain/shotSet.js';
 import {
@@ -61,7 +61,8 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
   if (!staying.length) refuse('Every shot happens there. Change the place of the scene in the Script instead.');
 
   const oldPrevis = activePrevis(project, scene.id);
-  const shots = plans.map(plan => project.nodes[plan.linkedShotId ?? '']).filter(node => node?.stage === 'shot');
+  const shots = plans.flatMap(plan => activeShot(project, scene.id, plan.id) ?? []);
+  const movedShots = new Set(moving.flatMap(plan => activeShot(project, scene.id, plan.id)?.id ?? []));
   const holding = {
     cameras: oldPrevis ? plans.filter(plan => rehearsalChange(project, oldPrevis, plan.id) === 'current') : [],
     frames: shots.filter(shot => shotApprovalState(project, shot).status === 'approved'),
@@ -112,7 +113,7 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
       : frame;
   node.shotList = moving.map(old => {
     const plan = { ...withLines(old, elements), locationId: old.locationId === locationId ? undefined : old.locationId ?? own };
-    const shot = project.nodes[plan.linkedShotId ?? ''];
+    const shot = shots.find(item => item.artifacts.metadata?.planId === plan.id);
     if (shot?.keyframes) shot.keyframes.takes = shot.keyframes.takes.map(frame => resign(frame, old, plan));
     return {
       ...plan,
@@ -189,13 +190,11 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
     if (oldPrevis.places && !scene.shotList.some(plan => plan.locationId === locationId)) delete oldPrevis.places[locationId];
   }
 
-  const movedShots = new Set(moving.flatMap(plan => plan.linkedShotId ?? []));
   for (const id of movedShots) {
     const shot = project.nodes[id];
     if (!shot) continue;
-    const owner = shot.parentId === oldPrevis?.id ? previs : node;
-    shot.parentId = owner.id;
-    bindPlanChild(project, id, owner.id);
+    shot.parentId = previs.id;
+    bindPlanChild(project, id, previs.id);
   }
   for (const item of Object.values(project.nodes)) {
     const seen = new Set<string>();
@@ -206,7 +205,7 @@ export function splitIntoOwnScene(project: FilmProject, sceneNodeId: string, loc
       break;
     }
   }
-  moveFilmPanels(project, { scriptId: script.id, from: scene, to: node, plans: moving, elementIds: movedIds });
+  moveFilmPanels(project, { scriptId: script.id, from: scene, to: node, plans: moving, shotIds: movedShots, elementIds: movedIds });
 
   for (const plan of holding.cameras) {
     const home = movingIds.has(plan.id) ? previs : oldPrevis!;

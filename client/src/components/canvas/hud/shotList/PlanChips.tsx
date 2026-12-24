@@ -1,3 +1,4 @@
+import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { useEffect, useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { apiJson } from '../../../../services/api';
@@ -8,7 +9,7 @@ import { planStatus } from './planStatus';
 
 export function useShotStatuses(project: FilmProject, scene: VersionNode) {
   const [statuses, setStatuses] = useState<Record<string, KeyframesStatusResponse>>({});
-  const ids = JSON.stringify([...new Set(scene.shotList?.flatMap(plan => plan.linkedShotId ? [plan.linkedShotId] : []))]);
+  const ids = JSON.stringify([...new Set(scene.shotList?.flatMap(plan => activeShot(project, scene.id, plan.id)?.id ?? []))]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -31,11 +32,10 @@ export function useShotStatuses(project: FilmProject, scene: VersionNode) {
   return statuses;
 }
 
-export function PlanChips({ project, plan, previs, status, onSpec, onPrevis, onFrames }: {
-  project: FilmProject; plan: ShotPlan; previs?: VersionNode; status?: KeyframesStatusResponse;
+export function PlanChips({ project, plan, previs, shot, status, onSpec, onPrevis, onFrames }: {
+  project: FilmProject; plan: ShotPlan; previs?: VersionNode; shot?: VersionNode; status?: KeyframesStatusResponse;
   onSpec: () => void; onPrevis: () => void; onFrames: () => void;
 }) {
-  const shot = project.nodes[plan.linkedShotId ?? ''];
   const rehearsal = previs?.previsShots?.[plan.id]?.approvedRehearsal
     ? currentGenerationRehearsal(project, previs, plan.id) ? 'approved' : 'stale' : undefined;
   const states = planStatus(plan, shot, rehearsal, status);

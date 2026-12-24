@@ -1,4 +1,4 @@
-import { activePrevis, type ChoiceProject } from './activeChoices.js';
+import { activePrevis, activeShot, type ChoiceProject } from './activeChoices.js';
 import { framesToSeconds, type TimelineDocument, type TimelineClip } from './timeline.js';
 import { planPreviewPicture } from './planPicture.js';
 import type { ShotPlan } from './storyboard.js';
@@ -50,7 +50,7 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
     }
     const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
     if (Math.abs(fromSec - toSec) < 1e-8) continue;
-    const needsReapproval = !!(project.nodes[panel.linkedShotId ?? '']?.keyframes?.approval || activePrevis(project, ownerId)?.previsShots?.[planId]?.approvedRehearsal);
+    const needsReapproval = !!(activeShot(project, ownerId, planId)?.keyframes?.approval || activePrevis(project, ownerId)?.previsShots?.[planId]?.approvedRehearsal);
     changed.push({ ownerId, planId, fromSec, toSec, needsReapproval });
   }
   return { changed, ambiguous };

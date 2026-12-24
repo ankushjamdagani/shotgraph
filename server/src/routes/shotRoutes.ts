@@ -1,3 +1,4 @@
+import { shotInPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -128,10 +129,8 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
       rehearsal.frames = frames;
       // Approval creates the Shot before the browser renders its stills. Keep the
       // snapshot in sync only if the Shot already adopted this exact rehearsal.
-      const owner = fresh.nodes[previsId];
-      const plan = fresh.nodes[owner.parentId ?? '']?.shotList?.find(item => item.id === planId);
-      const shot = fresh.nodes[plan?.linkedShotId ?? ''];
-      if (shot?.stage === 'shot' && shot.parentId === previsId && shot.sourceRehearsal?.id === rehearsal.id) {
+      const shot = shotInPrevis(fresh, previsId, planId);
+      if (shot?.sourceRehearsal?.id === rehearsal.id) {
         shot.sourceRehearsal.frames = structuredClone(frames);
       }
     }, { historyLabel: 'Captured rehearsal frames' });

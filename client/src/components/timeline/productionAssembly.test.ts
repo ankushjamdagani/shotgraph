@@ -160,10 +160,11 @@ it('forcing a picture layer shows that layer on every placement, or a card namin
   ];
   const project = { id: 'demo', scenes: [], timelines: {}, nodes: {
     scene: { id: 'scene', stage: 'scene', title: 'Scene', parentId: null, artifacts: {}, shotList: [
-      { id: 'p1', label: 'Wide', linkedShotId: 'shot', frame: { mediaUrl: 'assets/sketch.png' } },
+      { id: 'p1', label: 'Wide', frame: { mediaUrl: 'assets/sketch.png' } },
       { id: 'p2', label: 'Close' },
     ] },
-    shot: { id: 'shot', stage: 'shot', title: 'Wide', parentId: 'scene', preferredVideoTakeId: 'take', artifacts: {} },
+    previs: { id: 'previs', stage: 'previs', title: 'Previs', parentId: 'scene', artifacts: {} },
+    shot: { id: 'shot', stage: 'shot', title: 'Wide', parentId: 'previs', preferredVideoTakeId: 'take', artifacts: { metadata: { planId: 'p1' } } },
     take: { id: 'take', stage: 'footage', title: 'Take 1', parentId: 'shot', artifacts: { mediaUrl: 'assets/take.mp4' } },
   } } as unknown as FilmProject;
   const keyed = (file: string) => 'media:' + file;
