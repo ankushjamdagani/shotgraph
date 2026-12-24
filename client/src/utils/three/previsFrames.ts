@@ -60,25 +60,19 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('Failed to encode frame.'));
-    reader.readAsDataURL(blob);
-  });
+/** JPEG without its data URL prefix. `toBlob` waits for idle time, which a hidden tab gets about once a second. */
+function jpegBase64(canvas: HTMLCanvasElement): string {
+  const url = canvas.toDataURL('image/jpeg', 0.92);
+  return url.slice(url.indexOf(',') + 1);
 }
 
-async function canvasToJpegBase64(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<string> {
-  throwIfAborted(signal);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-  throwIfAborted(signal);
-  if (!blob) throw new Error('Could not encode rehearsal frame.');
-  return blobToBase64(blob);
+/** Lets the page handle input between frames. Timers and animation frames are held back in a hidden tab; messages are not. */
+function yieldToPage(): Promise<void> {
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); resolve(); };
+    port2.postMessage(null);
+  });
 }
 
 async function withRehearsalRenderer<T>(
@@ -187,7 +181,7 @@ export async function renderRehearsalStills(
 /**
  * Renders every frame of the approved rehearsal as both `standIns` (every performer) and `clean`
  * (blocking objects of kind `actor` and `bird` hidden; vehicles and set stay). Subject marker overlays are
- * hidden in both variants. Frames are yielded in batches to `onFrames` with `setTimeout(0)` between frames.
+ * hidden in both variants. Frames are yielded in batches to `onFrames` and the page gets a turn between frames.
  */
 export async function renderRehearsalClips(
   rehearsal: OffscreenRehearsal & Pick<RehearsalSnapshot, 'fps'>,
@@ -216,13 +210,13 @@ export async function renderRehearsalClips(
       for (const marker of markers) marker.visible = false;
 
       renderFrame(focus);
-      standIns.push(await canvasToJpegBase64(renderer.domElement, signal));
+      standIns.push(jpegBase64(renderer.domElement));
 
       const prevVisible = performers.map((obj) => obj.visible);
       for (const obj of performers) obj.visible = false;
       renderFrame(focus);
       for (let k = 0; k < performers.length; k++) performers[k].visible = prevVisible[k];
-      clean.push(await canvasToJpegBase64(renderer.domElement, signal));
+      clean.push(jpegBase64(renderer.domElement));
 
       if (standIns.length >= clampedBatch || i === count - 1) {
         if (onFrames) {
@@ -234,7 +228,7 @@ export async function renderRehearsalClips(
       }
 
       if (i < count - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await yieldToPage();
         throwIfAborted(signal);
       }
     }
