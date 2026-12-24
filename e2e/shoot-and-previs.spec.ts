@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
-import { clickOnStage } from './steps';
+import { clickOnStage, openShot } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -40,14 +40,13 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
     data: { blocking: { objects }, revision: (await read()).revision, ...(planId ? { planId } : {}) },
   }));
   await setBlocking([box('Mara', 'actor', 0), box('Crate', 'prop', 2)]);
-  const strip = page.getByRole('navigation', { name: 'Film strip' });
   const room = page.getByRole('region', { name: 'Shot room' });
   const open = async (step: 'Plan' | 'Previs' | 'Shoot') => {
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
-    await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+    await openShot(page, 5, 1);
     await room.getByRole('tab', { name: step, exact: true }).click();
   };
-  return { base, alley, previs, read, setBlocking, ok, strip, room, open };
+  return { base, alley, previs, read, setBlocking, ok, room, open };
 }
 
 test('Previs: what you move decides its reach, and a set change flags approved shots', async ({ page, request, project }) => {
@@ -223,7 +222,7 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   const sections = page.getByRole('navigation', { name: 'Writing sections' });
   const card = page.locator('[data-scene-card="4"]');
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Go to scene 5/ }).click();
+  await card.scrollIntoViewIfNeeded();
 
   // One in its own frame.
   await page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' }).click();

@@ -80,7 +80,7 @@ export function ShotRoom(props: ShotRoomProps) {
     return (
       <section
         aria-label="Shot room"
-        className="absolute inset-x-0 bottom-[76px] top-0 z-10 flex flex-col items-center justify-center gap-4 bg-surface"
+        className="absolute inset-x-0 bottom-0 top-0 z-10 flex flex-col items-center justify-center gap-4 bg-surface"
       >
         <button className={quietButton} onClick={onClose}>
           Back to film
@@ -445,7 +445,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       aria-label="Shot room"
       data-art-exclusion
       style={{ viewTransitionName: ROOM_MORPH_NAME }}
-      className="absolute inset-x-0 bottom-[76px] top-0 z-10 flex flex-col bg-surface text-text-primary"
+      className="absolute inset-x-0 bottom-0 top-0 z-10 flex flex-col bg-surface text-text-primary"
     >
       <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-2 border-b border-subtle px-2">
         <div className="flex min-w-0 items-center gap-1">

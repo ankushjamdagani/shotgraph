@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ideaInput } from '../../../../server/src/domain/idea';
 import { addSet, readSets, refreshLabel, saveSets, type SuggestionBasis, type SuggestionSet } from './storySuggestionSets';
+import { shouldAutoFetchSuggestions } from './storySuggestionsState';
 import { useStoryDirections, type StoryDirectionsProps, type StoryOnPage } from './useStoryDirections';
 
 /** The suggested stories of an idea, three at a time. The first three are written once, when the list is first seen. */
-export function useStorySuggestions(source: Omit<StoryDirectionsProps, 'onChoose'> & { story: StoryOnPage }) {
-  const { project, ideaId, story } = source;
+export function useStorySuggestions(source: Omit<StoryDirectionsProps, 'onChoose'> & { story: StoryOnPage; open: boolean }) {
+  const { project, ideaId, story, open } = source;
   const { ready, isGenerating, error, elapsed, generate, cancel } = useStoryDirections(source);
   const scope = `${project.id}:${ideaId ?? ''}`;
   const [kept, setKept] = useState(() => {
@@ -29,6 +30,7 @@ export function useStorySuggestions(source: Omit<StoryDirectionsProps, 'onChoose
   scopeNow.current = scope;
 
   const more = async () => {
+    asked.current = scope;
     const stories = await generate(sets.flatMap((set) => set.stories.map(({ title }) => title)));
     // The page can show another idea by the time the stories arrive.
     if (!stories || scopeNow.current !== scope) return;
@@ -42,14 +44,21 @@ export function useStorySuggestions(source: Omit<StoryDirectionsProps, 'onChoose
   const [seen, setSeen] = useState(false);
   const list = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!list.current || seen) return;
+    if (!open || !list.current || seen) return;
     const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setSeen(true));
     observer.observe(list.current);
     return () => observer.disconnect();
-  }, [seen]);
+  }, [open, seen]);
   /** One try per idea, so a failing model is not asked again and again. */
   const asked = useRef<string | undefined>(undefined);
-  const waiting = seen && ready && Boolean(premise) && !sets.length && !isGenerating;
+  const waiting = shouldAutoFetchSuggestions({
+    open,
+    seen,
+    ready,
+    hasPremise: Boolean(premise),
+    setsCount: sets.length,
+    isGenerating,
+  });
   useEffect(() => {
     if (!waiting || asked.current === scope) return;
     // Waits for the premise to settle: it can still be typed while the story is on the screen.

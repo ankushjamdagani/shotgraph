@@ -140,7 +140,7 @@ export function CastBody({ project, flow, scope, view, onView, guard, kept, acti
 }
 
 /** One place for every view: left of the column, over the page. */
-export function CastPanel({ right, top, bottom, ...body }: CastBodyProps & { right: number; top: number; bottom: number }) {
+export function CastPanel({ right, top, ...body }: CastBodyProps & { right: number; top: number }) {
   const { view, project, onView } = body;
   const assetId = view && view.kind !== 'list' ? view.assetId : null;
   if (!view) return null;
@@ -152,7 +152,6 @@ export function CastPanel({ right, top, bottom, ...body }: CastBodyProps & { rig
       onClose={() => onView(null)}
       right={right}
       top={top}
-      bottom={bottom}
     >
       <CastBody {...body} />
     </Frame>
@@ -166,7 +165,6 @@ function Frame({
   onClose,
   right,
   top,
-  bottom,
   children,
 }: {
   kind: keyof typeof WIDTH;
@@ -175,7 +173,6 @@ function Frame({
   onClose: () => void;
   right: number;
   top: number;
-  bottom: number;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -224,7 +221,7 @@ function Frame({
         right: right + GAP,
         top: top + GAP,
         width: `min(${WIDTH[kind]}px, calc(100% - ${right + GAP * 2}px))`,
-        [tall ? 'height' : 'maxHeight']: `calc(100% - ${top + bottom + GAP * 2}px)`,
+        [tall ? 'height' : 'maxHeight']: `calc(100% - ${top + GAP * 2}px)`,
       }}
       className="absolute z-30 flex flex-col overflow-hidden rounded-2xl text-text-primary shadow-dialog outline-none"
     >

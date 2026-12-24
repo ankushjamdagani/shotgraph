@@ -100,17 +100,22 @@ for (const layout of ['above', 'under'] as const) {
     await expect(card('Flour')).toHaveAttribute('aria-pressed', 'true');
     await list.getByRole('button', { name: 'Previous three stories' }).click();
     await expect(card('Two Loaves')).toHaveAttribute('aria-pressed', 'true');
-    await list.getByRole('button', { name: 'Cancel' }).click();
+    await list.getByRole('button', { name: 'Hide' }).click();
+    await expect(list).toHaveCount(0);
     await expectProse(opening, /^How does it start\?\s*$/);
-    // Nothing is written yet, so there is nothing to ask.
+    // Re-opening shows the kept stories and selects the first.
+    await story.getByRole('button', { name: 'Suggest stories' }).click();
     await card('Two Loaves').click();
     await list.getByRole('button', { name: 'Select' }).click();
+    await expect(list).toHaveCount(0);
     await expectProse(opening, OPENING);
     await expectProse(middle, MIDDLE);
     await expectProse(ending, endings[0]);
     await expect(page.getByLabel('Story title')).toHaveValue('Two Loaves');
     expect(await saved()).toHaveLength(1);
+    await story.getByRole('button', { name: 'Suggest stories' }).click();
     await expect(card('Two Loaves')).toContainText('In your stories');
+    await list.getByRole('button', { name: 'Hide' }).click();
 
     // Three columns, and the curve on the right side of them.
     const curve = page.getByTestId('story-curve');
@@ -154,6 +159,7 @@ for (const layout of ['above', 'under'] as const) {
     await page.getByRole('menuitemradio', { name: 'viral hook' }).click();
     await expect(page.getByLabel('Opening: Hook')).toBeVisible();
     // The stories stay as they are until the writer asks for ones that fit.
+    await story.getByRole('button', { name: 'Suggest stories' }).click();
     await expect(card('Two Loaves')).toBeVisible();
     expect(requests).toHaveLength(2);
     await list.getByRole('button', { name: 'Refresh for a viral hook' }).click();
@@ -168,6 +174,9 @@ for (const layout of ['above', 'under'] as const) {
     await page.reload();
     await expectProse(opening, `${OPENING} The ovens are cold.`);
     await expectProse(middle, /^She waits\. /);
+    // Reloading a written story keeps the box closed until asked.
+    await expect(list).toHaveCount(0);
+    await story.getByRole('button', { name: 'Suggest stories' }).click();
     await expect(card('Flour')).toBeVisible();
     expect(requests).toHaveLength(3);
 
@@ -196,6 +205,78 @@ test('a branch made from the middle edits the middle', async ({ page, request, p
   const texts = (Object.values(latest.nodes) as { stage: string; artifacts: { synopsis?: string } }[])
     .filter((node) => node.stage === 'story').map((node) => node.artifacts.synopsis);
   expect(texts.sort()).toEqual([`${OPENING}\n\nShe hides.`, `${OPENING}\n\nShe waits.`]);
+});
+
+test('suggested stories stay closed on a written story and open without hiding an empty one', async ({ page, request, project }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({ json: models }));
+  let requests = 0;
+  let release: (() => void) | undefined;
+  await page.route('**/api/ai/story-directions', async (route) => {
+    requests += 1;
+    if (requests === 1) await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ json: { success: true, directions } });
+  });
+
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  await page.getByLabel('Premise', { exact: true }).fill('A night baker finds one loaf still warm, though the ovens are cold.');
+  const story = page.locator('[data-writing-editor="story"]');
+  if (!(await story.isVisible())) await startStory(page);
+  const opening = page.getByLabel(/^Opening: /);
+  const middle = page.getByLabel(/^Middle: /);
+  const list = story.getByRole('region', { name: 'Suggested stories' });
+
+  // Empty story: box is open, first story is expanded when it arrives, while the writer's fields stay visible and typeable.
+  await opening.fill('The baker wakes.');
+  await expect(list).toBeVisible();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  release!();
+  const first = list.getByRole('button', { name: directions[0].title, exact: true });
+  await expect(first).toHaveAttribute('aria-expanded', 'true');
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expectProse(opening, 'The baker wakes.');
+  await middle.fill('She checks the ovens.');
+  await expect(list).toBeVisible();
+
+  // Reload on a written story: box is closed and no request is made until asked.
+  await expect.poll(async () => {
+    const latest = await (await request.get(`/api/projects/${project.id}`)).json();
+    return Object.values(latest.nodes).some((node: any) => node.stage === 'story' && node.artifacts?.synopsis?.includes('She checks the ovens.'));
+  }).toBe(true);
+  // Without the kept set, only an ask can bring stories back.
+  await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('shotgraph:story-suggestions:')).forEach((key) => localStorage.removeItem(key)));
+  await page.reload();
+  await expectProse(opening, 'The baker wakes.');
+  await expect(list).toHaveCount(0);
+  expect(requests).toBe(1);
+
+  // Opening via "Suggest stories" shows loading, then expands and previews the first story.
+  release = undefined;
+  let holdSecond: (() => void) | undefined;
+  await page.unroute('**/api/ai/story-directions');
+  await page.route('**/api/ai/story-directions', async (route) => {
+    requests += 1;
+    await new Promise<void>((resolve) => { holdSecond = resolve; });
+    await route.fulfill({ json: { success: true, directions: others } });
+  });
+  await story.getByRole('button', { name: 'Suggest stories' }).click();
+  await expect(list.getByRole('button', { name: /Writing three/ })).toBeVisible();
+  await expect.poll(() => Boolean(holdSecond)).toBe(true);
+  holdSecond!();
+  const flour = list.getByRole('button', { name: 'Flour', exact: true });
+  await expect(flour).toHaveAttribute('aria-expanded', 'true');
+  await expect(flour).toHaveAttribute('aria-pressed', 'true');
+  await expect(opening).toBeHidden();
+
+  // Hide brings the writer's text back and closes the box; opening again reuses kept stories without a new request.
+  await list.getByRole('button', { name: 'Hide' }).click();
+  await expect(list).toHaveCount(0);
+  await expectProse(opening, 'The baker wakes.');
+  await story.getByRole('button', { name: 'Suggest stories' }).click();
+  await expect(flour).toHaveAttribute('aria-expanded', 'true');
+  await expect(flour).toHaveAttribute('aria-pressed', 'true');
+  expect(requests).toBe(2);
 });
 
 test('a suggested story opens beside a started one', async ({ page, request, project }) => {

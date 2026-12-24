@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
+import { openShot } from './steps';
 
 // Scenes added here follow the four in the project fixture.
 async function setUp(page: Page, request: APIRequestContext, project: any) {
@@ -23,7 +24,7 @@ test('An open shot draft takes changes made elsewhere and never writes the old v
   test.setTimeout(90_000);
   const { alley, patch, shots } = await setUp(page, request, project);
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  await openShot(page, 5, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   const see = room.getByRole('textbox', { name: 'What we see' });
   await expect(see).toHaveValue('Rain.');

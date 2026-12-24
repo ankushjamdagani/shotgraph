@@ -36,7 +36,6 @@ import { cn } from '../ui/cn';
 import { PAGE_COLUMN, PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
-import { FilmStrip } from './FilmStrip';
 import { SkippedStep, StepEnd } from './StepEnd';
 import { suggestedTreatment } from './suggestedLook';
 import type { TreatmentFields } from '../../../../server/src/domain/treatment';
@@ -193,8 +192,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   /** What the script still needed when someone tried to plan its shots. */
   const [scriptTodo, setScriptTodo] = useState<string>();
   useEffect(() => setScriptTodo(undefined), [project.activeScriptId]);
-  /** Asks the timeline to play the film from the start. */
-  const [watch, setWatch] = useState<{ play: true }>();
   /** How to start the shots, once a script still being saved has reached the page. */
   const [startShots, setStartShots] = useState<'plan' | 'write' | null>(null);
   /** Why the last try to make the next step's content failed. */
@@ -235,12 +232,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       if (root?.hidden) return showEnd(section);
       ((target && root?.querySelector(target)) || root)?.scrollIntoView({ block: 'start' });
     });
-  };
-  const jumpToScene = (index: number) => {
-    // Until its shots are planned, a scene is only in the script.
-    if (!steps.scene) return jumpToScript(index);
-    setScriptSceneIdx(index);
-    void jump('scene', () => stage.current?.showScene(index));
   };
   const jumpToScript = (index: number) => {
     setScriptSceneIdx(index);
@@ -1478,13 +1469,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
   }, []);
 
-  // The strip lands in the Cut section as the timeline itself, so it steps aside there.
-  const showStrip = flowModel.scenes.length > 0;
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
-  const stripHidden = !room && inCut;
   /** What the outline takes from the top. The room covers it. */
   const overPage = room ? 0 : RING_HEIGHT;
-  const stripSpace = showStrip && !stripHidden ? 76 : 0;
 
   // The cast follows the scene being worked on, until the user picks another scene or the whole film.
   const castScene = room
@@ -1664,8 +1651,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
       >
         <div
-          // The bar at the end of a short page lies on the film strip, not under it.
-          style={docked ? { paddingBottom: stripSpace } : undefined}
           className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked ? 'flex min-h-full flex-col' : 'pb-6')}
         >
           <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip', docked ? 'flex flex-1 flex-col' : 'pb-28')}>
@@ -1915,7 +1900,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             flowModel={flowModel}
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
-            request={watch}
             onUpdateProject={commitProjectUpdate}
             onBack={() => jumpToSection('takes')}
             onOpenRoom={(target) => void openRoom(target, clipInHand())}
@@ -1973,7 +1957,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           listOpen={castView?.kind === 'list'}
           onOpenList={() => setCastView(castView?.kind === 'list' ? null : { kind: 'list' })}
           top={overPage}
-          bottom={stripSpace + (room ? 0 : TOOLS_SPACE)}
+          bottom={room ? 0 : TOOLS_SPACE}
         />
       )}
       {!room && !(castWidth === 0 && (partnerExpanded || castView)) && (
@@ -1982,7 +1966,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
           // The bar that ends a step has its buttons there, where the page has no gutter for the tools.
-          bottom={stripSpace + 12 + (barShown && castWidth === 0 ? 100 : 0)}
+          bottom={12 + (barShown && castWidth === 0 ? 100 : 0)}
         />
       )}
       <CastPanel
@@ -1998,29 +1982,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onOpenShot={(sceneIndex, planId) => void openRoom({ sceneIndex, planId, step: 'plan' })}
         right={castWidth}
         top={overPage}
-        bottom={stripSpace}
       />
-      {showStrip && (
-        <FilmStrip
-          project={project}
-          flowModel={flowModel}
-          sceneIndex={room?.sceneIndex ?? null}
-          planId={room?.planId ?? null}
-          hidden={stripHidden}
-          dimmed={dimmedPlans}
-          onOpenRoom={(target, from) => void openRoom(target, from)}
-          onPlanScene={planScene}
-          onSelectScene={jumpToScene}
-          onWatch={
-            steps.edit && !room
-              ? () => {
-                  setWatch({ play: true });
-                  void jump('edit', () => stage.current?.goTo('cut'));
-                }
-              : undefined
-          }
-        />
-      )}
       </div>
 
       {selection && (
@@ -2054,7 +2016,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onUpdateProject={commitProjectUpdate}
         onInsertSuggestion={handleInsertSuggestion}
         prefillRequest={partnerPrefill}
-        raised={showStrip && !stripHidden}
         aboveBar={barShown}
         rightInset={castWidth + castPanelSpace(castView)}
       />

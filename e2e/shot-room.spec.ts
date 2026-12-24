@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
+import { openShot } from './steps';
 
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -27,15 +28,14 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
   expect(planned.ok(), await planned.text()).toBeTruthy();
   const node = async (id: string) => (await (await request.get(base)).json()).nodes[id];
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  const strip = page.getByRole('navigation', { name: 'Film strip' });
   const room = page.getByRole('region', { name: 'Shot room' });
-  return { base, alley, roof, node, strip, room, shots: async () => (await node(alley.id)).shotList as any[] };
+  return { base, alley, roof, node, room, shots: async () => (await node(alley.id)).shotList as any[] };
 }
 
 test('Plan: fields save by themselves, and the title menu and arrow keys work on the whole film', async ({ page, request, project }) => {
   test.setTimeout(90_000);
-  const { strip, room, shots } = await setUp(page, request, project);
-  await strip.getByRole('button', { name: /Scene 5, shot 1/ }).click();
+  const { room, shots } = await setUp(page, request, project);
+  await openShot(page, 5, 1);
   const step = (name: string) => room.getByRole('tab', { name, exact: true });
   await expect(step('Plan')).toHaveAttribute('aria-selected', 'true');
   await expect(step('Plan')).toHaveAccessibleDescription('Done');
@@ -48,7 +48,7 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   const see = room.getByRole('textbox', { name: 'What we see' });
   await see.fill('Mara steps into the light.');
   // Leaving at once must not lose it.
-  await strip.getByRole('button', { name: /Scene 5, shot 2/ }).click();
+  await openShot(page, 5, 2);
   await expect(see).toHaveValue('Lantern close-up action.');
   await expect.poll(async () => (await shots())[0].action).toBe('Mara steps into the light.');
   await room.getByRole('spinbutton', { name: 'Seconds' }).fill('2.5');
@@ -76,7 +76,7 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   await menu('Add a shot after');
   await expect(see).toHaveValue('');
   await expect.poll(async () => (await shots()).length).toBe(3);
-  await expect(strip.getByRole('button', { name: /Scene 5, shot 3/ })).toHaveAttribute('aria-current', 'true');
+  await expect(room.getByRole('button', { name: /Shot 3.*shot menu$/ })).toBeVisible();
   await expect(step('Plan')).toHaveAccessibleDescription('Not done');
 
   await menu('Delete');

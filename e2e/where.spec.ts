@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
+import { openShot } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -35,9 +36,7 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
   await ok(await request.put(`${base}/nodes/${previs.id}/previs-blocking`, {
     data: { blocking: { objects: [box('Mara', 'actor', 0), box('Crate', 'prop', 2)] }, revision: (await read()).revision },
   }));
-  const strip = page.getByRole('navigation', { name: 'Film strip' });
   const room = page.getByRole('region', { name: 'Shot room' });
-  const shot = (scene: number, index: number) => strip.getByRole('button', { name: new RegExp(`Scene ${scene}, shot ${index}`) });
   const where = async (name: string | RegExp) => {
     await room.getByRole('combobox', { name: 'Where' }).click();
     await page.getByRole('option', { name }).click();
@@ -48,24 +47,23 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
     const more = room.getByRole('button', { name: 'Fine-tune' });
     if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
   };
-  return { fineTune, base, alley, script, previs, diner, read, ok, strip, room, shot, where, step };
+  return { fineTune, base, alley, script, previs, diner, read, ok, room, where, step };
 }
 
 test('a shot at a second place has its own set and light, and changing Where asks for the camera again', async ({ page, request, project }) => {
   test.setTimeout(120_000);
-  const { base, alley, previs, diner, read, ok, strip, room, shot, where, step, fineTune } = await setUp(page, request, project);
+  const { base, alley, previs, diner, read, ok, room, where, step, fineTune } = await setUp(page, request, project);
   const stored = async () => (await read()).nodes[previs.id];
   const callPlan = async () => (await read()).nodes[alley.id].shotList[1];
   await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/approve`));
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  await shot(5, 2).click();
+  await openShot(page, 5, 2);
   await step('Plan');
   await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene');
   await expect(room.getByText('Changing this clears the approved camera.')).toBeVisible();
   await where('Diner');
   await expect.poll(async () => (await callPlan()).locationId).toBe(diner.id);
-  await expect(strip.getByRole('button', { name: /Scene 5, shot 2, The caller, at Diner/ })).toBeVisible();
-  await expect(strip.getByRole('button', { name: /at Diner/ })).toHaveCount(1);
+  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Diner');
   await expect(room.getByText('Changing this clears the approved camera.')).toHaveCount(0);
   expect((await stored()).previsShots['p-call'].approvedRehearsal).toBeUndefined();
 

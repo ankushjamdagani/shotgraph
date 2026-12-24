@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset, planShots, replaceScriptScenes } from './fixtures';
+import { openShot } from './steps';
 
 /** Longer than autosave waits, so a stale write would have happened by then. */
 const AUTOSAVE = 3000;
@@ -152,7 +153,7 @@ test('Renaming follows into speakers, headings and actions, and never into what 
 // The chosen shot goes on showing everyone, now with Finn; the others are written out so they stay as they were.
 test('Adding someone to one shot leaves the other shots of the scene as they were', async ({ page, request, project }) => {
   const { load, one, finn, mara } = await film(page, request, project);
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 2/ }).click();
+  await openShot(page, 1, 2);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('button', { name: 'Add someone else' }).click();
   await page.getByRole('list', { name: 'Cast and places' }).getByRole('button', { name: /^Finn/ }).click();
@@ -170,7 +171,7 @@ test('Typing or duplicating a shot while a cast change is being saved keeps both
   const listed = await request.patch(`${base}/nodes/${one.id}`, { data: { shotList: plans.map((plan: any) => ({ ...plan, subjectAssetIds: [mara.id] })) } });
   expect(listed.ok(), await listed.text()).toBeTruthy();
   await page.reload();
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 1/ }).click();
+  await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   await expect(room.getByRole('textbox', { name: 'What we see' })).toBeVisible();
   let slow = true;
@@ -223,7 +224,7 @@ test('Deleting someone in a shot asks first, cleans the shot, and later edits st
   await expect.poll(async () => (await load()).assets[finn.id]).toBeUndefined();
   expect((await load()).nodes[one.id].shotList[0].subjectAssetIds).toEqual([]);
 
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 1/ }).click();
+  await openShot(page, 1, 1);
   await page.getByRole('textbox', { name: 'What we see' }).fill('Empty quay.');
   await expect.poll(async () => (await load()).nodes[one.id].shotList[0].action).toBe('Empty quay.');
 });
@@ -257,7 +258,7 @@ test('Without room for the column the header opens the list', async ({ page, req
 
 test('Escape closes the card, gives the face its focus back and leaves the shot room open', async ({ page, request, project }) => {
   const { face } = await film(page, request, project);
-  await page.getByRole('navigation', { name: 'Film strip' }).getByRole('button', { name: /Scene 1, shot 1/ }).click();
+  await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   await expect(room.getByRole('textbox', { name: 'What we see' })).toBeVisible();
   await face('Mara').click();
