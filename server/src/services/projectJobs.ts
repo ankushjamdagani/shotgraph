@@ -18,6 +18,7 @@ export interface NormalizedProjectJob {
   nodeId: string;
   assetId?: string;
   assetIds?: string[];
+  placeId?: string;
   planId?: string;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
@@ -240,6 +241,7 @@ export async function listProjectJobs(
       registry: 'place',
       kind: 'place',
       nodeId: '',
+      ...(job.placeId ? { placeId: job.placeId } : {}),
       ...(job.assetIds?.length ? { assetIds: job.assetIds } : {}),
       ...mapped,
       startedAt: parseTs(job.createdAt, now),

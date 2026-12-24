@@ -18,10 +18,13 @@ import {
 } from '../domain/builtPlace.js';
 import type { PlacePlanStoredData } from '../domain/placePlan.js';
 import { currentTraceId } from '../observability/trace.js';
+import { executeProcess } from '../runners/base.js';
 import { containedPath, serialized } from './fileSafety.js';
 import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import { emitJobChange } from './jobEvents.js';
 import { planBuiltPlace, type PlanBuiltPlaceOptions } from './placePlan/plan.js';
+import { buildPlaceDetail, type BuildPlaceDetailOptions } from './placeBuild/buildDetail.js';
+import { rebuildPlacePart, type RebuildPlacePartOptions } from './placeBuild/rebuildPart.js';
 import { ProjectService, type FilmProject } from './projectService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,7 +35,7 @@ const DEFAULT_BAKE_TIMEOUT_MS = 120_000;
 const ZONE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const RESERVED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function resolveRuntimeDir(): string {
+export function resolveRuntimeDir(): string {
   for (const rel of ['../../places-runtime', '../../../places-runtime']) {
     const candidate = path.resolve(__dirname, rel);
     if (fsSync.existsSync(path.join(candidate, 'loadPlace.js'))) {
@@ -574,6 +577,8 @@ export interface BakedPlaceVersionResult {
   zones: BakedZoneResult[];
   manifest: BakedPlaceManifest;
   stillJpeg: Buffer;
+  ids: string[];
+  viewJpegs?: Record<string, Buffer>;
 }
 
 interface BrowserBakeZone {
@@ -596,6 +601,8 @@ interface BrowserBakeOutput {
   environment: unknown;
   zones: BrowserBakeZone[];
   stillDataUrl: string;
+  viewDataUrls?: Record<string, string>;
+  ids?: string[];
 }
 
 interface BrowserCheckOutput {
@@ -615,10 +622,12 @@ export async function bakePlaceVersion({
   source,
   views,
   signal,
+  renderViews = false,
 }: {
   source: unknown;
   views: unknown;
   signal?: AbortSignal;
+  renderViews?: boolean;
 }): Promise<BakedPlaceVersionResult> {
   const validSource = validatePlaceSource(source);
   const validViews = validatePlaceViews(views);
@@ -630,7 +639,7 @@ export async function bakePlaceVersion({
         await page.waitForFunction(() => typeof (window as any).bakePlace === 'function');
         const res = await page.evaluate(
           (cfg) => (window as any).bakePlace(cfg),
-          { sourceJson: validSource, views: validViews },
+          { sourceJson: validSource, views: validViews, renderViews },
         );
         if (errors.length > 0) {
           throw new Error(`Browser error during bake: ${errors[0]}`);
@@ -683,6 +692,15 @@ export async function bakePlaceVersion({
     const commaIdx = raw.stillDataUrl.indexOf(',');
     const stillJpeg = Buffer.from(commaIdx >= 0 ? raw.stillDataUrl.slice(commaIdx + 1) : raw.stillDataUrl, 'base64');
 
+    let viewJpegs: Record<string, Buffer> | undefined;
+    if (raw.viewDataUrls) {
+      viewJpegs = {};
+      for (const [key, dataUrl] of Object.entries(raw.viewDataUrls)) {
+        const idx = dataUrl.indexOf(',');
+        viewJpegs[key] = Buffer.from(idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl, 'base64');
+      }
+    }
+
     return {
       zones,
       manifest: {
@@ -696,8 +714,35 @@ export async function bakePlaceVersion({
         views: validViews,
       },
       stillJpeg,
+      ids: raw.ids ?? [],
+      ...(viewJpegs ? { viewJpegs } : {}),
     };
   }, signal);
+}
+
+export async function buildContactSheet(
+  imagePaths: readonly string[],
+  outSheetPath: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (imagePaths.length === 0) {
+    throw new Error('Cannot build contact sheet from 0 images');
+  }
+  const args = ['-y'];
+  for (const p of imagePaths) {
+    args.push('-i', p);
+  }
+  const n = imagePaths.length;
+  const scaleFilters = imagePaths.map((_, i) => `[${i}:v]scale=640:-1[v${i}]`).join(';');
+  const concatInputs = imagePaths.map((_, i) => `[v${i}]`).join('');
+  const rows = Math.ceil(n / 3);
+  const filterComplex = `${scaleFilters};${concatInputs}concat=n=${n}:v=1:a=0,tile=3x${rows}`;
+  args.push('-filter_complex', filterComplex, '-frames:v', '1', '-q:v', '3', outSheetPath);
+
+  const result = await executeProcess('ffmpeg', args, { signal, timeoutMs: 60_000 });
+  if (result.exitCode !== 0) {
+    throw new Error(`ffmpeg contact sheet failed (exit ${result.exitCode}): ${result.stderr.slice(-400)}`);
+  }
 }
 
 export function checkPlaceBudget(cost: BuiltPlaceCost): { ok: boolean; violations: string[] } {
@@ -1022,7 +1067,7 @@ export function cancelPlaceJob(projectId: string, jobId: string): PlaceJobRecord
 function runPlaceJob(
   project: FilmProject,
   meta: { name: string; placeId?: string; assetIds?: string[]; initialPhase: string },
-  execute: (hooks: { signal: AbortSignal; onPhase: (phase: string) => void }) => Promise<SaveBuiltPlaceResult>,
+  execute: (hooks: { jobId: string; signal: AbortSignal; onPhase: (phase: string) => void }) => Promise<SaveBuiltPlaceResult>,
 ): PlaceJobRecord {
   const jobId = `pjob_${nanoid(8)}`;
   const controller = new AbortController();
@@ -1046,6 +1091,7 @@ function runPlaceJob(
   void (async () => {
     try {
       const result = await execute({
+        jobId,
         signal: controller.signal,
         onPhase: (phase) => {
           if (controller.signal.aborted || job.status === 'cancelled') return;
@@ -1126,5 +1172,48 @@ export function startPlacePlanJob(
       initialPhase: 'Planning',
     },
     ({ signal, onPhase }) => runner(project, { ...options, signal, onPhase }),
+  );
+}
+
+export function startPlaceDetailJob(
+  project: FilmProject,
+  options: Omit<BuildPlaceDetailOptions, 'signal' | 'onPhase' | 'jobId'>,
+  runner: (project: FilmProject, opts: BuildPlaceDetailOptions) => Promise<SaveBuiltPlaceResult> = buildPlaceDetail,
+): PlaceJobRecord {
+  const existingName = project.builtPlaces?.[options.placeId]?.name;
+  const assetIds = Object.values(project.assets ?? {})
+    .filter((a) => a.category === 'environment' && a.builtPlaceId === options.placeId)
+    .map((a) => a.id);
+  const rounds = options.rounds ?? 4;
+  return runPlaceJob(
+    project,
+    {
+      name: existingName || '3D Place',
+      placeId: options.placeId,
+      assetIds,
+      initialPhase: `Building, round 1 of ${rounds}`,
+    },
+    ({ jobId, signal, onPhase }) => runner(project, { ...options, jobId, signal, onPhase }),
+  );
+}
+
+export function startPlacePartRebuildJob(
+  project: FilmProject,
+  options: Omit<RebuildPlacePartOptions, 'signal' | 'onPhase' | 'jobId'>,
+  runner: (project: FilmProject, opts: RebuildPlacePartOptions) => Promise<SaveBuiltPlaceResult> = rebuildPlacePart,
+): PlaceJobRecord {
+  const existingName = project.builtPlaces?.[options.placeId]?.name;
+  const assetIds = Object.values(project.assets ?? {})
+    .filter((a) => a.category === 'environment' && a.builtPlaceId === options.placeId)
+    .map((a) => a.id);
+  return runPlaceJob(
+    project,
+    {
+      name: existingName || '3D Place',
+      placeId: options.placeId,
+      assetIds,
+      initialPhase: `Rebuilding ${options.zoneId}`,
+    },
+    ({ jobId, signal, onPhase }) => runner(project, { ...options, jobId, signal, onPhase }),
   );
 }

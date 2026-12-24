@@ -1,4 +1,4 @@
-import type { BuiltPlaceVersion } from '../../../../server/src/domain/builtPlace';
+import type { BuiltPlaceVersion, BuiltPlaceVersionKind } from '../../../../server/src/domain/builtPlace';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 
@@ -9,6 +9,70 @@ export function formatViewName(key: string): string {
   if (trimmed === 'high') return 'From above';
   const spaced = trimmed.replace(/-/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Readable label for a zone id (e.g. `wall.low` -> `Wall low`). */
+export function formatPartName(zoneId: string): string {
+  const trimmed = zoneId.trim();
+  if (!trimmed) return '';
+  const spaced = trimmed.replace(/[._-]+/g, ' ').trim();
+  if (!spaced) return trimmed;
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export function isClickNotDrag(
+  downX: number,
+  downY: number,
+  upX: number,
+  upY: number,
+  thresholdPx = 5,
+): boolean {
+  return Math.hypot(upX - downX, upY - downY) <= thresholdPx;
+}
+
+export interface PickableObject {
+  parent: PickableObject | null;
+}
+
+/** Finds the zone root that owns `object`, ignoring anything under `standInsRoot`. */
+export function findZoneRootForObject<T extends PickableObject>(
+  object: T | null | undefined,
+  zoneRoots: readonly T[],
+  standInsRoot?: T | null,
+): T | null {
+  if (!object || zoneRoots.length === 0) return null;
+  const zoneSet = new Set(zoneRoots);
+  let cur: PickableObject | null = object;
+  while (cur) {
+    if (standInsRoot && cur === standInsRoot) return null;
+    if (zoneSet.has(cur as T)) return cur as T;
+    cur = cur.parent;
+  }
+  return null;
+}
+
+export interface PlaceButtonsState {
+  showBuildDetail: boolean;
+  showChangePlanInline: boolean;
+  showBuildAgainMenu: boolean;
+  showChangePlanMenu: boolean;
+  disabled: boolean;
+}
+
+export function placeButtonsForState(opts: {
+  versionKind: BuiltPlaceVersionKind | undefined;
+  hasPlan: boolean;
+  hasActiveJob: boolean;
+}): PlaceButtonsState {
+  const isPlan = opts.versionKind === 'plan';
+  const isDetail = opts.versionKind === 'detail';
+  return {
+    showBuildDetail: isPlan,
+    showChangePlanInline: isPlan,
+    showBuildAgainMenu: isDetail && opts.hasPlan,
+    showChangePlanMenu: isDetail && opts.hasPlan,
+    disabled: opts.hasActiveJob,
+  };
 }
 
 /** Readable kind label for a built place version. */
@@ -167,4 +231,33 @@ export function placeJobErrorForAsset(
     return latest.error ?? 'Failed to plan 3D place.';
   }
   return null;
+}
+
+function extractPhaseFromTitle(title: string | undefined): string {
+  const text = title ?? '';
+  const colon = text.indexOf(': ');
+  const phase = colon >= 0 ? text.slice(colon + 2) : '';
+  return phase || 'Building…';
+}
+
+/** Active `place` job for a specific `placeId` when running, else null. */
+export function placeJobForPlace(
+  jobs: readonly ProjectJob[],
+  placeId: string,
+): ProjectJob | null {
+  for (const job of jobs) {
+    if (job.registry !== 'place' && job.kind !== 'place') continue;
+    if (job.placeId === placeId && isActiveProjectJob(job)) return job;
+  }
+  return null;
+}
+
+/** Active `place` job phase for a specific `placeId`, else null. */
+export function placeJobPhaseForPlace(
+  jobs: readonly ProjectJob[],
+  placeId: string,
+): string | null {
+  const job = placeJobForPlace(jobs, placeId);
+  if (!job) return null;
+  return extractPhaseFromTitle(job.title);
 }

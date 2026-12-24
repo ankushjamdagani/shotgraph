@@ -58,7 +58,7 @@ export interface CastActions {
   /** Saves open edits, checks the script draft and returns the revision the counts belong to. */
   prepareRename(assetId: string): Promise<CastResult<{ revision: number; uses: ReturnType<typeof assetNameUses> }>>;
   rename(assetId: string, name: string, updateText: boolean, revision: number): Promise<CastResult>;
-  patchPlace(placeId: string, patch: { name?: string; versionId?: string }): Promise<CastResult>;
+  patchPlace(placeId: string, patch: { name?: string; versionId?: string; locked?: string[] }): Promise<CastResult>;
   deletePlace(placeId: string): Promise<CastResult>;
   planPlace(input: {
     assetIds: string[];
@@ -67,6 +67,15 @@ export interface CastActions {
     engine?: string;
     model?: string;
   }): Promise<CastResult<{ jobId: string }>>;
+  buildPlace(
+    placeId: string,
+    input?: { rounds?: number; engine?: string; model?: string },
+  ): Promise<CastResult<{ jobId: string }>>;
+  rebuildPlacePart(
+    placeId: string,
+    zoneId: string,
+    input: { ask: string; engine?: string; model?: string },
+  ): Promise<CastResult<{ jobId: string }>>;
 }
 
 export interface CastDeps {
@@ -131,7 +140,7 @@ export function createCastActions(deps: CastDeps): CastActions {
   const failure = (error: unknown): Failure => {
     const message = error instanceof Error ? error.message : 'The change could not be saved.';
     if (!(error instanceof ApiError)) return { ok: false, reason: 'failed', message };
-    if (error.status === 409) return { ok: false, reason: 'conflict', message: 'The project changed elsewhere. Try again.' };
+    if (error.status === 409) return { ok: false, reason: 'conflict', message: error.message || 'The project changed elsewhere. Try again.' };
     return { ok: false, reason: refused(error) ? 'refused' : 'failed', message };
   };
 
@@ -215,6 +224,20 @@ export function createCastActions(deps: CastDeps): CastActions {
     planPlace: (input) =>
       run(false, async () => {
         const data = await send('/built-places/plan', 'POST', input);
+        return { jobId: (data.job?.id ?? data.jobId) as string };
+      }),
+    buildPlace: (placeId, input = {}) =>
+      run(false, async () => {
+        const data = await send(`/built-places/${encodeURIComponent(placeId)}/build`, 'POST', input);
+        return { jobId: (data.job?.id ?? data.jobId) as string };
+      }),
+    rebuildPlacePart: (placeId, zoneId, input) =>
+      run(false, async () => {
+        const data = await send(
+          `/built-places/${encodeURIComponent(placeId)}/parts/${encodeURIComponent(zoneId)}/rebuild`,
+          'POST',
+          input,
+        );
         return { jobId: (data.job?.id ?? data.jobId) as string };
       }),
   };

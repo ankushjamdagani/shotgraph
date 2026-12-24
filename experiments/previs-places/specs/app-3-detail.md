@@ -46,4 +46,6 @@ Fake Codex runner that writes files into the folder; real headless bakes with th
 - Runner: argument list for a first call and a resume; usage-limit text reaches the error.
 - Client unit: part names, selection rules, which buttons show for plan, detail and running job.
 
+Do not change `server/src/services/placePlan/{prompt,plan,repair,check}.ts`; a real run of them is in progress.
+
 Run at the end, after the last edit: `npm run check`, `npm run lint`, `npm test` (not bare `npx vitest run`). Never run the real Codex. Report real output and anything left out or decided differently.

@@ -18,7 +18,8 @@ const UNSUPPORTED_TEXTURE_SLOTS = [
 ];
 
 const MIN_INSTANCING_SAVINGS_BYTES = 64 * 1024;
-const IGNORED_MATERIAL_KEYS = new Set(['uuid', 'id', 'name', 'version', 'userData']);
+// `_listeners` appears once a renderer has drawn the material. What was in a picture must not change what is saved.
+const IGNORED_MATERIAL_KEYS = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners']);
 
 function fnv1aBytes(bytes, seed = 0x811c9dc5) {
   let h = seed >>> 0;

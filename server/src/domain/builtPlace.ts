@@ -42,6 +42,7 @@ export const builtPlaceSchema = z
     name: z.string().trim().min(1).max(120),
     versionId: placeIdSchema,
     versions: z.array(builtPlaceVersionSchema).min(1),
+    locked: z.array(z.string().min(1)).optional(),
     createdAt: z.string().min(1),
     updatedAt: z.string().min(1),
   })

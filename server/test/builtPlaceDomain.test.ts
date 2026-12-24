@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+// @ts-expect-error Plain browser JavaScript without types.
+import { materialSignature } from '../places-runtime/mergeZone.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,5 +158,15 @@ describe('builtPlace domain', () => {
     expect(loadPlaceSrc).not.toMatch(nodeBuiltinRe);
     expect(loadPlaceSrc).not.toMatch(/\bwindow\b/);
     expect(loadPlaceSrc).not.toMatch(/from\s+['"]\//);
+  });
+});
+
+describe('materialSignature', () => {
+  it('is the same before and after a renderer has drawn the material', () => {
+    const [drawn, fresh] = [0, 1].map(() => new THREE.MeshStandardMaterial({ color: '#336699' }));
+    drawn.addEventListener('dispose', () => {});
+    expect(materialSignature(drawn)).toBe(materialSignature(fresh));
+    fresh.roughness = 0.2;
+    expect(materialSignature(drawn)).not.toBe(materialSignature(fresh));
   });
 });

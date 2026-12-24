@@ -74,8 +74,8 @@ A contrasting interior, such as a diner, from a new script brief.
 **Proposed order in the app:**
 
 1. Store a place on the location Asset: versions, zones, locks, compressed files. Several locations may share one place. **Done, 2026-12-24:** the street from the script saves in 42 s at 33 MB, shows as the location's picture, and opens in 1.5 s to look around and jump to its saved views. Locks and rebuilding one part come with step 3.
-2. "Plan this place": script and shots to a checked plan, shown as boxes with stand-ins. The owner adjusts and approves before any detail is built.
-3. "Build detail": rounds with measured cost returned to the model, then rebuild or lock one part.
+2. "Plan this place": script and shots to a checked plan, shown as boxes with stand-ins. The owner adjusts and approves before any detail is built. **Done, 2026-12-24:** three locations and nine shots became one checked plan in 290 s. Repairs send only what changes.
+3. "Build detail": rounds with measured cost returned to the model, then rebuild or lock one part. **Done, 2026-12-24:** the plan became a detailed street in four rounds and 17.6 minutes, 35.6 MB and 2.42 million triangles. Rebuilding the road took 3.4 minutes and changed only the road.
 4. Show the saved place in the Previs viewport, with scouting and "Use as shot camera".
 5. Light and time of day per scene; cameras that pass behind objects on purpose; stand-ins that kneel, jump or have four legs.
 

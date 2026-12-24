@@ -5,14 +5,19 @@ import type { FilmProject } from '../../types';
 import {
   alsoUsedByText,
   fetchGzipZone,
+  findZoneRootForObject,
+  formatPartName,
   formatPlaceUserList,
   formatVersionKind,
   formatViewName,
+  isClickNotDrag,
   locationSceneCounts,
+  placeButtonsForState,
   placeJobErrorForAsset,
   placeJobForAsset,
   placeJobPhaseForAsset,
   placeUsers,
+  type PickableObject,
 } from './placeModel';
 import type { ProjectJob } from '../activity/projectJobs';
 
@@ -189,5 +194,70 @@ describe('formatVersionKind', () => {
   it('formats plan and detail version labels', () => {
     expect(formatVersionKind({ kind: 'plan' })).toBe('Plan');
     expect(formatVersionKind({ kind: 'detail' })).toBe('Detail');
+  });
+});
+
+describe('formatPartName', () => {
+  it('turns zone ids into readable part names', () => {
+    expect(formatPartName('wall.low')).toBe('Wall low');
+    expect(formatPartName('kiosk_sign')).toBe('Kiosk sign');
+    expect(formatPartName('street-lamp.1')).toBe('Street lamp 1');
+    expect(formatPartName('')).toBe('');
+  });
+});
+
+describe('part selection rules', () => {
+  it('distinguishes clicks from drags', () => {
+    expect(isClickNotDrag(100, 100, 102, 103)).toBe(true);
+    expect(isClickNotDrag(100, 100, 112, 100)).toBe(false);
+  });
+
+  it('picks zone roots and rejects stand-ins or unrelated objects', () => {
+    const scene: PickableObject = { parent: null };
+    const zoneA: PickableObject = { parent: scene };
+    const childMesh: PickableObject = { parent: zoneA };
+    const standInsRoot: PickableObject = { parent: scene };
+    const standInHead: PickableObject = { parent: standInsRoot };
+    const stray: PickableObject = { parent: scene };
+
+    expect(findZoneRootForObject(childMesh, [zoneA], standInsRoot)).toBe(zoneA);
+    expect(findZoneRootForObject(zoneA, [zoneA], standInsRoot)).toBe(zoneA);
+    expect(findZoneRootForObject(standInHead, [zoneA], standInsRoot)).toBeNull();
+    expect(findZoneRootForObject(stray, [zoneA], standInsRoot)).toBeNull();
+    expect(findZoneRootForObject(null, [zoneA], standInsRoot)).toBeNull();
+  });
+});
+
+describe('placeButtonsForState', () => {
+  it('shows Build detail and Change the plan for a plan version', () => {
+    expect(placeButtonsForState({ versionKind: 'plan', hasPlan: true, hasActiveJob: false })).toEqual({
+      showBuildDetail: true,
+      showChangePlanInline: true,
+      showBuildAgainMenu: false,
+      showChangePlanMenu: false,
+      disabled: false,
+    });
+  });
+
+  it('moves Build again and Change the plan into the menu for detail versions with a plan', () => {
+    expect(placeButtonsForState({ versionKind: 'detail', hasPlan: true, hasActiveJob: false })).toEqual({
+      showBuildDetail: false,
+      showChangePlanInline: false,
+      showBuildAgainMenu: true,
+      showChangePlanMenu: true,
+      disabled: false,
+    });
+    expect(placeButtonsForState({ versionKind: 'detail', hasPlan: false, hasActiveJob: false })).toEqual({
+      showBuildDetail: false,
+      showChangePlanInline: false,
+      showBuildAgainMenu: false,
+      showChangePlanMenu: false,
+      disabled: false,
+    });
+  });
+
+  it('disables buttons while a job is running', () => {
+    expect(placeButtonsForState({ versionKind: 'plan', hasPlan: true, hasActiveJob: true }).disabled).toBe(true);
+    expect(placeButtonsForState({ versionKind: 'detail', hasPlan: true, hasActiveJob: true }).disabled).toBe(true);
   });
 });

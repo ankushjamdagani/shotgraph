@@ -7,6 +7,7 @@ export interface ProjectJob {
   nodeId: string;
   assetId?: string;
   assetIds?: string[];
+  placeId?: string;
   planId?: string;
   title?: string;
   kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';

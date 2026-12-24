@@ -36,6 +36,7 @@ import {
   formatPlaceUserList,
   formatVersionKind,
   locationSceneCounts,
+  placeButtonsForState,
   placeJobErrorForAsset,
   placeJobForAsset,
   placeJobPhaseForAsset,
@@ -129,6 +130,7 @@ export function PlaceSection({
   const [selectedIds, setSelectedIds] = useState<string[]>([asset.id]);
   const [changingOpen, setChangingOpen] = useState(false);
   const [changeText, setChangeText] = useState('');
+  const [buildingConfirmOpen, setBuildingConfirmOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [hideJobError, setHideJobError] = useState(false);
 
@@ -140,6 +142,12 @@ export function PlaceSection({
   const jobError = activeJob || hideJobError ? null : placeJobErrorForAsset(jobs, asset);
   const currentVersion = place?.versions.find((v) => v.id === place.versionId);
   const isPlanVersion = currentVersion?.kind === 'plan';
+  const hasPlan = Boolean(place?.versions.some((v) => v.kind === 'plan'));
+  const buttons = placeButtonsForState({
+    versionKind: currentVersion?.kind,
+    hasPlan,
+    hasActiveJob: Boolean(activeJob),
+  });
   const sceneCounts = locationSceneCounts(project);
   const locationAssets = Object.values(project.assets ?? {}).filter((entry) => entry.category === 'environment');
 
@@ -185,6 +193,17 @@ export function PlaceSection({
     if (ok) {
       setChangingOpen(false);
       setChangeText('');
+      setHideJobError(false);
+      void refresh();
+    }
+  };
+
+  const confirmBuildDetail = async () => {
+    if (!place) return;
+    setHideJobError(true);
+    const ok = await runAction(actions.buildPlace(place.id, { rounds: 4 }));
+    if (ok) {
+      setBuildingConfirmOpen(false);
       setHideJobError(false);
       void refresh();
     }
@@ -294,6 +313,28 @@ export function PlaceSection({
                       </DropdownMenuRadioGroup>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
+                  {buttons.showBuildAgainMenu && (
+                    <DropdownMenuItem
+                      disabled={actions.busy || buttons.disabled}
+                      onSelect={() => {
+                        setProblem(null);
+                        setBuildingConfirmOpen(true);
+                      }}
+                    >
+                      Build again from the plan
+                    </DropdownMenuItem>
+                  )}
+                  {buttons.showChangePlanMenu && (
+                    <DropdownMenuItem
+                      disabled={actions.busy || buttons.disabled}
+                      onSelect={() => {
+                        setProblem(null);
+                        setChangingOpen(true);
+                      }}
+                    >
+                      Change the plan
+                    </DropdownMenuItem>
+                  )}
                   {otherPlaces.length > 0 && (
                     <DropdownMenuItem onSelect={() => setPickingOther(true)}>
                       Use another 3D place
@@ -308,20 +349,35 @@ export function PlaceSection({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            {isPlanVersion && (
-              <div className="mt-2">
-                <AiActionButton
-                  action={aiAction}
-                  label="Change the plan"
-                  size="sm"
-                  variant="secondary"
-                  busy={Boolean(activeJob)}
-                  disabled={actions.busy || Boolean(activeJob)}
-                  onClick={() => {
-                    setProblem(null);
-                    setChangingOpen(true);
-                  }}
-                />
+            {(buttons.showBuildDetail || buttons.showChangePlanInline) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {buttons.showBuildDetail && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={actions.busy || buttons.disabled}
+                    onClick={() => {
+                      setProblem(null);
+                      setBuildingConfirmOpen(true);
+                    }}
+                  >
+                    Build detail
+                  </Button>
+                )}
+                {buttons.showChangePlanInline && (
+                  <AiActionButton
+                    action={aiAction}
+                    label="Change the plan"
+                    size="sm"
+                    variant="secondary"
+                    busy={Boolean(activeJob)}
+                    disabled={actions.busy || buttons.disabled}
+                    onClick={() => {
+                      setProblem(null);
+                      setChangingOpen(true);
+                    }}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -368,6 +424,18 @@ export function PlaceSection({
             onOpenChange={setViewerOpen}
             projectId={project.id}
             place={place}
+            activeJobPhase={jobPhase}
+            busy={actions.busy}
+            onRebuildPart={async (zoneId, ask) => {
+              setHideJobError(true);
+              const res = await actions.rebuildPlacePart(place.id, zoneId, { ask });
+              if (res.ok) {
+                setHideJobError(false);
+                void refresh();
+              }
+              return res;
+            }}
+            onSetLocked={(locked) => actions.patchPlace(place.id, { locked })}
           />
         </Suspense>
       )}
@@ -509,6 +577,26 @@ export function PlaceSection({
             </form>
           </DialogContent>
         </Dialog>
+      )}
+
+      {buildingConfirmOpen && (
+        <AlertDialog open onOpenChange={(open) => { if (!open && !actions.busy) setBuildingConfirmOpen(false); }}>
+          <AlertDialogContent>
+            <div className="p-7">
+              <AlertDialogTitle>Build detail</AlertDialogTitle>
+              <AlertDialogDescription>
+                Codex builds the place in up to 4 rounds. It takes about 20 minutes and uses your Codex plan. You can keep working.
+              </AlertDialogDescription>
+              {problem && <p role="alert" className="mt-3 text-xs text-danger">{problem}</p>}
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={actions.busy}>Cancel</AlertDialogCancel>
+              <Button loading={actions.busy} onClick={() => void confirmBuildDetail()}>
+                Build detail
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
 
       {deleting && (

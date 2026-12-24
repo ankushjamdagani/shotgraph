@@ -8,16 +8,22 @@ import {
   listPlaceJobs,
   saveBuiltPlace,
   startPlaceBuildJob,
+  startPlaceDetailJob,
+  startPlacePartRebuildJob,
   startPlacePlanJob,
   validatePlaceSource,
   validatePlaceViews,
+  type BakedPlaceManifest,
   type SaveBuiltPlaceOptions,
   type SaveBuiltPlaceResult,
 } from '../services/builtPlaces.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
+import type { BuildPlaceDetailOptions } from '../services/placeBuild/buildDetail.js';
+import type { RebuildPlacePartOptions } from '../services/placeBuild/rebuildPart.js';
 import { extractPlaceInput } from '../services/placePlan/input.js';
 import type { PlanBuiltPlaceOptions } from '../services/placePlan/plan.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
+import { requireProviderAccess } from '../services/providerPreferences.js';
 
 export interface BuiltPlaceRoutesDeps {
   resolveProjectRoot: (
@@ -25,6 +31,8 @@ export interface BuiltPlaceRoutesDeps {
   ) => Promise<{ projectRoot: string; project?: FilmProject | null }>;
   savePlace?: (project: FilmProject, options: SaveBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult>;
   planPlace?: (project: FilmProject, options: PlanBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult>;
+  buildDetail?: (project: FilmProject, options: BuildPlaceDetailOptions) => Promise<SaveBuiltPlaceResult>;
+  rebuildPart?: (project: FilmProject, options: RebuildPlacePartOptions) => Promise<SaveBuiltPlaceResult>;
 }
 
 const createBuiltPlaceBodySchema = z
@@ -53,6 +61,23 @@ const patchBuiltPlaceBodySchema = z
     revision: z.number().int().nonnegative().optional(),
     name: z.string().trim().min(1).max(120).optional(),
     versionId: placeIdSchema.optional(),
+    locked: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+const buildDetailBodySchema = z
+  .object({
+    rounds: z.number().int().min(1).max(4).optional(),
+    engine: z.string().min(1).optional(),
+    model: z.string().min(1).optional(),
+  })
+  .strict();
+
+const rebuildPartBodySchema = z
+  .object({
+    ask: z.string().trim().min(1).max(PLACE_NOTE_MAX),
+    engine: z.string().min(1).optional(),
+    model: z.string().min(1).optional(),
   })
   .strict();
 
@@ -187,6 +212,23 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
       return reply.code(400).send({ success: false, error: `Version "${body.versionId}" does not exist on this place.` });
     }
 
+    const targetVersionId = body.versionId ?? existing.versionId;
+    if (body.locked !== undefined) {
+      const manifestAbs = containedPath(project.projectRoot, placeFiles(placeId, targetVersionId).manifest);
+      let zoneIds: Set<string>;
+      try {
+        const manifest = JSON.parse(await fs.readFile(manifestAbs, 'utf8')) as BakedPlaceManifest;
+        zoneIds = new Set((manifest.zones ?? []).map((z) => z.id));
+      } catch {
+        return reply.code(400).send({ success: false, error: 'Could not read parts for this version.' });
+      }
+      for (const zoneId of body.locked) {
+        if (!zoneIds.has(zoneId)) {
+          return reply.code(400).send({ success: false, error: `Unknown part "${zoneId}".` });
+        }
+      }
+    }
+
     const updated = await ProjectService.mutateProject(
       project.projectRoot,
       (fresh) => {
@@ -199,12 +241,154 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
         }
         if (body.name !== undefined) target.name = body.name;
         if (body.versionId !== undefined) target.versionId = body.versionId;
+        if (body.locked !== undefined) {
+          const nextLocked = [...new Set(body.locked)];
+          if (nextLocked.length > 0) target.locked = nextLocked;
+          else delete target.locked;
+        }
         target.updatedAt = new Date().toISOString();
       },
       { historyLabel: `Update 3D place: ${body.name ?? existing.name}` },
     );
 
     return { success: true, place: updated.builtPlaces![placeId], project: updated };
+  });
+
+  server.post('/api/projects/:id/built-places/:placeId/build', async (req, reply) => {
+    const { id, placeId } = req.params as { id: string; placeId: string };
+    const parsedBody = buildDetailBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ success: false, error: parsedBody.error.issues[0]?.message ?? 'Invalid request.' });
+    }
+    const body = parsedBody.data;
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+
+    const existing = project.builtPlaces?.[placeId];
+    if (!existing) return reply.code(404).send({ success: false, error: `Built place "${placeId}" not found` });
+
+    if (body.engine !== undefined && body.engine !== 'codex-cli') {
+      return reply.code(400).send({ success: false, error: 'Building detail needs Codex.' });
+    }
+    await requireProviderAccess('engine:codex-cli', 'Text');
+
+    const lockedCount = (existing.locked ?? []).length;
+    if (lockedCount > 0) {
+      return reply.code(409).send({
+        success: false,
+        error: lockedCount === 1 ? 'Unlock 1 part first.' : `Unlock ${lockedCount} parts first.`,
+      });
+    }
+
+    const planAbs = containedPath(project.projectRoot, placeFiles(placeId, existing.versionId).plan);
+    try {
+      const gz = await fs.readFile(planAbs);
+      const parsed = JSON.parse(gunzipSync(gz).toString('utf8')) as PlacePlanStoredData;
+      if (!parsed?.plan || !parsed?.input) {
+        return reply.code(400).send({ success: false, error: 'This 3D place has no plan to build from.' });
+      }
+    } catch {
+      return reply.code(400).send({ success: false, error: 'This 3D place has no plan to build from.' });
+    }
+
+    const linkedAssetIds = Object.values(project.assets ?? {})
+      .filter((a) => a.category === 'environment' && a.builtPlaceId === placeId)
+      .map((a) => a.id);
+    const activeJobs = listPlaceJobs(project.id).filter(
+      (job) => job.status === 'queued' || job.status === 'running',
+    );
+    const conflict = activeJobs.find(
+      (job) => job.placeId === placeId || job.assetIds?.some((aid) => linkedAssetIds.includes(aid)),
+    );
+    if (conflict) {
+      return reply.code(409).send({
+        success: false,
+        error: 'A 3D place is already being planned or built for this location.',
+      });
+    }
+
+    const job = startPlaceDetailJob(
+      project,
+      {
+        placeId,
+        rounds: body.rounds ?? 4,
+        engine: body.engine,
+        model: body.model,
+      },
+      deps.buildDetail,
+    );
+
+    return reply.code(202).send({ success: true, job });
+  });
+
+  server.post('/api/projects/:id/built-places/:placeId/parts/:zoneId/rebuild', async (req, reply) => {
+    const { id, placeId, zoneId } = req.params as { id: string; placeId: string; zoneId: string };
+    const parsedBody = rebuildPartBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ success: false, error: parsedBody.error.issues[0]?.message ?? 'Invalid request.' });
+    }
+    const body = parsedBody.data;
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+
+    const existing = project.builtPlaces?.[placeId];
+    if (!existing) return reply.code(404).send({ success: false, error: `Built place "${placeId}" not found` });
+
+    if (body.engine !== undefined && body.engine !== 'codex-cli') {
+      return reply.code(400).send({ success: false, error: 'Building detail needs Codex.' });
+    }
+    await requireProviderAccess('engine:codex-cli', 'Text');
+
+    const currentVersion = existing.versions.find((v) => v.id === existing.versionId);
+    if (!currentVersion || currentVersion.kind === 'plan') {
+      return reply.code(400).send({ success: false, error: 'Build the place in detail before rebuilding a part.' });
+    }
+
+    const manifestAbs = containedPath(project.projectRoot, placeFiles(placeId, existing.versionId).manifest);
+    let zoneExists = false;
+    try {
+      const manifest = JSON.parse(await fs.readFile(manifestAbs, 'utf8')) as BakedPlaceManifest;
+      zoneExists = (manifest.zones ?? []).some((z) => z.id === zoneId);
+    } catch {
+      zoneExists = false;
+    }
+    if (!zoneExists) {
+      return reply.code(404).send({ success: false, error: `Unknown part "${zoneId}".` });
+    }
+
+    if ((existing.locked ?? []).includes(zoneId)) {
+      return reply.code(409).send({ success: false, error: `Part "${zoneId}" is locked.` });
+    }
+
+    const linkedAssetIds = Object.values(project.assets ?? {})
+      .filter((a) => a.category === 'environment' && a.builtPlaceId === placeId)
+      .map((a) => a.id);
+    const activeJobs = listPlaceJobs(project.id).filter(
+      (job) => job.status === 'queued' || job.status === 'running',
+    );
+    const conflict = activeJobs.find(
+      (job) => job.placeId === placeId || job.assetIds?.some((aid) => linkedAssetIds.includes(aid)),
+    );
+    if (conflict) {
+      return reply.code(409).send({
+        success: false,
+        error: 'A 3D place is already being planned or built for this location.',
+      });
+    }
+
+    const job = startPlacePartRebuildJob(
+      project,
+      {
+        placeId,
+        zoneId,
+        ask: body.ask,
+        engine: body.engine,
+        model: body.model,
+      },
+      deps.rebuildPart,
+    );
+
+    return reply.code(202).send({ success: true, job });
   });
 
   server.delete('/api/projects/:id/built-places/:placeId', async (req, reply) => {

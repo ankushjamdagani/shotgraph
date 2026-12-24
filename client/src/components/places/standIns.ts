@@ -18,7 +18,8 @@ function colorForName(name: string): string {
   return NEUTRAL_PALETTE[Math.abs(hash) % NEUTRAL_PALETTE.length];
 }
 
-function makeNameSprite(name: string): {
+/** A name that keeps its size on screen, however near the camera is. */
+export function makeNameSprite(name: string, options: { throughObjects: boolean }): {
   sprite: THREE.Sprite;
   texture: THREE.CanvasTexture;
   material: THREE.SpriteMaterial;
@@ -43,10 +44,36 @@ function makeNameSprite(name: string): {
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: !options.throughObjects, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false });
   const sprite = new THREE.Sprite(material);
-  sprite.scale.set(1.2, 0.3, 1);
+  sprite.scale.set(0.2, 0.05, 1);
+  // The name sits just above its point, not across it.
+  sprite.center.set(0.5, 0);
   return { sprite, texture, material };
+}
+
+/** Names over the boxes of a plan. A name behind another box is hidden by it. */
+export function createBoxNames(boxes: ReadonlyMap<string, THREE.Object3D>, label: (id: string) => string): { root: THREE.Group; dispose: () => void } {
+  const root = new THREE.Group();
+  root.name = 'box-names';
+  const made = [...boxes].map(([id, object]) => {
+    const bounds = new THREE.Box3().setFromObject(object);
+    const item = makeNameSprite(label(id), { throughObjects: false });
+    if (!bounds.isEmpty()) {
+      bounds.getCenter(item.sprite.position).setY(bounds.max.y + 0.02);
+      root.add(item.sprite);
+    }
+    return item;
+  });
+  return {
+    root,
+    dispose: () => {
+      for (const item of made) {
+        item.texture.dispose();
+        item.material.dispose();
+      }
+    },
+  };
 }
 
 export interface StandInManager {
@@ -108,10 +135,10 @@ export function createStandInManager(): StandInManager {
       head.castShadow = true;
       figure.add(head);
 
-      const { sprite, texture, material: spriteMat } = makeNameSprite(pose.name);
+      const { sprite, texture, material: spriteMat } = makeNameSprite(pose.name, { throughObjects: true });
       textures.push(texture);
       materials.push(spriteMat);
-      sprite.position.y = h + 0.25;
+      sprite.position.y = h;
       figure.add(sprite);
 
       root.add(figure);

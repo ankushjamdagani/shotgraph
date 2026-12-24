@@ -712,7 +712,10 @@ describe('placePlan ported rules and input', () => {
     expect(world.nodes.map((n) => n.id)).toEqual(plan.objects.map((o) => o.id));
     expect(world.nodes[1].at).toEqual(plan.objects[1].center);
     expect(world.nodes[1].rot).toEqual([0, 30, 0]);
-    expect(world.nodes[1].children[0].size).toEqual(plan.objects[1].size);
+    // It stands on the ground, so it may be some millimetres bigger than planned.
+    world.nodes[1].children[0].size.forEach((n, axis) => {
+      expect(Math.abs(n - plan.objects[1].size[axis])).toBeLessThan(0.02);
+    });
   });
 });
 
@@ -855,6 +858,21 @@ describe('planBuiltPlace service', () => {
     expect(merged.shots).toEqual(plan.shots);
     expect(merged.light).toBe('Dusk');
     expect(withoutOldShots(plan, new Set([plan.shots[0].id])).shots).toHaveLength(1);
+  });
+
+  it('makes a box that lies level with a bigger one stand out a little', () => {
+    const plan = makeBasePlan();
+    const [ground] = plan.objects;
+    const top = ground.center[1] + ground.size[1] / 2;
+    plan.objects = [
+      { ...ground, id: 'inlay', size: [0.4, 0.02, 0.4], center: [ground.center[0], top - 0.01, ground.center[2]] },
+      ground,
+    ];
+    const nodes = planBoxes(plan).nodes as Array<{ at: number[]; children: Array<{ size: number[] }> }>;
+    const topOf = (i: number) => nodes[i].at[1] + nodes[i].children[0].size[1] / 2;
+    expect(nodes[1].children[0].size).toEqual(ground.size);
+    expect(topOf(0) - topOf(1)).toBeGreaterThan(0.004);
+    expect(topOf(0) - topOf(1)).toBeLessThan(0.02);
   });
 
   it('stops at once and gives the reason when the model itself fails', async () => {

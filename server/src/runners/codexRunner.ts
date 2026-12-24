@@ -2,10 +2,13 @@ import { executeProcess, withProcessOutput } from './base.js';
 import type { ModelPromptOptions } from './antigravityRunner.js';
 import { parseCliBanner, type CliTelemetry } from './cliTelemetry.js';
 
-function codexArgs(sandbox: 'read-only' | 'workspace-write') {
+function codexArgs(sandbox: 'read-only' | 'workspace-write', ephemeral = true) {
   // The human-readable mode prints the resolved model and token total on stderr,
   // and the final agent message on stdout.
-  return ['--ask-for-approval', 'never', 'exec', '--sandbox', sandbox, '--skip-git-repo-check', '--ephemeral', '--color', 'never'];
+  const args = ['--ask-for-approval', 'never', 'exec', '--sandbox', sandbox, '--skip-git-repo-check'];
+  if (ephemeral) args.push('--ephemeral');
+  args.push('--color', 'never');
+  return args;
 }
 
 export async function runCodexJsonDetailed<T>(
@@ -49,4 +52,56 @@ export async function runCodexImage(
     throw withProcessOutput(new Error(`Codex CLI failed. ${detail.slice(0, 240)}`), result);
   }
   return { text: result.stdout, ...parseCliBanner(result.stderr) };
+}
+
+export interface CodexFolderOptions {
+  cwd: string;
+  images?: string[];
+  sessionId?: string;
+  model?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface CodexFolderResult extends CliTelemetry {
+  text: string;
+  sessionId?: string;
+}
+
+export function buildCodexFolderArgs(prompt: string, options: CodexFolderOptions): string[] {
+  const args = codexArgs('workspace-write', false);
+  args.push('--cd', options.cwd);
+  if (options.sessionId) args.push('resume', options.sessionId);
+  if (options.model) args.push('--model', options.model);
+  for (const image of options.images ?? []) args.push('--image', image);
+  args.push('--', prompt);
+  return args;
+}
+
+/** Runs Codex in a persistent work folder so later rounds can resume the same session. */
+export async function runCodexFolder(
+  prompt: string,
+  options: CodexFolderOptions,
+): Promise<CodexFolderResult> {
+  const args = buildCodexFolderArgs(prompt, options);
+  const result = await executeProcess('codex', args, {
+    cwd: options.cwd,
+    signal: options.signal,
+    timeoutMs: options.timeoutMs ?? 20 * 60 * 1000,
+  });
+  if (result.exitCode !== 0) {
+    const lines = result.stderr.split(/\r?\n/).map((line) => line.trim());
+    const detail =
+      lines.filter((line) => /^(?:error|fatal):|usage limit/i.test(line)).at(-1) ??
+      lines.filter(Boolean).at(-1) ??
+      'Check its installation and authentication.';
+    throw withProcessOutput(new Error(`Codex CLI failed. ${detail.slice(0, 240)}`), result);
+  }
+  const combined = `${result.stderr}\n${result.stdout}`;
+  const sessionId = combined.match(/^\s*session id:\s*([^\s]+)/im)?.[1] ?? options.sessionId;
+  return {
+    text: result.stdout,
+    ...(sessionId ? { sessionId } : {}),
+    ...parseCliBanner(result.stderr),
+  };
 }

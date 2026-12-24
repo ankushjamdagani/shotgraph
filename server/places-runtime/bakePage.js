@@ -483,7 +483,7 @@ async function exportZoneGlbBase64(zoneObj) {
   return arrayBufferToBase64(buffer);
 }
 
-window.bakePlace = async function bakePlace({ sourceJson, views }) {
+window.bakePlace = async function bakePlace({ sourceJson, views, renderViews = false }) {
   const shot = makeShot(views);
   const seed = sourceJson.seed ?? 1;
   const environment = validateEnvironment(sourceJson.environment);
@@ -497,13 +497,29 @@ window.bakePlace = async function bakePlace({ sourceJson, views }) {
   const disposeEnv = applyPlaceEnvironment(scene, renderer, environment);
 
   let stillDataUrl;
+  const viewDataUrls = renderViews ? {} : undefined;
   try {
-    const firstScoutName = Object.keys(shot.scouts)[0];
-    const firstScoutSpec = shot.scouts[firstScoutName];
     scene.add(worldRoot);
-    applyShot(firstScoutSpec, camera);
-    renderer.render(scene, camera);
-    stillDataUrl = renderer.domElement.toDataURL('image/jpeg', 0.92);
+    if (renderViews) {
+      for (const [name, spec] of Object.entries(shot.scouts)) {
+        applyShot(spec, camera);
+        renderer.render(scene, camera);
+        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.92);
+        viewDataUrls[`scout-${name}`] = dataUrl;
+        if (stillDataUrl === undefined) stillDataUrl = dataUrl;
+      }
+      for (const t of shot.trackTimes) {
+        applyShot(shot.trackCamera(t), camera);
+        renderer.render(scene, camera);
+        viewDataUrls[`track-${t.toFixed(2)}`] = renderer.domElement.toDataURL('image/jpeg', 0.92);
+      }
+    } else {
+      const firstScoutName = Object.keys(shot.scouts)[0];
+      const firstScoutSpec = shot.scouts[firstScoutName];
+      applyShot(firstScoutSpec, camera);
+      renderer.render(scene, camera);
+      stillDataUrl = renderer.domElement.toDataURL('image/jpeg', 0.92);
+    }
     scene.remove(worldRoot);
   } finally {
     disposeEnv();
@@ -512,6 +528,7 @@ window.bakePlace = async function bakePlace({ sourceJson, views }) {
   }
 
   const bakedZones = [];
+  const allIds = [];
   const childrenCopy = [...worldRoot.children];
   for (let i = 0; i < childrenCopy.length; i += 1) {
     const zoneObj = childrenCopy[i];
@@ -520,6 +537,7 @@ window.bakePlace = async function bakePlace({ sourceJson, views }) {
     mergeZone(exportTarget, { THREE });
     const materials = collectAndTagMaterials(exportTarget, zoneId);
     const structure = collectZoneStructure(exportTarget, zoneId);
+    allIds.push(...structure.allIds);
     const glbBase64 = await exportZoneGlbBase64(exportTarget);
 
     bakedZones.push({
@@ -538,7 +556,14 @@ window.bakePlace = async function bakePlace({ sourceJson, views }) {
     });
   }
 
-  return { seed, environment, zones: bakedZones, stillDataUrl };
+  return {
+    seed,
+    environment,
+    zones: bakedZones,
+    stillDataUrl,
+    ...(viewDataUrls ? { viewDataUrls } : {}),
+    ids: allIds,
+  };
 };
 
 function compareNumArrays(a, b, tol) {

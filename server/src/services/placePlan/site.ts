@@ -93,8 +93,11 @@ export function buildSiteArtifacts(input: PlacePlanInput, plan: PlacePlan): Site
 
   const midX = (plan.area.min[0] + plan.area.max[0]) / 2;
   const midZ = (plan.area.min[1] + plan.area.max[1]) / 2;
+  const reach = Math.max(plan.area.max[0] - plan.area.min[0], plan.area.max[1] - plan.area.min[1]) / 2;
+  const tallest = Math.max(...plan.objects.map((o) => o.center[1] + o.size[1] / 2));
   scouts.high = {
-    position: [plan.area.min[0], 12, plan.area.min[1]],
+    // High enough to look over the roofs and down into the streets.
+    position: [midX - reach * 0.5, tallest + reach, midZ - reach * 0.6],
     target: [midX, 0, midZ],
     mm: 24,
   };
