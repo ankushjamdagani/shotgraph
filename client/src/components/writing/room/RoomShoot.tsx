@@ -155,6 +155,8 @@ export function RoomShoot({
     approvalReasons: frames.status?.approval.reasons,
     takeFlag: activeTakeFlag,
   });
+  const generatesNext = step.action.kind === 'generate_take' || step.action.kind === 'generate_another_take';
+  const unsentNotes = [...new Set([...(generatesNext ? takeGen.unsentInputs : []), ...takeGen.unsupportedSettings])];
 
   const activeWhich: 'start' | 'end' =
     step.action.kind === 'generate_frame' || step.action.kind === 'approve_frame'
@@ -778,7 +780,7 @@ export function RoomShoot({
             </div>
           )}
 
-          {!step.disabledByFlag && (step.action.kind === 'generate_take' || step.action.kind === 'generate_another_take') && (
+          {!step.disabledByFlag && generatesNext && (
             <AiActionButton
               action={takeGen.takeAction}
               label={step.action.label}
@@ -825,8 +827,8 @@ export function RoomShoot({
             </Button>
           )}
 
-          {takeGen.unsupportedSettings.length > 0 && (
-            <p className="text-xs text-text-muted">{takeGen.unsupportedSettings.join(' · ')}</p>
+          {unsentNotes.length > 0 && (
+            <ul className="space-y-0.5 text-xs text-text-muted">{unsentNotes.map((note) => <li key={note}>{note}</li>)}</ul>
           )}
         </>
       }

@@ -243,6 +243,12 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'handles + cutDurationSec' };
   provenance['motion.handles'] = { stage: 'project', path: 'handles' };
   if (actionMarks.length) provenance['motion.actionMarks'] = { nodeId: previs?.id, stage: 'previs', path: `previsShots.${panel.id}.actionMarks` };
+  const clips = rehearsal?.clips;
+  if (rehearsal && clips) {
+    provenance['motion.reference'] = { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.clips' };
+  } else if (rehearsal) {
+    warnings.push('This shot has no move clip yet. Capture it in Previs so a video model can follow the move.');
+  }
   const aspectRatio = canonicalAspectRatio(rehearsal?.aspectRatio) ?? canonicalAspectRatio(panel.aspectRatio)
     ?? canonicalAspectRatio(project.aspectRatio) ?? '16:9';
   provenance['motion.aspectRatio'] = { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.aspectRatio' };
@@ -335,6 +341,15 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       ...(actionMarks.length ? { actionMarks } : {}),
       // For the crew and the edit (DP notes, Blender handoff); kept out of model prompts, which cannot use metres.
       ...(cameraNotes ? { cameraReport: cameraNotes } : {}),
+      ...(rehearsal && clips ? {
+        reference: {
+          standInsUrl: clips.standInsUrl,
+          cleanUrl: clips.cleanUrl,
+          rehearsalId: rehearsal.id,
+          durationSec: clips.durationSec,
+          fps: clips.fps,
+        },
+      } : {}),
       fps,
       aspectRatio,
     },
@@ -405,6 +420,10 @@ export async function buildAndStoreShotBundle(project: FilmProject, shotId: stri
       { role: 'startFrame', path: build.bundle.images.startFrame.url },
       ...(build.bundle.images.endFrame ? [{ role: 'endFrame', path: build.bundle.images.endFrame.url }] : []),
       ...build.bundle.images.references.map(reference => ({ role: `reference:${reference.role}`, path: reference.url })),
+      ...(build.bundle.motion.reference ? [
+        { role: 'motionReference:standIns', path: build.bundle.motion.reference.standInsUrl },
+        { role: 'motionReference:clean', path: build.bundle.motion.reference.cleanUrl },
+      ] : []),
     ];
     const blobRefs = await Promise.all(images.map(async image => {
       try {

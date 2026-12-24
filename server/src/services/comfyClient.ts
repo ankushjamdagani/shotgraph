@@ -43,9 +43,9 @@ export class ComfyClient {
     return z.record(z.unknown()).parse(await response.json());
   }
 
-  async uploadImage(image: Blob, filename: string, signal?: AbortSignal) {
+  async uploadInput(file: Blob, filename: string, signal?: AbortSignal) {
     const form = new FormData();
-    form.set('image', image, pathPart.parse(filename));
+    form.set('image', file, pathPart.parse(filename));
     form.set('type', 'input');
     form.set('overwrite', 'false');
     const response = await this.request('/upload/image', { method: 'POST', body: form, signal });

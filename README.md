@@ -82,6 +82,9 @@ On an Asset or Shot node, open **Generate with ComfyUI** and import a JSON file 
 | `workflow` | The exported ComfyUI API graph object |
 | `prompt` | An object with `nodeId` and `input` identifying the prompt field |
 | `reference` | For video, the image-loading node ID and input name in the same object format |
+| `endReference` | For video, optional: the image input that takes the approved end keyframe |
+| `motionReference` | For video, optional: the video input that takes the shot's move clip with stand-ins |
+| `cleanMotionReference` | For video, optional: the video input that takes the move clip without people |
 | `seed` | An optional seed node ID and input name in the same object format |
 | `outputNodeId` | The output node that saves the generated image or video |
 

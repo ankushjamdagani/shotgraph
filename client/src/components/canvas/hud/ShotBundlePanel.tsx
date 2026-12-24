@@ -90,6 +90,33 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
         </ul>
       </section>
 
+      <section aria-label="Move clip" className="space-y-2">
+        <h3 className="font-semibold">Move clip</h3>
+        {bundle.motion.reference ? (
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {[
+              { label: 'With stand-ins', url: bundle.motion.reference.standInsUrl },
+              { label: 'Without people', url: bundle.motion.reference.cleanUrl },
+            ].map(clip => (
+              <li key={clip.label} className="w-32 shrink-0 space-y-1">
+                <video
+                  src={resolveMediaPreviewSrc(project.id, clip.url)}
+                  aria-label={`Move clip ${clip.label.toLowerCase()}`}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="aspect-video w-full rounded border border-subtle bg-black object-contain"
+                />
+                <span className="block text-text-muted">{clip.label}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-text-muted">This shot has no move clip yet. Capture it in Previs so a video model can follow the move.</p>
+        )}
+      </section>
+
       <section aria-label="Bundle fields" className="space-y-2">
         <h3 className="font-semibold">Fields</h3>
         <dl className="space-y-2">
@@ -121,6 +148,7 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
           </Tabs.List>
         </Tabs.Root>
         {rendering && <div className="space-y-2" role="region" aria-label={`${provider} request`}>
+          {bundle.motion.reference && <p className="text-text-muted">{rendering.dropped.some(note => note.field === 'motion.reference') ? 'Cannot follow the move clip' : 'Follows the move clip'}</p>}
           {rendering.error ? (
             <p role="alert" className="text-danger font-medium">{rendering.error}</p>
           ) : (

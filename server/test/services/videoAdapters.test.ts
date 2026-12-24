@@ -167,6 +167,52 @@ describe('every adapter', () => {
   it('declares its exclusions in the capability matrix', () => {
     expect(klingAdapter.capabilities.exclusions).toEqual([expect.objectContaining({ when: 'endFrame', drops: 'cameraPreset' })]);
     expect(higgsfieldAdapter.capabilities.exclusions).toEqual([expect.objectContaining({ when: 'endFrame', drops: 'cameraPreset' })]);
-    expect(comfyuiAdapter.capabilities.endFrame).toBe(false);
+    expect(comfyuiAdapter.capabilities.endFrame).toBe(true);
+    expect(comfyuiAdapter.capabilities.motionReference).toBe(true);
+    expect(klingAdapter.capabilities.motionReference).toBe(false);
+    expect(higgsfieldAdapter.capabilities.motionReference).toBe(false);
+    expect(veoAdapter.capabilities.motionReference).toBe(false);
+  });
+
+  it('notes dropped motion.reference on providers that cannot follow a move clip, and sends/degrades on ComfyUI', () => {
+    const withMoveClip = bundle(value => {
+      withEnd(value);
+      value.motion.reference = {
+        standInsUrl: 'assets/previs/standins.mp4',
+        cleanUrl: 'assets/previs/clean.mp4',
+        rehearsalId: 'reh_1',
+        durationSec: 2,
+        fps: 24,
+      };
+    });
+
+    for (const adapter of [klingAdapter, higgsfieldAdapter, veoAdapter]) {
+      const rendering = adapter.render(withMoveClip);
+      expect(rendering.dropped).toContainEqual({
+        field: 'motion.reference',
+        reason: `${adapter.label} cannot follow a move clip in this request; the move is described in words only`,
+      });
+    }
+
+    const comfyBound = renderComfyUI(withMoveClip);
+    expect(comfyBound.request.bindings).toMatchObject({
+      endReference: 'assets/end.png',
+      motionReference: 'assets/previs/standins.mp4',
+      cleanMotionReference: 'assets/previs/clean.mp4',
+    });
+    expect(comfyBound.degraded).toContainEqual({
+      field: 'motion.reference',
+      reason: 'Move clip covers 0s to 2s of the 3s generation',
+    });
+
+    const comfyUnbound = renderComfyUI(withMoveClip, { bound: ['prompt', 'reference'] });
+    expect(comfyUnbound.dropped).toContainEqual({
+      field: 'images.endFrame',
+      reason: 'This workflow has no end-frame input; the end frame is not sent',
+    });
+    expect(comfyUnbound.dropped).toContainEqual({
+      field: 'motion.reference',
+      reason: 'This workflow has no move clip input; the move is described in words only',
+    });
   });
 });

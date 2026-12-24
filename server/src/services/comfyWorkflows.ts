@@ -22,13 +22,17 @@ import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadine
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
+import { unsentShotInputs } from '../domain/takeInputs.js';
 import { emitJobChange } from './jobEvents.js';
 import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import type { FilmProject } from './projectService.js';
 
 const node = z.object({ class_type: z.string().min(1), inputs: z.record(z.unknown()) }).passthrough();
 const binding = z.object({ nodeId: z.string().min(1), input: z.string().min(1) }).strict();
-const parameterBindings = ['prompt', 'negativePrompt', 'reference', 'seed', 'width', 'height', 'frames', 'fps', 'durationSec'] as const;
+const parameterBindings = [
+  'prompt', 'negativePrompt', 'reference', 'endReference', 'motionReference', 'cleanMotionReference',
+  'seed', 'width', 'height', 'frames', 'fps', 'durationSec',
+] as const;
 
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -37,6 +41,9 @@ export const workflowSchema = z.object({
   prompt: binding,
   negativePrompt: binding.optional(),
   reference: binding.optional(),
+  endReference: binding.optional(),
+  motionReference: binding.optional(),
+  cleanMotionReference: binding.optional(),
   seed: binding.optional(),
   width: binding.optional(),
   height: binding.optional(),
@@ -73,6 +80,9 @@ export type MediaJob = {
   prompt: string;
   negativePrompt?: string;
   reference?: string;
+  endReference?: string;
+  motionReference?: string;
+  cleanMotionReference?: string;
   seed?: number;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed';
   startedAt: number;
@@ -90,6 +100,9 @@ export type MediaJob = {
   styleHash?: string;
   brief?: ShotGenerationBrief;
   referenceHash?: string;
+  endReferenceHash?: string;
+  motionReferenceHash?: string;
+  cleanMotionReferenceHash?: string;
   rehearsal?: import('./projectService.js').RehearsalSnapshot;
   appliedParameters?: Record<string, number | string>;
   unsupportedSettings?: string[];
@@ -297,9 +310,50 @@ export function describeWorkflowCapabilities(
     } else {
       unsupported.push('durationSec');
     }
+    if (workflow.endReference) supported.push('endReference');
+    else unsupported.push('endReference');
+    if (workflow.motionReference) supported.push('motionReference');
+    else unsupported.push('motionReference');
+    if (workflow.cleanMotionReference) supported.push('cleanMotionReference');
+    else unsupported.push('cleanMotionReference');
+    const shot = project.nodes[nodeId];
+    if (shot) unsupportedReasons.push(...unsentShotInputs(workflow, shot));
   }
 
   return { supported, unsupported, appliedParameters, unsupportedReasons };
+}
+
+async function readBoundInputFile(
+  projectRoot: string,
+  relativePath: string,
+  options: {
+    extensions: readonly string[];
+    maxBytes: number;
+    typeError: string;
+    sizeError: string;
+    missingError?: string;
+  },
+) {
+  const resolvedPath = await realpath(containedPath(projectRoot, relativePath)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && options.missingError) {
+      throw Object.assign(new Error(options.missingError), { statusCode: 409 });
+    }
+    throw error;
+  });
+  containedPath(await realpath(projectRoot), resolvedPath);
+  if (!options.extensions.includes(extname(resolvedPath).toLowerCase())) {
+    throw new Error(options.typeError);
+  }
+  const info = await stat(resolvedPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && options.missingError) {
+      throw Object.assign(new Error(options.missingError), { statusCode: 409 });
+    }
+    throw error;
+  });
+  if (info.size > options.maxBytes) throw new Error(options.sizeError);
+  const bytes = await readFile(resolvedPath);
+  const fileHash = createHash('sha256').update(bytes).digest('hex');
+  return { path: resolvedPath, bytes, hash: fileHash };
 }
 
 async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
@@ -331,16 +385,64 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');
   const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);
 
-  const referencePath = reference ? await realpath(containedPath(project.projectRoot, reference)) : undefined;
-  if (referencePath) {
-    containedPath(await realpath(project.projectRoot), referencePath);
-    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(referencePath).toLowerCase())) {
-      throw new Error('Choose a PNG, JPEG, or WebP reference image.');
+  const referenceFile = reference
+    ? await readBoundInputFile(project.projectRoot, reference, {
+        extensions: ['.png', '.jpg', '.jpeg', '.webp'],
+        maxBytes: 32 * 1024 * 1024,
+        typeError: 'Choose a PNG, JPEG, or WebP reference image.',
+        sizeError: 'Reference image exceeds 32 MB.',
+      })
+    : undefined;
+
+  let endReference: string | undefined;
+  let endReferenceFile: Awaited<ReturnType<typeof readBoundInputFile>> | undefined;
+  let motionReference: string | undefined;
+  let motionReferenceFile: Awaited<ReturnType<typeof readBoundInputFile>> | undefined;
+  let cleanMotionReference: string | undefined;
+  let cleanMotionReferenceFile: Awaited<ReturnType<typeof readBoundInputFile>> | undefined;
+
+  if (workflow.kind === 'video') {
+    if (workflow.endReference) {
+      endReference = approvedKeyframes(target)?.end?.mediaUrl;
+      if (!endReference) {
+        throw Object.assign(new Error('Approve an end keyframe first, or use a workflow without an end frame.'), { statusCode: 409 });
+      }
+      endReferenceFile = await readBoundInputFile(project.projectRoot, endReference, {
+        extensions: ['.png', '.jpg', '.jpeg', '.webp'],
+        maxBytes: 32 * 1024 * 1024,
+        typeError: 'Choose a PNG, JPEG, or WebP end frame image.',
+        sizeError: 'End frame image exceeds 32 MB.',
+        missingError: 'Approve an end keyframe first, or use a workflow without an end frame.',
+      });
+    }
+    if (workflow.motionReference) {
+      motionReference = target.sourceRehearsal?.clips?.standInsUrl;
+      if (!motionReference) {
+        throw Object.assign(new Error("Capture this shot's move clip in Previs first."), { statusCode: 409 });
+      }
+      motionReferenceFile = await readBoundInputFile(project.projectRoot, motionReference, {
+        extensions: ['.mp4'],
+        maxBytes: 64 * 1024 * 1024,
+        typeError: 'Choose an MP4 move clip.',
+        sizeError: 'Move clip exceeds 64 MB.',
+        missingError: "Capture this shot's move clip in Previs first.",
+      });
+    }
+    if (workflow.cleanMotionReference) {
+      cleanMotionReference = target.sourceRehearsal?.clips?.cleanUrl;
+      if (!cleanMotionReference) {
+        throw Object.assign(new Error("Capture this shot's move clip in Previs first."), { statusCode: 409 });
+      }
+      cleanMotionReferenceFile = await readBoundInputFile(project.projectRoot, cleanMotionReference, {
+        extensions: ['.mp4'],
+        maxBytes: 64 * 1024 * 1024,
+        typeError: 'Choose an MP4 move clip.',
+        sizeError: 'Move clip exceeds 64 MB.',
+        missingError: "Capture this shot's move clip in Previs first.",
+      });
     }
   }
-  if (referencePath && (await stat(referencePath)).size > 32 * 1024 * 1024) throw new Error('Reference image exceeds 32 MB.');
-  const referenceBytes = referencePath ? await readFile(referencePath) : undefined;
-  const referenceHash = referenceBytes ? createHash('sha256').update(referenceBytes).digest('hex') : undefined;
+
   const seed = input.seed ?? 0;
   const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
@@ -353,7 +455,10 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     prompt,
     negativePrompt,
     capabilities.appliedParameters,
-    referenceHash,
+    referenceFile?.hash,
+    endReferenceFile?.hash,
+    motionReferenceFile?.hash,
+    cleanMotionReferenceFile?.hash,
     shotPlan,
     styleHash,
   ];
@@ -368,10 +473,22 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     prompt,
     negativePrompt,
     capabilities,
-    referenceBytes,
-    referencePath,
-    referenceHash,
+    referenceBytes: referenceFile?.bytes,
+    referencePath: referenceFile?.path,
+    referenceHash: referenceFile?.hash,
     reference,
+    endReferenceBytes: endReferenceFile?.bytes,
+    endReferencePath: endReferenceFile?.path,
+    endReferenceHash: endReferenceFile?.hash,
+    endReference,
+    motionReferenceBytes: motionReferenceFile?.bytes,
+    motionReferencePath: motionReferenceFile?.path,
+    motionReferenceHash: motionReferenceFile?.hash,
+    motionReference,
+    cleanMotionReferenceBytes: cleanMotionReferenceFile?.bytes,
+    cleanMotionReferencePath: cleanMotionReferenceFile?.path,
+    cleanMotionReferenceHash: cleanMotionReferenceFile?.hash,
+    cleanMotionReference,
     newSeed,
     comfyEndpoint,
     shotPlan,
@@ -401,7 +518,14 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
 }
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, referenceHash, reference, newSeed, comfyEndpoint, shotPlan, styleHash } =
+  const {
+    id, workflow, prompt, negativePrompt, capabilities,
+    referenceBytes, referencePath, referenceHash, reference,
+    endReferenceBytes, endReferencePath, endReferenceHash, endReference,
+    motionReferenceBytes, motionReferencePath, motionReferenceHash, motionReference,
+    cleanMotionReferenceBytes, cleanMotionReferencePath, cleanMotionReferenceHash, cleanMotionReference,
+    newSeed, comfyEndpoint, shotPlan, styleHash,
+  } =
     await withSpan('prompt.assemble media-job', 'prompt', { [ATTR.nodeId]: input.nodeId, 'studio.workflow.id': input.workflowId }, async span => {
       const prepared = await prepareMediaJob(project, input);
       recordInput({ input, shotPlan: prepared.shotPlan, workflowId: prepared.workflow.id }, span);
@@ -430,6 +554,9 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       prompt,
       negativePrompt: workflow.negativePrompt ? negativePrompt : undefined,
       reference,
+      endReference,
+      motionReference,
+      cleanMotionReference,
       seed: workflow.seed ? newSeed : undefined,
       status: 'preparing',
       startedAt: Date.now(),
@@ -438,6 +565,9 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       shotPlan,
       styleHash,
       referenceHash,
+      endReferenceHash,
+      motionReferenceHash,
+      cleanMotionReferenceHash,
       assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId), styleHash),
       brief: shotGenerationBrief(project, input.nodeId),
       generatedAgainst: generatedAgainst(project.nodes[input.nodeId]),
@@ -470,8 +600,20 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
         set(workflow.durationSec, capabilities.appliedParameters.durationSec);
       }
       if (workflow.reference && referenceBytes && referencePath) {
-        const filename = await comfy.uploadImage(new Blob([new Uint8Array(referenceBytes)]), id + extname(referencePath));
+        const filename = await comfy.uploadInput(new Blob([new Uint8Array(referenceBytes)]), id + extname(referencePath));
         set(workflow.reference, filename);
+      }
+      if (workflow.endReference && endReferenceBytes && endReferencePath) {
+        const filename = await comfy.uploadInput(new Blob([new Uint8Array(endReferenceBytes)]), `${id}-end${extname(endReferencePath)}`);
+        set(workflow.endReference, filename);
+      }
+      if (workflow.motionReference && motionReferenceBytes && motionReferencePath) {
+        const filename = await comfy.uploadInput(new Blob([new Uint8Array(motionReferenceBytes)]), `${id}-motion${extname(motionReferencePath)}`);
+        set(workflow.motionReference, filename);
+      }
+      if (workflow.cleanMotionReference && cleanMotionReferenceBytes && cleanMotionReferencePath) {
+        const filename = await comfy.uploadInput(new Blob([new Uint8Array(cleanMotionReferenceBytes)]), `${id}-clean-motion${extname(cleanMotionReferencePath)}`);
+        set(workflow.cleanMotionReference, filename);
       }
       job.status = 'submitting';
       await writeJson(path, job);
@@ -616,7 +758,7 @@ export async function runComfyImageWorkflow(
     }
     const bytes = await readFile(absolute);
     if (bytes.byteLength > 32 * 1024 * 1024) throw new Error('Reference image exceeds 32 MB.');
-    const uploaded = await comfy.uploadImage(
+    const uploaded = await comfy.uploadInput(
       new Blob([new Uint8Array(bytes)]),
       `${randomUUID()}${extension}`,
       input.signal,

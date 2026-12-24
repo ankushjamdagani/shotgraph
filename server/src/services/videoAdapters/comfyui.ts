@@ -8,7 +8,10 @@ import {
 import { COMFYUI_CAPABILITIES } from './capabilities.js';
 
 /** The workflow parameter bindings that exist today (see `parameterBindings` in comfyWorkflows.ts). */
-export const COMFY_BINDINGS = ['prompt', 'negativePrompt', 'reference', 'seed', 'width', 'height', 'frames', 'fps', 'durationSec'] as const;
+export const COMFY_BINDINGS = [
+  'prompt', 'negativePrompt', 'reference', 'endReference', 'motionReference', 'cleanMotionReference',
+  'seed', 'width', 'height', 'frames', 'fps', 'durationSec',
+] as const;
 export type ComfyBinding = (typeof COMFY_BINDINGS)[number];
 
 
@@ -19,7 +22,6 @@ export function renderComfyUI(bundle: ShotBundle, options: { bound?: readonly Co
   const dropped: AdapterNote[] = [];
   const degraded: AdapterNote[] = [];
 
-  if (bundle.images.endFrame) dropped.push({ field: 'images.endFrame', reason: 'ComfyUI workflows bind a single reference image; the end frame is not sent' });
   for (const [index, reference] of bundle.images.references.entries()) {
     dropped.push({ field: `images.references[${index}]`, reason: `ComfyUI workflows take one reference image (the start frame); ${reference.name} is not sent` });
   }
@@ -35,12 +37,24 @@ export function renderComfyUI(bundle: ShotBundle, options: { bound?: readonly Co
   const composed = composePrompt(bundle, capabilities.promptCharBudget);
   degraded.push(...composed.degraded);
 
+  const moveClip = bundle.motion.reference;
+  const sendsMoveClip = Boolean(moveClip && (bound.has('motionReference') || bound.has('cleanMotionReference')));
+  if (sendsMoveClip && moveClip && Math.abs(duration.generateDurationSec - moveClip.durationSec) > 1e-6) {
+    degraded.push({
+      field: 'motion.reference',
+      reason: `Move clip covers 0s to ${Number(moveClip.durationSec.toFixed(2))}s of the ${duration.generateDurationSec}s generation`,
+    });
+  }
+
   const dimensions = imageDimensionsForAspect(bundle.motion.aspectRatio);
   const frames = Math.max(1, Math.round(duration.generateDurationSec * rationalFrameRate(bundle.motion.fps).exactFps));
   const values: Record<ComfyBinding, unknown> = {
     prompt: composed.prompt,
     negativePrompt: bundle.text.negative,
     reference: bundle.images.startFrame.url,
+    endReference: bundle.images.endFrame?.url,
+    motionReference: moveClip?.standInsUrl,
+    cleanMotionReference: moveClip?.cleanUrl,
     seed: bundle.controls.seed,
     width: dimensions?.width,
     height: dimensions?.height,
@@ -52,8 +66,17 @@ export function renderComfyUI(bundle: ShotBundle, options: { bound?: readonly Co
   for (const name of COMFY_BINDINGS) {
     if (values[name] === undefined) continue;
     if (!bound.has(name)) {
-      // A missing prompt or reference binding makes the workflow unusable; the others only lose control.
-      dropped.push({ field: bindingField(name), reason: `${name} is not bound by this workflow; its node keeps the static default` });
+      if (name === 'endReference') {
+        dropped.push({ field: 'images.endFrame', reason: 'This workflow has no end-frame input; the end frame is not sent' });
+      } else if (name === 'motionReference' || name === 'cleanMotionReference') {
+        // Either clip carries the move, so this is one note, and only when neither is sent.
+        if (name === 'motionReference' && !sendsMoveClip) {
+          dropped.push({ field: 'motion.reference', reason: 'This workflow has no move clip input; the move is described in words only' });
+        }
+      } else {
+        // A missing prompt or reference binding makes the workflow unusable; the others only lose control.
+        dropped.push({ field: bindingField(name), reason: `${name} is not bound by this workflow; its node keeps the static default` });
+      }
       continue;
     }
     bindings[name] = values[name];
@@ -74,6 +97,9 @@ function bindingField(name: ComfyBinding): string {
     case 'prompt': return 'text.sections';
     case 'negativePrompt': return 'text.negative';
     case 'reference': return 'images.startFrame';
+    case 'endReference': return 'images.endFrame';
+    case 'motionReference':
+    case 'cleanMotionReference': return 'motion.reference';
     case 'seed': return 'controls.seed';
     case 'width': case 'height': return 'motion.aspectRatio';
     case 'frames': case 'durationSec': return 'motion.generateDurationSec';

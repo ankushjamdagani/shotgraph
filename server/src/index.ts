@@ -2132,6 +2132,9 @@ server.get('/api/projects/:id/comfy/workflows', async (req, reply) => {
       reference: Boolean(workflow.reference),
       bindings: {
         negativePrompt: Boolean(workflow.negativePrompt),
+        endReference: Boolean(workflow.endReference),
+        motionReference: Boolean(workflow.motionReference),
+        cleanMotionReference: Boolean(workflow.cleanMotionReference),
         width: Boolean(workflow.width),
         height: Boolean(workflow.height),
         frames: Boolean(workflow.frames),

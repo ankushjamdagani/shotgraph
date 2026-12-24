@@ -287,3 +287,217 @@ test('an approved rehearsal supplies the shot format, continuity and moving mark
   expect(plan.continuity).toContain('Mara carries the brass key');
   expect(plan.assets).toEqual([{ id: 'mara', description: expect.stringContaining('Blue jacket') }]);
 });
+
+test('validates bound end frame and move clips, tracks clip hashes in reviewId, and reports missing move clip input', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-move-'));
+  const startUrl = 'assets/start.png';
+  const endUrl = 'assets/end.png';
+  const standInsUrl = 'assets/standins.mp4';
+  const cleanUrl = 'assets/clean.mp4';
+  const project = makeRehearsalCurrent({ ...shotProject(), projectRoot });
+  project.nodes.shot_1.keyframes!.takes[0].mediaUrl = startUrl;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ Example: {} })));
+  try {
+    await mkdir(join(projectRoot, 'assets'), { recursive: true });
+    await writeFile(join(projectRoot, startUrl), 'start png bytes');
+    await writeFile(join(projectRoot, endUrl), 'end png bytes');
+    await writeFile(join(projectRoot, standInsUrl), 'standins mp4 v1');
+    await writeFile(join(projectRoot, cleanUrl), 'clean mp4 v1');
+
+    const fullWorkflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video with move clip',
+      kind: 'video',
+      workflow: {
+        prompt: { class_type: 'Example', inputs: { text: '' } },
+        start: { class_type: 'Example', inputs: { image: '' } },
+        end: { class_type: 'Example', inputs: { image: '' } },
+        motion: { class_type: 'Example', inputs: { video: '' } },
+        clean: { class_type: 'Example', inputs: { video: '' } },
+        save: { class_type: 'Example', inputs: {} },
+      },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'start', input: 'image' },
+      endReference: { nodeId: 'end', input: 'image' },
+      motionReference: { nodeId: 'motion', input: 'video' },
+      cleanMotionReference: { nodeId: 'clean', input: 'video' },
+      outputNodeId: 'save',
+    }));
+
+    const basicWorkflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video without move clip',
+      kind: 'video',
+      workflow: {
+        prompt: { class_type: 'Example', inputs: { text: '' } },
+        start: { class_type: 'Example', inputs: { image: '' } },
+        save: { class_type: 'Example', inputs: {} },
+      },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'start', input: 'image' },
+      outputNodeId: 'save',
+    }));
+
+    // Bound endReference missing -> 409
+    await expect(inspectMediaJob(project, { nodeId: 'shot_1', workflowId: fullWorkflow.id }))
+      .rejects.toMatchObject({ statusCode: 409, message: 'Approve an end keyframe first, or use a workflow without an end frame.' });
+
+    // Approve end frame, still missing move clip -> 409
+    project.nodes.shot_1.keyframes!.takes.push({
+      id: 'frame_end',
+      mediaUrl: endUrl,
+      source: 'imported',
+      createdAt: '2026-01-01T00:00:00Z',
+      kind: 'keyframe',
+      which: 'end',
+    });
+    project.nodes.shot_1.keyframes!.approval!.endFrameId = 'frame_end';
+    const { shotFingerprint } = await import('../../src/domain/shotBundleReadiness.js');
+    project.nodes.shot_1.keyframes!.approval!.keptFor = shotFingerprint(project, 'shot_1');
+    await expect(inspectMediaJob(project, { nodeId: 'shot_1', workflowId: fullWorkflow.id }))
+      .rejects.toMatchObject({ statusCode: 409, message: "Capture this shot's move clip in Previs first." });
+
+    // Attach move clips -> review succeeds, and changing clip bytes changes reviewId
+    project.nodes.shot_1.sourceRehearsal!.clips = {
+      standInsUrl,
+      cleanUrl,
+      fps: 24,
+      durationSec: 2,
+      capturedAt: '2026-01-01T00:00:00Z',
+    };
+    const firstReview = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: fullWorkflow.id });
+    await writeFile(join(projectRoot, standInsUrl), 'standins mp4 v2');
+    const secondReview = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: fullWorkflow.id });
+    expect(secondReview.reviewId).not.toBe(firstReview.reviewId);
+
+    // Workflow without move clip input surfaces unsupported reason when shot has clips
+    const basicReview = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: basicWorkflow.id });
+    expect(basicReview.unsupportedSettings).toContain(
+      'This workflow has no move clip input; the model gets the move in words only.',
+    );
+  } finally {
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});
+
+test('uploads start, end, and move clip bytes to loopback ComfyUI and binds each returned name', async () => {
+  const { createHash } = await import('node:crypto');
+  const { createServer } = await import('node:http');
+  const aiProviders = await import('../../src/services/aiProviders.js');
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-loopback-'));
+  const startUrl = 'assets/start.png';
+  const endUrl = 'assets/end.png';
+  const standInsUrl = 'assets/standins.mp4';
+  const cleanUrl = 'assets/clean.mp4';
+  const startBytes = Buffer.from('start-png-exact-bytes');
+  const endBytes = Buffer.from('end-png-exact-bytes');
+  const standInsBytes = Buffer.from('standins-mp4-exact-bytes');
+  const cleanBytes = Buffer.from('clean-mp4-exact-bytes');
+  const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
+
+  const uploadedByField: Record<string, string> = {};
+  const uploadedHashes: string[] = [];
+  let submittedPrompt: Record<string, { inputs: Record<string, unknown> }> | undefined;
+  let uploadCounter = 0;
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const json = (value: unknown) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(value));
+    };
+    if (url.pathname === '/object_info') return json({ Example: {} });
+    if (url.pathname === '/upload/image') {
+      const contentType = req.headers['content-type'] ?? '';
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks);
+      const parsed = await new Response(rawBody, { headers: { 'content-type': contentType } }).formData();
+      const file = parsed.get('image') as File;
+      const fileBuf = Buffer.from(await file.arrayBuffer());
+      uploadedHashes.push(sha(fileBuf));
+      uploadCounter += 1;
+      const returnedName = `comfy-input-${uploadCounter}-${file.name}`;
+      uploadedByField[file.name] = returnedName;
+      return json({ name: returnedName, subfolder: '', type: 'input' });
+    }
+    if (url.pathname === '/prompt') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      submittedPrompt = JSON.parse(Buffer.concat(chunks).toString()).prompt;
+      return json({ prompt_id: '10d88d0f-4a0e-493a-bce5-bf88673bcae5' });
+    }
+    res.statusCode = 404;
+    return json({ error: 'Not found' });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = (server.address() as { port: number }).port;
+  vi.spyOn(aiProviders, 'getAIProviders').mockResolvedValue({ comfyEndpoint: `http://127.0.0.1:${port}` } as never);
+
+  try {
+    await mkdir(join(projectRoot, 'assets'), { recursive: true });
+    await writeFile(join(projectRoot, startUrl), startBytes);
+    await writeFile(join(projectRoot, endUrl), endBytes);
+    await writeFile(join(projectRoot, standInsUrl), standInsBytes);
+    await writeFile(join(projectRoot, cleanUrl), cleanBytes);
+
+    const project = makeRehearsalCurrent({ ...shotProject(), projectRoot });
+    project.nodes.shot_1.keyframes!.takes[0].mediaUrl = startUrl;
+    project.nodes.shot_1.keyframes!.takes.push({
+      id: 'frame_end',
+      mediaUrl: endUrl,
+      source: 'imported',
+      createdAt: '2026-01-01T00:00:00Z',
+      kind: 'keyframe',
+      which: 'end',
+    });
+    project.nodes.shot_1.keyframes!.approval!.endFrameId = 'frame_end';
+    const { shotFingerprint } = await import('../../src/domain/shotBundleReadiness.js');
+    project.nodes.shot_1.keyframes!.approval!.keptFor = shotFingerprint(project, 'shot_1');
+    project.nodes.shot_1.sourceRehearsal!.clips = {
+      standInsUrl,
+      cleanUrl,
+      fps: 24,
+      durationSec: 2,
+      capturedAt: '2026-01-01T00:00:00Z',
+    };
+
+    const workflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Loopback video',
+      kind: 'video',
+      workflow: {
+        prompt: { class_type: 'Example', inputs: { text: '' } },
+        start: { class_type: 'Example', inputs: { image: '' } },
+        end: { class_type: 'Example', inputs: { image: '' } },
+        motion: { class_type: 'Example', inputs: { video: '' } },
+        clean: { class_type: 'Example', inputs: { video: '' } },
+        save: { class_type: 'Example', inputs: {} },
+      },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'start', input: 'image' },
+      endReference: { nodeId: 'end', input: 'image' },
+      motionReference: { nodeId: 'motion', input: 'video' },
+      cleanMotionReference: { nodeId: 'clean', input: 'video' },
+      outputNodeId: 'save',
+    }));
+
+    const review = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id });
+    const job = await startMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id, reviewId: review.reviewId });
+    expect(job.status).toBe('waiting');
+    expect(job.endReferenceHash).toBe(sha(endBytes));
+    expect(job.motionReferenceHash).toBe(sha(standInsBytes));
+    expect(job.cleanMotionReferenceHash).toBe(sha(cleanBytes));
+    expect(uploadedHashes).toEqual([sha(startBytes), sha(endBytes), sha(standInsBytes), sha(cleanBytes)]);
+    expect(submittedPrompt!.start.inputs.image).toBe(uploadedByField[`${job.id}.png`]);
+    expect(submittedPrompt!.end.inputs.image).toBe(uploadedByField[`${job.id}-end.png`]);
+    expect(submittedPrompt!.motion.inputs.video).toBe(uploadedByField[`${job.id}-motion.mp4`]);
+    expect(submittedPrompt!.clean.inputs.video).toBe(uploadedByField[`${job.id}-clean-motion.mp4`]);
+  } finally {
+    vi.restoreAllMocks();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});

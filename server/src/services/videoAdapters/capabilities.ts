@@ -9,6 +9,7 @@ export const KLING_CAPABILITIES: AdapterCapabilities = {
   label: 'Kling',
   startFrame: true,
   endFrame: true,
+  motionReference: false,
   maxReferences: 4,
   // Preset names map onto camera_control.config keys (see `cameraControl`). Moves without one stay in the prompt.
   cameraPresets: {
@@ -32,6 +33,7 @@ export const HIGGSFIELD_CAPABILITIES: AdapterCapabilities = {
   label: 'Higgsfield',
   startFrame: true,
   endFrame: true,
+  motionReference: false,
   maxReferences: 0,
   cameraPresets: {
     push_in: 'dolly_in', pull_out: 'dolly_out', pan: 'pan', tilt: 'tilt', tracking: 'tracking_shot', crane: 'crane_up',
@@ -56,6 +58,7 @@ export const VEO_CAPABILITIES: AdapterCapabilities = {
   label: 'Veo',
   startFrame: true,
   endFrame: true,
+  motionReference: false,
   maxReferences: 3,
   // Veo has no camera presets: camera language goes in the prompt.
   cameraPresets: {},
@@ -75,8 +78,9 @@ export const COMFYUI_CAPABILITIES: AdapterCapabilities = {
   id: 'comfyui',
   label: 'ComfyUI',
   startFrame: true,
-  // One `reference` binding: the start frame. No end frame, no extra references, no camera presets.
-  endFrame: false,
+  // The start frame, the end frame and the move clip each have a binding. No extra references, no camera presets.
+  endFrame: true,
+  motionReference: true,
   maxReferences: 0,
   cameraPresets: {},
   durations: { kind: 'range', min: 1, max: 30, step: 1 },

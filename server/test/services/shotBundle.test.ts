@@ -275,3 +275,48 @@ it('appends extraDirection after plan action in bundle text and provenance, and 
   }, 'shot_1');
   expect(noRehBuild.blockers).toBeDefined();
 });
+
+it('includes motion.reference and provenance when rehearsal has clips, and warns when missing', () => {
+  const withoutClips = shotProject();
+  const missingBuild = buildShotBundle(withoutClips, 'shot_1');
+  expect(missingBuild.bundle!.motion.reference).toBeUndefined();
+  expect(missingBuild.warnings).toContain(
+    'This shot has no move clip yet. Capture it in Previs so a video model can follow the move.',
+  );
+
+  const withClips = shotProject();
+  withClips.nodes.shot_1.sourceRehearsal!.clips = {
+    standInsUrl: 'assets/previs/panel_1/standins.mp4',
+    cleanUrl: 'assets/previs/panel_1/clean.mp4',
+    fps: 24,
+    durationSec: 2,
+    capturedAt: '2026-01-01T00:00:00Z',
+  };
+  const clipBuild = buildShotBundle(withClips, 'shot_1');
+  expect(clipBuild.warnings).not.toContain(
+    'This shot has no move clip yet. Capture it in Previs so a video model can follow the move.',
+  );
+  expect(clipBuild.bundle!.motion.reference).toEqual({
+    standInsUrl: 'assets/previs/panel_1/standins.mp4',
+    cleanUrl: 'assets/previs/panel_1/clean.mp4',
+    rehearsalId: withClips.nodes.shot_1.sourceRehearsal!.id,
+    durationSec: 2,
+    fps: 24,
+  });
+  expect(clipBuild.bundle!.provenance['motion.reference']).toMatchObject({
+    nodeId: 'shot_1',
+    stage: 'shot',
+    path: 'sourceRehearsal.clips',
+  });
+  expect(clipBuild.bundle!.hash).not.toBe(missingBuild.bundle!.hash);
+
+  const changedClips = shotProject();
+  changedClips.nodes.shot_1.sourceRehearsal!.clips = {
+    standInsUrl: 'assets/previs/panel_1/standins-v2.mp4',
+    cleanUrl: 'assets/previs/panel_1/clean-v2.mp4',
+    fps: 24,
+    durationSec: 2,
+    capturedAt: '2026-01-01T00:00:00Z',
+  };
+  expect(buildShotBundle(changedClips, 'shot_1').bundle!.hash).not.toBe(clipBuild.bundle!.hash);
+});

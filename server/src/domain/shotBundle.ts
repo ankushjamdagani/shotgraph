@@ -87,6 +87,13 @@ export const shotBundleSchema = z.object({
     actionMarks: z.array(generatedActionMarkSchema).optional(),
     /** Read-time camera report (body, lens, stop, height, distance to lead) for the crew; never sent in prompts. */
     cameraReport: z.string().optional(),
+    reference: z.object({
+      standInsUrl: z.string().min(1),
+      cleanUrl: z.string().min(1),
+      rehearsalId: z.string().min(1),
+      durationSec: z.number().positive(),
+      fps: z.number().positive(),
+    }).strict().optional(),
     fps: z.number().positive(),
     aspectRatio: z.string().min(1),
   }).strict(),

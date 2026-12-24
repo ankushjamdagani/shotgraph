@@ -27,6 +27,7 @@ export interface AdapterCapabilities {
   label: string;
   startFrame: boolean;
   endFrame: boolean;
+  motionReference: boolean;
   maxReferences: number;
   /** Camera move to the provider's preset name. A move without an entry is described in the prompt instead. */
   cameraPresets: Partial<Record<SpecMove, string>>;
@@ -171,6 +172,12 @@ export function planDuration(capabilities: AdapterCapabilities, bundle: ShotBund
 
 export function dropReferences(capabilities: AdapterCapabilities, bundle: ShotBundle) {
   const dropped: AdapterNote[] = [];
+  if (bundle.motion.reference && !capabilities.motionReference) {
+    dropped.push({
+      field: 'motion.reference',
+      reason: `${capabilities.label} cannot follow a move clip in this request; the move is described in words only`,
+    });
+  }
   const kept = bundle.images.references.slice(0, capabilities.maxReferences);
   for (const [index, reference] of bundle.images.references.entries()) {
     if (index >= capabilities.maxReferences) {

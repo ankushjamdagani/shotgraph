@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../../../services/api';
 import { toast } from '../../../../services/toastService';
+import { unsentShotInputs } from '../../../../../../server/src/domain/takeInputs';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { parseVideoWorkflowId, useAiAction } from '../../../ai/useAiAction';
 
@@ -10,7 +11,7 @@ export type ComfyWorkflow = {
   kind: 'image' | 'video';
   seed: boolean;
   reference: boolean;
-  bindings?: string[];
+  bindings?: Record<string, boolean>;
 };
 
 export type ComfyJob = {
@@ -352,6 +353,8 @@ export function useTakeGeneration({
     review,
     setReview,
     unsupportedSettings,
+    /** Known from the chosen workflow, so it can be shown before anything is generated. */
+    unsentInputs: kind === 'video' && workflow ? unsentShotInputs(workflow.bindings ?? {}, node) : [],
     reviewGeneration,
     start,
     startDirect,
