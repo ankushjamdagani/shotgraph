@@ -1,0 +1,215 @@
+{
+  "materials": {
+    "asphalt": { "type": "asphalt", "seed": 2, "scale": 1 },
+    "steel": { "type": "metal", "color": "#454a50", "rough": 0.4 },
+    "yellowPaint": { "type": "paint", "color": "#d8a820", "rough": 0.35 }
+  },
+  "components": {
+    "bollard": {
+      "type": "lathe",
+      "points": [[0, 0], [0.09, 0], [0.09, 0.7], [0.06, 0.78], [0, 0.8]],
+      "material": "yellowPaint"
+    }
+  },
+  "nodes": [
+    {
+      "id": "ground",
+      "type": "box",
+      "size": [40, 0.2, 40],
+      "bevel": 0,
+      "at": [6, -0.1, -2],
+      "material": "asphalt"
+    },
+    {
+      "id": "kit.facade",
+      "type": "kit.facade",
+      "at": [4.0, 0, -7.5],
+      "w": 7.5,
+      "storeys": 2,
+      "style": "stucco",
+      "color": "#c9bfa8",
+      "trim": "#5a4d41",
+      "shop": { "name": "VALLEY HARDWARE", "awning": { "a": "#265c42", "b": "#f2ece1" }, "lit": true },
+      "seed": 11
+    },
+    {
+      "id": "kit.tree",
+      "type": "kit.tree",
+      "at": [10.5, 0, -6.2],
+      "height": 6.5,
+      "seed": 4
+    },
+    {
+      "id": "kit.pole",
+      "type": "kit.pole",
+      "at": [1.5, 0, -3.2],
+      "height": 7.5,
+      "crossarms": 2,
+      "transformer": true
+    },
+    {
+      "id": "kit.cable",
+      "type": "kit.cable",
+      "a": [1.5, 7.1, -3.1],
+      "b": [8.5, 6.2, -4.5],
+      "sag": 0.7,
+      "radius": 0.018
+    },
+    {
+      "id": "kit.streetLamp",
+      "type": "kit.streetLamp",
+      "at": [8.5, 0, -4.5],
+      "rot": [0, 17, 0],
+      "height": 6.2,
+      "lit": true
+    },
+    {
+      "id": "kit.trafficSignal",
+      "type": "kit.trafficSignal",
+      "at": [5.5, 0, -4.8],
+      "rot": [0, 23, 0],
+      "height": 5.2,
+      "state": "amber"
+    },
+    {
+      "id": "kit.pump",
+      "type": "kit.pump",
+      "at": [7.2, 0.15, 1.8],
+      "rot": [0, 90, 0],
+      "color": "#c82820",
+      "trim": "#f2ede4",
+      "grade": "PREMIUM",
+      "digits": "1248",
+      "seed": 3
+    },
+    {
+      "id": "kit.car",
+      "type": "kit.car",
+      "at": [4.8, 0, -0.8],
+      "rot": [0, 14, 0],
+      "style": "wagon",
+      "color": "#586e4c",
+      "seed": 5,
+      "lightsOn": true
+    },
+    {
+      "id": "kit.payPhone",
+      "type": "kit.payPhone",
+      "at": [3.2, 0, 3.2],
+      "rot": [0, 90, 0]
+    },
+    {
+      "id": "kit.shelf",
+      "type": "kit.shelf",
+      "at": [5.0, 0, 3.4],
+      "rot": [0, 135, 0],
+      "w": 1.6,
+      "h": 1.8,
+      "d": 0.45,
+      "rows": 4,
+      "seed": 9
+    },
+    {
+      "id": "kit.door",
+      "type": "kit.door",
+      "at": [2.2, 0, 1.2],
+      "rot": [0, 90, 0],
+      "w": 1.0,
+      "h": 2.15,
+      "glass": true,
+      "handle": "bar",
+      "sign": "OPEN"
+    },
+    {
+      "id": "kit.window",
+      "type": "kit.window",
+      "at": [2.2, 1.35, -0.5],
+      "rot": [0, 90, 0],
+      "w": 1.3,
+      "h": 1.2,
+      "cols": 2,
+      "rows": 2,
+      "lit": 1.2,
+      "interior": true
+    },
+    {
+      "id": "kit.sign",
+      "type": "kit.sign",
+      "at": [7.5, 1.3, -2.4],
+      "rot": [0, 43, 0],
+      "lines": ["MERIDIAN", "SERVICE"],
+      "w": 1.8,
+      "h": 0.7,
+      "bg": "#16283d",
+      "fg": "#f6eedc",
+      "border": "#d4a843",
+      "lit": 1.1,
+      "weather": 0.2
+    },
+    {
+      "id": "kit.letters",
+      "type": "kit.letters",
+      "at": [7.5, 2.05, -2.4],
+      "rot": [0, 43, 0],
+      "text": "TIRES",
+      "height": 0.42,
+      "depth": 0.06,
+      "color": "#f4e6c8",
+      "lit": 0.8
+    },
+    {
+      "id": "kit.awning",
+      "type": "kit.awning",
+      "at": [2.3, 2.4, -0.5],
+      "rot": [0, 90, 0],
+      "w": 2.0,
+      "depth": 0.9,
+      "a": "#b5332a",
+      "b": "#f2ece1"
+    },
+    {
+      "id": "gantry",
+      "type": "group",
+      "at": [7.2, 0, 1.8],
+      "children": [
+        { "type": "box", "size": [0.06, 2.6, 0.06], "at": [0, 1.3, -0.8], "material": "steel" },
+        { "type": "box", "size": [0.06, 2.6, 0.06], "at": [0, 1.3, 0.8], "material": "steel" },
+        { "type": "box", "size": [0.08, 0.08, 1.7], "at": [0, 2.6, 0], "material": "steel" },
+        { "type": "kit.tubeLight", "at": [0, 2.55, 0], "rot": [0, 90, 0], "length": 1.4, "light": true }
+      ]
+    },
+    {
+      "id": "kit.kerb",
+      "type": "kit.kerb",
+      "at": [7.2, 0, 1.8],
+      "rot": [0, 90, 0],
+      "length": 2.2,
+      "h": 0.15,
+      "w": 0.22
+    },
+    {
+      "id": "kit.oilCan",
+      "type": "kit.oilCan",
+      "at": [8.4, 0.94, 0.4],
+      "color": "#d49b28"
+    },
+    {
+      "id": "kit.bin",
+      "type": "kit.bin",
+      "at": [8.4, 0, 0.4],
+      "rot": [0, 45, 0]
+    },
+    {
+      "id": "kit.tyreStack",
+      "type": "kit.tyreStack",
+      "at": [6.1, 0, 2.7],
+      "n": 4
+    },
+    {
+      "type": "use",
+      "component": "bollard",
+      "at": [8.6, 0, -0.9],
+      "repeat": { "count": 3, "step": [0, 0, 0.7] }
+    }
+  ]
+}

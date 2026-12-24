@@ -1,0 +1,7892 @@
+{
+  "bookmarks": {
+    "scouts": {
+      "behind": {
+        "mm": 28,
+        "position": [
+          1.2,
+          1.6,
+          4.8
+        ],
+        "target": [
+          9,
+          1.1,
+          3
+        ]
+      },
+      "high": {
+        "mm": 24,
+        "position": [
+          0.5,
+          2.65,
+          5.4
+        ],
+        "target": [
+          8,
+          0.8,
+          1.5
+        ]
+      },
+      "outside": {
+        "mm": 28,
+        "position": [
+          7,
+          1.7,
+          -9
+        ],
+        "target": [
+          7,
+          1.6,
+          3
+        ]
+      },
+      "reverse": {
+        "mm": 28,
+        "position": [
+          13.1,
+          1.65,
+          2.3
+        ],
+        "target": [
+          2,
+          1.2,
+          2.7
+        ]
+      },
+      "table": {
+        "mm": 50,
+        "position": [
+          11.3,
+          1.35,
+          1.9
+        ],
+        "target": [
+          12,
+          0.78,
+          0.85
+        ]
+      }
+    },
+    "track": [
+      {
+        "mm": 35,
+        "position": [
+          1.4,
+          1.3,
+          2.45
+        ],
+        "t": 0,
+        "target": [
+          8,
+          1,
+          4.2
+        ]
+      },
+      {
+        "mm": 35,
+        "position": [
+          2.486297,
+          1.3,
+          2.444096
+        ],
+        "t": 2,
+        "target": [
+          8.507726,
+          0.982289,
+          3.81035
+        ]
+      },
+      {
+        "mm": 35,
+        "position": [
+          5.020991,
+          1.3,
+          2.430321
+        ],
+        "t": 3.5,
+        "target": [
+          9.69242,
+          0.940962,
+          2.901166
+        ]
+      },
+      {
+        "mm": 35,
+        "position": [
+          7.917784,
+          1.3,
+          2.414577
+        ],
+        "t": 5,
+        "target": [
+          11.046356,
+          0.893732,
+          1.862099
+        ]
+      },
+      {
+        "mm": 35,
+        "position": [
+          10.090379,
+          1.3,
+          2.40277
+        ],
+        "t": 6.5,
+        "target": [
+          12.061808,
+          0.858309,
+          1.082799
+        ]
+      },
+      {
+        "mm": 35,
+        "position": [
+          10.6,
+          1.3,
+          2.4
+        ],
+        "t": 7.958333,
+        "target": [
+          12.3,
+          0.85,
+          0.9
+        ]
+      }
+    ]
+  },
+  "cost": {
+    "bytes": 27546352,
+    "draws": 922,
+    "lights": 14,
+    "triangles": 1663550
+  },
+  "environment": {
+    "ambient": {
+      "ground": "#bea492",
+      "intensity": 1.13,
+      "sky": "#bad7fb"
+    },
+    "exposure": 1.18,
+    "fog": {
+      "color": "#ebcfb6",
+      "far": 98,
+      "near": 12
+    },
+    "sky": [
+      [
+        0,
+        "#699ecf"
+      ],
+      [
+        0.32,
+        "#a5ccdf"
+      ],
+      [
+        0.47,
+        "#ffdfaa"
+      ],
+      [
+        0.5,
+        "#ffcd9b"
+      ],
+      [
+        0.56,
+        "#948d83"
+      ],
+      [
+        1,
+        "#615455"
+      ]
+    ],
+    "skyLight": 0.87,
+    "sun": {
+      "center": [
+        7,
+        1,
+        1
+      ],
+      "color": "#ffc17d",
+      "from": [
+        -16,
+        18.6,
+        -43
+      ],
+      "intensity": 8,
+      "size": 19
+    }
+  },
+  "lights": [
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 1,
+      "height": null,
+      "intensity": 0.28,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        8.7,
+        1.719,
+        5.638,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pie.case"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 1.5,
+      "height": null,
+      "intensity": 0.58,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        10.268,
+        1.58,
+        6.117,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pass"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 1.5,
+      "height": null,
+      "intensity": 0.58,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        11.166,
+        1.58,
+        6.117,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pass"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        0.73791,
+        1,
+        0.871367
+      ],
+      "decay": null,
+      "distance": null,
+      "height": 0.24,
+      "intensity": 9,
+      "penumbra": null,
+      "type": "RectAreaLight",
+      "width": 1.584,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0.0001,
+        -1,
+        0,
+        0,
+        1,
+        0.0001,
+        0,
+        10.7,
+        2.744,
+        7.22,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pass"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.130136,
+        0.03434
+      ],
+      "decay": 2,
+      "distance": 1.9,
+      "height": null,
+      "intensity": 0.52,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        0,
+        0,
+        13.249,
+        0.52,
+        2.9,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "jukebox"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.201556,
+        0.057805
+      ],
+      "decay": 2,
+      "distance": 1.24,
+      "height": null,
+      "intensity": 0.42,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        0,
+        0,
+        13.627,
+        0.68,
+        2.446,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "jukebox"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.201556,
+        0.057805
+      ],
+      "decay": 2,
+      "distance": 1.24,
+      "height": null,
+      "intensity": 0.42,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        0,
+        0,
+        13.627,
+        0.68,
+        3.354,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "jukebox"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.67,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        4.2,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        5.73,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        7.26,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        8.79,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 3.42,
+      "height": null,
+      "intensity": 2.12,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        10.32,
+        2.017,
+        3.917,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "pendants"
+    },
+    {
+      "angle": null,
+      "castShadow": false,
+      "color": [
+        1,
+        0.617207,
+        0.250158
+      ],
+      "decay": 2,
+      "distance": 2.6,
+      "height": null,
+      "intensity": 1.3,
+      "penumbra": null,
+      "type": "PointLight",
+      "width": null,
+      "worldMatrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        -0.55,
+        2.517,
+        2.45,
+        1
+      ],
+      "worldTarget": null,
+      "zone": "outside"
+    }
+  ],
+  "materials": {
+    "back.counter": {
+      "back.counter#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "back.counter#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#5": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.34,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "back.counter#6": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.19,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "back.counter#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "back.counter#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      }
+    },
+    "booth.1": {
+      "booth.1#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.1#7": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "booth.1#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.1#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "booth.2": {
+      "booth.2#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#22": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.2#7": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "booth.2#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.2#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      }
+    },
+    "booth.3": {
+      "booth.3#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.3#7": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "booth.3#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.3#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "booth.4": {
+      "booth.4#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.4#7": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "booth.4#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.4#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "booth.5": {
+      "booth.5#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "booth.5.setting": {
+      "booth.5.setting#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#22": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#23": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#24": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#25": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#26": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#27": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#28": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#29": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#30": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#31": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#32": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#33": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#34": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#35": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#36": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#37": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#38": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#39": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#40": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#41": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#42": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#43": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#44": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#45": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#46": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#47": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#48": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#49": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#50": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "booth.5.setting#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "booth.5.setting#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      }
+    },
+    "car": {
+      "car#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "car#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "car#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#4": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.58,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "car#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "car#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "coffee.urns": {
+      "coffee.urns#0": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "coffee.urns#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.19,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "coffee.urns#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "coffee.urns#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "coffee.urns#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "coffee.urns#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "coffee.urns#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "coffee.urns#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "counter": {
+      "counter#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      }
+    },
+    "counter.setting": {
+      "counter.setting#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "counter.setting#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#2": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.34,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "counter.setting#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#22": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#23": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#24": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#25": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#26": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#27": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#28": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#29": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "counter.setting#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.setting#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      }
+    },
+    "counter.stools": {
+      "counter.stools#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.stools#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.stools#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.stools#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "counter.stools#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.stools#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "counter.stools#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "door": {
+      "door#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "door#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "door#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "door#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "door#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "door#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      }
+    },
+    "jukebox": {
+      "jukebox#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#5": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "jukebox#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "jukebox#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "jukebox#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "menu.board": {
+      "menu.board#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "menu.board#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "emissiveMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "menu.board#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "menu.board#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "outside": {
+      "outside#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#22": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#23": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#24": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#25": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#26": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#27": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#28": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#29": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#30": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#31": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#32": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#33": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#34": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#35": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#36": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "outside#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "outside#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "outside#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      }
+    },
+    "pass": {
+      "pass#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pass#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pass#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "pendants": {
+      "pendants#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pendants#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pendants#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "pie.case": {
+      "pie.case#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "pie.case#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#2": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.34,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "pie.case#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "pie.case#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "pie.case#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "room": {
+      "room#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.15,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "room#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "room#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#13": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#14": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#15": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#16": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#17": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#18": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#19": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#20": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#21": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#22": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#23": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#24": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#25": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#26": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "room#27": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#28": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "room#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "room#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "room#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      },
+      "room#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1001,
+            "wrapT": 1001
+          }
+        },
+        "transparent": false
+      }
+    },
+    "sign": {
+      "sign#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "sign#1": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "sign#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "sign#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "sign#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "sign#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "sign#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "sign#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      }
+    },
+    "window.wall": {
+      "window.wall#0": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "window.wall#1": {
+        "alphaTest": 0,
+        "depthWrite": false,
+        "envMapIntensity": 1.5,
+        "opacity": 0.065,
+        "side": 0,
+        "textures": {},
+        "transparent": true
+      },
+      "window.wall#10": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#11": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#12": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#2": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#3": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#4": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "window.wall#5": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "window.wall#6": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "window.wall#7": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      },
+      "window.wall#8": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {},
+        "transparent": false
+      },
+      "window.wall#9": {
+        "alphaTest": 0,
+        "depthWrite": true,
+        "envMapIntensity": 1,
+        "opacity": 1,
+        "side": 0,
+        "textures": {
+          "bumpMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "map": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          },
+          "roughnessMap": {
+            "anisotropy": 8,
+            "magFilter": 1006,
+            "minFilter": 1008,
+            "wrapS": 1000,
+            "wrapT": 1000
+          }
+        },
+        "transparent": false
+      }
+    }
+  },
+  "seed": 1,
+  "siteHash": "9e174c484843ce7c4863a31167e1035a5b9747f67fd86ad6f927255d6609b1e7",
+  "version": 1,
+  "zones": [
+    {
+      "bounds": {
+        "max": [
+          14.202,
+          3.144,
+          6.203
+        ],
+        "min": [
+          -0.202,
+          -0.155,
+          -0.202
+        ]
+      },
+      "bytes": 2031476,
+      "cost": {
+        "bytes": 2031476,
+        "draws": 60,
+        "lights": 0,
+        "triangles": 105996
+      },
+      "draws": 60,
+      "file": "zones/room.glb",
+      "id": "room",
+      "instances": 2232,
+      "meshes": 37,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              14.202,
+              3.144,
+              6.203
+            ],
+            "min": [
+              -0.202,
+              -0.155,
+              -0.202
+            ]
+          },
+          "id": "room",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "828a1041d2e861e0473ca6c40c6ed153196e9fbaf43fbd3bd8a10f0ec6d9de13",
+      "sourceHash": "7974cf699fb3dd9ef9e23f36e0218e756151e8e39350b7d4162e53b1fce5f8c9",
+      "triangles": 105996
+    },
+    {
+      "bounds": {
+        "max": [
+          1.039,
+          2.345766,
+          3.06
+        ],
+        "min": [
+          -0.224768,
+          0,
+          1.84
+        ]
+      },
+      "bytes": 432908,
+      "cost": {
+        "bytes": 432908,
+        "draws": 15,
+        "lights": 0,
+        "triangles": 5962
+      },
+      "draws": 15,
+      "file": "zones/door.glb",
+      "id": "door",
+      "instances": 0,
+      "meshes": 15,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              1.039,
+              2.345766,
+              3.06
+            ],
+            "min": [
+              -0.224768,
+              0,
+              1.84
+            ]
+          },
+          "id": "door",
+          "parentId": null,
+          "worldMatrix": [
+            0,
+            0,
+            -1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            -0.08,
+            0,
+            2.45,
+            1
+          ]
+        }
+      ],
+      "sha256": "37f5d2bd3da1c81b67f5829204d965bf03234f75a0e32ff355e75add3d9bd993",
+      "sourceHash": "4f42c4ca0363ec0816aedbe29dba3f2828a053a0a371c14f44a24f18a2f978fa",
+      "triangles": 5962
+    },
+    {
+      "bounds": {
+        "max": [
+          13.26,
+          2.3985,
+          0.248452
+        ],
+        "min": [
+          0.94,
+          0.8025,
+          -0.2015
+        ]
+      },
+      "bytes": 524908,
+      "cost": {
+        "bytes": 524908,
+        "draws": 17,
+        "lights": 0,
+        "triangles": 40352
+      },
+      "draws": 17,
+      "file": "zones/window.wall.glb",
+      "id": "window.wall",
+      "instances": 79,
+      "meshes": 7,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              13.26,
+              2.3985,
+              0.248452
+            ],
+            "min": [
+              0.94,
+              0.8025,
+              -0.2015
+            ]
+          },
+          "id": "window.wall",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "cbe5e3a6687e0a6b6e465806a18cd1e019190ea02b46d527af64db928ecf1802",
+      "sourceHash": "d1ff699836bda6592089783dc45255f6569dba64cc946945a2442aa2d7649aa4",
+      "triangles": 40352
+    },
+    {
+      "bounds": {
+        "max": [
+          11.008003,
+          0.95,
+          4.258
+        ],
+        "min": [
+          1.880072,
+          0,
+          3.426075
+        ]
+      },
+      "bytes": 661844,
+      "cost": {
+        "bytes": 661844,
+        "draws": 13,
+        "lights": 0,
+        "triangles": 134436
+      },
+      "draws": 13,
+      "file": "zones/counter.glb",
+      "id": "counter",
+      "instances": 429,
+      "meshes": 7,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              11.008003,
+              0.95,
+              4.258
+            ],
+            "min": [
+              1.880072,
+              0,
+              3.426075
+            ]
+          },
+          "id": "counter",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "9c7742c1b3450385e5748e3bbad96ff102607a9d9b8f9b4e288caada67ad2ad4",
+      "sourceHash": "ac1c8beb2001e202710f9d5f04806fc0ea57bcf8e1eb3c53b69c4874c2165f86",
+      "triangles": 134436
+    },
+    {
+      "bounds": {
+        "max": [
+          10.4075,
+          0.75,
+          3.512518
+        ],
+        "min": [
+          2.3925,
+          -0.0015,
+          2.892257
+        ]
+      },
+      "bytes": 336128,
+      "cost": {
+        "bytes": 336128,
+        "draws": 7,
+        "lights": 0,
+        "triangles": 91408
+      },
+      "draws": 7,
+      "file": "zones/counter.stools.glb",
+      "id": "counter.stools",
+      "instances": 45,
+      "meshes": 2,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              10.4075,
+              0.75,
+              3.512518
+            ],
+            "min": [
+              2.3925,
+              -0.0015,
+              2.892257
+            ]
+          },
+          "id": "counter.stools",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "c5521a9ca5ae82319d2da048786325267aa5398fe3768dda327fdcbab30070e4",
+      "sourceHash": "8a89f4af05afa65d02cd9692a81d5fa9da9dfe4434e48b12ff0376e46d8f3fb1",
+      "triangles": 91408
+    },
+    {
+      "bounds": {
+        "max": [
+          10.830733,
+          1.231,
+          4.082
+        ],
+        "min": [
+          2.49874,
+          0.95,
+          3.674
+        ]
+      },
+      "bytes": 1948028,
+      "cost": {
+        "bytes": 1948028,
+        "draws": 82,
+        "lights": 0,
+        "triangles": 83134
+      },
+      "draws": 82,
+      "file": "zones/counter.setting.glb",
+      "id": "counter.setting",
+      "instances": 110,
+      "meshes": 54,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              10.830733,
+              1.231,
+              4.082
+            ],
+            "min": [
+              2.49874,
+              0.95,
+              3.674
+            ]
+          },
+          "id": "counter.setting",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "83efbe857931683c9cba94f2e30a4fcba23ac07e111763a7e60d27ccd3f6335e",
+      "sourceHash": "50a5feac806af28367f6646bf5ff0b558a30edc454606f334ab7ad6f0d3ee3c3",
+      "triangles": 83134
+    },
+    {
+      "bounds": {
+        "max": [
+          12.82,
+          1.995,
+          5.997189
+        ],
+        "min": [
+          1.356,
+          0,
+          4.5675
+        ]
+      },
+      "bytes": 1986072,
+      "cost": {
+        "bytes": 1986072,
+        "draws": 306,
+        "lights": 0,
+        "triangles": 248302
+      },
+      "draws": 306,
+      "file": "zones/back.counter.glb",
+      "id": "back.counter",
+      "instances": 268,
+      "meshes": 297,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              12.82,
+              1.995,
+              5.997189
+            ],
+            "min": [
+              1.356,
+              0,
+              4.5675
+            ]
+          },
+          "id": "back.counter",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "347e554372349b9264cb1a999cf60303a415edaeed19309c5d1402f6d7cb603f",
+      "sourceHash": "1f9fe35dde6df9fe705c17204a5b168ab8b50be431c8781785215482b4a15ba7",
+      "triangles": 248302
+    },
+    {
+      "bounds": {
+        "max": [
+          6.482052,
+          2.06195,
+          5.855
+        ],
+        "min": [
+          4.857948,
+          0.92,
+          5.308
+        ]
+      },
+      "bytes": 807816,
+      "cost": {
+        "bytes": 807816,
+        "draws": 20,
+        "lights": 0,
+        "triangles": 28572
+      },
+      "draws": 20,
+      "file": "zones/coffee.urns.glb",
+      "id": "coffee.urns",
+      "instances": 0,
+      "meshes": 20,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              6.482052,
+              2.06195,
+              5.855
+            ],
+            "min": [
+              4.857948,
+              0.92,
+              5.308
+            ]
+          },
+          "id": "coffee.urns",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "12865cf520c27c99139440d5627e77aa9e0e656dae2d0f25e98aa76611efd970",
+      "sourceHash": "ad1ea519fbc70f1ab1ac0f6ca849ed7bb7f70682fe1edae13a1eb853fef15d90",
+      "triangles": 28572
+    },
+    {
+      "bounds": {
+        "max": [
+          9.425,
+          1.822,
+          5.9145
+        ],
+        "min": [
+          7.975,
+          0.92,
+          5.3035
+        ]
+      },
+      "bytes": 1046116,
+      "cost": {
+        "bytes": 1046116,
+        "draws": 21,
+        "lights": 1,
+        "triangles": 84662
+      },
+      "draws": 21,
+      "file": "zones/pie.case.glb",
+      "id": "pie.case",
+      "instances": 48,
+      "meshes": 13,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              9.425,
+              1.822,
+              5.9145
+            ],
+            "min": [
+              7.975,
+              0.92,
+              5.3035
+            ]
+          },
+          "id": "pie.case",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "fb119e891bd22013f4162d4a766a5ed8631e2fff1eafbd454c2fe1e33d78cd26",
+      "sourceHash": "21c65bab31676a033afecadbc6973ca893118494599fd0e74bd4c0b0b0eab4f8",
+      "triangles": 84662
+    },
+    {
+      "bounds": {
+        "max": [
+          12.5,
+          3.022,
+          8.275
+        ],
+        "min": [
+          8.9,
+          -0.12,
+          5.584
+        ]
+      },
+      "bytes": 768548,
+      "cost": {
+        "bytes": 768548,
+        "draws": 23,
+        "lights": 3,
+        "triangles": 33876
+      },
+      "draws": 23,
+      "file": "zones/pass.glb",
+      "id": "pass",
+      "instances": 144,
+      "meshes": 18,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              12.5,
+              3.022,
+              8.275
+            ],
+            "min": [
+              8.9,
+              -0.12,
+              5.584
+            ]
+          },
+          "id": "pass",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "199d02361853e5b1e75470ff40a0d43e7b0d8bbfb74ce79bfa85c30efa101678",
+      "sourceHash": "a575883c778113109867c1be3f4c51ed3689448f4dfe097be11ffdd542b3c6ed",
+      "triangles": 33876
+    },
+    {
+      "bounds": {
+        "max": [
+          7.607,
+          2.728,
+          5.9915
+        ],
+        "min": [
+          2.993,
+          1.876,
+          5.839
+        ]
+      },
+      "bytes": 368052,
+      "cost": {
+        "bytes": 368052,
+        "draws": 10,
+        "lights": 0,
+        "triangles": 2436
+      },
+      "draws": 10,
+      "file": "zones/menu.board.glb",
+      "id": "menu.board",
+      "instances": 0,
+      "meshes": 10,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              7.607,
+              2.728,
+              5.9915
+            ],
+            "min": [
+              2.993,
+              1.876,
+              5.839
+            ]
+          },
+          "id": "menu.board",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "91f0dea5042a1438a4d26586866d81804add0e3eb57e1b9cdabba905b04c4421",
+      "sourceHash": "c1561ddddf2eafcb01b4eb0bb3978a4c047e164af71442090712af7d052b19b5",
+      "triangles": 2436
+    },
+    {
+      "bounds": {
+        "max": [
+          3.566,
+          1.151,
+          1.487909
+        ],
+        "min": [
+          1.234,
+          0,
+          0.112091
+        ]
+      },
+      "bytes": 1338960,
+      "cost": {
+        "bytes": 1338960,
+        "draws": 33,
+        "lights": 0,
+        "triangles": 32468
+      },
+      "draws": 33,
+      "file": "zones/booth.1.glb",
+      "id": "booth.1",
+      "instances": 20,
+      "meshes": 23,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              3.566,
+              1.151,
+              1.487909
+            ],
+            "min": [
+              1.234,
+              0,
+              0.112091
+            ]
+          },
+          "id": "booth.1",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.4,
+            0,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "5944d0bf35df789aeadfe3cfcb873bd88bc1bde8a0270c5f6c803b158d75eebc",
+      "sourceHash": "4a576ce037cca745e31c97c5def4b3087d5590e1d698dfe9f7bb2cd9d5b04984",
+      "triangles": 32468
+    },
+    {
+      "bounds": {
+        "max": [
+          5.966,
+          1.151,
+          1.487909
+        ],
+        "min": [
+          3.634,
+          0,
+          0.112091
+        ]
+      },
+      "bytes": 1374772,
+      "cost": {
+        "bytes": 1374772,
+        "draws": 33,
+        "lights": 0,
+        "triangles": 33664
+      },
+      "draws": 33,
+      "file": "zones/booth.2.glb",
+      "id": "booth.2",
+      "instances": 20,
+      "meshes": 23,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              5.966,
+              1.151,
+              1.487909
+            ],
+            "min": [
+              3.634,
+              0,
+              0.112091
+            ]
+          },
+          "id": "booth.2",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            4.8,
+            0,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "66d14c93689e418437d1518d280aa7c17e8a410af81307cc5396d719aeb9a94f",
+      "sourceHash": "591683a4d0a8bf4a36b98edb8edcb352be14fe8a5b5ba7853c6b6268413a3fc8",
+      "triangles": 33664
+    },
+    {
+      "bounds": {
+        "max": [
+          8.366,
+          1.151,
+          1.487909
+        ],
+        "min": [
+          6.034,
+          0,
+          0.112091
+        ]
+      },
+      "bytes": 1338960,
+      "cost": {
+        "bytes": 1338960,
+        "draws": 33,
+        "lights": 0,
+        "triangles": 32468
+      },
+      "draws": 33,
+      "file": "zones/booth.3.glb",
+      "id": "booth.3",
+      "instances": 20,
+      "meshes": 23,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              8.366,
+              1.151,
+              1.487909
+            ],
+            "min": [
+              6.034,
+              0,
+              0.112091
+            ]
+          },
+          "id": "booth.3",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            7.2,
+            0,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "f93883874c4c35bb01c0b0dec67763403b9e9c94ce55bc7a04b32322f2749b78",
+      "sourceHash": "ed61f1bec04bba6fb4f7cd3f7e1e219b90340734bda50f7090713c81155c892b",
+      "triangles": 32468
+    },
+    {
+      "bounds": {
+        "max": [
+          10.766,
+          1.151,
+          1.487909
+        ],
+        "min": [
+          8.434,
+          0,
+          0.112091
+        ]
+      },
+      "bytes": 1322104,
+      "cost": {
+        "bytes": 1322104,
+        "draws": 32,
+        "lights": 0,
+        "triangles": 31888
+      },
+      "draws": 32,
+      "file": "zones/booth.4.glb",
+      "id": "booth.4",
+      "instances": 20,
+      "meshes": 22,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              10.766,
+              1.151,
+              1.487909
+            ],
+            "min": [
+              8.434,
+              0,
+              0.112091
+            ]
+          },
+          "id": "booth.4",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            9.6,
+            0,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "5a78bc70c5cc7161fd570234d435b916dcb1b40dd05fc68d870841bf27215c69",
+      "sourceHash": "09ac53e5ec7899d7a2ec9d8aa537595031f4673e4b2c33d6e852bcc7037eef07",
+      "triangles": 31888
+    },
+    {
+      "bounds": {
+        "max": [
+          13.166,
+          1.151,
+          1.487909
+        ],
+        "min": [
+          10.834,
+          0,
+          0.112091
+        ]
+      },
+      "bytes": 879684,
+      "cost": {
+        "bytes": 879684,
+        "draws": 14,
+        "lights": 0,
+        "triangles": 23544
+      },
+      "draws": 14,
+      "file": "zones/booth.5.glb",
+      "id": "booth.5",
+      "instances": 20,
+      "meshes": 4,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              13.166,
+              1.151,
+              1.487909
+            ],
+            "min": [
+              10.834,
+              0,
+              0.112091
+            ]
+          },
+          "id": "booth.5",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            12,
+            0,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "e26ca12d6acb1bf44e1f3cefaac1e190b9729d3f70df7aa9c38394274c45da83",
+      "sourceHash": "42770966c356c05bd8d314d87abf815e3d1d2ec2ed7e81266319c17550d47c3a",
+      "triangles": 23544
+    },
+    {
+      "bounds": {
+        "max": [
+          12.279675,
+          0.965868,
+          1.249803
+        ],
+        "min": [
+          11.693788,
+          0.749285,
+          0.37502
+        ]
+      },
+      "bytes": 3300908,
+      "cost": {
+        "bytes": 3300908,
+        "draws": 62,
+        "lights": 0,
+        "triangles": 115452
+      },
+      "draws": 62,
+      "file": "zones/booth.5.setting.glb",
+      "id": "booth.5.setting",
+      "instances": 167,
+      "meshes": 51,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              12.279675,
+              0.965868,
+              1.249803
+            ],
+            "min": [
+              11.693788,
+              0.749285,
+              0.37502
+            ]
+          },
+          "id": "booth.5.setting",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            12,
+            0.75,
+            0.8,
+            1
+          ]
+        }
+      ],
+      "sha256": "f5882e639f0e927ecb636493c8b848c7d45344514d889f5e7f9f1298e1bb4dda",
+      "sourceHash": "0475ecb4af2c900c5829303473cc7d7779663108dff8abb14760ec7abbedeb33",
+      "triangles": 115452
+    },
+    {
+      "bounds": {
+        "max": [
+          13.981,
+          1.466025,
+          3.3595
+        ],
+        "min": [
+          13.258,
+          0,
+          2.4405
+        ]
+      },
+      "bytes": 960188,
+      "cost": {
+        "bytes": 960188,
+        "draws": 24,
+        "lights": 3,
+        "triangles": 28548
+      },
+      "draws": 24,
+      "file": "zones/jukebox.glb",
+      "id": "jukebox",
+      "instances": 36,
+      "meshes": 20,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              13.981,
+              1.466025,
+              3.3595
+            ],
+            "min": [
+              13.258,
+              0,
+              2.4405
+            ]
+          },
+          "id": "jukebox",
+          "parentId": null,
+          "worldMatrix": [
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            -1,
+            0,
+            0,
+            0,
+            13.965,
+            0,
+            2.9,
+            1
+          ]
+        }
+      ],
+      "sha256": "1447847d720689f5ed5ce5a2292de5deafbc32cc7e2b6f752d7bfba9c37696c7",
+      "sourceHash": "5338fb5d8b2e58733c08eaa61c0a2dda6c1b3bba4d2d2fff12d02326da6cac14",
+      "triangles": 28548
+    },
+    {
+      "bounds": {
+        "max": [
+          10.541,
+          2.985,
+          4.138
+        ],
+        "min": [
+          2.449,
+          2.05,
+          3.696
+        ]
+      },
+      "bytes": 70416,
+      "cost": {
+        "bytes": 70416,
+        "draws": 3,
+        "lights": 6,
+        "triangles": 19680
+      },
+      "draws": 3,
+      "file": "zones/pendants.glb",
+      "id": "pendants",
+      "instances": 18,
+      "meshes": 0,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              10.541,
+              2.985,
+              4.138
+            ],
+            "min": [
+              2.449,
+              2.05,
+              3.696
+            ]
+          },
+          "id": "pendants",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "37eec638f7aba9c349eebafe7800acce7af0ca27797b1c6e9435fd55fbfd95e6",
+      "sourceHash": "e88ccc8af4054a841057744c133fb3663feb357f7324dfa8053150f59222b036",
+      "triangles": 19680
+    },
+    {
+      "bounds": {
+        "max": [
+          10.805,
+          3.2595,
+          -0.2255
+        ],
+        "min": [
+          3.395,
+          2.5305,
+          -0.717
+        ]
+      },
+      "bytes": 233636,
+      "cost": {
+        "bytes": 233636,
+        "draws": 11,
+        "lights": 0,
+        "triangles": 26460
+      },
+      "draws": 11,
+      "file": "zones/sign.glb",
+      "id": "sign",
+      "instances": 116,
+      "meshes": 9,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              10.805,
+              3.2595,
+              -0.2255
+            ],
+            "min": [
+              3.395,
+              2.5305,
+              -0.717
+            ]
+          },
+          "id": "sign",
+          "parentId": null,
+          "worldMatrix": [
+            -1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            -1,
+            0,
+            7.1,
+            2.895,
+            -0.492,
+            1
+          ]
+        }
+      ],
+      "sha256": "6ae5bec0b8f01133e1e9ae63beeaefcbb9a2325ea8857e3ef161840cafdc68b8",
+      "sourceHash": "488555155c1da557d3b5e799eeb92c334a745d7bdd234ebccf98067c80b5a344",
+      "triangles": 26460
+    },
+    {
+      "bounds": {
+        "max": [
+          152,
+          16.638336,
+          118
+        ],
+        "min": [
+          -138,
+          -2,
+          -122
+        ]
+      },
+      "bytes": 4613064,
+      "cost": {
+        "bytes": 4613064,
+        "draws": 80,
+        "lights": 1,
+        "triangles": 426664
+      },
+      "draws": 80,
+      "file": "zones/outside.glb",
+      "id": "outside",
+      "instances": 2044,
+      "meshes": 34,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              152,
+              16.638336,
+              118
+            ],
+            "min": [
+              -138,
+              -2,
+              -122
+            ]
+          },
+          "id": "outside",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "sha256": "3cf2678ab0c971dd6616505ad0fa508530a5ac50b12855404d41a4924ee6bfe4",
+      "sourceHash": "4e82615fbe75e411df97b3192ccbe39c52352bc36592f58bb95f9b101414da8a",
+      "triangles": 426664
+    },
+    {
+      "bounds": {
+        "max": [
+          11.121526,
+          1.438,
+          -2.525
+        ],
+        "min": [
+          8.878474,
+          -0.18,
+          -7.4935
+        ]
+      },
+      "bytes": 1201764,
+      "cost": {
+        "bytes": 1201764,
+        "draws": 23,
+        "lights": 0,
+        "triangles": 33578
+      },
+      "draws": 23,
+      "file": "zones/car.glb",
+      "id": "car",
+      "instances": 46,
+      "meshes": 17,
+      "objects": [
+        {
+          "bounds": {
+            "max": [
+              11.121526,
+              1.438,
+              -2.525
+            ],
+            "min": [
+              8.878474,
+              -0.18,
+              -7.4935
+            ]
+          },
+          "id": "car",
+          "parentId": null,
+          "worldMatrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            10,
+            -0.18,
+            -5,
+            1
+          ]
+        }
+      ],
+      "sha256": "552bb0f93d1e0065d50d5cc209b8dc344227ab66abbabe85cb541c1d5911bc18",
+      "sourceHash": "19ac64130c5a220636e8f0278f571db55496d83d3e0c3993eeb2e35061c49f2d",
+      "triangles": 33578
+    }
+  ]
+}

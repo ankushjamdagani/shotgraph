@@ -1,0 +1,11 @@
+# Rendered output; recreate with capture.mjs
+worlds/**/*.png
+worlds/**/*.jpg
+worlds/**/*.mp4
+worlds/{smoke,mats,kit-js,kit-json}/out/
+worlds/**/place/zones/
+worlds/**/place/check/
+# Large copies of files kept elsewhere
+worlds/kitten/round-[123]/world.json
+worlds/kitten/place/source.json
+worlds/kitten/boxes/world.json

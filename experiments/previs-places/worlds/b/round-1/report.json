@@ -1,0 +1,73 @@
+{
+  "world": "/Users/ankushjamdagani/personal/workflow-video-v1/experiments/previs-places/worlds/b/round-1/world.json",
+  "ok": true,
+  "errors": [],
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+  "triangles": 683004,
+  "drawCalls": 1853,
+  "textures": 114,
+  "geometries": 673,
+  "objects": 1631,
+  "lights": 24,
+  "ids": [
+    "shop",
+    "shop.sign",
+    "shop.door",
+    "shop.shelves",
+    "clock",
+    "shop.freezer",
+    "canopy",
+    "canopy.lights",
+    "column.1",
+    "column.2",
+    "column.3",
+    "column.4",
+    "pump.near",
+    "pump.far.1",
+    "pump.far.2",
+    "forecourt",
+    "street",
+    "cars",
+    "cinema",
+    "block",
+    "store.1",
+    "store.2",
+    "store.3",
+    "store.4",
+    "store.5",
+    "store.6",
+    "store.7",
+    "store.8",
+    "surroundings",
+    "roadside",
+    "service",
+    "driveway.transitions"
+  ],
+  "missingIds": [],
+  "duplicateIds": [],
+  "boundsBelowGround": [
+    "street",
+    "surroundings"
+  ],
+  "buildMs": 215.5,
+  "frameMs": 29.71,
+  "check": {
+    "identical": true,
+    "maxChannelDiff": 0,
+    "times": [
+      0,
+      3.375,
+      7.5
+    ],
+    "forwardHashes": {
+      "0": "bf8e1c1e",
+      "3.375": "05a47ab0",
+      "7.5": "19acebaf"
+    },
+    "reverseHashes": {
+      "0": "bf8e1c1e",
+      "7.5": "19acebaf",
+      "3.375": "05a47ab0"
+    }
+  }
+}

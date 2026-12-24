@@ -1,0 +1,198 @@
+{
+  "filmLook": {
+    "renderStyle": "photographic",
+    "monochrome": false,
+    "style": [
+      "Render style: photographic",
+      "Lighting Mood: `Motivated Natural Key`",
+      "Film Grain Intensity: 35%",
+      "Monochrome: No",
+      "Contrast / Saturation: balanced / natural",
+      "❌ No neon colors or synthetic glowing buttons",
+      "❌ No aggressive bouncy cartoon motion",
+      "❌ Preserve warm analog texture throughout"
+    ]
+  },
+  "aspectRatio": "16:9",
+  "places": [
+    {
+      "name": "NEIGHBORHOOD SIDEWALK"
+    },
+    {
+      "name": "SUBURBAN STREET"
+    },
+    {
+      "name": "WOODEN FENCE"
+    }
+  ],
+  "performers": [
+    {
+      "name": "The Tiny Kitten",
+      "description": "Comedic pursuer: A tiny, fluffy kitten that roars like a lion until sudden hiccups send it bouncing with every squeak."
+    },
+    {
+      "name": "The Boy",
+      "description": "Fleeing protagonist: An unsuspecting kid swept backward by hurricane-force kitten roars before realizing the danger is hilariously harmless."
+    }
+  ],
+  "scenes": [
+    {
+      "slugline": "EXT. NEIGHBORHOOD SIDEWALK - DAY",
+      "time": "DAY",
+      "objective": "A peaceful afternoon greeting turns into shock when a tiny kitten unleashes a lion's roar.",
+      "elements": [
+        "Sunlight warms a quiet suburban sidewalk. The Boy strolls along until he spots The Tiny Kitten, a palm-sized ball of fluff, perched innocently on a low brick wall.",
+        "The Boy (smiling, leaning in): Hey there, little guy.",
+        "[Silence] The Tiny Kitten blinks slowly at him.",
+        "[sound] A thunderous, earth-shaking lion's roar erupts from The Tiny Kitten.",
+        "The Boy's hair blows straight back. Down the quiet street, house windows rattle in their frames and parked car alarms begin honking in panic. The Tiny Kitten sits down calmly and licks one tiny paw as if nothing happened."
+      ],
+      "shots": [
+        {
+          "id": "YWYYb9-pnl-1",
+          "label": "Sidewalk Greeting",
+          "action": "Wide tracking shot along the sunlit suburban sidewalk lined with houses and parked cars. The Boy strolls screen-left to screen-right until he spots The Tiny Kitten—a palm-sized ball of fluff—perched atop a low brick wall on screen-right, then stops beside the wall and leans in smiling to greet it.",
+          "shotType": "WS",
+          "lens": "24mm",
+          "movement": "Tracking",
+          "travel": "L->R",
+          "look": "L -> R",
+          "lookTarget": "The Tiny Kitten",
+          "notes": "Warm afternoon sunlight; establish the quiet suburban street, house windows, and parked cars behind The Boy and the low brick wall. Kitten sits about 10 cm tall on the wall coping, facing screen-left.",
+          "duration": 4
+        },
+        {
+          "id": "YWYYb9-pnl-2",
+          "label": "Blink and Roar",
+          "action": "Eye-level close-up on The Tiny Kitten perched atop the low brick wall, facing screen-left toward The Boy off-screen. It blinks slowly in silence, then opens its tiny mouth wide and unleashes a thunderous, earth-shaking lion's roar toward screen-left as the camera pushes in.",
+          "shotType": "CU",
+          "lens": "85mm",
+          "movement": "Push-In",
+          "travel": "still",
+          "look": "R -> L",
+          "lookTarget": "The Boy",
+          "notes": "Staged at the palm-sized kitten's eye level on the brick wall with shallow depth of field. Maintain screen-right to screen-left eyeline toward The Boy; hold on the slow blink before the roar erupts.",
+          "duration": 2.5
+        },
+        {
+          "id": "YWYYb9-pnl-3",
+          "label": "Shockwave Aftermath",
+          "action": "Medium shot framing The Boy on screen-left beside the low brick wall and The Tiny Kitten perched on the wall at screen-right. The Boy's hair blows straight back from the blast as house windows rattle and parked car alarms flash and honk down the street behind him, before The Tiny Kitten sits down calmly and licks one tiny paw.",
+          "shotType": "MS",
+          "lens": "35mm",
+          "movement": "Handheld",
+          "travel": "still",
+          "look": "L -> R",
+          "lookTarget": "The Tiny Kitten",
+          "notes": "Brief handheld shake on impact that settles as the kitten licks its paw. Keep The Boy on screen-left and the kitten on the low brick wall on screen-right matching Panel 1 geography, with sunlit houses and parked cars visible down the sidewalk.",
+          "duration": 3.5
+        }
+      ]
+    },
+    {
+      "slugline": "EXT. SUBURBAN STREET - DAY",
+      "time": "DAY",
+      "objective": "The Boy flees down the street while The Tiny Kitten pursues him with gale-force roars.",
+      "elements": [
+        "Panicked, The Boy spins around and sprints down the street. The Tiny Kitten bounds cheerfully after him.",
+        "[sound] Roar after booming lion roar echoes off the houses, layered over honking car alarms.",
+        "Each blast whips The Boy's shirt and hair back like he is caught in a hurricane. He battles the gusts, dodging swirling dry leaves and wobbling curbside mailboxes."
+      ],
+      "shots": [
+        {
+          "id": "H2O7n2-pnl-1",
+          "label": "Spin and Sprint",
+          "action": "Wide establishing shot on the sunlit suburban street: The Boy starts near a curbside mailbox facing screen-left in panic, spins around, and sprints screen-right down the sidewalk past parked cars while The Tiny Kitten bounds cheerfully screen-right across the asphalt behind him.",
+          "shotType": "WS",
+          "lens": "24mm",
+          "movement": "Tracking",
+          "travel": "L->R",
+          "look": "R -> L -> R",
+          "lookTarget": "the street ahead",
+          "notes": "Bright daylight, deep focus down the tree-lined suburban street. Low-slung dolly tracking rig moving L->R alongside the sidewalk; keep The Boy on the right third and The Tiny Kitten trailing on the left third at true tiny scale.",
+          "duration": 3
+        },
+        {
+          "id": "H2O7n2-pnl-2",
+          "label": "Kitten Roar Pursuit",
+          "action": "At asphalt eye-level, The Tiny Kitten bounds screen-right down the suburban street, planting its paws mid-stride and opening its mouth wide in a booming lion roar as shockwaves ripple past the curb and parked car tires.",
+          "shotType": "CU",
+          "lens": "35mm",
+          "movement": "Chase",
+          "travel": "L->R",
+          "look": "L -> R",
+          "lookTarget": "The Boy",
+          "notes": "Ground-level kitten-eye-level chase rig skimming inches above the pavement, tilted dutch 15 degrees. Shallow depth of field with houses and parked cars streaking in the background; subtle high-frequency camera shake on each roar.",
+          "duration": 2.5
+        },
+        {
+          "id": "H2O7n2-pnl-3",
+          "label": "Hurricane Gust Battle",
+          "action": "The Boy battles forward screen-right along the curb as successive roar blasts whip his shirt and hair backward like a hurricane; he ducks and weaves past swirling dry leaves and wobbling curbside mailboxes, glancing back screen-left in terror.",
+          "shotType": "MS",
+          "lens": "50mm",
+          "movement": "Handheld",
+          "travel": "L->R",
+          "look": "R -> L",
+          "lookTarget": "The Tiny Kitten",
+          "notes": "Handheld chase cam leading The Boy at chest height, dutch 10 degrees with heavy impact shake timed to each booming roar and honking car alarm. Keep swirling dry leaves in the foreground and wobbling mailboxes on the curb for continuity.",
+          "duration": 4.5
+        }
+      ]
+    },
+    {
+      "slugline": "EXT. WOODEN FENCE - DAY",
+      "time": "DAY",
+      "objective": "Cornered, The Boy is saved when The Tiny Kitten's biggest roar turns into hiccups, ending in a gentle truce.",
+      "elements": [
+        "The Boy skids to a stop, cornered against a tall wooden fence. The Tiny Kitten trots up, plants its tiny paws, and inhales deeply for its biggest blast yet.",
+        "[Silence] The Boy braces against the fence, eyes squeezed shut.",
+        "[sound] A tiny, high-pitched hiccup squeak.",
+        "The Tiny Kitten bounces helplessly into the air with each squeaky hiccup, losing all momentum. Laughing in relief, The Boy kneels down and offers a gentle chin scratch.",
+        "[sound] The squeaky hiccups fade into a soft, sleepy purr.",
+        "The Tiny Kitten leans into The Boy's hand and drifts into a content purr against the wooden fence."
+      ],
+      "shots": [
+        {
+          "id": "afC-JL-pnl-1",
+          "label": "Cornered at the Fence",
+          "action": "Wide establishing shot along the base of the tall wooden fence. The Boy skids to a stop from screen-right to screen-left, his back pressed against the wooden fence slats. On screen-right, The Tiny Kitten (about 18 cm tall) trots in toward screen-left, plants its tiny paws in the dirt, and inhales deeply, puffing its chest for a massive roar as The Boy braces against the fence and squeezes his eyes shut.",
+          "shotType": "WS",
+          "lens": "24mm",
+          "movement": "Push-In",
+          "travel": "R->L",
+          "look": "L -> R",
+          "lookTarget": "The Tiny Kitten",
+          "notes": "84 frames. Bright daylight exterior. Tall vertical wooden fence boards anchor screen-left and background, emphasizing The Boy's trapped position and the Tiny Kitten's small scale on screen-right.",
+          "duration": 3.5
+        },
+        {
+          "id": "afC-JL-pnl-2",
+          "label": "Hiccup Bounce & Relief",
+          "action": "Staged low at the Tiny Kitten's eye level. On screen-right, The Tiny Kitten lets out a tiny, high-pitched hiccup squeak instead of a roar, bouncing helplessly a few inches straight into the air with each squeak and losing all momentum. On screen-left in front of the wooden fence, The Boy opens his eyes, laughs in relief, and kneels down, reaching his hand screen-right to offer a gentle chin scratch.",
+          "shotType": "MCU",
+          "lens": "50mm",
+          "movement": "Static",
+          "travel": "still",
+          "look": "R -> L",
+          "lookTarget": "The Boy",
+          "notes": "84 frames. Kitten eye-level camera placement just inches above the ground keeps the kitten's true tiny scale clear against The Boy's kneeling silhouette and the wooden fence behind him.",
+          "duration": 3.5
+        },
+        {
+          "id": "afC-JL-pnl-3",
+          "label": "Gentle Chin Scratch Truce",
+          "action": "Tight low-angle close-up at kitten eye level against the base of the wooden fence. As the squeaky hiccups fade into a soft, sleepy purr, The Tiny Kitten leans screen-left into The Boy's cupped hand and closes its eyes, drifting into a content purr beside the wooden fence.",
+          "shotType": "CU",
+          "lens": "85mm",
+          "movement": "Push-In",
+          "travel": "R->L",
+          "look": "R -> L",
+          "lookTarget": "The Boy's hand",
+          "notes": "72 frames. Shallow depth of field softens the weathered wooden fence slats in the background while keeping the kitten's face and The Boy's fingers in crisp daylight focus.",
+          "duration": 3
+        }
+      ]
+    }
+  ]
+}

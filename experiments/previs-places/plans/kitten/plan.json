@@ -1,0 +1,1851 @@
+{
+  "name": "Bellseed Close",
+  "period": "1996, northeastern United States, early autumn, mid-afternoon",
+  "summary": "A short residential street where the families on the garden side share a footpath that runs out at a fenced vegetable plot. The last four mailboxes still wear the same ivory stencil, and the orange wall at the other end has a cap worn smooth by children sitting there after school.",
+  "area": {
+    "min": [
+      -39,
+      -20
+    ],
+    "max": [
+      19,
+      20
+    ]
+  },
+  "objects": [
+    {
+      "id": "land",
+      "what": "Level dark loam under clipped, straw-flecked lawns, with worn paths to each porch",
+      "center": [
+        -10,
+        -0.12,
+        0
+      ],
+      "size": [
+        58,
+        0.24,
+        40
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "street",
+      "what": "Nine metres of sun-bleached grey asphalt with tar stitches, crushed shell aggregate and two darker wheel tracks",
+      "center": [
+        -10,
+        -0.04,
+        -4.5
+      ],
+      "size": [
+        58,
+        0.08,
+        9
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "walk",
+      "what": "Two abreast concrete sidewalk, pale honey slabs with broom marks and thumb-wide expansion strips, ending at the dirt path",
+      "center": [
+        -3,
+        0.05,
+        1.2
+      ],
+      "size": [
+        44,
+        0.1,
+        2.4
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "curb",
+      "what": "Bullnose cement curb with wheel scuffs and a shallow rain channel at its foot",
+      "center": [
+        -3,
+        0.05,
+        0.07
+      ],
+      "size": [
+        44,
+        0.1,
+        0.14
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "farwalk",
+      "what": "Raised pale pavement and chipped curb opposite, broken by paired driveway aprons",
+      "center": [
+        -10,
+        0.05,
+        -10
+      ],
+      "size": [
+        58,
+        0.1,
+        2
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "homes.far",
+      "what": "A close row of five modest dormer houses fronting +Z, alternating butter clapboard and russet brick with deep eaves, slate roofs, flyscreen doors and mismatched canvas awnings",
+      "center": [
+        -10,
+        3.4,
+        -15.6
+      ],
+      "size": [
+        56,
+        6.8,
+        7
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "windows",
+      "what": "Paired loose double-hung sash windows along both storeys, white putty, brass catches and lace half curtains, panes vibrating separately in the roar",
+      "center": [
+        -10,
+        2.95,
+        -12.06
+      ],
+      "size": [
+        55,
+        4.6,
+        0.08
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "homes.near",
+      "what": "Five narrow garden houses facing the road, faded sage timber siding, cream porches on brick piers, rattling sash glass, moss-dark shingle hips and chimney pots",
+      "center": [
+        -10,
+        3.65,
+        12.1
+      ],
+      "size": [
+        56,
+        7.3,
+        8
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "gardens",
+      "what": "Low scalloped privet and tawny ornamental grasses along the front lawns, gaps at flagstone drives",
+      "center": [
+        -10,
+        0.37,
+        7.35
+      ],
+      "size": [
+        55,
+        0.74,
+        0.8
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bend.west",
+      "what": "Street bends behind a two-storey red brick corner shop with shuttered upstairs windows, a striped ochre awning and dense trees filling the side yards",
+      "center": [
+        -36,
+        4,
+        -3
+      ],
+      "size": [
+        5,
+        8,
+        22
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bend.east",
+      "what": "Street bends behind a two-storey red brick corner shop with shuttered upstairs windows, a striped ochre awning and dense trees filling the side yards",
+      "center": [
+        16,
+        4,
+        -3
+      ],
+      "size": [
+        5,
+        8,
+        22
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.0",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        -20,
+        2.25,
+        4.8
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.0",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        -20,
+        6,
+        4.8
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.1",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        -8,
+        2.25,
+        4.5
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.1",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        -8,
+        6,
+        4.5
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.2",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        6,
+        2.25,
+        4.8
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.2",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        6,
+        6,
+        4.8
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.3",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        -12,
+        2.25,
+        -11.45
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.3",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        -12,
+        6,
+        -11.45
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.4",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        3,
+        2.25,
+        -11.45
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.4",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        3,
+        6,
+        -11.45
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "bole.5",
+      "what": "Mature plane tree with flaking grey and pistachio bark and a ring of heaved soil",
+      "center": [
+        -30,
+        2.25,
+        -11.45
+      ],
+      "size": [
+        0.44,
+        4.5,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "canopy.5",
+      "what": "Spreading irregular crown, still green underneath with copper edges and gaps for hard sun",
+      "center": [
+        -30,
+        6,
+        -11.45
+      ],
+      "size": [
+        8.8,
+        6.4,
+        7.6
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Bellseed Close"
+    },
+    {
+      "id": "wagon",
+      "what": "Sea-green estate with a dented chrome luggage rack, parked parallel, black rubber tyres, glass headlamps, paired flashing amber alarm indicators and a horn behind the grille",
+      "center": [
+        -3,
+        0.71,
+        -7.78
+      ],
+      "size": [
+        4.22,
+        1.42,
+        1.76
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Curb parking"
+    },
+    {
+      "id": "coupe",
+      "what": "Mustard two-door with a black vinyl roof, parked parallel, black rubber tyres, glass headlamps, paired flashing amber alarm indicators and a horn behind the grille",
+      "center": [
+        3,
+        0.71,
+        -7.8
+      ],
+      "size": [
+        4.22,
+        1.42,
+        1.76
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Curb parking"
+    },
+    {
+      "id": "saloon",
+      "what": "Dusty blue saloon with one primer grey door, parked parallel, black rubber tyres, glass headlamps, paired flashing amber alarm indicators and a horn behind the grille",
+      "center": [
+        -18,
+        0.71,
+        -7.8
+      ],
+      "size": [
+        4.22,
+        1.42,
+        1.76
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Curb parking"
+    },
+    {
+      "id": "compact",
+      "what": "Faded coral hatchback with a scraped sill and chalky tyre walls, parked parallel, black rubber tyres, glass headlamps, paired flashing amber alarm indicators and a horn behind the grille",
+      "center": [
+        -11.95,
+        0.71,
+        -1.04
+      ],
+      "size": [
+        4.22,
+        1.42,
+        1.76
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Curb parking"
+    },
+    {
+      "id": "wall.low",
+      "what": "Short garden wall of dark orange wire-cut brick, six weathered courses with pale recessed lime joints and a repaired corner",
+      "center": [
+        2.2,
+        0.36,
+        2.61
+      ],
+      "size": [
+        4.4,
+        0.52,
+        0.38
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Wall garden"
+    },
+    {
+      "id": "coping",
+      "what": "Broad buff sandstone cap with a worn round lip, tiny quartz flecks and a water stain at the free end",
+      "center": [
+        2.2,
+        0.66,
+        2.61
+      ],
+      "size": [
+        4.46,
+        0.08,
+        0.46
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Wall garden"
+    },
+    {
+      "id": "bed",
+      "what": "Raised earth bank of old marigolds and tall seed heads immediately behind the brickwork",
+      "center": [
+        2.6,
+        0.34,
+        3.38
+      ],
+      "size": [
+        3.5,
+        0.68,
+        0.98
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Wall garden"
+    },
+    {
+      "id": "post.0",
+      "what": "Wobbling arched galvanized letter box on a loose slim oak stake, red pivot flag, stencilled “B12” in ivory on both sides",
+      "center": [
+        -0.35,
+        0.55,
+        0.32
+      ],
+      "size": [
+        0.27,
+        0.9,
+        0.48
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Post route"
+    },
+    {
+      "id": "post.1",
+      "what": "Wobbling arched galvanized letter box on a loose slim oak stake, red pivot flag, stencilled “B14” in ivory on both sides",
+      "center": [
+        -17.95,
+        0.55,
+        0.32
+      ],
+      "size": [
+        0.27,
+        0.9,
+        0.48
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Post route"
+    },
+    {
+      "id": "post.2",
+      "what": "Wobbling arched galvanized letter box on a loose slim oak stake, red pivot flag, stencilled “B16” in ivory on both sides",
+      "center": [
+        -21.1,
+        0.55,
+        0.32
+      ],
+      "size": [
+        0.27,
+        0.9,
+        0.48
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Post route"
+    },
+    {
+      "id": "post.3",
+      "what": "Wobbling arched galvanized letter box on a loose slim oak stake, red pivot flag, stencilled “B18” in ivory on both sides",
+      "center": [
+        -23.85,
+        0.55,
+        0.32
+      ],
+      "size": [
+        0.27,
+        0.9,
+        0.48
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Post route"
+    },
+    {
+      "id": "leaves",
+      "what": "Curled ochre plane leaves and papery winged seeds gathered in drifts, loose enough to spiral up through the leading camera on each gust",
+      "center": [
+        -20,
+        0.11,
+        0.17
+      ],
+      "size": [
+        10,
+        0.04,
+        1.8
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Post route"
+    },
+    {
+      "id": "earth",
+      "what": "Packed cinnamon dirt level with the last slab, dusty skid trails and a few shallow root ridges",
+      "center": [
+        -27.3,
+        0.05,
+        2.25
+      ],
+      "size": [
+        4.6,
+        0.1,
+        4.5
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Blind end of the footpath"
+    },
+    {
+      "id": "stop",
+      "what": "Tall stockade across the path, vertical cedar slats turned silver, blunt uneven tops, rusty pairs of nails and rubbed grain at shoulder height",
+      "center": [
+        -29.08,
+        1.3,
+        2.46
+      ],
+      "size": [
+        0.16,
+        2.6,
+        4.6
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Blind end of the footpath"
+    },
+    {
+      "id": "return",
+      "what": "Matching vertical wooden fence returning beside the street to form a blind corner, split knots, old blue wash deep in the seams and a dark damp line at the foot",
+      "center": [
+        -28.2,
+        1.3,
+        0.24
+      ],
+      "size": [
+        1.6,
+        2.6,
+        0.16
+      ],
+      "turn": 0,
+      "solid": true,
+      "part": "Blind end of the footpath"
+    },
+    {
+      "id": "ivy",
+      "what": "Dusty ivy spilling over the far end of the slats, a few red runners clinging to nail holes",
+      "center": [
+        -28.9,
+        1.22,
+        3.93
+      ],
+      "size": [
+        0.26,
+        2.34,
+        1.36
+      ],
+      "turn": 0,
+      "solid": false,
+      "part": "Blind end of the footpath"
+    }
+  ],
+  "small": [
+    "A pale crescent where a flowerpot once sat on the coping",
+    "A broken green crayon ground into one sidewalk joint",
+    "A white cotton curtain caught under a rattling sash",
+    "Two different screws holding the flag on B16",
+    "Old staple legs and a scrap of faded kite string on the cedar",
+    "Little fans of grit at the ends of the skid"
+  ],
+  "light": "Clear pale blue sky with thin high haze. Sun 38 degrees up from the +X, −Z quadrant, angled mostly along the street from +X so it reaches into the open end of the fence. Warm direct light catches whiskers and hair, with moving islands of plane leaf shade and cool sky fill lifted by cream siding and pale concrete. Amber filament indicators pulse in reflective housings. Keep natural colour and soft highlight rolloff under 35% warm film grain.",
+  "performers": [
+    {
+      "name": "The Boy",
+      "height": 1.39
+    },
+    {
+      "name": "The Tiny Kitten",
+      "height": 0.18
+    }
+  ],
+  "shots": [
+    {
+      "id": "YWYYb9-pnl-1",
+      "why": "Track right a little slower than the boy so the free end of the wall enters from the right against the line of parked cars and sash windows.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -4.7,
+            1.12,
+            6.25
+          ],
+          "target": [
+            -4.2,
+            0.83,
+            1.7
+          ],
+          "mm": 24
+        },
+        {
+          "t": 3.4,
+          "position": [
+            -0.74,
+            1.02,
+            5.14
+          ],
+          "target": [
+            -0.43,
+            0.78,
+            1.9
+          ],
+          "mm": 24
+        },
+        {
+          "t": 4,
+          "position": [
+            -0.73,
+            0.99,
+            5.12
+          ],
+          "target": [
+            -0.42,
+            0.76,
+            1.9
+          ],
+          "mm": 24
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -6,
+                0.1,
+                1.4
+              ]
+            },
+            {
+              "t": 3.4,
+              "position": [
+                -0.95,
+                0.1,
+                1.69
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            4
+          ]
+        },
+        {
+          "name": "The Tiny Kitten",
+          "main": false,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                0.18,
+                0.7,
+                2.5
+              ]
+            }
+          ],
+          "visible": [
+            2.4,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "YWYYb9-pnl-2",
+      "why": "Hold on the seated blink at eye height then creep in along the cap with room left for the roar and the garden falling out of focus.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -0.22,
+            0.78,
+            3.09
+          ],
+          "target": [
+            0.15,
+            0.77,
+            2.5
+          ],
+          "mm": 85
+        },
+        {
+          "t": 0.85,
+          "position": [
+            -0.22,
+            0.78,
+            3.09
+          ],
+          "target": [
+            0.15,
+            0.77,
+            2.5
+          ],
+          "mm": 85
+        },
+        {
+          "t": 2.5,
+          "position": [
+            -0.114,
+            0.78,
+            2.94
+          ],
+          "target": [
+            0.158,
+            0.77,
+            2.5
+          ],
+          "mm": 85
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Tiny Kitten",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                0.18,
+                0.7,
+                2.5
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            2.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "YWYYb9-pnl-3",
+      "why": "Jolt the waist-up two-shot as the hair flies left, then settle on the paw with the alarms flashing between the two faces.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -0.58,
+            1.06,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1.04,
+            2.02
+          ],
+          "mm": 35
+        },
+        {
+          "t": 0.13,
+          "position": [
+            -0.51,
+            1.11,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1,
+            2.02
+          ],
+          "mm": 35
+        },
+        {
+          "t": 0.24,
+          "position": [
+            -0.61,
+            1,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1.09,
+            2.02
+          ],
+          "mm": 35
+        },
+        {
+          "t": 0.42,
+          "position": [
+            -0.56,
+            1.08,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1.03,
+            2.02
+          ],
+          "mm": 35
+        },
+        {
+          "t": 0.7,
+          "position": [
+            -0.58,
+            1.06,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1.04,
+            2.02
+          ],
+          "mm": 35
+        },
+        {
+          "t": 3.5,
+          "position": [
+            -0.58,
+            1.04,
+            3.87
+          ],
+          "target": [
+            -0.39,
+            1,
+            2.02
+          ],
+          "mm": 35
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -0.95,
+                0.1,
+                1.69
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        },
+        {
+          "name": "The Tiny Kitten",
+          "main": false,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                0.18,
+                0.7,
+                2.5
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H2O7n2-pnl-1",
+      "why": "Cut across the street axis on the spin and dolly right in deep focus with the low kitten trailing left against the receding pavement.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -0.18,
+            0.78,
+            -5.65
+          ],
+          "target": [
+            -0.42,
+            0.68,
+            0.2
+          ],
+          "mm": 24
+        },
+        {
+          "t": 0.46,
+          "position": [
+            -0.18,
+            0.78,
+            -5.65
+          ],
+          "target": [
+            -0.42,
+            0.68,
+            0.2
+          ],
+          "mm": 24
+        },
+        {
+          "t": 3,
+          "position": [
+            -7.74,
+            0.76,
+            -5.65
+          ],
+          "target": [
+            -7.85,
+            0.64,
+            0.1
+          ],
+          "mm": 24
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -0.95,
+                0.1,
+                1.69
+              ]
+            },
+            {
+              "t": 0.46,
+              "position": [
+                -0.95,
+                0.1,
+                1.69
+              ]
+            },
+            {
+              "t": 3,
+              "position": [
+                -9,
+                0.1,
+                1.26
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3
+          ]
+        },
+        {
+          "name": "The Tiny Kitten",
+          "main": false,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                0.44,
+                0,
+                -1.85
+              ]
+            },
+            {
+              "t": 0.46,
+              "position": [
+                0.23,
+                0,
+                -1.93
+              ]
+            },
+            {
+              "t": 3,
+              "position": [
+                -6.83,
+                0,
+                -2.42
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H2O7n2-pnl-2",
+      "why": "Skim beside the paws with a clockwise 15° Dutch roll and shallow focus, trembling on the planted roar as the coral car tyres streak behind.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -6.938,
+            0.126,
+            -2.85
+          ],
+          "target": [
+            -6.881,
+            0.093,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 1.21,
+          "position": [
+            -10.828000000000001,
+            0.126,
+            -2.85
+          ],
+          "target": [
+            -10.7408,
+            0.093,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 1.29,
+          "position": [
+            -10.888,
+            0.135,
+            -2.85
+          ],
+          "target": [
+            -10.7988,
+            0.084,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 1.36,
+          "position": [
+            -10.908000000000001,
+            0.118,
+            -2.85
+          ],
+          "target": [
+            -10.817,
+            0.101,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 1.43,
+          "position": [
+            -10.918000000000001,
+            0.131,
+            -2.85
+          ],
+          "target": [
+            -10.8253,
+            0.088,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 1.51,
+          "position": [
+            -10.938,
+            0.126,
+            -2.85
+          ],
+          "target": [
+            -10.8432,
+            0.093,
+            -2.42
+          ],
+          "mm": 35
+        },
+        {
+          "t": 2.5,
+          "position": [
+            -14.658000000000001,
+            0.126,
+            -2.85
+          ],
+          "target": [
+            -14.5385,
+            0.093,
+            -2.42
+          ],
+          "mm": 35
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Tiny Kitten",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -6.83,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 1.21,
+              "position": [
+                -10.72,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 1.29,
+              "position": [
+                -10.78,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 1.36,
+              "position": [
+                -10.8,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 1.43,
+              "position": [
+                -10.81,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 1.51,
+              "position": [
+                -10.83,
+                0,
+                -2.42
+              ]
+            },
+            {
+              "t": 2.5,
+              "position": [
+                -14.55,
+                0,
+                -2.42
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            2.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H2O7n2-pnl-3",
+      "why": "Lead at chest height with a clockwise 10° Dutch roll, pitching on each gust as leaves cross the lens and the boy looks back left beyond the tipping boxes.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -18.46,
+            1.19,
+            -1.33
+          ],
+          "target": [
+            -17.23,
+            1.08,
+            1.05
+          ],
+          "mm": 50
+        },
+        {
+          "t": 0.64,
+          "position": [
+            -19.79,
+            1.19,
+            -0.96
+          ],
+          "target": [
+            -18.502,
+            1.08,
+            1.42
+          ],
+          "mm": 50
+        },
+        {
+          "t": 0.75,
+          "position": [
+            -19.884,
+            1.256,
+            -0.95
+          ],
+          "target": [
+            -18.652,
+            1.014,
+            1.43
+          ],
+          "mm": 50
+        },
+        {
+          "t": 0.84,
+          "position": [
+            -20.11,
+            1.14,
+            -0.97
+          ],
+          "target": [
+            -18.754,
+            1.13,
+            1.41
+          ],
+          "mm": 50
+        },
+        {
+          "t": 0.97,
+          "position": [
+            -20.26,
+            1.19,
+            -1.0
+          ],
+          "target": [
+            -18.943,
+            1.08,
+            1.38
+          ],
+          "mm": 50
+        },
+        {
+          "t": 1.56,
+          "position": [
+            -21.61,
+            1.19,
+            -1.4
+          ],
+          "target": [
+            -20.24,
+            1.08,
+            0.98
+          ],
+          "mm": 50
+        },
+        {
+          "t": 2.04,
+          "position": [
+            -22.583,
+            1.247,
+            -1.02
+          ],
+          "target": [
+            -21.226,
+            1.023,
+            1.36
+          ],
+          "mm": 50
+        },
+        {
+          "t": 2.13,
+          "position": [
+            -22.81,
+            1.13,
+            -1.0
+          ],
+          "target": [
+            -21.328,
+            1.14,
+            1.38
+          ],
+          "mm": 50
+        },
+        {
+          "t": 2.23,
+          "position": [
+            -22.882,
+            1.208,
+            -1.0
+          ],
+          "target": [
+            -21.469,
+            1.062,
+            1.38
+          ],
+          "mm": 50
+        },
+        {
+          "t": 2.91,
+          "position": [
+            -24.31,
+            1.19,
+            -1.38
+          ],
+          "target": [
+            -22.818,
+            1.08,
+            1
+          ],
+          "mm": 50
+        },
+        {
+          "t": 3.33,
+          "position": [
+            -25.106,
+            1.254,
+            -0.99
+          ],
+          "target": [
+            -23.64,
+            1.016,
+            1.39
+          ],
+          "mm": 50
+        },
+        {
+          "t": 3.44,
+          "position": [
+            -25.34,
+            1.14,
+            -0.95
+          ],
+          "target": [
+            -23.75,
+            1.13,
+            1.43
+          ],
+          "mm": 50
+        },
+        {
+          "t": 3.56,
+          "position": [
+            -25.5,
+            1.19,
+            -0.97
+          ],
+          "target": [
+            -23.95,
+            1.08,
+            1.41
+          ],
+          "mm": 50
+        },
+        {
+          "t": 4.5,
+          "position": [
+            -27.46,
+            1.19,
+            -0.83
+          ],
+          "target": [
+            -25.825,
+            1.08,
+            1.55
+          ],
+          "mm": 50
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -17,
+                0.1,
+                1.05
+              ]
+            },
+            {
+              "t": 0.64,
+              "position": [
+                -18.33,
+                0.1,
+                1.42
+              ]
+            },
+            {
+              "t": 0.75,
+              "position": [
+                -18.49,
+                0.1,
+                1.43
+              ]
+            },
+            {
+              "t": 0.84,
+              "position": [
+                -18.6,
+                0.1,
+                1.41
+              ]
+            },
+            {
+              "t": 0.97,
+              "position": [
+                -18.8,
+                0.1,
+                1.38
+              ]
+            },
+            {
+              "t": 1.56,
+              "position": [
+                -20.15,
+                0.1,
+                0.98
+              ]
+            },
+            {
+              "t": 2.04,
+              "position": [
+                -21.18,
+                0.1,
+                1.36
+              ]
+            },
+            {
+              "t": 2.13,
+              "position": [
+                -21.29,
+                0.1,
+                1.38
+              ]
+            },
+            {
+              "t": 2.23,
+              "position": [
+                -21.44,
+                0.1,
+                1.38
+              ]
+            },
+            {
+              "t": 2.91,
+              "position": [
+                -22.85,
+                0.1,
+                1
+              ]
+            },
+            {
+              "t": 3.33,
+              "position": [
+                -23.71,
+                0.1,
+                1.39
+              ]
+            },
+            {
+              "t": 3.44,
+              "position": [
+                -23.83,
+                0.1,
+                1.43
+              ]
+            },
+            {
+              "t": 3.56,
+              "position": [
+                -24.04,
+                0.1,
+                1.41
+              ]
+            },
+            {
+              "t": 4.5,
+              "position": [
+                -26,
+                0.1,
+                1.55
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            4.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "afC-JL-pnl-1",
+      "why": "Reverse to the garden side and push into the cedar corner as the skid carries the boy left and the kitten closes the gap from the right.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -26.9,
+            1,
+            5.55
+          ],
+          "target": [
+            -26.62,
+            0.77,
+            1.4
+          ],
+          "mm": 24
+        },
+        {
+          "t": 1.38,
+          "position": [
+            -27.67,
+            0.83,
+            4.74
+          ],
+          "target": [
+            -27.57,
+            0.77,
+            1.28
+          ],
+          "mm": 24
+        },
+        {
+          "t": 3.5,
+          "position": [
+            -28.04,
+            0.65,
+            3.98
+          ],
+          "target": [
+            -28.27,
+            0.75,
+            1.27
+          ],
+          "mm": 24
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -26,
+                0.1,
+                1.55
+              ]
+            },
+            {
+              "t": 1.38,
+              "position": [
+                -28.74,
+                0.1,
+                1.28
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        },
+        {
+          "name": "The Tiny Kitten",
+          "main": false,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -24.51,
+                0.1,
+                0.89
+              ]
+            },
+            {
+              "t": 1.38,
+              "position": [
+                -26.42,
+                0.1,
+                1.21
+              ]
+            },
+            {
+              "t": 2.57,
+              "position": [
+                -28.02,
+                0.1,
+                1.24
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "afC-JL-pnl-2",
+      "why": "Hold at kitten eye level as three hiccups lift the kitten 8, 6 and 4 cm at 0.56, 1.17 and 1.86 seconds, landing on the same dirt mark each time while the boy kneels and extends his hand.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -28.34,
+            0.24,
+            3.04
+          ],
+          "target": [
+            -28.38,
+            0.41,
+            1.25
+          ],
+          "mm": 50
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Boy",
+          "main": false,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -28.74,
+                0.1,
+                1.28
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        },
+        {
+          "name": "The Tiny Kitten",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -28.02,
+                0.1,
+                1.24
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "afC-JL-pnl-3",
+      "why": "Push in and follow two small steps left into the waiting hand, letting the cheek settle against the fingers as the cedar slips out of focus.",
+      "camera": [
+        {
+          "t": 0,
+          "position": [
+            -28.15,
+            0.232,
+            2.19
+          ],
+          "target": [
+            -28.08,
+            0.2,
+            1.24
+          ],
+          "mm": 85
+        },
+        {
+          "t": 2.35,
+          "position": [
+            -28.44,
+            0.222,
+            1.99
+          ],
+          "target": [
+            -28.37,
+            0.196,
+            1.24
+          ],
+          "mm": 85
+        },
+        {
+          "t": 3,
+          "position": [
+            -28.45,
+            0.215,
+            1.94
+          ],
+          "target": [
+            -28.38,
+            0.194,
+            1.24
+          ],
+          "mm": 85
+        }
+      ],
+      "marks": [
+        {
+          "name": "The Tiny Kitten",
+          "main": true,
+          "keys": [
+            {
+              "t": 0,
+              "position": [
+                -28.02,
+                0.1,
+                1.24
+              ]
+            },
+            {
+              "t": 2.35,
+              "position": [
+                -28.38,
+                0.1,
+                1.24
+              ]
+            }
+          ],
+          "visible": [
+            0,
+            3
+          ]
+        }
+      ]
+    }
+  ]
+}

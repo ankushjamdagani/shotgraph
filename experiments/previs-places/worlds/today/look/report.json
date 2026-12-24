@@ -1,0 +1,82 @@
+{
+  "world": "/Users/ankushjamdagani/personal/workflow-video-v1/experiments/previs-places/worlds/today/layout.json (look)",
+  "ok": true,
+  "errors": [],
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+  "triangles": 5310,
+  "drawCalls": 149,
+  "textures": 4,
+  "geometries": 4,
+  "objects": 237,
+  "lights": 4,
+  "ids": [
+    "shop",
+    "shop.glass.south",
+    "shop.glass.north",
+    "shop.door",
+    "shop.door.pushbar",
+    "shop.shelves",
+    "shop.sign",
+    "shop.freezer",
+    "canopy",
+    "canopy.lights",
+    "canopy.lights.east",
+    "column.1",
+    "column.2",
+    "column.3",
+    "column.4",
+    "pump.near.kerb",
+    "pump.near",
+    "pump.near.meter",
+    "pump.near.nozzle",
+    "pump.far.kerb",
+    "pump.far.1",
+    "pump.far.2",
+    "forecourt",
+    "street",
+    "street.pavement.near",
+    "street.pavement.far",
+    "cinema",
+    "cinema.blade",
+    "cinema.marquee",
+    "block",
+    "block.east",
+    "cars.1",
+    "cars.2",
+    "cars.3",
+    "cars.4",
+    "cars.5",
+    "cars.wagon",
+    "surroundings.lamp.west",
+    "surroundings.lamp.east",
+    "surroundings.powerpole"
+  ],
+  "missingIds": [
+    "cars",
+    "surroundings"
+  ],
+  "duplicateIds": [],
+  "boundsBelowGround": [],
+  "buildMs": 296.1,
+  "frameMs": 1.94,
+  "check": {
+    "identical": true,
+    "maxChannelDiff": 0,
+    "times": [
+      0,
+      3.375,
+      7.5
+    ],
+    "forwardHashes": {
+      "0": "c87265dd",
+      "3.375": "9529dcdf",
+      "7.5": "77f069cd"
+    },
+    "reverseHashes": {
+      "0": "c87265dd",
+      "7.5": "77f069cd",
+      "3.375": "9529dcdf"
+    }
+  },
+  "clipFrames": 192
+}

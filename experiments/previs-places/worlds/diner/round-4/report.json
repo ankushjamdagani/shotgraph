@@ -1,0 +1,62 @@
+{
+  "world": "/Users/ankushjamdagani/personal/workflow-video-v1/experiments/previs-places/worlds/diner/round-4/world.json",
+  "ok": true,
+  "errors": [],
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+  "triangles": 2356722,
+  "drawCalls": 15004,
+  "textures": 78,
+  "geometries": 6812,
+  "objects": 20543,
+  "lights": 14,
+  "ids": [
+    "room",
+    "door",
+    "window.wall",
+    "counter",
+    "counter.stools",
+    "counter.setting",
+    "back.counter",
+    "coffee.urns",
+    "pie.case",
+    "pass",
+    "menu.board",
+    "booth.1",
+    "booth.2",
+    "booth.3",
+    "booth.4",
+    "booth.5",
+    "booth.5.setting",
+    "jukebox",
+    "pendants",
+    "sign",
+    "outside",
+    "car"
+  ],
+  "missingIds": [],
+  "duplicateIds": [],
+  "boundsBelowGround": [
+    "outside"
+  ],
+  "buildMs": 386.5,
+  "frameMs": 47.9,
+  "check": {
+    "identical": true,
+    "maxChannelDiff": 0,
+    "times": [
+      0,
+      3.375,
+      7.5
+    ],
+    "forwardHashes": {
+      "0": "e9026854",
+      "3.375": "7a59d669",
+      "7.5": "5a1545da"
+    },
+    "reverseHashes": {
+      "0": "e9026854",
+      "7.5": "5a1545da",
+      "3.375": "7a59d669"
+    }
+  }
+}

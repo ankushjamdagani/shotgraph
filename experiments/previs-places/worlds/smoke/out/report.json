@@ -1,0 +1,59 @@
+{
+  "world": "/Users/ankushjamdagani/personal/workflow-video-v1/experiments/previs-places/worlds/smoke/world.js",
+  "ok": true,
+  "errors": [],
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+  "triangles": 1596,
+  "drawCalls": 18,
+  "textures": 7,
+  "geometries": 5,
+  "objects": 6,
+  "lights": 1,
+  "ids": [
+    "street",
+    "shop",
+    "pump.near"
+  ],
+  "missingIds": [
+    "shop.door",
+    "shop.shelves",
+    "shop.sign",
+    "shop.freezer",
+    "canopy",
+    "canopy.lights",
+    "column.1",
+    "column.2",
+    "column.3",
+    "column.4",
+    "pump.far.1",
+    "pump.far.2",
+    "cinema",
+    "block",
+    "cars",
+    "surroundings"
+  ],
+  "duplicateIds": [],
+  "boundsBelowGround": [],
+  "buildMs": 765,
+  "frameMs": 2.05,
+  "check": {
+    "identical": true,
+    "maxChannelDiff": 0,
+    "times": [
+      0,
+      3.375,
+      7.5
+    ],
+    "forwardHashes": {
+      "0": "9655023d",
+      "3.375": "c1b2d00d",
+      "7.5": "d57f762e"
+    },
+    "reverseHashes": {
+      "0": "9655023d",
+      "7.5": "d57f762e",
+      "3.375": "c1b2d00d"
+    }
+  },
+  "clipFrames": 192
+}

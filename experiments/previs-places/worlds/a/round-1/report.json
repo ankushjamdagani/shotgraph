@@ -1,0 +1,58 @@
+{
+  "world": "/Users/ankushjamdagani/personal/workflow-video-v1/experiments/previs-places/worlds/a/round-1/world.js",
+  "ok": true,
+  "errors": [],
+  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+  "triangles": 1250898,
+  "drawCalls": 726,
+  "textures": 155,
+  "geometries": 438,
+  "objects": 1014,
+  "lights": 24,
+  "ids": [
+    "street",
+    "shop",
+    "shop.door",
+    "shop.sign",
+    "shop.shelves",
+    "shop.freezer",
+    "canopy",
+    "canopy.lights",
+    "column.1",
+    "column.2",
+    "column.3",
+    "column.4",
+    "islands",
+    "pump.near",
+    "pump.far.1",
+    "pump.far.2",
+    "cinema",
+    "block",
+    "cars",
+    "surroundings"
+  ],
+  "missingIds": [],
+  "duplicateIds": [],
+  "boundsBelowGround": [],
+  "buildMs": 640.3,
+  "frameMs": 28.69,
+  "check": {
+    "identical": true,
+    "maxChannelDiff": 0,
+    "times": [
+      0,
+      3.375,
+      7.5
+    ],
+    "forwardHashes": {
+      "0": "c6fa5ec4",
+      "3.375": "56469525",
+      "7.5": "fb820455"
+    },
+    "reverseHashes": {
+      "0": "c6fa5ec4",
+      "7.5": "fb820455",
+      "3.375": "56469525"
+    }
+  }
+}
