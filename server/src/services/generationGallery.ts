@@ -3,7 +3,7 @@ import { stampTrace } from '../observability/lineage.js';
 import { readRatingsSnapshot, outputRatingKey, type RatedOutput, type RatingValue } from '../observability/ratingLog.js';
 import { resolveProjectOutput } from '../observability/ratings.js';
 import { currentTraceId } from '../observability/trace.js';
-import { activeTake } from '../domain/activeChoices.js';
+import { activeTake, activeScenes } from '../domain/activeChoices.js';
 import { storyboardFrameSchema } from '../domain/storyboard.js';
 import { containedPath, moveFilesToTrash } from './fileSafety.js';
 import { isFailedAttemptEntry, pathBytes, readLedger, tombstoneGenerations, type GenerationEntry, type GenerationKind, type GenerationRef } from './generationLedger.js';
@@ -153,12 +153,7 @@ function owner(project: FilmProject, nodeId: string | undefined, refs: MediaRef[
         (s.elements ?? []).some((el) => el.id === genRef.elementId),
       );
       if (scriptScene) {
-        const sceneNode = Object.values(project.nodes).find(
-          (n) =>
-            n.stage === 'scene' &&
-            n.parentId === node.id &&
-            n.artifacts?.scriptSceneId === scriptScene.id,
-        );
+        const sceneNode = activeScenes(project, node.id).find((n) => n.artifacts?.scriptSceneId === scriptScene.id);
         resolvedSceneId = sceneNode?.sceneId;
       }
     }

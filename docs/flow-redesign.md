@@ -20,6 +20,8 @@ Decided 2026-12-15 in a filmmaker review of every node and field. This document 
 
 You write a variant, generate a version, shoot an alternate and edit a cut version.
 
+Switching a variant is one action, the same in Linear and on the canvas (`switchVariant`, `activateNodeVariant`): it is in use at once, and the steps after it follow to its own branch. All Stories are variants of each other, and so are all Looks. A Look restyles the Story it is switched in and starts no branch. A Story made or copied in Linear is in use from the start. Each Story keeps the Idea it was written from. `isActiveVariant` in `activeChoices.ts` says which one is in use.
+
 ### Status
 
 Every stage output has one state: **Empty · Draft · Approved · Stale · Running · Failed**.

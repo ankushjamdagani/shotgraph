@@ -1,3 +1,4 @@
+import { resolveSceneNodeForScriptScene } from '../writingUtils';
 import type { SoundItem } from '../../../../../server/src/domain/audio';
 import type { SceneContinuity } from '../../../../../server/src/domain/scene';
 import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
@@ -32,13 +33,7 @@ export function previousSceneNode(
 ): VersionNode | undefined {
   if (!script || index <= 0) return undefined;
   const previousId = scriptScenes[index - 1]?.id;
-  return Object.values(project.nodes).find(
-    (candidate) =>
-      candidate.stage === 'scene' &&
-      candidate.parentId === script.id &&
-      !candidate.orphaned &&
-      candidate.artifacts?.scriptSceneId === previousId,
-  );
+  return resolveSceneNodeForScriptScene(project, script, previousId);
 }
 
 export function approvedShotCount(scene: Pick<SceneFlowEntry, 'shots'>): number {

@@ -21,7 +21,6 @@ import { IdeaCover } from './IdeaCover';
 interface IdeaEditorProps {
   project: FilmProject;
   ideaNode?: VersionNode;
-  privateStoryId?: string;
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureIdeaNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
@@ -105,7 +104,6 @@ const IdeaLayoutPanel = import.meta.env.DEV && import.meta.env.VITE_LAYOUT_PANEL
 export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   project,
   ideaNode,
-  privateStoryId,
   onUpdateProject,
   onEnsureIdeaNode,
   onFlushSave,
@@ -129,7 +127,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   useEffect(() => {
     setShowContext(false);
-  }, [privateStoryId, ideaNode?.id]);
+  }, [ideaNode?.id]);
   const [savingCover, setSavingCover] = useState(false);
 
   const briefSave = useBriefSave(project, ideaNode, onEnsureIdeaNode, onUpdateProject);
@@ -163,20 +161,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
         }
       }
 
-      if (privateStoryId) {
-        const { title: _title, ...idea } = snapshot;
-        const res = await apiJson<{ project: FilmProject }>(
-          `/api/projects/${project.id}/writing/drafts/${privateStoryId}/idea`,
-          {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idea: { ...idea, tags: targetNode.artifacts.tags } }),
-          },
-        );
-        acceptSavedValue(targetNode.id, snapshot, savingSignature);
-        onUpdateProject(res.project);
-        return true;
-      }
       const nodeRes = await apiJson<{ success: boolean; project: FilmProject }>(
         `/api/projects/${currentProject.id}/nodes/${targetNode.id}`,
         {
@@ -321,7 +305,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
               );
   const questions = (
             <IdeaQuestionsPanel
-              key={privateStoryId ?? 'active'}
               project={project}
               onUpdateProject={onUpdateProject}
               premise={draft.pitch}

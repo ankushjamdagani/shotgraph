@@ -37,3 +37,58 @@ test('a Previs that already has shots is switched in Nodes with one click', asyn
   await card(page, film.previs.id).getByRole('button', { name: /^Activate/ }).click();
   await expect.poll(chosen).toBe(film.previs.id);
 });
+
+test('a story, script or look picked in one view is the one in use in the other', async ({ page, request, project }) => {
+  test.setTimeout(120_000);
+  const call = caller(request);
+  const base = `/api/projects/${project.id}`;
+  const read = () => call('GET', base);
+  const start = await read();
+  const first = { story: start.activeStoryId, script: start.activeScriptId };
+  const look = start.edges[Object.keys(start.edges).find((id) => start.edges[id].type === 'treatment')!].sourceNodeId;
+  await call('PATCH', `${base}/nodes/${first.story}`, { artifacts: { synopsis: 'Mara waits on the pier until the boat comes back.' } });
+  const script = (await branch(call, project.id, first.script)).id;
+  const cold = (await branch(call, project.id, look)).id;
+  const { storyId } = await call('POST', `${base}/writing/drafts`, { revision: (await read()).revision, name: 'Dawn', storyId: first.story, scriptId: first.script });
+  await call('POST', `${base}/nodes/${first.script}/activate-variant`, { revision: (await read()).revision });
+  const using = async () => {
+    const film = await read();
+    const used = Object.values(film.edges as Record<string, any>).find((edge) => edge.type === 'treatment' && edge.targetNodeId === film.activeStoryId);
+    return { story: film.activeStoryId, script: film.activeScriptId, look: used?.sourceNodeId, cutOf: film.timelines[film.activeWorkingCutId]?.filmScriptId };
+  };
+  const openLinear = () => page.goto(`/?projectId=${project.id}&workspace=linear`);
+  const sections = page.getByRole('complementary', { name: 'Writing sections' });
+  const pick = async (section: string, group: string, at: number) => {
+    await sections.getByRole('button', { name: section, exact: true }).click();
+    await page.getByRole('group', { name: group }).getByRole('button', { name: /^Switch to / }).nth(at).click();
+  };
+  const inUse = (id: string) => card(page, id).getByLabel('Variant status').getByText('Active', { exact: true });
+
+  await openNodes(page, project.id);
+  await expect(inUse(first.story)).toBeAttached();
+  await openLinear();
+  await pick('Script', 'Screenplay variants', 1);
+  await expect.poll(using).toEqual({ story: first.story, script, look, cutOf: script });
+  await pick('Look', 'Look variants', 1);
+  await expect.poll(async () => (await using()).look).toBe(cold);
+  await openNodes(page, project.id);
+  for (const id of [first.story, script, cold]) await expect(inUse(id)).toBeAttached();
+  for (const id of [storyId, first.script, look]) await expect(inUse(id)).toHaveCount(0);
+
+  // Each story opens the script and the look last used in it.
+  await openLinear();
+  await pick('Story', 'Story variants', 1);
+  await expect.poll(async () => (await using()).story).toBe(storyId);
+  expect((await using()).look).toBe(look);
+  await openNodes(page, project.id);
+  await card(page, first.story).getByRole('button', { name: /^Activate/ }).press('Enter');
+  await expect.poll(using).toEqual({ story: first.story, script, look: cold, cutOf: script });
+  await page.reload();
+  await card(page, look).getByRole('button', { name: /^Activate/ }).press('Enter');
+  await expect.poll(async () => (await using()).look).toBe(look);
+  await openLinear();
+  await sections.getByRole('button', { name: 'Script', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Screenplay variants' }).getByRole('button', { name: /^Switch to / }).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await sections.getByRole('button', { name: 'Look', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Look variants' }).getByRole('button', { name: /^Switch to / }).first()).toHaveAttribute('aria-pressed', 'true');
+});

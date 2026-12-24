@@ -10,10 +10,10 @@ import {
   treatmentFieldsSchema,
   type TreatmentImage,
 } from '../domain/treatment.js';
+import { linkLook } from '../services/nodeVariants.js';
 import { currentTraceId, recordEvent, withSpan, ATTR } from '../observability/trace.js';
 import { captureShotTreatment, markTreatmentChanges } from '../services/directorSequence.js';
 import { resolveProvider } from '../services/frameGeneration.js';
-import { getDefaultPortsForType } from '../services/graphEngine.js';
 import { ImagePipelineError, deleteTreatmentImageIfUnreferenced, persistTreatmentImage } from '../services/imageMediaPipeline.js';
 import { resolveModelForProvider, type ImageProviderRegistry } from '../services/imageProviders.js';
 import { emitJobChange } from '../services/jobEvents.js';
@@ -145,21 +145,8 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
       return reply.code(409).send({ success: false, error: 'Look connection not found for this Story.' });
     }
     const before = captureShotTreatment(project);
-    project.edges ??= {};
-    if (existing) delete project.edges[existing.id];
-    if (!remove) {
-      const edgeId = 'edge_' + nanoid(12);
-      destination.inputPorts = { ...getDefaultPortsForType('story').inputPorts, ...destination.inputPorts };
-      source.outputPorts = { ...getDefaultPortsForType('treatment').outputPorts, ...source.outputPorts };
-      project.edges[edgeId] = {
-        id: edgeId,
-        sourceNodeId: treatmentId,
-        sourcePortId: 'out_treatment',
-        targetNodeId: storyId,
-        targetPortId: 'in_treatment',
-        type: 'treatment',
-      };
-    }
+    if (remove) delete project.edges![existing!.id];
+    else linkLook(project, source, destination);
     markTreatmentChanges(project, before);
     await ProjectService.saveProject(project);
     return { success: true, project };

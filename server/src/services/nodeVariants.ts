@@ -6,8 +6,10 @@ import { isTakeForShot } from '../domain/videoSources.js';
 import { activateCut, followActiveScript, pickTake, playTakeAt } from './filmTimeline.js';
 import { switchScene } from './sceneEdits.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { activePrevis, activeScenes, choiceScope } from '../domain/activeChoices.js';
-import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
+import { nanoid } from 'nanoid';
+import { getDefaultPortsForType } from './graphEngine.js';
+import { activePrevis, activeScenes, choiceScope, storyScript } from '../domain/activeChoices.js';
+import { replacementVariant, variantFamily, variantRoot } from '../domain/variantFamilies.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 function fail(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
 export function rememberVariantContext(project: FilmProject) {
@@ -21,14 +23,23 @@ export function rememberVariantContext(project: FilmProject) {
 function activateWriting(project: FilmProject, storyId: string | undefined, scriptId: string | undefined) {
     if (storyId && storyId !== project.activeStoryId) {
         project.activeStoryId = storyId;
-        const scripts = Object.values(project.nodes).filter(n => n.stage === 'script' && n.parentId === storyId);
-        project.activeScriptId = (scripts.find(n => n.id === project.variantChoices?.[storyId]?.script) ?? scripts[0])?.id;
+        project.activeScriptId = storyScript(project, storyId)?.id;
         // A Story without a Script has no film yet; the last one belongs to another Story.
         if (!project.activeScriptId) project.activeWorkingCutId = project.activeSinkNodeId = undefined;
     }
     if (scriptId) project.activeScriptId = scriptId;
     rememberVariantContext(project);
     followActiveScript(project);
+}
+
+/** Connects a Story to the Look it uses, in place of the one it had. */
+export function linkLook(project: FilmProject, look: VersionNode, story: VersionNode) {
+    project.edges = Object.fromEntries(Object.entries(project.edges ?? {})
+        .filter(([, edge]) => edge.type !== 'treatment' || edge.targetNodeId !== story.id));
+    story.inputPorts = { ...getDefaultPortsForType('story').inputPorts, ...story.inputPorts };
+    look.outputPorts = { ...getDefaultPortsForType('treatment').outputPorts, ...look.outputPorts };
+    const id = 'edge_' + nanoid(12);
+    project.edges[id] = { id, sourceNodeId: look.id, sourcePortId: 'out_treatment', targetNodeId: story.id, targetPortId: 'in_treatment', type: 'treatment' };
 }
 
 const choose = (project: FilmProject, node: VersionNode) => {
@@ -80,6 +91,11 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         if (script && scriptId !== project.activeScriptId) activateWriting(project, script.parentId ?? undefined, scriptId);
         activateCut(project, nodeId);
     }
+    else if (node.stage === 'treatment') {
+        const story = project.nodes[project.activeStoryId ?? ''];
+        if (!story) fail('Add a story before choosing its look.');
+        linkLook(project, node, story);
+    }
     else if (['story', 'script', 'scene', 'previs', 'shot'].includes(node.stage) || node.stage === 'footage' && isTakeForShot(node, node.parentId ?? '')) {
         const { story, script, scene, previs, shot } = branchOf(project, node);
         activateWriting(project, story?.id, script?.id);
@@ -93,10 +109,11 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     else activateSource(project, node, options);
     if (project.activeStoryId !== previousStoryId) {
         const next = project.nodes[project.activeStoryId ?? ''];
-        const previous = project.nodes[previousStoryId ?? ''];
         const idea = resolveAncestorIdea(project, next);
         if (idea && next?.artifacts.writingIdea) {
-            if (previous) previous.artifacts.writingIdea = writingIdea(idea);
+            // Every Story without an idea of its own was written from the one about to be replaced.
+            for (const story of Object.values(project.nodes))
+                if (story.stage === 'story' && !story.artifacts.writingIdea) story.artifacts.writingIdea = writingIdea(idea);
             Object.assign(idea.artifacts, next.artifacts.writingIdea);
             idea.prompt = idea.artifacts.pitch ?? '';
             delete next.artifacts.writingIdea;
@@ -143,10 +160,18 @@ function activateSource(project: FilmProject, node: VersionNode, options: { plac
 }
 
 /**
- * Before nodes are deleted: every cut that plays a Scene or Previs among them moves to one that stays, so its edit
- * comes back instead of going with the deleted one.
+ * Before nodes are deleted: the Story or Script in use, and every Scene or Previs a cut plays, gives way to one that
+ * stays, so that one's own later steps and edit come back.
  */
 export function leaveDeletedVariants(project: FilmProject, removed: ReadonlySet<string>) {
+    const writing = [project.activeStoryId, project.activeScriptId].find(id => id && removed.has(id));
+    const next = writing && replacementVariant(project.nodes, writing, removed);
+    if (next) activateNodeVariant(project, next.id);
+    for (const edge of Object.values(project.edges ?? {})) {
+        const story = edge.type === 'treatment' && removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId) ? project.nodes[edge.targetNodeId] : undefined;
+        const look = story && replacementVariant(project.nodes, edge.sourceNodeId, removed);
+        if (look) linkLook(project, look, story);
+    }
     const open = { cut: project.activeWorkingCutId, script: project.activeScriptId };
     const nodes = Object.values(project.nodes);
     const going = nodes.filter(node => removed.has(node.id) && (node.stage === 'scene' || node.stage === 'previs' && !removed.has(node.parentId ?? '')));
@@ -154,7 +179,7 @@ export function leaveDeletedVariants(project: FilmProject, removed: ReadonlySet<
         if (cutId && removed.has(cutId)) continue;
         project.activeWorkingCutId = cutId;
         for (const node of going) {
-            const stays = variantFamily(project.nodes, node.id).find(other => !removed.has(other.id));
+            const stays = replacementVariant(project.nodes, node.id, removed);
             const scriptId = node.stage === 'scene' ? node.parentId : project.nodes[node.parentId ?? '']?.parentId;
             if (!stays || !scriptId || removed.has(scriptId) || (cutId && project.timelines[cutId].filmScriptId !== scriptId)) continue;
             project.activeScriptId = scriptId;

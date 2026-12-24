@@ -39,9 +39,6 @@ export interface VariantCardsProps {
   onDuplicate: (draft: WritingVariant) => Promise<void>;
   onPreviewDelete: (draft: WritingVariant) => Promise<DeletePreview>;
   onDelete: (draft: WritingVariant) => Promise<void>;
-  /** A look is active as soon as it is picked, so it needs neither of these. */
-  onActivate?: () => Promise<void>;
-  onFlush?: () => Promise<boolean>;
 }
 
 export function VariantCards({
@@ -55,8 +52,6 @@ export function VariantCards({
   onDuplicate,
   onPreviewDelete,
   onDelete,
-  onActivate,
-  onFlush,
 }: VariantCardsProps) {
   const [working, setWorking] = useState(false);
   const disabled = busy || working;
@@ -218,7 +213,7 @@ export function VariantCards({
                 <button
                   type="button"
                   aria-pressed={chosen}
-                  aria-label={(stage === 'look' ? 'Use' : 'Open') + ' ' + kind + ' ' + item.name}
+                  aria-label={'Switch to ' + kind + ' ' + item.name}
                   disabled={disabled}
                   onClick={() => {
                     if (!chosen) onPick(item);
@@ -226,15 +221,7 @@ export function VariantCards({
                   className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
                 >
                   <span className="flex w-3 shrink-0 items-center justify-center">
-                    {item.active ? (
-                      <span
-                        className="size-1.5 rounded-full bg-success"
-                        title="Active"
-                        aria-hidden="true"
-                      />
-                    ) : chosen ? (
-                      <Check size={12} className="text-text-primary" aria-hidden="true" />
-                    ) : null}
+                    {chosen && <Check size={12} className="text-text-primary" aria-hidden="true" />}
                   </span>
                   {/* Under the name, which would have no room beside it. Nothing is said of an empty one. */}
                   <span className="min-w-0 flex-1">
@@ -243,11 +230,6 @@ export function VariantCards({
                       <span className="block truncate font-normal text-text-muted">{item.detail}</span>
                     )}
                   </span>
-                  {chosen && !item.active && (
-                    <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-xs font-medium text-text-primary">
-                      Preview
-                    </span>
-                  )}
                 </button>
 
                 <DropdownMenu
@@ -301,20 +283,6 @@ export function VariantCards({
           })}
         </div>
 
-        {current && !current.active && onActivate && (
-          <button
-            type="button"
-            className="h-control-sm w-full rounded-md border border-success/30 bg-success/12 px-2.5 text-center text-xs font-medium text-success transition-colors duration-fast ease-studio hover:bg-success/20 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
-            disabled={disabled}
-            onClick={() =>
-              void run(async () => {
-                if (!onFlush || (await onFlush())) await onActivate();
-              })
-            }
-          >
-            {story && current.scriptId ? 'Activate story & screenplay' : 'Make active'}
-          </button>
-        )}
       </div>
 
       <AlertDialog

@@ -65,16 +65,6 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
   };
 }
 
-/**
- * The script to make active when the active one is deleted: the newest (by creation order) other script of the active
- * story. Falling back to none left the project without a script after deleting one scratch draft.
- */
-export function fallbackActiveScript(project: FilmProject, removed: ReadonlySet<string>): string | undefined {
-  return Object.values(project.nodes)
-    .filter(node => node.stage === 'script' && !removed.has(node.id) && node.parentId === project.activeStoryId)
-    .at(-1)?.id;
-}
-
 export function applyGraphDeletion(project: FilmProject, impact: ReturnType<typeof previewGraphDeletion>) {
   if (impact.blocker) {
     throw Object.assign(new Error(impact.blocker), { statusCode: 409 });
@@ -89,8 +79,9 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   }
   const clean = (id?: string) => id && !removed.has(id) ? id : undefined;
   project.activeStoryId = clean(project.activeStoryId);
-  project.activeScriptId = clean(project.activeScriptId) ?? fallbackActiveScript(project, removed);
-  project.activeWorkingCutId = clean(project.activeWorkingCutId) ?? Object.keys(sequence)[0];
+  project.activeScriptId = clean(project.activeScriptId);
+  // Saving opens another cut of the active Script, or a new one.
+  project.activeWorkingCutId = clean(project.activeWorkingCutId);
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));

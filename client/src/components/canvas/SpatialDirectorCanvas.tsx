@@ -1,10 +1,12 @@
+import { switchVariant } from "../../services/switchVariant";
+import { isActiveVariant } from "../../../../server/src/domain/activeChoices";
 import { ideaInput } from "../../../../server/src/domain/idea";
 import { briefContext, effectiveBrief, targetRuntimeSec } from '../../../../server/src/domain/creativeBrief';
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
-import { availableVideoSource } from '../../../../server/src/domain/videoSources';
+import { availableVideoSource, hasCodeSource } from '../../../../server/src/domain/videoSources';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
 import { useContext } from "react";
 import {
@@ -1490,27 +1492,21 @@ function SpatialDirectorCanvasInner({
     target?: { placementId?: string; consumerId?: string },
   ) => {
     try {
-      if (projectEditor && !(await projectEditor.save(async () => {}))) return;
       const current = projectRef.current;
-      if (current.nodes[id]?.type === "source.motion") {
+      const node = current.nodes[id];
+      if (node?.type === "source.motion" && !hasCodeSource(node)) {
         onSelectNode(id);
         return;
       }
-      // A Previs is chosen for the open cut, whatever already uses it.
-      if (!target && current.nodes[id]?.stage !== "previs") {
-        const node = current.nodes[id];
+      // Every step of the film has one version in use. A sound or other source is chosen in each place that uses it.
+      if (!target && isActiveVariant(current, id) === undefined) {
         const familyIds = new Set(
           variantFamily(current.nodes, id).map((n) => n.id),
         );
         const scenes = workingCutScenes(current);
         const placements = scenes.flatMap((scene) =>
           (scene.shots ?? [])
-            .filter((shot) =>
-              node.stage === "shot"
-                ? familyIds.has(shot.shotId)
-                : ["footage"].includes(node.stage) &&
-                  shot.shotId === node.shotId,
-            )
+            .filter((shot) => node.stage === "footage" && shot.shotId === node.shotId)
             .map((shot, index) => ({
               label: `${scene.name} · ${current.nodes[shot.shotId]?.title ?? "Shot"} · placement ${index + 1}`,
               placementId: shot.placementId,
@@ -1533,16 +1529,7 @@ function SpatialDirectorCanvasInner({
           return;
         }
         if (
-          ![
-            "story",
-            "script",
-            "scene",
-            "shot",
-            "footage",
-            "motion",
-            "assembly",
-            "render",
-          ].includes(node.stage) &&
+          !["shot", "footage", "motion", "assembly", "render"].includes(node.stage) &&
           consumers.length
         ) {
           setVariantTarget({
@@ -1569,26 +1556,12 @@ function SpatialDirectorCanvasInner({
           return;
         }
       }
-      const response = await apiFetch(
-        `/api/projects/${current.id}/nodes/${id}/activate-variant`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            revision: projectRevision(current.id) || current.revision || 0,
-            placementId: target?.placementId,
-            consumerId: target?.consumerId,
-          }),
-        },
-      );
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(result.error || "Could not activate variant");
+      const updated = await switchVariant(current.id, id, target);
+      if (!updated) return;
       setVariantTarget(undefined);
-      projectRef.current = result.project;
-      onUpdateProject(result.project);
+      projectRef.current = updated;
+      onUpdateProject(updated);
       jumpToNode(id);
-      toast.success("Variant selected");
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -1608,13 +1581,14 @@ function SpatialDirectorCanvasInner({
     const scope = activeCutId ?? project.activeScriptId ?? "project";
     const familyOf = (id: string) => variantFamily(project.nodes, id);
     const familyActive = (id: string) => {
+      const active = isActiveVariant(project, id);
+      if (active !== undefined) return active;
       const family = familyOf(id);
       const preferred =
         project.variantChoices?.[scope]?.[variantRoot(project.nodes, id)];
       const explicit = family.some((n) => n.id === preferred)
         ? preferred
         : undefined;
-      if (project.nodes[id]?.stage === "previs") return id === (explicit ?? family[0]?.id);
       const used = family.filter(
         (n) =>
           Object.values(project.edges ?? {}).some(
@@ -1629,12 +1603,9 @@ function SpatialDirectorCanvasInner({
                     scene.id === project.nodes[edge.targetNodeId]?.sceneId,
                 )),
           ) ||
-          n.id === project.activeStoryId ||
-          n.id === project.activeScriptId ||
           n.id === activeCutId ||
           cutScenes.some(
             (scene) =>
-              (scene.id === n.sceneId && n.stage === "scene") ||
               scene.shots?.some(
                 (shot) =>
                   shot.shotId === n.id ||

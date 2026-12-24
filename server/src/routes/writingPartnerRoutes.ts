@@ -4,10 +4,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { defaultLanguageEngine, runModelJson } from '../runners/modelRunner.js';
 import { resolveOllamaModel } from '../runners/ollamaRunner.js';
-import { ideaAnswers, resolveAncestorIdea, ideaFieldsSchema } from '../domain/idea.js';
+import { resolveAncestorIdea } from '../domain/idea.js';
 import { ideaTurnSchema, passageEditSchema, replacePassage, writingIdea } from '../domain/writing.js';
 import { screenplaySceneSchema } from '../domain/screenplay.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
+import { activateNodeVariant } from '../services/nodeVariants.js';
 import { generationBudget, generationFailure } from '../services/generationPolicy.js';
 import { recordError, currentTraceId } from '../observability/trace.js';
 
@@ -233,45 +234,12 @@ export function registerWritingPartnerRoutes(
         script.staleReason = 'Story changed. Review the screenplay.';
       }
     }
+    activateNodeVariant(project, script?.id ?? story.id);
     await ProjectService.saveProject(project, undefined, {
       historyLabel: 'Branched draft',
       historyDetail: body.name,
     });
     return { project, storyId: story.id, scriptId: script?.id };
-  });
-
-  server.patch('/api/projects/:id/writing/drafts/:storyId/idea', async (req, reply) => {
-    const { id, storyId } = req.params as { id: string; storyId: string };
-    const body = z
-      .object({
-        idea: ideaFieldsSchema
-          .omit({ logLine: true })
-          .extend({
-            notes: z.string().optional(),
-            ideaTurns: z.array(ideaTurnSchema).optional(),
-            answersPremise: z.string().optional(),
-          }),
-      })
-      .parse(req.body);
-    const { project } = await resolveProjectRoot(id);
-    const story = project?.nodes[storyId];
-    if (!project || story?.stage !== 'story') return reply.code(404).send({ error: 'Draft not found.' });
-    if (project.activeStoryId === storyId)
-      return reply.code(409).send({ error: 'Draft is now active. Reload before editing.' });
-    const previous = story.artifacts.writingIdea ?? resolveAncestorIdea(project, story)?.artifacts;
-    const content = (idea: Parameters<typeof writingIdea>[0]['artifacts']) =>
-      JSON.stringify({
-        ...writingIdea({ artifacts: idea }),
-        ideaTurns: ideaAnswers(idea.ideaTurns),
-        answersPremise: undefined,
-      });
-    if (!previous || content(previous) !== content(body.idea)) {
-      story.isStale = true;
-      story.staleReason = 'Idea changed. Review this story.';
-    }
-    story.artifacts.writingIdea = body.idea;
-    await ProjectService.saveProject(project);
-    return { project, success: true };
   });
 
   server.post('/api/projects/:id/writing/review-answers', async (req, reply) => {

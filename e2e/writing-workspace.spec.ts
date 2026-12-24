@@ -409,7 +409,7 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await story.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(story).toContainText('Same brief as the idea, except for comedy.');
   // The text and the brief were saved together, as one story.
-  await expect(page.getByRole('group', { name: 'Story variants' }).getByRole('button', { name: /^Open story / })).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Story variants' }).getByRole('button', { name: /^Switch to story / })).toHaveCount(1);
   await expect(ideaBrief).toContainText('mystery');
   await setBrief(ideaBrief, 'Genre', 'Adventure');
   await expect(ideaBrief).toContainText('adventure');
@@ -492,7 +492,11 @@ test('one document branches a passage, compares, previews and activates without 
   await expect(scripts.getByRole('button').first()).toHaveText('New screenplay');
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
   await expect(stories.getByRole('button').first()).toHaveText('New story');
-  await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toContainText('Preview');
+  // The new branch is in use at once, and the first story keeps its own idea.
+  await expect(stories.getByRole('button', { name: 'Switch to story Dawn' })).toHaveAttribute('aria-pressed', 'true');
+  const active = await snapshot();
+  expect(active.activeScriptId).not.toBe(before.activeScriptId);
+  expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards the last train home with a stolen letter.');
   const reminder = sections.getByRole('button', { name: 'Idea updated', exact: true });
   await reminder.click();
   await expect(page.getByText('Idea updated · Your story is unchanged')).toBeVisible();
@@ -503,33 +507,30 @@ test('one document branches a passage, compares, previews and activates without 
   await click('Keep as-is');
   await expect(reminder).toHaveCount(0);
   await expectProse(premise, 'Before sunrise');
-  expect((await snapshot()).activeScriptId).toBe(before.activeScriptId);
   await click('Sharpen idea');
   await expect(page.getByText(branchQuestion)).toBeVisible();
   await expect
     .poll(async () =>
       Object.values((await snapshot()).nodes).some(
-        (node: any) => node.artifacts.writingIdea?.ideaTurns?.[0]?.question === branchQuestion,
+        (node: any) => node.stage === 'ideation' && node.artifacts.ideaTurns?.[0]?.question === branchQuestion,
       ),
     )
     .toBe(true);
   await page.getByLabel('Action line 1').fill('He runs.');
-  await click('Open story Story 1');
+  await click('Switch to story Story 1');
   await expect(page.getByText(branchQuestion)).toHaveCount(0);
   await expectProse(premise, 'Arthur boards the last train home with a stolen letter.');
   await expect(page.getByLabel('Action line 1')).toHaveValue('He waits.');
-  await click('Open story Dawn');
+  await click('Switch to story Dawn');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
-  await expect(scripts.getByRole('button', { name: 'Open screenplay Dawn' })).toHaveAttribute(
+  await expect(scripts.getByRole('button', { name: 'Switch to screenplay Dawn' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
-  await click('Activate story & screenplay');
-  await expect.poll(async () => (await snapshot()).activeScriptId).not.toBe(before.activeScriptId);
-  const active = await snapshot();
-  expect(active.nodes[before.activeScriptId].artifacts.scenes[0].elements[0].description).toBe('He waits.');
-  expect(active.nodes[before.activeStoryId].artifacts.writingIdea.pitch).toBe('Arthur boards the last train home with a stolen letter.');
+  const back = await snapshot();
+  expect(back.activeScriptId).toBe(active.activeScriptId);
+  expect(back.nodes[before.activeScriptId].artifacts.scenes[0].elements[0].description).toBe('He waits.');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectProse(premise, 'Before sunrise');
@@ -539,7 +540,7 @@ test('one document branches a passage, compares, previews and activates without 
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
   await click('New screenplay');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(scripts.getByRole('button', { name: 'Open screenplay Script 2' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(scripts.getByRole('button', { name: 'Switch to screenplay Script 2' })).toHaveAttribute('aria-pressed', 'true');
   // A new script starts on its own empty page, with both ways to fill it.
   const emptyScript = page.locator('[data-writing-editor="script"]');
   await expect(emptyScript.getByRole('button', { name: 'Generate the script', exact: true })).toBeInViewport();
@@ -548,17 +549,17 @@ test('one document branches a passage, compares, previews and activates without 
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('Rename Script 2').fill('Silent version');
   await page.keyboard.press('Enter');
-  await expect(scripts.getByRole('button', { name: 'Open screenplay Silent version' })).toHaveAttribute(
+  await expect(scripts.getByRole('button', { name: 'Switch to screenplay Silent version' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
-  await click('Open story Story 1');
+  await click('Switch to story Story 1');
   await expect(scripts.getByText('Silent version')).toHaveCount(0);
   await expect(page.getByLabel('Action line 1')).toHaveValue('He waits.');
-  await click('Open story Dawn');
+  await click('Switch to story Dawn');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
-  await expect(scripts.getByRole('button', { name: 'Open screenplay Silent version' })).toHaveAttribute(
+  await expect(scripts.getByRole('button', { name: 'Switch to screenplay Silent version' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -578,22 +579,22 @@ test('one document branches a passage, compares, previews and activates without 
     await stories.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: path.join(process.env.WRITE_CAPTURE, '04-stories.png') });
   }
-  await expect(stories.getByRole('button', { name: 'Open story The warning' })).toHaveAttribute('aria-pressed', 'true');
-  await click('Open story Dawn');
+  await expect(stories.getByRole('button', { name: 'Switch to story The warning' })).toHaveAttribute('aria-pressed', 'true');
+  await click('Switch to story Dawn');
   await sections.getByRole('button', { name: 'Script', exact: true }).click();
-  await click('Open screenplay Dawn');
+  await click('Switch to screenplay Dawn');
   await expect(page.getByLabel('Action line 1')).toHaveValue('He runs.');
   expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
   // A screenplay is called Dawn too, and its list may still be closing.
   await stories.getByRole('button', { name: 'Actions for Dawn', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Duplicate' }).click();
-  await expect(stories.getByRole('button', { name: 'Open story Dawn copy' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(stories.getByRole('button', { name: 'Switch to story Dawn copy' })).toHaveAttribute('aria-pressed', 'true');
   await stories.getByRole('button', { name: 'Actions for Dawn copy', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('Rename Dawn copy').fill('Alternate ending');
   await page.keyboard.press('Enter');
-  await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveAttribute(
+  await expect(stories.getByRole('button', { name: 'Switch to story Alternate ending' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -606,7 +607,6 @@ test('one document branches a passage, compares, previews and activates without 
     await page.keyboard.press('Enter');
   }
   await expect(storyBrief).toContainText('80-second');
-  expect((await snapshot()).activeScriptId).toBe(active.activeScriptId);
   await premise.click();
   await premise.selectText();
   await click('Explore alternatives');
@@ -614,8 +614,10 @@ test('one document branches a passage, compares, previews and activates without 
   await click('Replace');
   await expectProse(premise, 'The last train leaves.');
   await sections.getByRole('button', { name: 'Story', exact: true }).click();
-  await click('Open story Dawn');
+  await click('Switch to story Dawn');
+  await expect(stories.getByRole('button', { name: 'Switch to story Dawn', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const saved = await snapshot();
+  expect(saved.activeScriptId).toBe(active.activeScriptId);
   expect(saved.nodes[active.activeStoryId].creativeBrief).toEqual(active.nodes[active.activeStoryId].creativeBrief);
   expect(saved.nodes[active.activeStoryId].artifacts.writingIdea).toBeUndefined();
   expect(Object.values(saved.nodes)).toContainEqual(
@@ -641,7 +643,7 @@ test('one document branches a passage, compares, previews and activates without 
   await suggested.getByRole('button', { name: 'The long walk', exact: true }).click();
   await click('Select');
   await expectProse(page.getByLabel(/^Opening: /), synopsis);
-  await expect(stories.getByRole('button', { name: 'Open story Dawn' })).toBeVisible();
+  await expect(stories.getByRole('button', { name: 'Switch to story Dawn' })).toBeVisible();
 
   // Deleting says what goes with it, and leaves the other stories alone.
   await click('Actions for Alternate ending');
@@ -649,13 +651,13 @@ test('one document branches a passage, compares, previews and activates without 
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toContainText(/This also deletes 1 screenplay and 1 scene/);
   await confirm.getByRole('button', { name: 'Cancel' }).click();
-  await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toBeVisible();
+  await expect(stories.getByRole('button', { name: 'Switch to story Alternate ending' })).toBeVisible();
   await click('Actions for Alternate ending');
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await confirm.getByRole('button', { name: 'Delete' }).click();
-  await expect(stories.getByRole('button', { name: 'Open story Alternate ending' })).toHaveCount(0);
+  await expect(stories.getByRole('button', { name: 'Switch to story Alternate ending' })).toHaveCount(0);
   const left = await snapshot();
-  expect(left.activeStoryId).toBe(active.activeStoryId);
+  expect(left.nodes[left.activeStoryId].title).toBe('The long walk');
   expect(left.nodes[active.activeStoryId]).toBeDefined();
 });
 

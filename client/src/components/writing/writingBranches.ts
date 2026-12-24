@@ -1,6 +1,7 @@
 import type { FilmProject, VersionNode } from '../../types';
 import { answersText } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
+import { storyScript } from '../../../../server/src/domain/activeChoices';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
 
 export interface WritingDraft {
@@ -45,7 +46,6 @@ export function lookVariants(looks: readonly VersionNode[], currentId?: string):
 export function writingHierarchy(
   project: FilmProject,
   stories: VersionNode[],
-  remembered: ReadonlyMap<string, string>,
 ) {
   const ids = new Set(stories.map((story) => story.id));
   const ordered: VersionNode[] = [];
@@ -82,9 +82,7 @@ export function writingHierarchy(
       };
     });
     const preferred =
-      scripts.find((script) => script.id === remembered.get(story.id)) ??
-      scripts.find((script) => script.active) ??
-      scripts[0];
+      scripts.find((script) => script.id === storyScript(project, story.id)?.id);
     return {
       id: story.id,
       storyId: story.id,

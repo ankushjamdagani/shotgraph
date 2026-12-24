@@ -1194,10 +1194,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   initializeVariantIdentity(project.nodes, nodeId);
   const previousStoryId = project.activeStoryId;
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
-  if (stage === 'script' && owner?.stage === 'story' && (!nodeData.previewDraft || (owner.id === project.activeStoryId && !project.activeScriptId))) {
-    project.activeStoryId = owner.id;
-    project.activeScriptId = nodeId;
-  }
+  if (nodeData.activate === true || (stage === 'script' && owner?.stage === 'story')) activateNodeVariant(project, nodeId);
   if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
   await ProjectService.saveProject(project);
   return { success: true, node: newNode, project };
@@ -1217,14 +1214,7 @@ server.post('/api/projects/:id/graph-deletion', async (req, reply) => {
   if (impact.blocker) return reply.code(409).send({ success: false, error: impact.blocker, impact });
   if (!impact.nodes.length) return reply.code(409).send({ success: false, error: 'Select nodes to delete.' });
   const beforeTreatment = captureShotTreatment(project);
-  const activeStory = project.nodes[project.activeStoryId ?? ''];
   applyGraphDeletion(project, impact);
-  // Deleting the active story hands over to the newest one left, as deleting the active script does.
-  if (activeStory && !project.activeStoryId) {
-    const next = Object.values(project.nodes)
-      .filter((node) => node.stage === 'story' && node.parentId === activeStory.parentId).at(-1);
-    if (next) activateNodeVariant(project, next.id);
-  }
   markTreatmentChanges(project, beforeTreatment);
   let failed: string[] = [];
   await ProjectService.saveProject(project, action === 'trash' ? async () => {
@@ -2784,13 +2774,15 @@ server.post('/api/projects/:id/nodes/:nodeId/activate-variant', async (req, repl
 });
 
 server.post('/api/tree/branch', async (req, reply) => {
-  const { parentNodeId, versionLabel, prompt, modelEngine, projectId, duplicate } = req.body as {
+  const { parentNodeId, versionLabel, prompt, modelEngine, projectId, duplicate, activate } = req.body as {
     parentNodeId: string;
     versionLabel: string;
     prompt: string;
     modelEngine?: any;
     projectId?: string;
     duplicate?: boolean;
+    /** Switches to the new variant at once. */
+    activate?: boolean;
   };
 
   const { project } = await resolveProjectRoot(projectId);
@@ -2806,6 +2798,7 @@ server.post('/api/tree/branch', async (req, reply) => {
     versionLabel,
     prompt,
     modelEngine,
+    activate,
   );
 
   return { success: true, node: newNode, project };

@@ -229,7 +229,7 @@ test('Look fields save in place, can be unset, and each Look keeps its own', asy
   await nav.getByRole('button', { name: 'New look', exact: true }).click();
   await expect(words).toHaveValue('');
   await expect(grain).toHaveText('Not set');
-  await nav.getByRole('button', { name: 'Use look Warm 35mm Film', exact: true }).click();
+  await nav.getByRole('button', { name: 'Switch to look Warm 35mm Film', exact: true }).click();
   await expect(words).toHaveValue('Sun-bleached');
   await expect(blackAndWhite).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -244,7 +244,7 @@ test('looks can be renamed, copied and deleted', async ({ page }) => {
   await words.fill('Sun-bleached');
   await saved;
   const looks = page.getByRole('group', { name: 'Look variants' });
-  const use = (name: string) => looks.getByRole('button', { name: `Use look ${name}`, exact: true });
+  const use = (name: string) => looks.getByRole('button', { name: `Switch to look ${name}`, exact: true });
   const act = async (name: string, action: string) => {
     await looks.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
     await page.getByRole('menuitem', { name: action, exact: true }).click();

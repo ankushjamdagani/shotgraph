@@ -14,7 +14,7 @@ import { collectMediaReferences, hardReferences } from './mediaReferences.js';
 import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
-import { leaveDeletedVariants } from './nodeVariants.js';
+import { activateNodeVariant, leaveDeletedVariants } from './nodeVariants.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
@@ -45,7 +45,7 @@ import { BLACK_AND_WHITE, lookFieldsSchema, type LookFields, type TreatmentField
 import { LOOK_PRESETS } from '../domain/lookPresets.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
-import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
+import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './graphDeletion.js';
 import { followScriptSceneNames, syncScriptScenes } from './scriptSceneSync.js';
 import { ensureScenePrevis } from './scenePrevisNode.js';
 
@@ -1078,8 +1078,10 @@ export class ProjectService {
     _versionLabel: string,
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
+    activate = false,
   ): Promise<VersionNode> {
     const branch = await this.buildVariant(project, parentNodeId, prompt, modelEngine);
+    if (activate) activateNodeVariant(project, branch.id);
     await this.saveProject(project);
     return branch;
   }
@@ -1223,8 +1225,10 @@ export class ProjectService {
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
-    if (project.activeScriptId === nodeId) project.activeScriptId = fallbackActiveScript(project, new Set([nodeId]));
+    const beforeTreatment = captureShotTreatment(project);
     leaveDeletedVariants(project, new Set([nodeId]));
+    if (project.activeStoryId === nodeId) project.activeStoryId = undefined;
+    if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
 
     if (deleteFilesFromSystem) {
@@ -1260,7 +1264,6 @@ export class ProjectService {
       }
     }
 
-    const beforeTreatment = captureShotTreatment(project);
     project.edges = Object.fromEntries(Object.entries(project.edges || {}).filter(([,edge])=>edge.sourceNodeId!==nodeId && edge.targetNodeId!==nodeId));
     if(project.activeSinkNodeId===nodeId)project.activeSinkNodeId=undefined;
     project.activePathNodeIds=undefined;

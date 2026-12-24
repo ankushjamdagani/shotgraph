@@ -1,22 +1,20 @@
 import type { FilmProject, VersionNode } from '../../types';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
+import { activeLook, activeScenes, storyScript } from '../../../../server/src/domain/activeChoices';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
 
 export type WritingSection = 'idea' | 'story' | 'script' | 'scene' | 'edit';
 export type PageSection = WritingSection | 'treatment';
 
+/** The version of a Script scene that the open cut plays. */
 export function resolveSceneNodeForScriptScene(
   project: FilmProject,
   scriptNode: VersionNode | undefined,
   scriptSceneId: string | undefined,
 ): VersionNode | undefined {
   if (!scriptNode || !scriptSceneId) return undefined;
-  return Object.values(project.nodes).find(
-    (node) =>
-      node.stage === 'scene' &&
-      node.parentId === scriptNode.id &&
-      !node.orphaned &&
-      node.artifacts?.scriptSceneId === scriptSceneId,
+  return activeScenes(project, scriptNode.id).find(
+    (node) => !node.orphaned && node.artifacts?.scriptSceneId === scriptSceneId,
   );
 }
 
@@ -37,17 +35,9 @@ export function listStageNodes(
     });
 }
 
-// Legacy projects with a single treatment used it as the idea's mood.
-export function legacyIdeaTreatment(project: FilmProject) {
-  const treatments = listStageNodes(project, 'treatment');
-  return treatments.length === 1 ? treatments[0] : undefined;
-}
-
+/** The Idea with the Story, Script and Look in use. */
 export function resolveWritingChain(
   project: FilmProject,
-  selectedIdeaId?: string | null,
-  selectedStoryId?: string | null,
-  selectedScriptId?: string | null,
 ): {
   ideas: VersionNode[];
   activeIdea?: VersionNode;
@@ -58,9 +48,7 @@ export function resolveWritingChain(
   treatment?: VersionNode;
 } {
   const ideas = listStageNodes(project, 'ideation');
-  const activeIdea =
-    (selectedIdeaId ? ideas.find((n) => n.id === selectedIdeaId) : undefined) ??
-    ideas[0];
+  const activeIdea = ideas[0];
 
   const allStories = listStageNodes(project, 'story', project.activeStoryId);
   const stories = activeIdea
@@ -71,7 +59,6 @@ export function resolveWritingChain(
     : allStories;
 
   const activeStory =
-    (selectedStoryId ? stories.find((n) => n.id === selectedStoryId) : undefined) ??
     stories.find((n) => n.id === project.activeStoryId) ??
     stories[0];
 
@@ -80,27 +67,18 @@ export function resolveWritingChain(
     ? allScripts.filter((script) => script.parentId === activeStory.id)
     : allScripts;
 
-  const activeScript =
-    (selectedScriptId ? scripts.find((n) => n.id === selectedScriptId) : undefined) ??
-    scripts.find((n) => n.id === project.activeScriptId) ??
-    scripts[0];
-
-  const treatmentEdge = activeStory
-    ? Object.values(project.edges ?? {}).find(
-        (e) => e.type === 'treatment' && e.targetNodeId === activeStory.id,
-      )
-    : undefined;
-  const treatment = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : legacyIdeaTreatment(project);
+  const activeScript = activeStory
+    ? storyScript(project, activeStory.id)
+    : (scripts.find((n) => n.id === project.activeScriptId) ?? scripts[0]);
 
   return {
     ideas,
-    activeIdea: activeIdea && activeStory?.artifacts.writingIdea && activeStory.id !== project.activeStoryId
-      ? {...activeIdea, artifacts:{...activeIdea.artifacts, ...activeStory.artifacts.writingIdea}} : activeIdea,
+    activeIdea,
     stories,
     activeStory,
     scripts,
     activeScript,
-    treatment,
+    treatment: activeLook(project, activeStory?.id),
   };
 }
 

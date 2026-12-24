@@ -1,3 +1,4 @@
+import { resolveSceneNodeForScriptScene } from '../../writing/writingUtils';
 import { activeShot } from '../../../../../server/src/domain/activeChoices';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { LookShiftSection } from './LookShiftSection';
@@ -73,9 +74,7 @@ function savedDraft(node: VersionNode, scene?: ProductionScene): SceneDraft {
 function previousSceneNode(project: FilmProject, script: VersionNode | undefined, scriptScenes: ScreenplayScene[], index: number) {
   if (!script || index <= 0) return undefined;
   const previousId = scriptScenes[index - 1]?.id;
-  return Object.values(project.nodes).find(
-    (candidate) => candidate.stage === 'scene' && candidate.parentId === script.id && !candidate.orphaned && candidate.artifacts?.scriptSceneId === previousId,
-  );
+  return resolveSceneNodeForScriptScene(project, script, previousId);
 }
 
 export function SceneFloatingHud({

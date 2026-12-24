@@ -66,16 +66,12 @@ describe('writingUtils', () => {
       },
     });
 
-    const chain = resolveWritingChain(project, 'idea_1');
+    const chain = resolveWritingChain(project);
     expect(chain.activeIdea?.id).toBe('idea_1');
     expect(chain.stories.map((s) => s.id)).toEqual(['story_2', 'story_1']);
     expect(chain.activeStory?.id).toBe('story_2');
     expect(chain.activeScript?.id).toBe('script_2');
     expect(chain.treatment?.id).toBe('treat_1');
-
-    const branch2 = resolveWritingChain(project, 'idea_2');
-    expect(branch2.stories.map((s) => s.id)).toEqual(['story_other']);
-    expect(branch2.activeStory?.id).toBe('story_other');
   });
 
 
@@ -112,7 +108,7 @@ describe('writing drafts', () => {
       makeNode({ id: 'root', stage: 'ideation', artifacts: { pitch: 'A last train.', ideaTurns } }),
       makeNode({ id: 'a', stage: 'story', parentId: 'root' }),
     ]);
-    const [draft] = writingHierarchy(project, resolveWritingChain(project).stories, new Map());
+    const [draft] = writingHierarchy(project, resolveWritingChain(project).stories);
     expect(draftSections(project, draft)[0]).toBe('A last train.\n\nWho boards?\nArthur.');
   });
 
@@ -133,9 +129,9 @@ describe('writing drafts', () => {
       { activeStoryId: 'a', activeScriptId: 's2' },
     );
     const stories = resolveWritingChain(project).stories;
-    const tree = writingHierarchy(project, stories, new Map([['a', 's1']]));
+    const tree = writingHierarchy(project, stories);
     expect(tree.map((story) => [story.id, story.scriptId])).toEqual([
-      ['a', 's1'],
+      ['a', 's2'],
       ['b', undefined],
     ]);
     expect(tree[0].scripts.map((script) => [script.id, script.name, script.active])).toEqual([
@@ -143,11 +139,12 @@ describe('writing drafts', () => {
       ['s2', 'At dawn', true],
     ]);
     expect(tree[1].scripts).toEqual([]);
-    expect(writingHierarchy(project, stories, new Map())[0].scriptId).toBe('s2');
+    // A story that is not in use says which script it opens.
+    const away = { ...project, activeStoryId: 'b', activeScriptId: undefined, variantChoices: { a: { script: 's2' } } };
+    expect(writingHierarchy(away, stories)[0].scriptId).toBe('s2');
     expect(draftSections(project, tree[1])[0]).toBe('Different');
-    expect(resolveWritingChain(project, null, 'b').activeIdea?.artifacts.pitch).toBe('Different');
     expect(project.nodes.root.artifacts.pitch).toBe('Original');
-    expect(writingHierarchy(makeProject([]), [], new Map())).toEqual([]);
+    expect(writingHierarchy(makeProject([]), [])).toEqual([]);
   });
   it('does not borrow a screenplay from another story or an unlinked node', () => {
     const project = makeProject([
@@ -155,8 +152,8 @@ describe('writing drafts', () => {
       makeNode({ id: 'other', stage: 'story' }),
       makeNode({ id: 'script', stage: 'script', parentId: 'other' }),
       makeNode({ id: 'orphan', stage: 'script' }),
-    ]);
-    const chain = resolveWritingChain(project, null, 'story', 'script');
+    ], { activeStoryId: 'story' });
+    const chain = resolveWritingChain(project);
     expect(chain.scripts).toEqual([]);
     expect(chain.activeScript).toBeUndefined();
   });

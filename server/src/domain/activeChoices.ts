@@ -5,7 +5,9 @@ export interface ChoiceProject<N extends PlanNode = PlanNode> {
   nodes: Record<string, N>;
   variantChoices?: Record<string, Record<string, string>>;
   activeWorkingCutId?: string;
+  activeStoryId?: string;
   activeScriptId?: string;
+  edges?: Record<string, { type?: string; sourceNodeId: string; targetNodeId: string }>;
   timelines?: Record<string, { takes?: Record<string, string> }>;
 }
 
@@ -68,6 +70,39 @@ export function activeShot<N extends PlanNode>(project: ChoiceProject<N>, sceneI
 /** The take the open cut plays for a Shot (its ★). Each cut version has its own pick. */
 export function activeTake<N extends PlanNode>(project: ChoiceProject<N>, shotId: string | undefined): N | undefined {
   return project.nodes[project.timelines?.[project.activeWorkingCutId ?? '']?.takes?.[shotId ?? ''] ?? ''];
+}
+
+/** The Look a Story uses, the active one unless told otherwise. A project's only Look needs no link. */
+export function activeLook<N extends PlanNode>(project: ChoiceProject<N>, storyId = project.activeStoryId): N | undefined {
+  const link = Object.values(project.edges ?? {}).find(edge => edge.type === 'treatment' && edge.targetNodeId === storyId);
+  if (link) return project.nodes[link.sourceNodeId];
+  const looks = Object.values(project.nodes).filter(node => node.stage === 'treatment');
+  return looks.length === 1 ? looks[0] : undefined;
+}
+
+/** The Script a Story opens: the active one, else the one last used in it, else its first. */
+export function storyScript<N extends PlanNode>(project: ChoiceProject<N>, storyId: string): N | undefined {
+  const scripts = Object.values(project.nodes).filter(node => node.stage === 'script' && node.parentId === storyId);
+  return scripts.find(node => node.id === project.activeScriptId)
+    ?? scripts.find(node => node.id === project.variantChoices?.[storyId]?.script) ?? scripts[0];
+}
+
+/**
+ * Whether a node is the one in use among its variants, on its own branch. Undefined for a node that is chosen in each
+ * place that uses it, such as a sound.
+ */
+export function isActiveVariant(project: ChoiceProject, id: string): boolean | undefined {
+  const node = project.nodes[id];
+  const parent = project.nodes[node?.parentId ?? ''];
+  switch (node?.stage) {
+    case 'treatment': return activeLook(project)?.id === id;
+    case 'story': return project.activeStoryId === id;
+    case 'script': return parent ? storyScript(project, parent.id)?.id === id : project.activeScriptId === id;
+    case 'scene': return parent && activeScenes(project, parent.id).some(scene => scene.id === id);
+    case 'previs': return parent && activePrevis(project, parent.id)?.id === id;
+    case 'footage': return parent?.stage === 'shot' ? activeTake(project, parent.id)?.id === id : undefined;
+    default: return undefined;
+  }
 }
 
 /** Every Shot of a shot plan, one per Previs that has it. */

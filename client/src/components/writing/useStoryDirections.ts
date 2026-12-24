@@ -39,7 +39,7 @@ export interface StoryOnPage {
 }
 
 /** Asks for three ways to tell the idea. The page and the New story dialog show them differently. */
-export function useStoryDirections({ project, storyId, ideaId, brief, story }: Omit<StoryDirectionsProps, 'onChoose'> & { story?: StoryOnPage }) {
+export function useStoryDirections({ project, storyId, brief, story }: Omit<StoryDirectionsProps, 'onChoose'> & { story?: StoryOnPage }) {
   const storyAction = useAiAction(project, 'story.directions');
   const selectedEngine: ModelEngine =
     textModelEngine(storyAction.model?.id) ||
@@ -80,7 +80,7 @@ export function useStoryDirections({ project, storyId, ideaId, brief, story }: O
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const { activeIdea } = resolveWritingChain(project, ideaId, storyId);
+    const { activeIdea } = resolveWritingChain(project);
     const idea = activeIdea && ideaInput(activeIdea);
     const textBrief = idea?.pitch || project.name?.trim() || 'A cinematic film concept';
 
