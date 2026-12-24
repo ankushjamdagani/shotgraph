@@ -145,6 +145,17 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await linear('Takes');
   await expect(variantPill(page, 'Take', shot)).toHaveAccessibleName(`Take variant of ${shot}: ${name(taken)}`);
 
+  // In the shot room, the take that was just chosen is the one shown.
+  await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click();
+  const room = 'Mara waits';
+  const shown = page.locator('button[aria-pressed]:not([aria-label])', { hasText: name(nextTake) });
+  await expect(shown).toHaveAttribute('aria-pressed', 'false');
+  await switchTo(page, 'Take', name(nextTake), room);
+  await expect(shown).toHaveAttribute('aria-pressed', 'true');
+  await switchTo(page, 'Take', name(taken), room);
+  await expect(shown).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await picks()).take).toBe(taken);
+
   // A scene, with its own previs. Deleting the one in use says what comes back.
   await linear('Scenes');
   await newVariant(page, 'Scene', 'scene 1');
@@ -203,6 +214,7 @@ test('the variant pill works from the keyboard, with nine variants, long names a
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(pill).toHaveAccessibleName('Story variant: Eight');
+  await expect(pill).toBeFocused();
 
   // A name another story has is refused, and Escape leaves the name as it was.
   await actOnVariant(page, 'Story', 'Rename');

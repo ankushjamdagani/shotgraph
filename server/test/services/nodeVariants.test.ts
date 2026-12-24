@@ -7,6 +7,7 @@ import type {
 } from '../../src/services/projectService.js';
 import {
   activateNodeVariant,
+  leaveDeletedVariants,
 } from '../../src/services/nodeVariants.js';
 import {
   variantFamily,
@@ -177,4 +178,44 @@ test('coverage reports each distinct placed Shot Variant once', () => {
   p.timelines.cut.sequence[1] = { ...slot, id: 'slot2', shotId: 'shotB', sourceId: undefined };
   expect(evaluateProjectReadiness(p).items
     .filter(item => item.id.startsWith('no-real-take:')).map(item => item.nodeId)).toEqual(['shot', 'shotB']);
+});
+
+/** Two cuts of the same script, each with one clip of `scene`. */
+function twoCuts() {
+  const p = fixture();
+  p.timelines.cut.filmScriptId = 'script';
+  p.timelines.cut2 = structuredClone(p.timelines.cut);
+  for (const [id, from] of [['previs', 'scene'], ['previs2', 'scene'], ['previsB', 'sceneB']]) {
+    p.nodes[id] = { ...structuredClone(p.nodes.scene), id, stage: 'previs', parentId: from, sceneId: p.nodes[from].sceneId,
+      ...(id === 'previs2' ? { versionOfId: 'previs' } : {}) };
+  }
+  return p;
+}
+test('deleting the scene every cut plays hands each cut over to the one that stays', () => {
+  const p = twoCuts();
+  expect(p.timelines.cut2.sequence.every((clip) => clip.sceneId === 'scene')).toBe(true);
+  leaveDeletedVariants(p, new Set(['scene', 'previs', 'previs2']));
+  for (const cut of ['cut', 'cut2']) {
+    expect(p.timelines[cut].sequence).toHaveLength(1);
+    expect(p.timelines[cut].sequence[0].sceneId).toBe('sceneB');
+  }
+  expect(p.activeWorkingCutId).toBe('cut');
+});
+test('deleting a previs leaves a cut that plays another version of its scene alone', () => {
+  const p = twoCuts();
+  p.activeWorkingCutId = 'cut2';
+  activateNodeVariant(p, 'previs2');
+  activateNodeVariant(p, 'previs');
+  activateNodeVariant(p, 'sceneB');
+  p.activeWorkingCutId = 'cut';
+  const before = structuredClone(p.timelines.cut2.sequence);
+  leaveDeletedVariants(p, new Set(['previs']));
+  expect(p.timelines.cut2.sequence).toEqual(before);
+});
+test('a take without video cannot be put in the film', () => {
+  const p = fixture();
+  p.nodes.empty = { ...p.nodes.take, id: 'empty', type: 'source.video', artifacts: {} };
+  const before = structuredClone(p.timelines);
+  expect(() => activateNodeVariant(p, 'empty')).toThrow('This take has no video yet.');
+  expect(p.timelines).toEqual(before);
 });

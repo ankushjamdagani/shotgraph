@@ -1,5 +1,6 @@
 import type { FilmProject, VersionNode } from '../../types';
 import { activeTake } from '../../../../server/src/domain/activeChoices';
+import { isTakeForShot } from '../../../../server/src/domain/videoSources';
 import { apiJson } from '../../services/api';
 import { saveOpenEdits, switchVariant } from '../../services/switchVariant';
 import { branchVariant, canDelete, deleteVariant, describeDeletion, previewDeletion, renameVariant, variantsOf } from '../../services/variants';
@@ -59,6 +60,6 @@ export function BranchPill({ project, node, picked = true, of, onUpdateProject, 
 /** The take the film plays for a shot, or its newest one while none is picked. Nothing before there is a take. */
 export function TakePill({ project, shot, ...rest }: { project: FilmProject; shot: VersionNode } & Omit<Parameters<typeof BranchPill>[0], 'node' | 'picked'>) {
   const picked = activeTake(project, shot.id);
-  const node = picked ?? Object.values(project.nodes).filter((take) => take.stage === 'footage' && take.parentId === shot.id && !take.videoTakeArchived).at(-1);
+  const node = picked ?? Object.values(project.nodes).filter((take) => take.stage === 'footage' && isTakeForShot(take, shot.id) && !take.videoTakeArchived).at(-1);
   return node ? <BranchPill project={project} node={node} picked={Boolean(picked)} {...rest} /> : null;
 }

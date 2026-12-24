@@ -145,17 +145,18 @@ export function VariantPill({
 
   return (
     <>
-      <Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+      <Popover open={open} onOpenChange={(next) => (next ? !disabled && setOpen(true) : close())}>
         <PopoverTrigger asChild>
           <button
             ref={trigger}
             type="button"
-            disabled={disabled}
+            // Not `disabled`: focus comes back here while the switch is being saved.
+            aria-disabled={disabled}
             aria-label={`${label} variant${place}: ${current?.name ?? 'none'}`}
             aria-description={current && variants.length > 1 ? `${at + 1} of ${variants.length}` : undefined}
             title={current?.name}
             className={cn(
-              'inline-flex min-w-0 max-w-full shrink items-center rounded-full bg-card font-sans font-medium text-text-primary transition-colors duration-fast hover:bg-hover disabled:opacity-60 data-[state=open]:bg-hover',
+              'inline-flex min-w-0 max-w-full shrink items-center rounded-full bg-card font-sans font-medium text-text-primary transition-colors duration-fast hover:bg-hover aria-disabled:opacity-60 data-[state=open]:bg-hover',
               small ? 'h-6 gap-1 px-2 text-xs' : 'h-[30px] gap-2 px-3 text-sm',
               FOCUS,
               className,

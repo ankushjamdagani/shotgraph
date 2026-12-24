@@ -90,6 +90,13 @@ export function RoomShoot({
     previousTakeCount.current = takes.takes.length;
   }, [takes.takes.length, takes.takes]);
 
+  // Choosing another take for the film shows it.
+  const shownPick = useRef(takes.pickedTakeId);
+  useEffect(() => {
+    if (takes.pickedTakeId && takes.pickedTakeId !== shownPick.current) setSelection({ kind: 'take', takeId: takes.pickedTakeId });
+    shownPick.current = takes.pickedTakeId;
+  }, [takes.pickedTakeId]);
+
   useEffect(() => {
     const controller = new AbortController();
     void apiFetch(bundleUrl(project.id, node.id, takeGen.workflowId ? { workflowId: takeGen.workflowId } : {}), {

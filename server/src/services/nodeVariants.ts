@@ -57,7 +57,9 @@ function activateScene(project: FilmProject, scene: VersionNode) {
 function activatePrevis(project: FilmProject, previs: VersionNode) {
     const scene = project.nodes[previs.parentId ?? ''];
     if (!scene || activePrevis(project, scene.id)?.id === previs.id) return;
-    switchScene(project, scene, scene, () => choose(project, previs));
+    // Another version of the scene is playing, so the cut has nothing of this one to exchange.
+    if (!activeScenes(project, scene.parentId ?? '').some(other => other.id === scene.id)) choose(project, previs);
+    else switchScene(project, scene, scene, () => choose(project, previs));
 }
 
 /** The node's own branch, from its Story down to itself. */
@@ -106,6 +108,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
             if (options.placementId) playTakeAt(project, project.activeWorkingCutId!, options.placementId, node);
         }
     }
+    else if (node.stage === 'footage' && project.nodes[node.parentId ?? '']?.stage === 'shot') fail('This take has no video yet.');
     else activateSource(project, node, options);
     if (project.activeStoryId !== previousStoryId) {
         const next = project.nodes[project.activeStoryId ?? ''];
@@ -175,7 +178,8 @@ export function leaveDeletedVariants(project: FilmProject, removed: ReadonlySet<
     const open = { cut: project.activeWorkingCutId, script: project.activeScriptId };
     const nodes = Object.values(project.nodes);
     const going = nodes.filter(node => removed.has(node.id) && (node.stage === 'scene' || node.stage === 'previs' && !removed.has(node.parentId ?? '')));
-    for (const cutId of [undefined, ...Object.keys(project.timelines)]) {
+    // The Script's own choice goes last: a cut without one follows it, and would look as if it had already switched.
+    for (const cutId of [...Object.keys(project.timelines), undefined]) {
         if (cutId && removed.has(cutId)) continue;
         project.activeWorkingCutId = cutId;
         for (const node of going) {

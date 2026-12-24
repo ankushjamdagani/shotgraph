@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { applyAssemblySources } from '../../src/services/assembly.js';
 import { openFilmTimeline, pickTake, playTakeAt, populateFilmTimeline } from '../../src/services/filmTimeline.js';
 import { ProjectService } from '../../src/services/projectService.js';
 
@@ -71,4 +72,22 @@ it('a take chosen for one placement plays there even when it was edited, and sho
   play('short', 1);
   expect(clip).toMatchObject({ sourceId: 'short', sourceStartSec: 0, frames: Math.floor(1.001 * doc.fps) });
   expect(doc.filmAlternatives?.[clip.id]).toBeUndefined();
+});
+
+it('the second half of a split keeps its own trim and is offered the newly chosen take', async () => {
+  const { project, clip, take } = await sample();
+  const cutId = project.activeWorkingCutId!;
+  pickTake(project, 'node_shot_01', take('take_a', 10));
+  populateFilmTimeline(project);
+  const cut = structuredClone(project.timelines[cutId]);
+  const at = cut.sequence.findIndex((entry) => entry.id === clip.id);
+  const half = Math.floor(clip.frames / 2);
+  cut.sequence.splice(at, 1, { ...cut.sequence[at], frames: half },
+    { ...cut.sequence[at], id: 'second_half', frames: clip.frames - half, sourceStartSec: 1.5 });
+  applyAssemblySources(project, cutId, cut, []);
+  pickTake(project, 'node_shot_01', take('take_b', 10));
+  populateFilmTimeline(project);
+  const doc = project.timelines[cutId];
+  expect(doc.sequence.find((entry) => entry.id === 'second_half')).toMatchObject({ sourceId: 'take_a', sourceStartSec: 1.5 });
+  expect(doc.filmAlternatives?.second_half).toBe('take_b');
 });

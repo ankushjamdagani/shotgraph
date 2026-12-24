@@ -1,4 +1,5 @@
 import type { FilmProject, VersionNode } from '../types';
+import { isTakeForShot } from '../../../server/src/domain/videoSources';
 import { replacementVariant, variantFamily } from '../../../server/src/domain/variantFamilies';
 import { apiJson, projectRevision } from './api';
 
@@ -14,7 +15,7 @@ export function customLabel(node?: Pick<VersionNode, 'versionLabel'>) {
 /** The variants of a scene, a previs or a take that can be switched to, oldest first. */
 export function variantsOf(project: FilmProject, node: VersionNode): { id: string; name: string }[] {
   const family = node.stage === 'footage'
-    ? Object.values(project.nodes).filter((other) => other.stage === 'footage' && other.parentId === node.parentId && !other.videoTakeArchived)
+    ? Object.values(project.nodes).filter((other) => isTakeForShot(other, node.parentId ?? '') && other.stage === 'footage' && !other.videoTakeArchived)
     : variantFamily(project.nodes, node.id).filter((other) => other.parentId === node.parentId);
   const kind = { scene: 'Scene', previs: 'Previs' }[node.stage as string] ?? 'Take';
   // A number stays with its variant when another one is deleted.

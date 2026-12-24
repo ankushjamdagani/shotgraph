@@ -114,7 +114,10 @@ export function applyAssemblySources(
     }
     const tracked = new Set(before.filmSources);
     const edited = editedPlacementIds(before, cut);
-    cut.filmEdited = [...new Set([...before.filmEdited ?? [], ...[...edited].filter(id => tracked.has(id))])];
+    // The other half of a split, or a copy, was placed by hand: a new take is offered there, never put in.
+    const placed = cut.sequence.filter(clip => clip.shotId && !tracked.has(clip.id) &&
+      (previous.has(clip.id) ? edited.has(clip.id) : before.sequence.some(entry => entry.shotId === clip.shotId)));
+    cut.filmEdited = [...new Set([...before.filmEdited ?? [], ...[...edited].filter(id => tracked.has(id)), ...placed.map(clip => clip.id)])];
     cut.filmScriptId = before.filmScriptId;
     cut.takes = before.takes;
     cut.filmSources = before.filmSources;

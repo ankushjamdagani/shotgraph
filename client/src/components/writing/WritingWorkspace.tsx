@@ -200,6 +200,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [leftEarly, setLeftEarly] = useState<'idea' | 'story' | null>(null);
   /** What the script still needed when someone tried to plan its shots. */
   const [scriptTodo, setScriptTodo] = useState<string>();
+  useEffect(() => setScriptTodo(undefined), [project.activeScriptId]);
   /** Asks the timeline to play the film from the start. */
   const [watch, setWatch] = useState<{ play: true }>();
   /** How to start the shots, once a script still being saved has reached the page. */

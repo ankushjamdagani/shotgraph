@@ -98,3 +98,12 @@ it('copies a script beside the one it came from', async () => {
   const scenes = (scriptId: string) => (Object.values(after.nodes) as any[]).filter((n) => n.stage === 'scene' && n.parentId === scriptId);
   expect(scenes(node.id)).toHaveLength(scenes(source.id).length);
 });
+
+it('deleting the last script closes its cut', async () => {
+  const project = await ProjectService.initProject(path.join(root, 'last-script'), 'Last script', { initGit: false, basePresetId: 'naturalist_doc' });
+  const opened = (await post(project.id, 'film-timeline', {})).project;
+  expect(opened.timelines[opened.activeWorkingCutId].filmScriptId).toBe(project.activeScriptId);
+  const { project: after } = await post(project.id, 'graph-deletion', { nodeIds: [project.activeScriptId], revision: opened.revision, action: 'remove' });
+  expect(after.activeScriptId).toBeUndefined();
+  expect(after.activeWorkingCutId).toBeUndefined();
+});

@@ -80,8 +80,8 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   const clean = (id?: string) => id && !removed.has(id) ? id : undefined;
   project.activeStoryId = clean(project.activeStoryId);
   project.activeScriptId = clean(project.activeScriptId);
-  // Saving opens another cut of the active Script, or a new one.
-  project.activeWorkingCutId = clean(project.activeWorkingCutId);
+  // Saving opens another cut of the active Script, or a new one. A deleted Script's cut does not stay open.
+  project.activeWorkingCutId = removed.has(project.timelines[project.activeWorkingCutId ?? '']?.filmScriptId ?? '') ? undefined : clean(project.activeWorkingCutId);
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));
