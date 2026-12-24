@@ -1,5 +1,7 @@
 import { applyPlaceEnvironment, configurePlaceRenderer } from '../../../../server/places-runtime/loadPlace.js';
 import { previsRenderConfig, type PrevisRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
+import { relightPlace, resolvePlaceLampsVisible, type PlaceEnvironment } from '../../../../server/src/domain/placeLight';
+import type { LightRig } from '../../../../server/src/domain/scene';
 import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import * as THREE from 'three';
@@ -17,6 +19,42 @@ export interface SetupPrevisSceneOptions {
     root: THREE.Group;
     environment?: unknown;
   };
+}
+
+/**
+ * Relights a place's environment for a scene's LightRig and switches its lamp fixtures on the clone only.
+ * Shared by live viewports and still-frame capture so they cannot diverge.
+ */
+export function stagePlaceWithLight(
+  place: { root: THREE.Group; environment?: unknown },
+  lightRig?: LightRig,
+): { root: THREE.Group; environment: PlaceEnvironment } {
+  const baseEnv = (place.environment && typeof place.environment === 'object' ? place.environment : {}) as PlaceEnvironment;
+  const environment = relightPlace(baseEnv, lightRig);
+  const lightsGroup = place.root.getObjectByName('__place_lights__');
+  if (lightsGroup) {
+    if (lightsGroup.userData.__builtVisible === undefined) {
+      lightsGroup.userData.__builtVisible = lightsGroup.visible;
+    }
+    const visible = resolvePlaceLampsVisible(baseEnv, lightRig);
+    lightsGroup.visible = visible ?? Boolean(lightsGroup.userData.__builtVisible);
+  }
+  return { root: place.root, environment };
+}
+
+/**
+ * Updates the lighting environment and lamps of an already-staged place scene without rebuilding its geometry.
+ */
+export function updatePrevisPlaceLight(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  place: { root: THREE.Group; environment?: unknown },
+  lightRig?: LightRig,
+): void {
+  if (!scene.userData.previsStagedInPlace) return;
+  const staged = stagePlaceWithLight(place, lightRig);
+  scene.userData.previsPlaceEnvironment = staged.environment;
+  configurePrevisRenderer(renderer, scene);
 }
 
 /**

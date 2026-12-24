@@ -1,5 +1,6 @@
 import type { CameraOptics } from '../../../../../server/src/domain/previs/camera';
 import type { PrevisRenderConfig } from '../../../../../server/src/domain/lightingRig';
+import type { LightRig } from '../../../../../server/src/domain/scene';
 import type { PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import type { RehearsalMove } from '../../../../../server/src/domain/rehearsalIntent';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
@@ -19,6 +20,8 @@ import {
   disposePrevisRenderer,
   disposePrevisScene,
   setupPrevisScene,
+  stagePlaceWithLight,
+  updatePrevisPlaceLight,
 } from '../../../utils/three/cameraSpline.js';
 
 export interface PrevisViewport3DProps {
@@ -52,6 +55,8 @@ export interface PrevisViewport3DProps {
   onProgress?: (progress0to1: number, currentSec: number) => void;
   /** Built 3D place to load and render around the shot's performers. */
   place?: { projectId: string; placeId: string; versionId: string };
+  /** Light rig applied when staging in a 3D place. */
+  placeLight?: LightRig;
   /** Fill the parent at the frame's aspect ratio instead of a small fixed-width frame. */
   fill?: boolean;
   /** Set with a new `id` to move the playhead to `sec`. */
@@ -115,6 +120,7 @@ export function PrevisViewport3D({
   pathHandle,
   onMoveHandle,
   place,
+  placeLight: placeLightProp,
   fill = false,
   seek: seekRequest,
   onEnded,
@@ -125,6 +131,13 @@ export function PrevisViewport3D({
   const renderConfigKey = renderConfigProp ? JSON.stringify(renderConfigProp) : '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const renderConfig = useMemo(() => renderConfigProp, [renderConfigKey]);
+  const placeLightKey = placeLightProp ? JSON.stringify(placeLightProp) : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const placeLight = useMemo(() => placeLightProp, [placeLightKey]);
+  const placeLightRef = useRef(placeLight);
+  placeLightRef.current = placeLight;
+  const placeLightKeyRef = useRef(placeLightKey);
+  placeLightKeyRef.current = placeLightKey;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -281,6 +294,8 @@ export function PrevisViewport3D({
     }
   }, [viewAspect, fill]);
 
+  const nonPlaceRenderConfig = placeKey ? undefined : renderConfig;
+
   useEffect(() => {
     if (!rendererRef.current) return;
     if (placeKey && placeState === 'loading') return;
@@ -289,17 +304,29 @@ export function PrevisViewport3D({
       scene,
       blocking,
       detailLevel,
-      renderConfig,
-      activePlace ? { place: { root: activePlace.root, environment: activePlace.environment } } : undefined,
+      nonPlaceRenderConfig,
+      activePlace ? { place: stagePlaceWithLight(activePlace, placeLightRef.current) } : undefined,
     );
     configurePrevisRenderer(rendererRef.current, scene);
+    scene.userData.__appliedPlaceLight = placeLightKeyRef.current;
     sceneRef.current = scene;
     return () => {
       transformHelperRef.current?.removeFromParent();
       disposePrevisScene(scene);
       sceneRef.current = null;
     };
-  }, [blocking, detailLevel, renderConfig, activePlace, placeKey, placeState]);
+  }, [blocking, detailLevel, nonPlaceRenderConfig, activePlace, placeKey, placeState]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    if (!renderer || !scene || !activePlace || placeState === 'loading') return;
+    if (!scene.userData.previsStagedInPlace) return;
+    if (scene.userData.__appliedPlaceLight === placeLightKey) return;
+    scene.userData.__appliedPlaceLight = placeLightKey;
+    updatePrevisPlaceLight(scene, renderer, activePlace, placeLight);
+    renderFrame();
+  }, [placeLight, placeLightKey, activePlace, placeState, renderFrame]);
 
   useEffect(() => {
     trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics, path);

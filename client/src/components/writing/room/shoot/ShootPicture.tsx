@@ -179,6 +179,7 @@ export function ShootPicture({
           names="hidden"
           viewMode="viewfinder"
           place={snapshot.context?.builtPlace ? { projectId: project.id, ...snapshot.context.builtPlace } : undefined}
+          placeLight={snapshot.context?.scene?.environment?.lightRig}
           blocking={snapshot.blocking}
           detailLevel={snapshot.detailLevel}
           durationSec={snapshot.durationSec}

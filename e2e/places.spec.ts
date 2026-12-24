@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { effectiveOptics, verticalFov } from '../server/src/domain/previs/camera';
 
@@ -364,4 +364,178 @@ test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the 
   room = await openShotPrevis();
   await room.getByRole('button', { name: 'Look around' }).click();
   await expect(viewer.getByRole('button', { name: 'Gate 50' })).toBeVisible({ timeout: 20_000 });
+});
+
+async function pngMeanBrightness(page: Page, pngBytes: Buffer): Promise<number> {
+  const dataUrl = `data:image/png;base64,${pngBytes.toString('base64')}`;
+  return page.evaluate(async (url) => {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('PNG decode failed'));
+      img.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    }
+    return sum / (data.length / 4);
+  }, dataUrl);
+}
+
+test('Two scenes staged in one place can have different times of day without affecting each other', async ({ page, request, project }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
+  const base = `/api/projects/${project.id}`;
+  const load = async () => (await request.get(base)).json();
+
+  const gate = await createAsset(request, base, { name: 'Yard gate', category: 'environment' });
+  await createAsset(request, base, { name: 'Alice', category: 'character' });
+  await build(request, base, { assetIds: [gate.id], source: yard(2) });
+
+  const current = await load();
+  const placeId = current.assets[gate.id].builtPlaceId as string;
+  const versionId = current.builtPlaces[placeId].versionId as string;
+
+  const script = Object.values(current.nodes).find((n: any) => n.stage === 'script') as any;
+  const { sc_day: dayScene, sc_night: nightScene } = await writeScriptScenes(request, base, script.id, [
+    { id: 'sc_day', name: 'Alice crosses the yard by day.', locationId: gate.id },
+    { id: 'sc_night', name: 'Alice crosses the yard at night.', locationId: gate.id },
+  ]);
+
+  const dayShotId = 'shot-day';
+  const nightShotId = 'shot-night';
+  await request.patch(`${base}/nodes/${dayScene.id}`, {
+    data: {
+      shotList: [{ id: dayShotId, label: 'Day wide', shotType: 'WS', action: 'Alice walks across the yard.', notes: '', duration: 4, locationId: gate.id }],
+    },
+  });
+  await request.patch(`${base}/nodes/${nightScene.id}`, {
+    data: {
+      shotList: [{ id: nightShotId, label: 'Night wide', shotType: 'WS', action: 'Alice walks across the yard.', notes: '', duration: 4, locationId: gate.id }],
+    },
+  });
+
+  const previsDay = (await (await request.post(`${base}/nodes`, {
+    data: { stage: 'previs', parentId: dayScene.id, planId: dayShotId },
+  })).json()).node;
+  const previsNight = (await (await request.post(`${base}/nodes`, {
+    data: { stage: 'previs', parentId: nightScene.id, planId: nightShotId },
+  })).json()).node;
+
+  const makeShotPlan = (id: string) => ({
+    id,
+    why: 'Wide view of the yard and tower',
+    camera: [
+      { t: 0, position: [0, 2.2, 8], target: [0.5, 1, 0], mm: 35 },
+      { t: 4, position: [2, 2.2, 8], target: [0.5, 1, 0], mm: 35 },
+    ],
+    marks: [{ name: 'Alice', keys: [{ t: 0, position: [-1, 0, 1] }, { t: 4, position: [1, 0, 1] }] }],
+  });
+
+  const planData = {
+    input: { places: [{ name: 'Yard' }], scenes: [{ slugline: 'EXT. YARD - DAY', shots: [{ id: dayShotId }, { id: nightShotId }] }] },
+    plan: {
+      name: 'Yard',
+      period: 'modern',
+      summary: 'A yard with a brick tower.',
+      area: { min: [-7, -7], max: [7, 7] },
+      objects: [],
+      small: [],
+      light: 'daylight',
+      performers: [{ name: 'Alice', height: 1.7 }],
+      shots: [makeShotPlan(dayShotId), makeShotPlan(nightShotId)],
+    },
+  };
+  await fs.writeFile(
+    path.join(project.projectRoot, 'assets', 'places', placeId, 'versions', versionId, 'plan.json.gz'),
+    gzipSync(JSON.stringify(planData)),
+  );
+  const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
+  const projectJson = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
+  projectJson.builtPlaces[placeId].versions[0].kind = 'plan';
+  await fs.writeFile(projectJsonPath, JSON.stringify(projectJson, null, 2));
+
+  const openShotPrevis = async (scenePattern: RegExp) => {
+    const strip = page.getByRole('navigation', { name: 'Film strip' });
+    await strip.getByRole('button', { name: scenePattern }).click();
+    const room = page.getByRole('region', { name: 'Shot room' });
+    await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+    return room;
+  };
+
+  const openLighting = async (room: Locator) => {
+    const fineTune = room.getByRole('button', { name: 'Fine-tune' });
+    if (await fineTune.getAttribute('aria-expanded') !== 'true') await fineTune.click();
+    await room.getByRole('tab', { name: 'Light', exact: true }).click();
+  };
+
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+
+  // Stage and approve the day scene
+  let room = await openShotPrevis(/Scene 5, shot 1/);
+  await room.getByRole('button', { name: 'Stage in Yard' }).click();
+  await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
+  await room.getByRole('button', { name: /Approve/ }).click();
+  await expect.poll(async () => {
+    const fresh = await load();
+    return fresh.nodes[previsDay.id]?.previsShots?.[dayShotId]?.approvedRehearsal?.frames?.startUrl;
+  }, { timeout: 30_000 }).toBeTruthy();
+
+  const dayBeforeNight = (await load()).nodes[previsDay.id];
+
+  // Stage the night scene, switch its lighting to Night, apply, and approve
+  room = await openShotPrevis(/Scene 6, shot 1/);
+  await room.getByRole('button', { name: 'Stage in Yard' }).click();
+  await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
+
+  await openLighting(room);
+  await room.getByRole('button', { name: 'Customize lighting' }).click();
+  await room.getByRole('button', { name: 'Night', exact: true }).click();
+  // The light saves itself, under this shot's location.
+  await expect.poll(async () => {
+    const fresh = await load();
+    return fresh.nodes[previsNight.id]?.places?.[gate.id]?.lightRig?.key?.source;
+  }, { timeout: 15_000 }).toBe('moon');
+
+  await room.getByRole('button', { name: /Approve/ }).click();
+  await expect.poll(async () => {
+    const fresh = await load();
+    return fresh.nodes[previsNight.id]?.previsShots?.[nightShotId]?.approvedRehearsal?.frames?.startUrl;
+  }, { timeout: 30_000 }).toBeTruthy();
+
+  const afterBoth = await load();
+  const dayUrl = afterBoth.nodes[previsDay.id].previsShots[dayShotId].approvedRehearsal.frames.startUrl as string;
+  const nightUrl = afterBoth.nodes[previsNight.id].previsShots[nightShotId].approvedRehearsal.frames.startUrl as string;
+  const dayBrightness = await pngMeanBrightness(page, await fs.readFile(path.join(project.projectRoot, dayUrl)));
+  const nightBrightness = await pngMeanBrightness(page, await fs.readFile(path.join(project.projectRoot, nightUrl)));
+  expect(nightBrightness).toBeLessThan(dayBrightness * 0.75);
+
+  // Day scene's stored data is untouched
+  expect(afterBoth.nodes[previsDay.id].lightRig).toEqual(dayBeforeNight.lightRig);
+  expect(afterBoth.nodes[previsDay.id].places).toEqual(dayBeforeNight.places);
+  expect(afterBoth.nodes[previsDay.id].previsShots[dayShotId]).toEqual(dayBeforeNight.previsShots[dayShotId]);
+
+  const savedNightRig = afterBoth.nodes[previsNight.id].places[gate.id].lightRig;
+  expect(afterBoth.nodes[previsNight.id].previsShots[nightShotId].approvedRehearsal.context.scene.environment.lightRig).toEqual(savedNightRig);
+  const savedNightCamera = afterBoth.nodes[previsNight.id].previsShots[nightShotId].camera;
+
+  // After reload, rig and stored camera remain the same
+  await page.reload();
+  room = await openShotPrevis(/Scene 6, shot 1/);
+  await openLighting(room);
+  await expect(room.getByRole('button', { name: 'Night', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  const afterReload = await load();
+  expect(afterReload.nodes[previsNight.id].places[gate.id].lightRig).toEqual(savedNightRig);
+  expect(afterReload.nodes[previsNight.id].previsShots[nightShotId].camera).toEqual(savedNightCamera);
 });

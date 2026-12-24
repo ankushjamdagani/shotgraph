@@ -15,6 +15,9 @@ import {
   verticalFovToFocalLengthMm,
   type CameraOptics,
 } from '../../../../server/src/domain/previs/camera';
+import { relightPlace, type PlaceEnvironment } from '../../../../server/src/domain/placeLight';
+import type { LightRig } from '../../../../server/src/domain/scene';
+import { stagePlaceWithLight } from '../../utils/three/cameraSpline';
 import {
   applyPlaceEnvironment,
   configurePlaceRenderer,
@@ -47,6 +50,7 @@ export interface PlaceViewerShot {
   start: ScoutPose;
   people: PlaceStandInPose[];
   playheadSec: number;
+  lightRig?: LightRig;
   disabled?: boolean;
   onUse: (pose: ScoutPose, how: 'replace' | 'key') => void;
 }
@@ -542,7 +546,11 @@ export function PlaceViewer({
         let loadedCount = 0;
         setStatus({ kind: 'loading', loaded: 0, total });
 
-        disposeEnv = applyPlaceEnvironment(scene, renderer, manifest.environment);
+        const activeShot = latestRef.current.shot;
+        const placeEnv = activeShot
+          ? relightPlace((manifest.environment ?? {}) as PlaceEnvironment, activeShot.lightRig)
+          : manifest.environment;
+        disposeEnv = applyPlaceEnvironment(scene, renderer, placeEnv);
 
         const loaded = await loadPlace({
           manifest,
@@ -559,6 +567,9 @@ export function PlaceViewer({
         if (signal.aborted) {
           loaded.dispose();
           return;
+        }
+        if (activeShot) {
+          stagePlaceWithLight({ root: loaded.root, environment: manifest.environment }, activeShot.lightRig);
         }
         disposePlace = loaded.dispose;
         scene.add(loaded.root);
@@ -587,7 +598,6 @@ export function PlaceViewer({
         const standInScouts = manifest.views?.standIns?.scouts ?? {};
         standInsScoutsRef.current = standInScouts;
 
-        const activeShot = latestRef.current.shot;
         setHasStandIns(
           activeShot ? activeShot.people.length > 0 : Boolean(manifest.views?.standIns),
         );

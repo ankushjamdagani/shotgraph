@@ -291,6 +291,7 @@ function PrevisShotWorkspace({
   const shotsHere = plans.filter(plan => plan.locationId === locationId).length;
   const lit = useMemo(() => previsAt(node, locationId), [node, locationId]);
   const lightPreview = JSON.stringify(lightDraft) === JSON.stringify(lit.lightRig) ? null : lightDraft;
+  const placeLight = lightPreview === null ? lit.lightRig : lightPreview;
   const renderConfig = useMemo(() => previsRenderConfigFor(project,
     lightPreview === null ? lit : { ...lit, lightRig: lightPreview }), [project, lit, lightPreview]);
   const [playing, setPlaying] = useState(entry.play);
@@ -510,6 +511,11 @@ function PrevisShotWorkspace({
   const panelPlaceAsset = panelLocationId ? project.assets?.[panelLocationId] : undefined;
   const panelBuiltPlace = panelPlaceAsset?.builtPlaceId ? project.builtPlaces?.[panelPlaceAsset.builtPlaceId] : undefined;
   const hasBuiltPlacePlan = Boolean(panelBuiltPlace?.versions.some((version) => version.kind === 'plan'));
+  const hasPlaceLights = Boolean(
+    stagedPlaceRef &&
+      panelBuiltPlace &&
+      (panelBuiltPlace.versions.find((version) => version.id === stagedPlaceRef.versionId)?.cost.lights ?? 0) > 0,
+  );
   const qualifyingShotIds = useMemo(
     () =>
       cut
@@ -781,6 +787,7 @@ function PrevisShotWorkspace({
     start: scoutStart.start,
     people: scoutStart.people,
     playheadSec,
+    lightRig: placeLight,
     disabled: playing || recording || approving,
     onUse: (pose: ScoutPose, how: 'replace' | 'key') => changePath(applyScoutPoseToPath({
       pose, how, playheadSec, durationSec: plannedDuration, path, trajectoryKeyframes: scoutStart.keyframes,
@@ -983,7 +990,7 @@ function PrevisShotWorkspace({
           changes={record.changes} count={shotsHere} visibility={hideSet=>void post('set-visibility',{hideSet})}
           isGeneratingLayout={isGeneratingLayout} suggest={handleGenerate3DLayout}/>}
         {tab === 'lighting' && (
-          <LightRigEditor key={node.id + (locationId ?? '')} sharedDraft={sharedDraft} place={place} shotCount={wide ? shotsHere : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />
+          <LightRigEditor key={node.id + (locationId ?? '')} sharedDraft={sharedDraft} place={place} hasPlaceLights={hasPlaceLights} shotCount={wide ? shotsHere : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />
         )}
       </Tabs.Content>
 
@@ -1009,7 +1016,7 @@ function PrevisShotWorkspace({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="h-[clamp(150px,27vh,320px)] bg-canvas">
           <PrevisViewport3D key={retry} fill showOverlay={false} names="auto" onUnavailable={setFailed}
-            place={viewportPlace}
+            place={viewportPlace} placeLight={placeLight}
             viewMode="viewfinder" path={path} optics={optics} renderConfig={renderConfig} blocking={stageLayout}
             detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={plannedDuration}
             cameraOffset={cameraOffset} targetOffset={targetOffset} shotType={shotType} aspectRatio={aspectRatio}
@@ -1095,7 +1102,7 @@ function PrevisShotWorkspace({
               onUndo={history.length ? () => { setPath(history[history.length - 1]); setHistory(history.slice(0,-1)); } : undefined}
               view={{
                 names:clean || recording || playing ? undefined : names, hoveredObject:tab==='stage'?hovered:undefined,
-                place: viewportPlace,
+                place: viewportPlace, placeLight,
                 onUnavailable:setFailed, selectedObject: tab==='stage' ? selected : undefined, onSelectObject:selectActor,
                 showOverlay: !clean && guides && tab !== 'stage',
                 path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType,

@@ -18,6 +18,7 @@ export const lightRigSchema = z
     sun: lightSunSchema.optional(),
     key: lightKeySchema,
     keyToFill: z.number().min(1).max(32),
+    lamps: z.enum(['on', 'off']).optional(),
   })
   .strict();
 export type LightRig = z.infer<typeof lightRigSchema>;

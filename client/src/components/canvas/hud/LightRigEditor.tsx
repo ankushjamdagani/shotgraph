@@ -31,11 +31,12 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  * The light rig of one place, saved on the Scene's Previs: one rig lights every shot there. Practical lights are listed
  * in the Scene's Setting, not here.
  */
-export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDraft, shotCount, place }: {
+export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDraft, shotCount, place, hasPlaceLights }: {
   sharedDraft?: [LightRig | null | undefined, (value: LightRig | null | undefined) => void];
   shotCount?: number;
   /** Where these shots happen, when not at the scene's own place. */
   place?: { id: string; name: string };
+  hasPlaceLights?: boolean;
   project: FilmProject;
   previsNode: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
@@ -115,6 +116,25 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
               }} />
             {shotCount?"Sun":"No sun"}
           </label>
+          {hasPlaceLights && (
+            <label className="col-span-2">
+              <span className={labelClass}>Lamps</span>
+              <select
+                aria-label="Lamps"
+                value={rig.lamps ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const { lamps: _old, ...rest } = rig;
+                  setDraft(val === 'on' || val === 'off' ? { ...rest, lamps: val } : rest);
+                }}
+                className={inputClass}
+              >
+                <option value="">As built</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+          )}
           {shotCount && <>
             <label className="col-span-2">Warm → Cool · {rig.key.colorK ?? 5600} K
               <input className="w-full accent-focus" type="range" min="1500" max="12000" step="100" value={rig.key.colorK ?? 5600} onChange={e=>patchKey({colorK:e.target.valueAsNumber})}/></label>

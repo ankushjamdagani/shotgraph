@@ -278,6 +278,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           {panel && (!reference || activePlan || paused || isPrevisPlaying || isSelected) ? <PrevisViewport3D fill showOverlay={false}
             key={panel.id}
             place={stagedPlace && data.project ? { projectId: data.project.id, ...stagedPlace } : undefined}
+            placeLight={previsAt(node, panel?.locationId).lightRig}
             onEnded={() => {
               if (!next) setIsPrevisPlaying(false);
               setActivePlan(next?.id);

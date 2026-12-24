@@ -6,7 +6,10 @@ import {
   configurePrevisRenderer,
   disposePrevisScene,
   setupPrevisScene,
+  stagePlaceWithLight,
+  updatePrevisPlaceLight,
 } from './cameraSpline';
+import { createPlaceCache } from './placeCache';
 
 describe('staged place in previs scene', () => {
   it('adds only the place root and performers, skips grid/floor/lights, and leaves place geometry alive on dispose', () => {
@@ -126,5 +129,108 @@ describe('staged place in previs scene', () => {
     expect(ordinaryScene.environment).toBeNull();
 
     disposePrevisScene(ordinaryScene);
+  });
+
+  it('keeps two scenes from one cached place independent when relit, updated, or disposed', async () => {
+    vi.stubGlobal('OffscreenCanvas', class {
+      width = 4;
+      height = 256;
+      getContext() {
+        return {
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          fillRect: () => {},
+          fillStyle: '',
+        };
+      }
+    });
+    const envTargetDisposes: Array<ReturnType<typeof vi.fn>> = [];
+    vi.spyOn(THREE.PMREMGenerator.prototype, 'fromScene').mockImplementation(() => {
+      const tex = new THREE.Texture();
+      const dispose = vi.fn();
+      envTargetDisposes.push(dispose);
+      return { texture: tex, dispose } as unknown as ReturnType<THREE.PMREMGenerator['fromScene']>;
+    });
+    vi.spyOn(THREE.PMREMGenerator.prototype, 'dispose').mockImplementation(() => {});
+
+    const renderer = {
+      shadowMap: { enabled: false, type: THREE.BasicShadowMap },
+      toneMapping: THREE.NoToneMapping,
+      toneMappingExposure: 1,
+      outputColorSpace: THREE.LinearSRGBColorSpace,
+    } as unknown as THREE.WebGLRenderer;
+
+    const baseRoot = new THREE.Group();
+    const sharedGeo = new THREE.BoxGeometry(2, 2, 2);
+    const sharedMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+    const geoDispose = vi.spyOn(sharedGeo, 'dispose');
+    const matDispose = vi.spyOn(sharedMat, 'dispose');
+    baseRoot.add(new THREE.Mesh(sharedGeo, sharedMat));
+    const lightsGroup = new THREE.Group();
+    lightsGroup.name = '__place_lights__';
+    lightsGroup.add(new THREE.PointLight(0xffcc88, 2));
+    baseRoot.add(lightsGroup);
+
+    const baseEnv = {
+      sky: [[0, '#1e4d8c'], [0.5, '#c8dff2'], [1, '#23262b']],
+      skyLight: 1.1,
+      ambient: { sky: '#a8c6eb', ground: '#5e564a', intensity: 1.4 },
+      sun: { color: '#fff1d6', intensity: 2.8, from: [-20, 35, 15], center: [0, 0, 0], size: 70 },
+      fog: { color: '#c8dff2', near: 50, far: 180 },
+      exposure: 1.2,
+    };
+
+    const cache = createPlaceCache({
+      load: async () => ({ root: baseRoot, environment: baseEnv, dispose: () => {} }),
+      disposeDelayMs: 60_000,
+    });
+
+    const acquireA = await cache.acquire({ projectId: 'p', placeId: 'pl', versionId: 'v1' });
+    const acquireB = await cache.acquire({ projectId: 'p', placeId: 'pl', versionId: 'v1' });
+
+    const dayRig = { sun: { azimuthDeg: 45, elevationDeg: 45 }, key: { source: 'sun', hardness: 'hard' as const }, keyToFill: 4, lamps: 'off' as const };
+    const nightRig = { sun: { azimuthDeg: 110, elevationDeg: 30 }, key: { source: 'moon', colorK: 8500, hardness: 'hard' as const }, keyToFill: 12, lamps: 'on' as const };
+
+    const sceneA = new THREE.Scene();
+    const sceneB = new THREE.Scene();
+    setupPrevisScene(sceneA, undefined, 'blocking', undefined, { place: stagePlaceWithLight(acquireA, dayRig) });
+    configurePrevisRenderer(renderer, sceneA);
+    setupPrevisScene(sceneB, undefined, 'blocking', undefined, { place: stagePlaceWithLight(acquireB, nightRig) });
+    configurePrevisRenderer(renderer, sceneB);
+
+    // Lamps switched on clones only
+    expect(acquireA.root.getObjectByName('__place_lights__')?.visible).toBe(false);
+    expect(acquireB.root.getObjectByName('__place_lights__')?.visible).toBe(true);
+    expect(lightsGroup.visible).toBe(true);
+
+    const skyB = sceneB.getObjectByName('__sky__');
+    const dirB = sceneB.children.find((c) => c instanceof THREE.DirectionalLight) as THREE.DirectionalLight;
+    const skyBIntensity = dirB.intensity;
+    expect(skyB).toBeDefined();
+
+    // Update sceneA's light without reloading or touching sceneB
+    const firstEnvDisposeA = envTargetDisposes[0];
+    updatePrevisPlaceLight(sceneA, renderer, acquireA, {
+      sun: { azimuthDeg: 260, elevationDeg: 9 },
+      key: { source: 'sun', colorK: 3400, hardness: 'hard' },
+      keyToFill: 6,
+      lamps: 'on',
+    });
+    expect(firstEnvDisposeA).toHaveBeenCalled();
+    expect(acquireA.root.getObjectByName('__place_lights__')?.visible).toBe(true);
+    expect(sceneB.getObjectByName('__sky__')).toBe(skyB);
+    expect(dirB.intensity).toBe(skyBIntensity);
+
+    // Disposing sceneA leaves sceneB's lights, sky, and shared geometry intact
+    disposePrevisScene(sceneA);
+    expect(sceneB.getObjectByName('__sky__')).toBe(skyB);
+    expect(sceneB.children).toContain(dirB);
+    expect(sceneB.children).toContain(acquireB.root);
+    expect(geoDispose).not.toHaveBeenCalled();
+    expect(matDispose).not.toHaveBeenCalled();
+
+    disposePrevisScene(sceneB);
+    acquireA.release();
+    acquireB.release();
+    cache.clear();
   });
 });

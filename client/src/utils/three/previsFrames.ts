@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { previsRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { RehearsalSnapshot } from '../../../../server/src/services/projectService';
-import { applyPrevisCutaways, applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, updatePrevisSubjectMarkers } from './cameraSpline.js';
+import { applyPrevisCutaways, applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, stagePlaceWithLight, updatePrevisSubjectMarkers } from './cameraSpline.js';
 import { acquirePlace, type AcquiredPlace } from './placeCache.js';
 import { createPrevisPost } from './previsPost.js';
 
@@ -47,13 +47,14 @@ export async function renderRehearsalStills(
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   let post: ReturnType<typeof createPrevisPost>;
   try {
-    const renderConfig = previsRenderConfig(rehearsal.context?.scene?.environment?.lightRig, transform);
+    const lightRig = rehearsal.context?.scene?.environment?.lightRig;
+    const renderConfig = previsRenderConfig(lightRig, transform);
     setupPrevisScene(
       scene,
       rehearsal.blocking,
       rehearsal.detailLevel,
       renderConfig,
-      acquiredPlace ? { place: { root: acquiredPlace.root, environment: acquiredPlace.environment } } : undefined,
+      acquiredPlace ? { place: stagePlaceWithLight(acquiredPlace, lightRig) } : undefined,
     );
     configurePrevisRenderer(renderer, scene);
     renderer.setPixelRatio(1);
