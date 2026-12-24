@@ -18,6 +18,7 @@ import { useProjectEditor } from "../../services/projectEditing";
 import { toast } from "../../services/toastService";
 import { MotionWorkspace } from "../timeline/MotionWorkspace";
 import { cn } from "../ui/cn";
+import { BranchPill, TakePill } from "../variants/BranchPill";
 import type { RoomTarget } from "./FilmStage";
 import type { PipelineFlowModel, SceneRailStation } from "./pipelineFlowModel";
 import { ROOM_MORPH_NAME } from "./roomMorph";
@@ -472,8 +473,18 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             <span className="truncate">{title}</span>
             <ChevronDown className="size-4 shrink-0" />
           </button>
+          {step !== "shots" && (
+            <BranchPill
+              key={step}
+              project={project}
+              node={(step === "previs" && previsNode) || sceneNode}
+              of={`scene ${sceneIndex + 1}`}
+              onUpdateProject={onUpdateProject}
+              className="max-w-40"
+            />
+          )}
         </div>
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1">
           {selectedPlan && (
             <ShotTitleMenu
               key={selectedPlan.id}
@@ -484,6 +495,15 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               rename={(label) => draft.patchPlan(selectedPlan.id, { label })}
               select={(id) => void go({ planId: id })}
               commit={commit}
+            />
+          )}
+          {step === "shots" && selectedShotNode && (
+            <TakePill
+              project={project}
+              shot={selectedShotNode}
+              of={selectedPlan?.label || "this shot"}
+              onUpdateProject={onUpdateProject}
+              className="max-w-40"
             />
           )}
         </div>

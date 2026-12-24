@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { PAGE_FLUSH } from './pageGrid';
 import { Button } from '../ui/button';
@@ -12,8 +12,8 @@ export interface StepAction {
 export interface StepEndProps {
   /** The step this leads to, so the navigation can find it. */
   to: string;
-  /** Set while a blank version of that step is open among others, so the list of versions has room beside this. */
-  anchor?: string;
+  /** Switches that step's variants, while a blank one is open among others. */
+  pill?: ReactNode;
   /** The next step's name. */
   next: string;
   primary: StepAction;
@@ -40,7 +40,7 @@ export interface StepEndProps {
  * Where a step ends: a bar after its last line, as wide as its content, with the action that makes the next step's first
  * content and goes there. It scrolls with the page. On a page too short to scroll it lies on the lower edge.
  */
-export function StepEnd({ to, anchor, next, primary, others = [], ready, readyTitle, readyDetail, todo, anyway, working, message, failed, onShown }: StepEndProps) {
+export function StepEnd({ to, pill, next, primary, others = [], ready, readyTitle, readyDetail, todo, anyway, working, message, failed, onShown }: StepEndProps) {
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!bar.current || !onShown) return;
@@ -54,7 +54,7 @@ export function StepEnd({ to, anchor, next, primary, others = [], ready, readyTi
   const said = working ? undefined : message;
   const offered = ready || Boolean(working) || failed;
   return (
-    <div ref={bar} data-step-end={to} data-step-anchor={anchor}
+    <div ref={bar} data-step-end={to}
       className="mt-auto rounded-t-2xl border border-b-0 border-control bg-surface px-4 py-3.5 shadow-dialog sm:px-5">
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-6 gap-y-3">
         {/* The message takes the place of the small line, so the bar keeps its height. */}
@@ -64,6 +64,7 @@ export function StepEnd({ to, anchor, next, primary, others = [], ready, readyTi
           {said
             ? <p role="alert" className={cn('text-xs', failed ? 'text-danger' : 'text-warning')}>{said}</p>
             : offered && <span className="text-xs text-text-muted">{readyDetail ?? `Next: ${next}`}</span>}
+          {pill && <div className="mt-2 flex">{pill}</div>}
         </div>
         {offered ? (
           <div className="flex flex-wrap items-center gap-2">

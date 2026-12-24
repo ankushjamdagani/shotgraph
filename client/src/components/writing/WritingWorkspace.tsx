@@ -5,8 +5,8 @@ import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } fr
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { VariantCards, type DeletePreview } from './VariantCards';
-import { customLabel, draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
+import { StepTitle, VariantPill } from '../variants/VariantPill';
+import { draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
 import { answersText, withAnswers } from '../../../../server/src/domain/idea';
 import {
   BookOpen,
@@ -25,6 +25,7 @@ import type { FilmProject, VersionNode } from '../../types';
 import { projectSaveState } from '../../services/projectSaveState';
 import { apiJson } from '../../services/api';
 import { switchVariant } from '../../services/switchVariant';
+import { branchVariant, deleteVariant, describeDeletion, previewDeletion, renameVariant } from '../../services/variants';
 import { storyScript } from '../../../../server/src/domain/activeChoices';
 import { toast } from '../../services/toastService';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
@@ -41,7 +42,7 @@ import { TreatmentSection } from './TreatmentSection';
 import { ScriptEditor, type ScriptDraftState } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
 import { cn } from '../ui/cn';
-import { PAGE_FLUSH, PAGE_GRID } from './pageGrid';
+import { PAGE_COLUMN, PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
 import { FilmStrip } from './FilmStrip';
@@ -682,20 +683,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     openWriting(stage);
   };
 
-  const renameVariant = async (variant: WritingVariant, name: string) => {
+  const saveFirst = async () => {
     if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    const latest = projectRef.current;
-    const node = latest.nodes[variant.id];
-    const body = customLabel(node) ? { title: name, versionLabel: name } : { title: name };
-    const res = await apiJson<{ project: FilmProject }>(
-      `/api/projects/${latest.id}/nodes/${variant.id}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      },
-    );
-    commitProjectUpdate(res.project);
+  };
+
+  const rename = async (id: string, name: string) => {
+    await saveFirst();
+    commitProjectUpdate(await renameVariant(projectRef.current.id, projectRef.current.nodes[id], name));
   };
 
   const branchDraft = async (
@@ -743,116 +737,68 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return name;
   };
 
-  const copyNode = async (nodeId: string, name: string, activate = false): Promise<VersionNode> => {
-    const latest = projectRef.current;
-    const node = latest.nodes[nodeId];
-    if (!node) throw new Error('This variant is no longer in the project.');
-    const json = (method: string, body: unknown) =>
-      ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const res = await apiJson<{ node: VersionNode; project: FilmProject }>(
-      '/api/tree/branch',
-      json('POST', { projectId: latest.id, parentNodeId: node.id, versionLabel: name, prompt: node.prompt ?? '', activate }),
-    );
-    commitProjectUpdate(res.project);
-    if (res.node.title !== name) {
-      const patched = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${latest.id}/nodes/${res.node.id}`,
-        json('PATCH', customLabel(res.node) ? { title: name, versionLabel: name } : { title: name }),
-      );
-      commitProjectUpdate(patched.project);
-    }
-    return res.node;
+  /** A copy is in use at once, as everything made here is. */
+  const copyNode = async (variant: WritingVariant, siblings: readonly WritingVariant[]) => {
+    const { id, nodes } = projectRef.current;
+    commitProjectUpdate((await branchVariant(id, nodes[variant.id], copyNameOf(variant, siblings))).project);
   };
 
-  const duplicateVariant = async (variant: WritingVariant, stage: 'story' | 'script') => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    const copyName = copyNameOf(variant, stage === 'story' ? hierarchy : (storyCard?.scripts ?? []));
-
+  const duplicateWriting = async (variant: WritingVariant, stage: 'story' | 'script') => {
+    await saveFirst();
     if (stage === 'story') {
-      await branchDraft(copyName, undefined, { storyId: variant.id, scriptId: variant.scriptId });
+      await branchDraft(copyNameOf(variant, hierarchy), undefined, { storyId: variant.id, scriptId: variant.scriptId });
       return;
     }
-
-    await copyNode(variant.id, copyName, true);
+    await copyNode(variant, storyCard?.scripts ?? []);
     openWriting('script');
   };
 
-  const previewDeleteVariant = async (variant: WritingVariant): Promise<DeletePreview> => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    const latest = projectRef.current;
-    const res = await apiJson<{ success: boolean; impact: DeletePreview }>(
-      `/api/projects/${latest.id}/graph-deletion`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nodeIds: [variant.id],
-          revision: latest.revision ?? 0,
-          action: 'preview',
-        }),
-      },
-    );
-    return res.impact;
-  };
-
-  /** The copy joins the list. The film keeps the look it has, so its frames are not marked as outdated. */
   const duplicateLook = async (look: WritingVariant) => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    await copyNode(look.id, copyNameOf(look, looks));
+    await saveFirst();
+    if (await ensureStoryNode()) await copyNode(look, looks);
   };
 
   const storiesWithLook = (lookId: string) =>
     Object.values(projectRef.current.edges ?? {})
       .filter((edge) => edge.type === 'treatment' && edge.sourceNodeId === lookId)
       .map((edge) => edge.targetNodeId);
-  /** The look that takes over from a deleted one: the one after it, else the one before. */
-  const lookAfter = (lookId: string) => {
-    const at = looks.findIndex((look) => look.id === lookId);
-    return looks[at + 1] ?? looks[at - 1];
-  };
 
   /** A film past its look always has one, so deleting the last leaves a blank one in its place. */
   const needsLook = (storyIds: readonly string[]) =>
     storyIds.some((id) => hasStoryContent(projectRef.current.nodes[id]) || (id === storyId && !showStoryStart));
 
-  const previewDeleteLook = async (look: WritingVariant): Promise<DeletePreview> => {
-    const preview = await previewDeleteVariant(look);
-    const stories = storiesWithLook(look.id);
-    if (!stories.length) return preview;
-    const next = lookAfter(look.id);
-    if (next) return { ...preview, note: `The film uses this look and will switch to “${next.name}”.` };
-    return { ...preview, note: needsLook(stories)
-      ? 'The film uses this look. A default look with no preset will take its place. The story and everything after it stay.'
-      : 'The film uses this look. You will choose a new one before the story.' };
+  /** What deleting one says first: what goes with it, and what the film uses instead. */
+  const previewDelete = async (variant: WritingVariant, siblings: readonly WritingVariant[]) => {
+    await saveFirst();
+    const latest = projectRef.current;
+    const impact = await previewDeletion(latest.id, variant.id);
+    const look = latest.nodes[variant.id]?.stage === 'treatment';
+    const stories = storiesWithLook(variant.id);
+    return describeDeletion(latest, variant.id, impact, {
+      active: look ? stories.length > 0 : variant.active,
+      nameOf: (id) => siblings.find((item) => item.id === id)?.name ?? '',
+      note: look && stories.length && siblings.length < 2
+        ? needsLook(stories)
+          ? 'A default look with no preset will take its place. The story and everything after it stay.'
+          : 'You will choose a new one before the story.'
+        : undefined,
+    });
   };
 
   const deleteLook = async (look: WritingVariant) => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
+    await saveFirst();
     const stories = storiesWithLook(look.id);
-    const next = lookAfter(look.id);
     // Another look takes over by itself. The blank one comes first, so a failed step never leaves the film without one.
-    if (!next && needsLook(stories)) await createLook(stories);
-    commitProjectUpdate(await removeNode(look.id));
+    if (looks.length < 2 && needsLook(stories)) await createLook(stories);
+    commitProjectUpdate(await deleteVariant(projectRef.current.id, look.id));
   };
 
-  const removeNode = async (nodeId: string): Promise<FilmProject> => {
-    const latest = projectRef.current;
-    const res = await apiJson<{ project: FilmProject }>(`/api/projects/${latest.id}/graph-deletion`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nodeIds: [nodeId], revision: latest.revision ?? 0, action: 'remove' }),
-    });
-    return res.project;
-  };
-
-  const deleteVariant = async (variant: WritingVariant, stage: 'story' | 'script') => {
-    if (!(await flushBeforeSwitch())) throw new Error('Save the current edit first.');
-    const latest = projectRef.current;
+  const deleteWriting = async (variant: WritingVariant, stage: 'story' | 'script') => {
+    await saveFirst();
+    const { id: projectId } = projectRef.current;
     const deletedScriptIds = stage === 'script' ? [variant.id] : variant.scripts.map((s) => s.id);
-    const updated = await removeNode(variant.id);
-    for (const id of deletedScriptIds) {
-      clearScriptDraft(latest.id, id);
-    }
+    const updated = await deleteVariant(projectId, variant.id);
+    for (const id of deletedScriptIds) clearScriptDraft(projectId, id);
     commitProjectUpdate(updated);
     if (stage === 'story' && storyId === variant.id) {
       setScriptSceneIdx(0);
@@ -867,6 +813,41 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       jump('script');
     }
   };
+
+  const named = (list: readonly WritingVariant[], id: string) => {
+    const found = list.find((item) => item.id === id);
+    if (!found) throw new Error('This variant is no longer in the project.');
+    return found;
+  };
+  const lookPill = looks.length > 0 && (
+    <VariantPill
+      kind="look"
+      variants={looks}
+      currentId={chain.treatment?.id}
+      busy={switchingTreatment}
+      onPick={(id) => handlePickTreatment(id)}
+      onCreate={() => handleCreateTreatment()}
+      onRename={rename}
+      onDuplicate={(id) => duplicateLook(named(looks, id))}
+      onPreviewDelete={(id) => previewDelete(named(looks, id), looks)}
+      onDelete={(id) => deleteLook(named(looks, id))}
+    />
+  );
+  const writingPill = (stage: 'story' | 'script', list: readonly WritingVariant[], currentId?: string) => (
+    <VariantPill
+      kind={stage === 'story' ? 'story' : 'screenplay'}
+      variants={list}
+      currentId={currentId}
+      busy={draftingScript}
+      onPick={(id) => pickWriting(id, stage)}
+      onCreate={() => createVariant(stage)}
+      onRename={rename}
+      onDuplicate={(id) => duplicateWriting(named(list, id), stage)}
+      onPreviewDelete={(id) => previewDelete(named(list, id), list)}
+      onDelete={(id) => deleteWriting(named(list, id), stage)}
+    />
+  );
+  const storyPill = writingPill('story', hierarchy, storyId);
 
   const keepStory = async () => {
     if (!chain.activeStory || !(await flushBeforeSwitch())) return;
@@ -1491,7 +1472,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     <StepEnd
       onShown={setBarShown}
       to={storyNext ? 'story' : 'treatment story'}
-      anchor={hierarchy.length > 1 ? 'story' : undefined}
+      pill={(hierarchy.length > 1 || (!chain.treatment && looks.length > 0)) && (
+        <span className="flex min-w-0 flex-wrap gap-2">
+          {!chain.treatment && lookPill}
+          {hierarchy.length > 1 && storyPill}
+        </span>
+      )}
       next={storyNext ? 'Story' : 'Look'}
       ready={!ideaGap}
       readyTitle={storyNext ? 'This film is ready for a story' : 'This idea is ready for a look'}
@@ -1654,40 +1640,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 title: 'Look',
                 need: need('treatment'),
                 closed: !steps.treatment,
-                variantControl: allTreatments.length > 0 && (
-                  <VariantCards
-                    stage="look"
-                    drafts={looks}
-                    current={looks.find((look) => look.active)}
-                    busy={switchingTreatment}
-                    onPick={(look) => void handlePickTreatment(look.id)}
-                    onCreate={() => handleCreateTreatment()}
-                    onRename={renameVariant}
-                    onDuplicate={duplicateLook}
-                    onPreviewDelete={previewDeleteLook}
-                    onDelete={deleteLook}
-                  />
-                ),
               },
               {
                 id: 'story',
                 title: 'Story',
                 need: need('story'),
                 closed: !steps.story,
-                variantControl: (storyCard || opened.story) && (
-                  <VariantCards
-                    stage="story"
-                    drafts={hierarchy}
-                    current={storyCard}
-                    busy={draftingScript}
-                    onPick={(d) => void pickWriting(d.id, 'story')}
-                    onCreate={() => createVariant('story')}
-                    onRename={renameVariant}
-                    onDuplicate={(d) => duplicateVariant(d, 'story')}
-                    onPreviewDelete={previewDeleteVariant}
-                    onDelete={(d) => deleteVariant(d, 'story')}
-                  />
-                ),
                 alerts: chain.activeStory?.isStale ? (
                   <DraftReminder
                     compact
@@ -1703,20 +1661,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 title: 'Script',
                 need: need('script'),
                 closed: !steps.script,
-                variantControl: storyCard && scriptCard && (
-                  <VariantCards
-                    stage="script"
-                    drafts={storyCard.scripts}
-                    current={scriptCard}
-                    busy={draftingScript}
-                    onPick={(d) => void pickWriting(d.id, 'script')}
-                    onCreate={() => createVariant('script')}
-                    onRename={renameVariant}
-                    onDuplicate={(d) => duplicateVariant(d, 'script')}
-                    onPreviewDelete={previewDeleteVariant}
-                    onDelete={(d) => deleteVariant(d, 'script')}
-                  />
-                ),
                 alerts:
                   chain.activeScript?.isStale || scriptDraftNotice ? (
                     <>
@@ -1851,6 +1795,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             >
               <div className="border-t border-subtle" />
               <div className="py-6 lg:py-8">
+                <div data-art-exclusion className="px-3 sm:px-6 [@container_(min-width:620px)]:px-0">
+                  <StepTitle pill={lookPill}>Look</StepTitle>
+                </div>
                 {chain.treatment && (
                   <TreatmentSection
                     key={chain.treatment.id}
@@ -1887,6 +1834,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     </p>
                   )}
                   <StoryEditor
+                    heading={<StepTitle pill={storyPill}>Story</StepTitle>}
                     onTyped={typedStory}
                     onChooseDirection={handleCreateStoryFromDirection}
                     choosing={choosingStory}
@@ -1939,6 +1887,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
               <div className={`pt-6 pb-6 lg:pb-8 ${PAGE_GRID}`}>
                 {!showScriptStart && (
+                  <>
+                  <div data-art-exclusion className={PAGE_COLUMN}>
+                    <StepTitle className="mb-5" pill={writingPill('script', storyCard?.scripts ?? [], scriptId)}>Script</StepTitle>
+                  </div>
                   <ScriptEditor
                     key={chain.activeStory?.id}
                     story={chain.activeStory}
@@ -1958,6 +1910,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     generating={draftingScript}
                     generateError={stepFailed?.step === 'script' ? stepFailed.reason : undefined}
                   />
+                  </>
                 )}
               </div>
               {!showScriptStart && !steps.scene && (
@@ -2009,7 +1962,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onOpenRoom={(target, from) => void openRoom(target, from)}
                   onOpenScript={jumpToScript}
                   onStep={setStageStep}
-                  onChoosePrevis={(id) => void pickVariant(id)}
+                  onUpdateProject={commitProjectUpdate}
                   onFlushScene={flushBeforeSwitch}
                   dimmed={dimmedPlans}
                   renderScene={(scene, { panel, focusDirection }) =>
@@ -2322,13 +2275,8 @@ function WritingLeftPanel({
         const content = contents[k];
         if (!content) return undefined;
         const level = content.getBoundingClientRect().top - frame.top;
-        // On a page too short to bring the section in use to the top, its details still get their space. So does the
-        // list of versions while a blank one is open, whose bar can lie lower than this list ends.
-        const kept = content.dataset.stepEnd
-          ? needs[k]
-          : row.querySelector('[aria-current]')
-            ? Math.min(needs[k], Math.max(0, frame.height - level) * 2)
-            : 0;
+        // On a page too short to bring the section in use to the top, its details still get their space.
+        const kept = row.querySelector('[aria-current]') ? Math.min(needs[k], Math.max(0, frame.height - level) * 2) : 0;
         return Math.min(frame.height - (rows.length - k) * NAV_ROW - kept, level);
       });
       const tops: number[] = [];

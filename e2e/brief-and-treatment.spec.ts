@@ -1,7 +1,7 @@
 import type { Locator, Page, Request } from '@playwright/test';
 import { TONE_SUGGESTIONS } from '../client/src/components/canvas/hud/directionSuggestions';
 import { test, expect } from './fixtures';
-import { startStory, writeStory } from './steps';
+import { actOnVariant, newVariant, renameVariant, startStory, switchTo, variantPill, writeStory } from './steps';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -225,11 +225,10 @@ test('Look fields save in place, can be unset, and each Look keeps its own', asy
 
   // Switching right after typing still saves.
   await words.fill('Sun-bleached');
-  const nav = page.getByRole('complementary', { name: 'Writing sections' });
-  await nav.getByRole('button', { name: 'New look', exact: true }).click();
+  await newVariant(page, 'Look');
   await expect(words).toHaveValue('');
   await expect(grain).toHaveText('Not set');
-  await nav.getByRole('button', { name: 'Switch to look Warm 35mm Film', exact: true }).click();
+  await switchTo(page, 'Look', 'Warm 35mm Film');
   await expect(words).toHaveValue('Sun-bleached');
   await expect(blackAndWhite).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -243,55 +242,43 @@ test('looks can be renamed, copied and deleted', async ({ page }) => {
   const saved = treatmentSaved(page);
   await words.fill('Sun-bleached');
   await saved;
-  const looks = page.getByRole('group', { name: 'Look variants' });
-  const use = (name: string) => looks.getByRole('button', { name: `Switch to look ${name}`, exact: true });
-  const act = async (name: string, action: string) => {
-    await looks.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
-    await page.getByRole('menuitem', { name: action, exact: true }).click();
-  };
+  const inUse = (name: string) => expect(variantPill(page, 'Look')).toHaveAccessibleName(`Look variant: ${name}`);
 
-  await act('Warm 35mm Film', 'Rename');
-  await page.getByLabel('Rename Warm 35mm Film').fill('Day');
-  await page.keyboard.press('Enter');
-  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await renameVariant(page, 'Look', 'Day');
+  await inUse('Day');
 
-  // A copy joins the list without changing what the film uses.
-  await act('Day', 'Duplicate');
-  await expect(use('Day copy')).toHaveAttribute('aria-pressed', 'false');
-  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
-  await use('Day copy').click();
-  await expect(use('Day copy')).toHaveAttribute('aria-pressed', 'true');
+  // A copy is in use at once, and the first one stays as it was.
+  await actOnVariant(page, 'Look', 'Duplicate');
+  await inUse('Day copy');
   await expect(words).toHaveValue('Sun-bleached');
   const copySaved = treatmentSaved(page);
   await words.fill('Moonlit');
   await copySaved;
 
   // Deleting the look in use hands over to the one beside it.
-  await act('Day copy', 'Delete');
+  await actOnVariant(page, 'Look', 'Delete');
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('will switch to “Day”');
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(use('Day copy')).toHaveCount(0);
-  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await inUse('Day');
   await expect(words).toHaveValue('Sun-bleached');
   await page.reload();
   await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
-  await expect(use('Day')).toHaveAttribute('aria-pressed', 'true');
+  await inUse('Day');
   await expect(words).toHaveValue('Sun-bleached');
 
   // A written story is never left without a look: a default one replaces the last, also after a reload.
-  await act('Day', 'Delete');
+  await actOnVariant(page, 'Look', 'Delete');
   await expect(dialog).toContainText('A default look with no preset will take its place');
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(use('Day')).toHaveCount(0);
   const kept = page.getByLabel(/^Opening: /);
   for (const reloaded of [false, true]) {
     if (reloaded) {
       await page.reload();
       await page.getByRole('complementary', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
     }
-    await expect(use('Look')).toHaveAttribute('aria-pressed', 'true');
+    await inUse('Look');
     await expect(words).toHaveValue('');
     await expect(page.getByRole('button', { name: 'No preset', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Choose the look', exact: true })).toHaveCount(0);
@@ -318,11 +305,9 @@ test('deleting the only look before a story is written asks for a look again', a
   await startTreatment(page);
   await expect(page.getByText('This film is ready for a story')).toBeVisible();
 
-  const looks = page.getByRole('group', { name: 'Look variants' });
-  await looks.getByRole('button', { name: /^Actions for / }).click();
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await actOnVariant(page, 'Look', 'Delete');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(looks).toHaveCount(0);
+  await expect(variantPill(page, 'Look')).toHaveCount(0);
   for (const reloaded of [false, true]) {
     if (reloaded) await page.reload();
     await expect(page.getByText('This idea is ready for a look')).toBeVisible();

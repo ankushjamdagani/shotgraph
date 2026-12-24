@@ -40,6 +40,8 @@ interface StoryEditorProps {
   storyTitles: string[];
   /** Says that the idea changed after this story was written. */
   notice?: ReactNode;
+  /** The step's name and the story in use, over the story's own title. */
+  heading?: React.ReactNode;
 }
 
 interface StoryDraftState {
@@ -82,6 +84,7 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onTyped,
   storyTitles,
   notice,
+  heading,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
@@ -309,7 +312,8 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
       {StoryLayoutPanel && <Suspense fallback={null}><StoryLayoutPanel layout={layout} onChange={setLayout} /></Suspense>}
       {/* The same three columns as the parts below: the suggestions stand over the last one, and reach the line above the story. */}
       <div className="grid gap-y-7 [@container_(min-width:860px)]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-      <div className="min-w-0 space-y-5 pt-11 lg:pt-[52px]">
+      <div className="min-w-0 space-y-5 pt-6 lg:pt-8">
+        {heading}
         <div className="space-y-1.5 [@container_(min-width:860px)]:pr-9">
         <div className="flex min-h-9 items-center gap-5">
           {shown && <p className="story-suggested min-w-0 text-section font-semibold tracking-[-0.03em]">{shown.title}</p>}

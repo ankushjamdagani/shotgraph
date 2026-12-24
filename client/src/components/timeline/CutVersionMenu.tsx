@@ -1,19 +1,9 @@
-import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import { apiJson, projectRevision } from '../../services/api';
-import { toast } from '../../services/toastService';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
+import { switchVariant } from '../../services/switchVariant';
+import { VariantPill } from '../variants/VariantPill';
 
-type Dialogs = { kind: 'new' } | { kind: 'rename' } | { kind: 'delete' };
-
-/** Cut versions of the active Script: switch, add (copy or fresh assembly), rename, delete. */
+/** The cuts of the active Script. A new one is assembled afresh from the shot lists; a duplicate keeps the edit. */
 export function CutVersionMenu({ project, cutId, flush, onUpdateProject }: {
   project: FilmProject;
   cutId: string;
@@ -22,93 +12,42 @@ export function CutVersionMenu({ project, cutId, flush, onUpdateProject }: {
   onUpdateProject: (project: FilmProject) => void;
 }) {
   const scriptId = project.timelines[cutId]?.filmScriptId;
-  const cuts = Object.keys(project.timelines).filter((id) => project.timelines[id].filmScriptId === scriptId);
-  const [dialog, setDialog] = useState<Dialogs>();
-  const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
-  const current = project.nodes[cutId]?.title ?? 'Cut';
-  const revision = () => projectRevision(project.id) || project.revision || 0;
+  const cuts = Object.keys(project.timelines).filter((id) => project.timelines[id].filmScriptId === scriptId)
+    .map((id) => ({ id, name: project.nodes[id]?.title ?? 'Cut' }));
+  const names = new Set(cuts.map((cut) => cut.name.toLowerCase()));
+  const free = (name: (n: number) => string, from: number) => {
+    let n = from;
+    while (names.has(name(n).toLowerCase())) n += 1;
+    return name(n);
+  };
   const base = `/api/projects/${project.id}/timelines`;
-
-  const call = async (work: () => Promise<{ project: FilmProject }>) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (!(await flush())) return;
-      onUpdateProject((await work()).project);
-      setDialog(undefined);
-    } catch (error) {
-      toast.error((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  const change = async (work: (revision: number) => Promise<FilmProject | undefined>) => {
+    if (!(await flush())) return;
+    const next = await work(projectRevision(project.id) || project.revision || 0);
+    if (next) onUpdateProject(next);
   };
-  const json = (method: string, url: string, body?: object) => apiJson<{ project: FilmProject }>(url, {
+  const send = async (method: string, url: string, body?: object) => (await apiJson<{ project: FilmProject }>(url, {
     method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined,
-  });
-  const create = (start: 'copy' | 'assembly') => {
-    const name = title.trim();
-    if (name) void call(() => json('POST', base, { revision: revision(), title: name, start }));
-  };
-  const open = (kind: Dialogs['kind']) => {
-    setTitle(kind === 'new' ? `Cut ${cuts.length + 1}` : kind === 'rename' ? current : '');
-    setDialog({ kind });
-  };
+  })).project;
+  const at = cuts.findIndex((cut) => cut.id === cutId);
+  const next = cuts[at + 1] ?? cuts[at - 1];
+  const current = cuts[at]?.name ?? 'Cut';
 
-  return <>
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="quiet" aria-label={`Cut version: ${current}`} disabled={busy}>
-          <span className="max-w-40 truncate">{current}</span><ChevronDown aria-hidden className="size-3.5" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
-        <DropdownMenuRadioGroup value={cutId} onValueChange={(id) => {
-          if (id !== cutId) void call(() => json('PATCH', `${base}/${id}`, { revision: revision(), activate: true }));
-        }}>
-          {cuts.map((id) => <DropdownMenuRadioItem key={id} value={id}>{project.nodes[id]?.title ?? 'Cut'}</DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => open('new')}>New cut version…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => open('rename')}>Rename…</DropdownMenuItem>
-        <DropdownMenuItem disabled={cuts.length < 2} onSelect={() => open('delete')}>Delete…</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    <Dialog open={!!dialog} onOpenChange={(next) => { if (!next && !busy) setDialog(undefined); }}>
-      <DialogContent>
-        {dialog?.kind === 'delete' ? <>
-          <DialogTitle>Delete {current}?</DialogTitle>
-          <DialogDescription>Its edits are removed. Takes, shots and the other cut versions stay.</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="quiet" onClick={() => setDialog(undefined)}>Keep</Button>
-            <Button variant="destructive" disabled={busy}
-              onClick={() => void call(() => json('DELETE', `${base}/${cutId}?revision=${revision()}`))}>Delete cut version</Button>
-          </div>
-        </> : <form className="grid gap-4" onSubmit={(event) => {
-          event.preventDefault();
-          const name = title.trim();
-          if (!name) return;
-          // Enter copies the open cut; a fresh assembly is the explicit alternative.
-          if (dialog?.kind === 'rename') void call(() => json('PATCH', `${base}/${cutId}`, { revision: revision(), title: name }));
-          else create('copy');
-        }}>
-          <DialogTitle>{dialog?.kind === 'rename' ? 'Rename cut version' : 'New cut version'}</DialogTitle>
-          <DialogDescription>{dialog?.kind === 'rename'
-            ? 'Cut versions belong to the active Script.'
-            : `Start from ${current}, or from a fresh assembly of the shot lists.`}</DialogDescription>
-          <label className="grid gap-1 text-sm">Name
-            <Input autoFocus aria-label="Cut version name" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} />
-          </label>
-          <div className="flex justify-end gap-2">
-            {dialog?.kind === 'rename'
-              ? <Button type="submit" disabled={busy || !title.trim()}>Rename</Button>
-              : <>
-                <Button type="button" variant="secondary" disabled={busy || !title.trim()} onClick={() => create('assembly')}>Fresh assembly</Button>
-                <Button type="submit" disabled={busy || !title.trim()}>Copy {current}</Button>
-              </>}
-          </div>
-        </form>}
-      </DialogContent>
-    </Dialog>
-  </>;
+  return (
+    <VariantPill
+      kind="cut"
+      variants={cuts}
+      currentId={cutId}
+      onPick={(id) => change(() => switchVariant(project.id, id))}
+      onCreate={() => change((revision) => send('POST', base, { revision, title: free((n) => `Cut ${n}`, cuts.length + 1), start: 'assembly' }))}
+      onDuplicate={() => change((revision) => send('POST', base, {
+        revision, title: free((n) => `${current.slice(0, 70)} copy${n > 1 ? ` ${n}` : ''}`, 1), start: 'copy',
+      }))}
+      onRename={(id, title) => change((revision) => send('PATCH', `${base}/${id}`, { revision, title: title.slice(0, 80) }))}
+      onPreviewDelete={next && (async () => ({
+        text: `Its edits are removed. The film will switch to “${next.name}”. Takes and shots stay. You can restore it from the project’s history.`,
+      }))}
+      onDelete={next && ((id) => change((revision) => send('DELETE', `${base}/${id}?revision=${revision}`)))}
+    />
+  );
 }

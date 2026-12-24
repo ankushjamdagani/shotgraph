@@ -2,6 +2,7 @@ import type { FilmProject, VersionNode } from '../../types';
 import { answersText } from '../../../../server/src/domain/idea';
 import { writingIdea } from '../../../../server/src/domain/writing';
 import { storyScript } from '../../../../server/src/domain/activeChoices';
+import { customLabel } from '../../services/variants';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
 
 export interface WritingDraft {
@@ -10,11 +11,6 @@ export interface WritingDraft {
   storyId?: string;
   scriptId?: string;
   active: boolean;
-}
-
-export function customLabel(node?: VersionNode) {
-  const name = node?.versionLabel?.trim();
-  return name && !/^(?:v\d+(?:\.\d+)*|Variant [A-Z]+)$/i.test(name) ? name : undefined;
 }
 
 export interface WritingVariant extends WritingDraft {

@@ -128,7 +128,7 @@ test('a scene owns its shots and each Script variant keeps its own cut', async (
     await page.goto(`/?projectId=${project.id}&workspace=nodes`);
     await expect(page.getByRole('combobox', { name: 'Video script branch' })).toHaveCount(0);
     await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cut variant: Cut 1', exact: true })).toBeVisible();
 
   } finally {
     await request.post(`${api}/remove`, { data: { moveToTrash: false } });

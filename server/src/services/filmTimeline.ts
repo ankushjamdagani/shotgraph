@@ -243,6 +243,7 @@ export function deleteCutVersion(project: FilmProject, cutId: string) {
   if (!doc) fail('Cut version not found.', 404);
   const siblings = doc.filmScriptId ? scriptCutIds(project, doc.filmScriptId) : Object.keys(project.timelines);
   if (siblings.length < 2) fail('A Script keeps at least one cut version.', 409);
+  const at = siblings.indexOf(cutId);
   delete project.timelines[cutId];
   for (const node of Object.values(project.nodes)) if (node.parentId === cutId) delete project.nodes[node.id];
   delete project.nodes[cutId];
@@ -253,7 +254,7 @@ export function deleteCutVersion(project: FilmProject, cutId: string) {
     if (entry.sourceNodeId === cutId || entry.targetNodeId === cutId) delete project.edges![edge];
   }
   if (project.activeWorkingCutId === cutId || project.scriptCuts?.[doc.filmScriptId ?? ''] === cutId)
-    activateCut(project, siblings.find((id) => id !== cutId)!);
+    activateCut(project, siblings[at + 1] ?? siblings[at - 1]);
 }
 
 /** Switching the Active Script opens that Script's last cut version, or its first one. */

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { StepTitle } from '../../variants/VariantPill';
 import { ChevronLeft, ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, SkipBack, SkipForward, StepBack, StepForward, Undo2 } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { hasVideoMedia, videoSourceDuration } from '../../../../../server/src/domain/videoSources';
@@ -214,9 +215,11 @@ export function EditStep({
       }}>
       <p className="sr-only" aria-live="polite">{notice}</p>
       <header className="flex h-10 shrink-0 items-center justify-between gap-4 text-sm">
-        <Button variant="quiet" size="sm" className="-ml-2 text-sm" onClick={onBack}><ChevronLeft />Takes</Button>
+        <div className="flex min-w-0 items-center gap-3">
+          <Button variant="quiet" size="sm" className="-ml-2 text-sm" onClick={onBack}><ChevronLeft />Takes</Button>
+          <StepTitle pill={cutMenu}>Edit</StepTitle>
+        </div>
         <div className="flex min-w-0 items-center gap-1">
-          {cutMenu}
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm" variant="quiet" disabled={!canEdit}><Plus />Add</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">

@@ -5,13 +5,19 @@ import { projectSaveState } from './projectSaveState';
 /** The place a source that is chosen per use, such as a sound, is switched in. */
 export interface VariantPlace { placementId?: string; consumerId?: string }
 
+/** Returns whether everything typed so far is saved. */
+export async function saveOpenEdits(projectId: string): Promise<boolean> {
+  const state = projectSaveState(projectId);
+  return !state.hasUnsavedChanges() || state.save(async () => {});
+}
+
 /**
  * Makes a node the one in use among its variants, in every view: the steps after it follow to its own branch. Open
  * edits are saved first. Returns nothing when they could not be, and throws when the switch itself fails.
  */
 export async function switchVariant(projectId: string, nodeId: string, place: VariantPlace = {}): Promise<FilmProject | undefined> {
+  if (!(await saveOpenEdits(projectId))) return undefined;
   const state = projectSaveState(projectId);
-  if (state.hasUnsavedChanges() && !(await state.save(async () => {}))) return undefined;
   for (let attempt = 0; ; attempt += 1) {
     const rebases = attempt < 3 && state.canRebase();
     try {

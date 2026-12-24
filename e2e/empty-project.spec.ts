@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { startScript, startStory, writeStory } from './steps';
+import { actOnVariant, startScript, startStory, variantPill, writeStory } from './steps';
 import { expectProse } from './prose';
 
 const PREMISE = 'A lighthouse keeper hears the sea answer back one night.';
@@ -333,18 +333,17 @@ test('deleting the only script leaves its empty page, which can be generated or 
   await page.route('**/ai/models?output=*', (route) => route.fulfill({
     json: { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] },
   }));
-  const { click, nav } = await openEmpty(page, request, scratch);
+  const { click } = await openEmpty(page, request, scratch);
   await page.getByLabel('Premise', { exact: true }).fill(PREMISE);
   await startStory(page);
   await writeStory(page, SYNOPSIS);
   await startScript(page);
   await page.getByLabel('Scene heading', { exact: true }).fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns.');
-  await expect(nav.getByRole('button', { name: /^Actions for / }).last()).toBeVisible();
+  await expect(variantPill(page, 'Screenplay')).toBeVisible();
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('studio.write.scriptDraft')))).toEqual([]);
 
-  await nav.getByRole('group', { name: 'Screenplay variants' }).getByRole('button', { name: /^Actions for / }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await actOnVariant(page, 'Screenplay', 'Delete');
   await page.getByRole('alertdialog').getByRole('button', { name: /^Delete/ }).click();
   const empty = page.locator('[data-writing-editor="script"]');
   await expect(empty.getByRole('button', { name: 'Generate the script', exact: true })).toBeInViewport();

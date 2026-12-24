@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Layers, Loader2, MessageSquareQuote, PenLine, Plus, Settings2, Volume2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquareQuote, PenLine, Plus, Settings2, Volume2, X } from 'lucide-react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
 import { MentionText, NameLink, SceneFaces } from '../cast/castLinks';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
+import { BranchPill, TakePill } from '../variants/BranchPill';
 import {
   type PipelineFlowModel,
   type SceneFlowEntry,
@@ -82,7 +83,7 @@ interface FilmStageProps {
   onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
   onOpenScript: (index: number) => void;
   onStep: (step: StageStep) => void;
-  onChoosePrevis: (nodeId: string) => void;
+  onUpdateProject: (project: FilmProject) => void;
   onFlushScene?: () => Promise<boolean>;
   /** `planKey`s of the shots without the selected person, place or prop. */
   dimmed?: ReadonlySet<string>;
@@ -135,9 +136,14 @@ function place(el: HTMLElement | null | undefined, rect: Rect) {
 
 /** The faces under a card's heading, with the gap above them. */
 const FACES_ROW = 32;
+/** The pill under it, with its gap. */
+const PILL_ROW = 30;
 
 /** Keeps a card's heading readable, and centred, as its row gets thin. */
-function fitCard(el: HTMLElement | null | undefined, height: number) {
+function fitCard(el: HTMLElement | null | undefined, full: number) {
+  const pilled = Boolean(el?.querySelector('[data-card-pill]')) && full >= 64;
+  el?.toggleAttribute('data-pilless', !pilled);
+  const height = full - (pilled ? PILL_ROW : 0);
   const title = mix(8, 14, clamp01((height - 10) / 30));
   el?.style.setProperty('--title', `${title.toFixed(1)}px`);
   el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
@@ -164,7 +170,7 @@ function SceneCard({
   scene,
   expanded,
   settingsOpen,
-  previs,
+  pill,
   actions,
   onToggle,
   onToggleSettings,
@@ -173,8 +179,8 @@ function SceneCard({
   scene: SceneFlowEntry;
   expanded: boolean;
   settingsOpen: boolean;
-  /** Which of the scene's previs versions is showing, while there is a choice. */
-  previs?: { shown: number; of: number; onNext: () => void };
+  /** The version of the scene, or of its previs, that the film plays. */
+  pill?: React.ReactNode;
   /** What can be done with the scene in this step. */
   actions?: React.ReactNode;
   /** Absent where a card is too narrow to read in; it then leads to the script. */
@@ -222,7 +228,12 @@ function SceneCard({
           </span>
         )}
       </button>
-      {/* Over the button that covers the card. */}
+      {/* Over the button that covers the card, as the faces are. */}
+      {pill && (
+        <div data-card-pill className={cn('relative z-[1] flex min-w-0 shrink-0 px-3 font-sans', expanded ? 'pb-3' : 'mt-1.5 group-data-[pilless]/card:hidden')}>
+          {pill}
+        </div>
+      )}
       <SceneFaces
         sceneId={scene.scriptScene.id}
         className={cn('relative z-[1] w-fit px-4', expanded ? 'pb-3' : 'mt-2 group-data-[faceless]/card:hidden')}
@@ -259,18 +270,6 @@ function SceneCard({
           >
             <Settings2 className="size-4" aria-hidden="true" />
           </button>
-          {previs && (
-            <button
-              type="button"
-              aria-label={`Previs ${previs.shown} of ${previs.of} for scene ${number}. Show the next version`}
-              title={`Previs ${previs.shown} of ${previs.of}. Show the next version`}
-              onClick={previs.onNext}
-              className={CARD_ACTION}
-            >
-              <Layers className="size-3.5" aria-hidden="true" />
-              {previs.shown} of {previs.of}
-            </button>
-          )}
         </div>
       )}
     </div>
@@ -340,7 +339,7 @@ export function FilmStage({
   onOpenRoom,
   onOpenScript,
   onStep,
-  onChoosePrevis,
+  onUpdateProject,
   onFlushScene,
   dimmed,
   renderScene,
@@ -834,8 +833,7 @@ export function FilmStage({
   };
 
   const card = (i: number) => {
-    const versions = scenes[i].previsVersions;
-    const chosen = scenes[i].previsNode ? versions.indexOf(scenes[i].previsNode.id) : -1;
+    const versioned = step === 'shots' ? scenes[i].sceneNode : step === 'previs' ? scenes[i].previsNode : undefined;
     const readable = boxWidth >= 190 && step !== 'cut';
     return (
       <div
@@ -855,15 +853,9 @@ export function FilmStage({
           actions={
             step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} actions={actions} /> : undefined
           }
-          previs={
-            step === 'previs' && versions.length > 1
-              ? {
-                  shown: chosen + 1,
-                  of: versions.length,
-                  onNext: () => onChoosePrevis(versions[(chosen + 1) % versions.length]),
-                }
-              : undefined
-          }
+          pill={readable && versioned && (
+            <BranchPill key={versioned.stage} project={project} node={versioned} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />
+          )}
           onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}
           onToggleSettings={() => {
             if (openSceneState?.index === i && openSceneState.panel === 'settings') {
@@ -934,6 +926,10 @@ export function FilmStage({
                         stacked={step === 'previs' && versions.length > 1}
                         dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
                         parts={(frames.current[k] ??= {})}
+                        take={step === 'takes' && clip.shot?.shotNode && (
+                          <TakePill project={project} shot={clip.shot.shotNode} of={`shot ${clip.order + 1} of scene ${i + 1}`}
+                            onUpdateProject={onUpdateProject} onMakeTake={() => open(clip, null)} className="pointer-events-auto h-[18px]" />
+                        )}
                         describing={step === 'shots'}
                         tools={
                           clip.shot && step !== 'cut' && (step === 'shots' || plan.scenes[step].includes(i))
@@ -1112,6 +1108,7 @@ function ClipFrame({
   stacked,
   dimmed,
   parts,
+  take: takePill,
   describing,
   tools,
   onDescribe,
@@ -1125,6 +1122,8 @@ function ClipFrame({
   stacked: boolean;
   dimmed?: boolean;
   parts: FrameParts;
+  /** The take the film plays, beside the shot's name. A narrow frame only has room for how many there are. */
+  take?: React.ReactNode;
   /** A shot without a description can be described right here. */
   describing: boolean;
   /** What can be done to the shot in this step, over the foot of its frame. */
@@ -1274,6 +1273,11 @@ function ClipFrame({
         <span className={cn('flex items-center gap-1.5 transition-opacity duration-normal', dimmed && 'opacity-25')}>
           <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>
           <span className="min-w-0 truncate text-text-primary">{shot.label}</span>
+          {takePill && (
+            <span className="ml-auto flex min-w-0 max-w-[60%] shrink-0 group-data-[wide]/caption:ml-0 [&_[data-pill-name]]:hidden group-data-[wide]/caption:[&_[data-pill-name]]:inline">
+              {takePill}
+            </span>
+          )}
           {heard[0] && (heard[0].kind === 'dialogue'
             ? <MessageSquareQuote className="size-3 shrink-0 text-text-muted" aria-hidden="true" />
             : <Volume2 className="size-3 shrink-0 text-text-muted" aria-hidden="true" />)}

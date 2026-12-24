@@ -2,6 +2,7 @@ import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timelin
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { actOnVariant, newVariant, renameVariant, switchTo, variantPill } from './steps';
 import { createShotFromPanel, expect, test, writeScriptScenes } from './fixtures';
 
 test('cut versions copy, switch and delete from the timeline dropdown, and survive playback and reload', async ({ request, page, scratch }, info) => {
@@ -59,25 +60,28 @@ test('cut versions copy, switch and delete from the timeline dropdown, and survi
     await expect(page.getByRole('combobox', { name: 'Active Video' })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('slider', { name: 'Timeline playhead' })).toHaveAttribute('aria-valuemax', '2');
-    // Cut versions: copy the open cut from the dropdown, switch between them, then delete the copy.
-    await page.getByRole('button', { name: 'Cut version: Cut 1', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'New cut version…' }).click();
-    await page.getByRole('textbox', { name: 'Cut version name' }).fill('Festival');
-    await page.getByRole('button', { name: 'Copy Cut 1', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cut version: Festival', exact: true })).toBeVisible();
+    // A duplicate keeps the edit, and is in use at once. A new cut is assembled afresh.
+    const inUse = (name: string) => expect(variantPill(page, 'Cut')).toHaveAccessibleName(`Cut variant: ${name}`);
+    await actOnVariant(page, 'Cut', 'Duplicate');
+    await inUse('Cut 1 copy');
+    await renameVariant(page, 'Cut', 'Festival');
+    await inUse('Festival');
     const festival = (await snapshot()).activeWorkingCutId;
     expect(festival).not.toBe(originalId);
     expect(timelineScenes((await snapshot()).timelines[festival])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
-    await page.getByRole('button', { name: 'Cut version: Festival', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: 'Cut 1', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
+    await switchTo(page, 'Cut', 'Cut 1');
+    await inUse('Cut 1');
     expect((await snapshot()).activeWorkingCutId).toBe(originalId);
-    await page.getByRole('button', { name: 'Cut version: Cut 1', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: 'Festival', exact: true }).click();
-    await page.getByRole('button', { name: 'Cut version: Festival', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await page.getByRole('button', { name: 'Delete cut version', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
+    await newVariant(page, 'Cut');
+    await inUse('Cut 3');
+    const fresh = (await snapshot()).activeWorkingCutId;
+    expect(timelineScenes((await snapshot()).timelines[fresh])[0].shots[0].trimStartSec ?? 0).toBe(0);
+    for (const left of ['Festival', 'Cut 1']) {
+      await actOnVariant(page, 'Cut', 'Delete');
+      await expect(page.getByRole('alertdialog')).toContainText(`The film will switch to “${left}”.`);
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+      await inUse(left);
+    }
     expect(Object.keys((await snapshot()).timelines)).toEqual([originalId]);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
