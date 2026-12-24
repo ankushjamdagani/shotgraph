@@ -1,6 +1,6 @@
 # Variant switching: one behaviour in Linear and Nodes
 
-Status: planned 2026-12-24, not started. Extends `flow-redesign.md`; where they differ, this file wins.
+Status: all six phases built 2026-12-24 on `feature/variant-switching`. Extends `flow-redesign.md`; where they differ, this file wins.
 
 ## Rules
 

@@ -54,6 +54,12 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Two editors, one cut**: Linear's Edit step (`timeline/edit/EditStep.tsx`) and the node workspace (`AssemblyWorkspace.tsx`) are separate screens over `TimelineEditorWorkspace`. Put a change to how a cut is edited in `assemblyModel.ts` or `assemblyState.ts`, not in one of them. `e2e/editFilm.ts` seeds a film with takes, frames and cameras, and a fake video provider.
 
+**Which variant is in use**: always ask `server/src/domain/activeChoices.ts` (`activeScenes`, `activePrevis`, `activeShot`, `activeTake`, `activeLook`, `storyScript`, `isActiveVariant`), on both sides. A Scene can have several Previs and each has its own Shots, so finding a Shot by its plan alone gets the wrong one. Work on a given Previs or a running job keeps that node's id and never asks for the active one. Previs and take picks belong to the open cut.
+
+**Switching a variant** goes through `switchVariant` (client) and `activateNodeVariant` (server) only. It makes the whole branch above the node active, saves the scene's clips under the branch that is left (`project.sceneEdits`) and brings back those of the chosen one. Deleting must call `leaveDeletedVariants` first, for the same hand-over.
+
+**Variant pills in e2e**: use the helpers in `e2e/steps.ts` (`switchTo`, `newVariant`, `actOnVariant`, `variantPill`). The box closes after each choice. On the canvas, a small card's Activate button is too small to click in a large film: `press('Enter')` on it.
+
 **Work that draws many frames must not wait on timers**: a hidden tab gives `setTimeout`, `requestAnimationFrame` and `canvas.toBlob` about one turn a second. Use `toDataURL` and yield with a `MessageChannel` (`previsFrames.ts`).
 
 **Long client jobs that end in a project write** (`services/moveClips.ts`): keep uploads and encoding out of `isAuthoringWrite` and the server's revision check, then make one short write with `rebases` and retry it on a 409. Without that, the 409 marks the project as in conflict and the result is lost.

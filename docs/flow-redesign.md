@@ -16,11 +16,13 @@ Decided 2026-12-15 in a filmmaker review of every node and field. This document 
 | **Variant** | A different creative direction, as sibling nodes | Idea branch, Treatment, Story, Script, Previs | Side by side on canvas. One is **Active**, and downstream follows it. |
 | **Version** | Another generation attempt at the same thing | Treatment images, sketches, keyframes, takes, voice lines, SFX | Strip inside the node, one **★ preferred** |
 | **Alternate** | Another coverage option for a shot | Shot list entries | Stacked under the shot in the strip, one chosen for the cut |
-| **Cut version** | A different edit | Timeline | Dropdown in the timeline |
+| **Cut version** | A different edit | Timeline | The same pill as a variant, beside the Edit title and in the canvas timeline |
 
 You write a variant, generate a version, shoot an alternate and edit a cut version.
 
 Switching a variant is one action, the same in Linear and on the canvas (`switchVariant`, `activateNodeVariant`): it is in use at once, and the steps after it follow to its own branch. All Stories are variants of each other, and so are all Looks. A Look restyles the Story it is switched in and starts no branch. A Story made or copied in Linear is in use from the start. Each Story keeps the Idea it was written from. `isActiveVariant` in `activeChoices.ts` says which one is in use.
+
+In Linear the variant in use is a pill beside a title (`components/variants/VariantPill.tsx`): the step's title for Look, Story, Script and Edit, the scene's for Scenes and Previs, the shot's for Takes. It opens a wheel of the others with new, rename, duplicate and delete. A new Scene or Previs starts as a copy of the one in use. A take with media is archived, not deleted.
 
 ### Status
 
@@ -176,7 +178,7 @@ Position is a pure function of scroll (`stageLayout.ts`), so scrolling back rewi
 - User edits (trim, split, reorder, transitions, J/L audio cuts) are **overrides** on the assembly. New shots insert in place.
 - Audio: preferred dialogue line takes and SFX cue takes are placed under their shots. **Music** is a timeline layer from the music library, with license and credits kept. Gain, fades and loop are set here.
 - Layers: Title (native text), Image/Video overlay (Asset), Animated overlay (code source). Blend, opacity and timing are timeline properties.
-- **Cut versions:** dropdown. Story and Script variants each keep their own cut versions. Each cut has its own Previs choices and its own ★ takes (`timelines[cut].takes`); a new cut starts with those of the open one.
+- **Cut versions:** a pill (`CutVersionMenu`). New assembles afresh from the shot lists, Duplicate keeps the edit. Story and Script variants each keep their own cut versions. Each cut has its own Previs choices and its own ★ takes (`timelines[cut].takes`); a new cut starts with those of the open one.
 - **Switching a Previs or a Scene** keeps the scene's clips and attached layers for the one that is left (`project.sceneEdits`, `services/sceneEdits.ts`) and brings back those of the chosen one. The first time, the clips keep their order and lengths and play the new branch's pictures. A Story without a Script has no cut of its own yet.
 
 ### Export (header popover)
