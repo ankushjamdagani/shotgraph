@@ -436,6 +436,7 @@ export function PlaceSection({
               return res;
             }}
             onSetLocked={(locked) => actions.patchPlace(place.id, { locked })}
+            onSaveBookmarks={(bookmarks) => actions.patchPlace(place.id, { bookmarks })}
           />
         </Suspense>
       )}

@@ -1,5 +1,5 @@
 import { shotPlaceId, type AssetNodeLike, type AssetProjectLike, type ProjectAsset } from './assets.js';
-import { placeFov, type BuiltPlace } from './builtPlace.js';
+import { PLACE_SENSOR_WIDTH_MM, type BuiltPlace } from './builtPlace.js';
 import type { PlacePlan, PlacePlanMark, PlacePlanShot } from './placePlan.js';
 import type { CameraPath, CameraPathKey } from './previs/camera.js';
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
@@ -117,7 +117,8 @@ function buildCameraPath(plannedShot: PlacePlanShot, aspectRatio: string): Camer
       at,
       position: [...key.position],
       target: [...key.target],
-      fov: placeFov(key.mm, aspect),
+      // The plan was checked with the full 36 mm across the frame, whatever its shape.
+      fov: (2 * Math.atan(PLACE_SENSOR_WIDTH_MM / 2 / (aspect * key.mm)) * 180) / Math.PI,
     };
   });
   return {

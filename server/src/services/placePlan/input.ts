@@ -1,3 +1,6 @@
+import { PLACE_SENSOR_WIDTH_MM } from '../../domain/builtPlace.js';
+import type { CameraPackage } from '../../domain/cameraPackage.js';
+import { effectiveOptics } from '../../domain/previs/camera.js';
 import type { PlacePlanInput, PlacePlanInputScene, PlacePlanInputShot } from '../../domain/placePlan.js';
 
 function stripEmpty<T>(value: T): T {
@@ -75,13 +78,25 @@ function formatElementText(el: Record<string, unknown>, assets: Record<string, R
   return '';
 }
 
-function pickShotFields(shot: Record<string, unknown>): PlacePlanInputShot {
+/**
+ * Places are planned on a 36 mm wide sensor. A shot's lens is written for the film's own sensor, so it is converted to
+ * the lens that frames the same width; otherwise a 24 mm shot on Super 35 would be planned half as wide again.
+ */
+function placeLens(lens: unknown, camera: CameraPackage | undefined, aspectRatio: string): string | undefined {
+  if (typeof lens !== 'string') return undefined;
+  const optics = effectiveOptics(camera, undefined, aspectRatio, lens);
+  const mm = Number(lens.match(/\d+(?:\.\d+)?/)?.[0]);
+  if (!(mm > 0) || optics.projection === 'fisheye' || !(optics.gate.widthMm > 0)) return lens;
+  return `${Number((mm * PLACE_SENSOR_WIDTH_MM / optics.gate.widthMm).toFixed(1))}mm`;
+}
+
+function pickShotFields(shot: Record<string, unknown>, camera: CameraPackage | undefined, aspectRatio: string): PlacePlanInputShot {
   return {
     id: shot.id as string,
     label: shot.label as string | undefined,
     action: shot.action as string | undefined,
     shotType: shot.shotType as string | undefined,
-    lens: shot.lens as string | undefined,
+    lens: placeLens(shot.lens, camera, aspectRatio),
     movement: shot.movement as string | undefined,
     travel: shot.travel as string | undefined,
     look: shot.look as string | undefined,
@@ -188,7 +203,7 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
       weather: env?.weather as string | undefined,
       practicals: env?.practicals as string[] | undefined,
       elements,
-      shots: matchingShots.map(pickShotFields),
+      shots: matchingShots.map((shot) => pickShotFields(shot, proj.camera as CameraPackage | undefined, (proj.aspectRatio as string | undefined) ?? '16:9')),
     });
   }
 

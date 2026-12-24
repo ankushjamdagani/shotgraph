@@ -1,3 +1,4 @@
+import { CAMERA_PRESETS } from '../src/domain/cameraPackage.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -188,6 +189,8 @@ function makePlannableProject(root: string): FilmProject {
     revision: 0,
     fps: 24,
     aspectRatio: '16:9',
+    // The canned plans below use lenses for a 36 mm wide sensor.
+    camera: CAMERA_PRESETS.full_frame,
     basePresetId: 'noir',
     activeScriptId: 'script_1',
     scenes: [],
@@ -513,6 +516,16 @@ describe('placePlan ported rules and input', () => {
 
     expect(() => extractPlaceInput(project, ['missing_asset'])).toThrow(/Unknown place asset/);
     expect(() => extractPlaceInput(project, ['loc_empty'])).toThrow('Harbour has no scenes yet.');
+  });
+
+  it("gives the planner the lens that frames the same width on the place's 36 mm sensor", () => {
+    const lens = (camera?: FilmProject['camera'], aspectRatio = '16:9') =>
+      extractPlaceInput({ ...makePlannableProject('/tmp/unused'), camera, aspectRatio }, ['loc_courtyard']).scenes[0].shots?.[0].lens;
+    expect(lens(CAMERA_PRESETS.full_frame)).toBe('35mm');
+    expect(lens(CAMERA_PRESETS.super35)).toBe('50.6mm');
+    expect(lens()).toBe('50.6mm');
+    // A tall frame uses less of the sensor's width.
+    expect(lens(CAMERA_PRESETS.full_frame, '9:16')).toBe('93.3mm');
   });
 
   it('refuses when extracted scenes have no planned shots', () => {

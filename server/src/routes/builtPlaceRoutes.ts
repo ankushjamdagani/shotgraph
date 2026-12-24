@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { PLACE_NOTE_MAX, placeFiles, placeIdSchema } from '../domain/builtPlace.js';
+import { PLACE_NOTE_MAX, placeBookmarksSchema, placeFiles, placeIdSchema } from '../domain/builtPlace.js';
 import type { PlacePlan, PlacePlanStoredData } from '../domain/placePlan.js';
 import {
   listPlaceJobs,
@@ -62,6 +62,7 @@ const patchBuiltPlaceBodySchema = z
     name: z.string().trim().min(1).max(120).optional(),
     versionId: placeIdSchema.optional(),
     locked: z.array(z.string().min(1)).optional(),
+    bookmarks: placeBookmarksSchema.optional(),
   })
   .strict();
 
@@ -198,7 +199,11 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
 
   server.patch('/api/projects/:id/built-places/:placeId', async (req, reply) => {
     const { id, placeId } = req.params as { id: string; placeId: string };
-    const body = patchBuiltPlaceBodySchema.parse(req.body ?? {});
+    const parsedBody = patchBuiltPlaceBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ success: false, error: parsedBody.error.issues[0]?.message ?? 'Invalid request.' });
+    }
+    const body = parsedBody.data;
     const { project } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
     if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
@@ -245,6 +250,10 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
           const nextLocked = [...new Set(body.locked)];
           if (nextLocked.length > 0) target.locked = nextLocked;
           else delete target.locked;
+        }
+        if (body.bookmarks !== undefined) {
+          if (body.bookmarks.length > 0) target.bookmarks = body.bookmarks;
+          else delete target.bookmarks;
         }
         target.updatedAt = new Date().toISOString();
       },

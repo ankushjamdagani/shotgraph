@@ -3,6 +3,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
+import { effectiveOptics, verticalFov } from '../server/src/domain/previs/camera';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -193,8 +194,15 @@ test('A location without a 3D place offers to plan one with others, and says wha
   expect(sent.assetIds).toHaveLength(1);
 });
 
-test('A shot can be staged in a planned 3D place, survives reload, and approves a non-blank still', async ({ page, request, project }) => {
-  test.slow();
+async function setupStagedShot({
+  page,
+  request,
+  project,
+}: {
+  page: Page;
+  request: APIRequestContext;
+  project: any;
+}) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
   const base = `/api/projects/${project.id}`;
@@ -204,7 +212,7 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
   await createAsset(request, base, { name: 'Alice', category: 'character' });
   await build(request, base, { assetIds: [gate.id], source: yard(2) });
 
-  let current = await load();
+  const current = await load();
   const placeId = current.assets[gate.id].builtPlaceId as string;
   const versionId = current.builtPlaces[placeId].versionId as string;
 
@@ -278,6 +286,13 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
     return room;
   };
 
+  return { base, load, placeId, previsId: previs.id as string, shotPlanId, openShotPrevis };
+}
+
+test('A shot can be staged in a planned 3D place, survives reload, and approves a non-blank still', async ({ page, request, project }) => {
+  test.slow();
+  const { load, placeId, previsId, shotPlanId, openShotPrevis } = await setupStagedShot({ page, request, project });
+
   let room = await openShotPrevis();
   await room.getByRole('button', { name: 'Stage in Yard' }).click();
   await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
@@ -285,7 +300,7 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
 
   // The open editor must take over the staged camera, not autosave its old one over it.
   await page.waitForTimeout(4000);
-  const stagedShot = (await load()).nodes[previs.id].previsShots[shotPlanId];
+  const stagedShot = (await load()).nodes[previsId].previsShots[shotPlanId];
   expect(stagedShot.stagedIn).toBe(placeId);
   expect(stagedShot.camera.path?.keys).toHaveLength(2);
 
@@ -301,11 +316,52 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
   await room.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(async () => {
     const fresh = await load();
-    return fresh.nodes[previs.id]?.previsShots?.[shotPlanId]?.approvedRehearsal?.frames?.startUrl;
+    return fresh.nodes[previsId]?.previsShots?.[shotPlanId]?.approvedRehearsal?.frames?.startUrl;
   }, { timeout: 30_000 }).toBeTruthy();
 
-  current = await load();
-  const startUrl = current.nodes[previs.id].previsShots[shotPlanId].approvedRehearsal.frames.startUrl as string;
+  const current = await load();
+  const startUrl = current.nodes[previsId].previsShots[shotPlanId].approvedRehearsal.frames.startUrl as string;
   const stillBytes = await fs.readFile(path.join(project.projectRoot, startUrl));
   expect(stillBytes.byteLength).toBeGreaterThan(2000);
+});
+
+test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the view as the shot camera', async ({ page, request, project }) => {
+  test.slow();
+  const { load, previsId, shotPlanId, openShotPrevis } = await setupStagedShot({ page, request, project });
+
+  let room = await openShotPrevis();
+  await room.getByRole('button', { name: 'Stage in Yard' }).click();
+  await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
+  await expect(room.getByRole('status', { name: 'Loading 3D place…' })).toHaveCount(0, { timeout: 20_000 });
+
+  await room.getByRole('button', { name: 'Look around' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Yard' });
+  await expect(viewer.getByRole('group', { name: 'Move' })).toBeVisible({ timeout: 20_000 });
+
+  await viewer.getByRole('group', { name: 'Lens' }).getByRole('button', { name: '50', exact: true }).click();
+  await viewer.getByRole('button', { name: 'Save view' }).click();
+  const nameInput = viewer.getByRole('textbox', { name: 'View name' });
+  await expect(nameInput).toBeVisible();
+  await nameInput.fill('Gate 50');
+  await nameInput.press('Enter');
+  await expect(viewer.getByRole('button', { name: 'Gate 50' })).toBeVisible();
+
+  await viewer.getByRole('button', { name: 'Use as shot camera' }).click();
+  await expect(viewer).toHaveCount(0);
+
+  await page.waitForTimeout(4000);
+  const fresh = await load();
+  const shot = fresh.nodes[previsId].previsShots[shotPlanId];
+  expect(shot.camera.path?.keys).toHaveLength(1);
+  const optics = effectiveOptics(
+    fresh.camera,
+    shot.camera?.cameraBody,
+    shot.camera?.aspectRatio ?? fresh.aspectRatio ?? '16:9',
+  );
+  expect(shot.camera.path.keys[0].fov).toBeCloseTo(verticalFov(50, optics), 3);
+
+  await page.reload();
+  room = await openShotPrevis();
+  await room.getByRole('button', { name: 'Look around' }).click();
+  await expect(viewer.getByRole('button', { name: 'Gate 50' })).toBeVisible({ timeout: 20_000 });
 });

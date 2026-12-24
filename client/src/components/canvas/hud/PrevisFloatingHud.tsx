@@ -16,8 +16,14 @@ import { previsRenderConfigFor, projectShowTransform } from '../../../utils/thre
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { shotPlaceId } from '../../../../../server/src/domain/assets';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { shotBuiltPlace } from '../../../../../server/src/domain/placeStaging';
-import { previsAt } from '../../../../../server/src/domain/shotSet';
+import { isPerformer, previsAt } from '../../../../../server/src/domain/shotSet';
+import { createRehearsalTrajectory } from '../../../../../server/src/domain/previs/trajectory';
+import { samplePrevisObject } from '../../../../../server/src/domain/previs/motion';
+import type { PlaceBookmark } from '../../../../../server/src/domain/builtPlace';
+import type { PlaceStandInPose } from '../../../../../server/places-runtime/loadPlace.js';
+import { applyScoutPoseToPath, type ScoutPose } from '../../places/scoutCamera';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
@@ -586,7 +592,7 @@ function PrevisShotWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-text-primary">In {panelBuiltPlace.name}</span>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => setViewerOpen(true)}>
+            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => { setPlaying(false); setViewerOpen(true); }}>
               Look around
             </Button>
             <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => void leaveBuiltPlace()}>
@@ -727,6 +733,60 @@ function PrevisShotWorkspace({
         </button>}
       </div>}
   </>;
+  const scoutStart = useMemo(() => {
+    if (!viewerOpen || !stagedPlaceRef) return undefined;
+    const trajectory = createRehearsalTrajectory(
+      moveType as PrevisViewport3DProps['moveType'],
+      plannedDuration,
+      lens,
+      cameraOffset,
+      targetOffset,
+      shotType,
+      stageLayout,
+      viewAspect,
+      optics,
+      path,
+    );
+    const cam = new PerspectiveCamera();
+    const dist = trajectory.evaluate(playheadSec, cam);
+    const target = cam.getWorldDirection(new Vector3()).multiplyScalar(dist).add(cam.position);
+    const start: ScoutPose = {
+      position: cam.position.toArray() as [number, number, number],
+      target: target.toArray() as [number, number, number],
+      fov: cam.fov,
+    };
+    const progress = plannedDuration > 0 ? Math.max(0, Math.min(1, playheadSec / plannedDuration)) : 0;
+    const people: PlaceStandInPose[] = (stageLayout?.objects ?? [])
+      .filter(isPerformer)
+      .map((obj) => {
+        const sampled = samplePrevisObject(obj, progress);
+        const height = obj.size[1];
+        return {
+          name: obj.name,
+          height,
+          position: [
+            sampled.position.x,
+            sampled.position.y - height / 2,
+            sampled.position.z,
+          ] as [number, number, number],
+        };
+      });
+    return { start, people, keyframes: trajectory.keyframes };
+  }, [viewerOpen, stagedPlaceRef, moveType, plannedDuration, lens, cameraOffset, targetOffset, shotType, stageLayout,
+    viewAspect, optics, path, playheadSec]);
+  const placeViewerShot = scoutStart && {
+    label: panel.label ?? 'Shot',
+    aspect: viewAspect,
+    optics,
+    start: scoutStart.start,
+    people: scoutStart.people,
+    playheadSec,
+    disabled: playing || recording || approving,
+    onUse: (pose: ScoutPose, how: 'replace' | 'key') => changePath(applyScoutPoseToPath({
+      pose, how, playheadSec, durationSec: plannedDuration, path, trajectoryKeyframes: scoutStart.keyframes,
+    })),
+  };
+
   const placeViewerDialog = viewerOpen && panelBuiltPlace ? (
     <Suspense fallback={null}>
       <PlaceViewer
@@ -734,6 +794,27 @@ function PrevisShotWorkspace({
         onOpenChange={setViewerOpen}
         projectId={project.id}
         place={panelBuiltPlace}
+        shot={placeViewerShot}
+        onSaveBookmarks={async (bookmarks: PlaceBookmark[]) => {
+          try {
+            const response = await apiFetch(
+              `/api/projects/${project.id}/built-places/${encodeURIComponent(panelBuiltPlace.id)}`,
+              {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ revision: project.revision ?? 0, bookmarks }),
+              },
+            );
+            const result = (await response.json()) as { project?: FilmProject; error?: string };
+            if (result.project) onUpdateProject(result.project);
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              message: error instanceof Error ? error.message : 'Could not save view.',
+            };
+          }
+        }}
       />
     </Suspense>
   ) : null;

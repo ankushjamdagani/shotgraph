@@ -7,6 +7,7 @@ import type {
   ProjectAsset,
 } from '../../../../server/src/domain/assets';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
+import type { PlaceBookmark } from '../../../../server/src/domain/builtPlace';
 import { ApiError, apiFetch, decisionRequired } from '../../services/api';
 import { projectSaveState } from '../../services/projectSaveState';
 import type { FilmProject } from '../../types';
@@ -58,7 +59,7 @@ export interface CastActions {
   /** Saves open edits, checks the script draft and returns the revision the counts belong to. */
   prepareRename(assetId: string): Promise<CastResult<{ revision: number; uses: ReturnType<typeof assetNameUses> }>>;
   rename(assetId: string, name: string, updateText: boolean, revision: number): Promise<CastResult>;
-  patchPlace(placeId: string, patch: { name?: string; versionId?: string; locked?: string[] }): Promise<CastResult>;
+  patchPlace(placeId: string, patch: { name?: string; versionId?: string; locked?: string[]; bookmarks?: PlaceBookmark[] }): Promise<CastResult>;
   deletePlace(placeId: string): Promise<CastResult>;
   planPlace(input: {
     assetIds: string[];

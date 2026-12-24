@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { placeFov } from '../src/domain/builtPlace.js';
 import type { PlacePlan } from '../src/domain/placePlan.js';
 import { shotBuiltPlace, stageShotInPlace } from '../src/domain/placeStaging.js';
 import { rehearsalChange } from '../src/domain/shotRehearsal.js';
@@ -146,13 +145,13 @@ describe('placeStaging', () => {
     expect(result.status).toBe('staged');
     if (result.status !== 'staged') return;
 
-    // Camera path: 2 keys -> easing 'smooth', times 0 and 1, fov from placeFov(mm, 2.39)
+    // Camera path: 2 keys -> easing 'smooth', times 0 and 1, fov with 36 mm across a 2.39 frame
     expect(result.path.easing).toBe('smooth');
     expect(result.path.keys).toHaveLength(2);
     expect(result.path.keys[0].at).toBe(0);
     expect(result.path.keys[1].at).toBe(1);
-    expect(result.path.keys[0].fov).toBeCloseTo(placeFov(35, 2.39), 5);
-    expect(result.path.keys[1].fov).toBeCloseTo(placeFov(50, 2.39), 5);
+    expect(result.path.keys[0].fov).toBeCloseTo((2 * Math.atan(18 / (2.39 * 35)) * 180) / Math.PI, 5);
+    expect(result.path.keys[1].fov).toBeCloseTo((2 * Math.atan(18 / (2.39 * 50)) * 180) / Math.PI, 5);
 
     // Performers in layout
     expect(result.changes.hideSet).toBe(true);

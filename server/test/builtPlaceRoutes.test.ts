@@ -337,4 +337,117 @@ describe('builtPlaceRoutes', () => {
     cancelProjectJob(await ProjectService.loadProject(root), res.json().job.id);
     await app.close();
   });
+
+  it('saves bookmarks, refuses invalid limits, and keeps bookmarks across new versions and version switches', async () => {
+    let versionCounter = 0;
+    const saveStub = vi.fn(async (proj: FilmProject, opts: any) => {
+      versionCounter += 1;
+      const placeId = opts.placeId ?? 'place_bm';
+      const versionId = `ver_${versionCounter}`;
+      const now = new Date().toISOString();
+      const updated = await ProjectService.mutateProject(proj.projectRoot, (fresh) => {
+        fresh.builtPlaces = fresh.builtPlaces ?? {};
+        const ver = { id: versionId, kind: 'detail' as const, createdAt: now, cost: { draws: 1, triangles: 6, bytes: 128, lights: 0 } };
+        if (fresh.builtPlaces[placeId]) {
+          fresh.builtPlaces[placeId].name = opts.name;
+          fresh.builtPlaces[placeId].versionId = versionId;
+          fresh.builtPlaces[placeId].versions.push(ver);
+          fresh.builtPlaces[placeId].updatedAt = now;
+        } else {
+          fresh.builtPlaces[placeId] = {
+            id: placeId,
+            name: opts.name,
+            versionId,
+            versions: [ver],
+            createdAt: now,
+            updatedAt: now,
+          };
+        }
+      });
+      return { placeId, versionId, place: updated.builtPlaces![placeId], project: updated, manifest: {} as any };
+    });
+
+    const { app, root, projectId } = await createApp(saveStub);
+    dirs.push(root);
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectId}/built-places`,
+      payload: { name: 'Yard', assetIds: ['loc1'], source: makeSource(), views: makeViews() },
+    });
+    expect(createRes.statusCode).toBe(202);
+    await vi.waitFor(async () => {
+      const p = await ProjectService.loadProject(root);
+      expect(p.builtPlaces?.place_bm?.versionId).toBe('ver_1');
+    });
+
+    const validBookmark = { id: 'bm_1', name: 'Hero angle', position: [1, 2, 3], target: [0, 1, 0], mm: 50 };
+    const saveBm = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: { bookmarks: [validBookmark] },
+    });
+    expect(saveBm.statusCode).toBe(200);
+    expect(saveBm.json().place.bookmarks).toEqual([validBookmark]);
+
+    // Refuses out-of-range coordinates, invalid mm, duplicate ids, and >40 bookmarks
+    const badCoord = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: { bookmarks: [{ ...validBookmark, position: [601, 2, 3] }] },
+    });
+    expect(badCoord.statusCode).toBe(400);
+
+    const badMm = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: { bookmarks: [{ ...validBookmark, mm: 5 }] },
+    });
+    expect(badMm.statusCode).toBe(400);
+
+    const dupIds = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: { bookmarks: [validBookmark, { ...validBookmark, name: 'Other' }] },
+    });
+    expect(dupIds.statusCode).toBe(400);
+
+    const tooMany = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: {
+        bookmarks: Array.from({ length: 41 }, (_, i) => ({
+          ...validBookmark,
+          id: `bm_${i}`,
+          name: `View ${i}`,
+        })),
+      },
+    });
+    expect(tooMany.statusCode).toBe(400);
+
+    // Keeps bookmarks after a new version is built
+    const rebuildRes = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectId}/built-places`,
+      payload: { name: 'Yard', placeId: 'place_bm', assetIds: ['loc1'], source: makeSource(), views: makeViews() },
+    });
+    expect(rebuildRes.statusCode).toBe(202);
+    await vi.waitFor(async () => {
+      const p = await ProjectService.loadProject(root);
+      expect(p.builtPlaces?.place_bm?.versionId).toBe('ver_2');
+      expect(p.builtPlaces?.place_bm?.bookmarks).toEqual([validBookmark]);
+    });
+
+    // Keeps bookmarks after switching version
+    const switchRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}/built-places/place_bm`,
+      payload: { versionId: 'ver_1' },
+    });
+    expect(switchRes.statusCode).toBe(200);
+    expect(switchRes.json().place.versionId).toBe('ver_1');
+    expect(switchRes.json().place.bookmarks).toEqual([validBookmark]);
+
+    await app.close();
+  });
 });
