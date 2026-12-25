@@ -119,3 +119,21 @@ test('on a phone the message about an undo leaves the buttons free for the next'
   await redo.click({ timeout: 2000 });
   await expect.poll(lines).toEqual(['First.', 'Stay.']);
 });
+
+test('words another window put back are not taken for this tab’s own', async ({ page, request, project }) => {
+  const { load, lines, undo } = await film(page, request, project);
+  const line = page.locator('#dialogue-d1');
+  await line.fill('Version A.');
+  await expect.poll(lines).toEqual(['Version A.', 'Stay.']);
+  const versionA = await load();
+  await undo.click();
+  await expect(line).toHaveValue('Wait!');
+  const now = await load();
+  const script = Object.values(versionA.nodes).find((node: any) => node.stage === 'script') as any;
+  await page.locator('#dialogue-d2').fill('Mine.');
+  const back = await replaceScriptScenes(request, now, now.nodes[script.id], script.artifacts.scenes, now.revision);
+  expect(back.ok(), await back.text()).toBeTruthy();
+  await page.waitForTimeout(AUTOSAVE);
+  expect((await lines())[0]).toBe('Version A.');
+  await expect(page.locator('#dialogue-d2')).toHaveValue('Mine.');
+});

@@ -116,7 +116,7 @@ async function attachSoundTake(
       }
       take.label = label ?? `${take.origin === 'imported' ? 'Imported' : 'Take'} ${spec.takes.length + 1}`;
       spec.takes.push(take);
-      if (take.musicCredit || (replaces && spec.selectedTakeId === replaces.takeId)) spec.selectedTakeId = take.id;
+      if (replaces && spec.selectedTakeId === replaces.takeId) spec.selectedTakeId = take.id;
       else spec.selectedTakeId ??= take.id;
       if (take.traceId) stampTrace(node, take.traceId, { action: 'sound.generate' });
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
@@ -231,7 +231,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       return reply.code(409).send({ success: false, error: 'Project changed. Reload before importing audio.' });
     }
     const item = getSoundItem(node, req.query);
-    const replaces = body.select ? { takeId: item.spec.selectedTakeId } : undefined;
+    const replaces = body.select || 'musicTrackId' in body ? { takeId: item.spec.selectedTakeId } : undefined;
     let audioBytes: Buffer;
     let mimeType: string;
     let label: string | undefined;

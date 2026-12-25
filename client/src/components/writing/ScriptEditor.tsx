@@ -191,8 +191,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const preRemovalScenesRef = useRef<ScreenplayScene[]>([]);
   const saving = useRef(false);
   const lastOwnSaveSignatureRef = useRef<string | null>(null);
-  /** What this editor saved last, which may not have come back as the stored script yet. */
-  const ownWordsRef = useRef<string | null>(null);
+  /** What this editor just saved, until the project on screen has it. */
+  const ownSaveRef = useRef<{ scriptId: string; words: string; revision: number } | null>(null);
+  useEffect(() => {
+    const own = ownSaveRef.current;
+    if (own && (own.scriptId !== scriptNode?.id || (project.revision ?? 0) >= own.revision)) ownSaveRef.current = null;
+  }, [project, scriptNode?.id]);
   const prevScopeRef = useRef<{ projectId: string; scriptId?: string; savedSignature: string }>({
     projectId: '',
     scriptId: undefined,
@@ -433,6 +437,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     saving.current = true;
     const wasInitialCreation = !scriptNodeRef.current;
     let scriptMoved = false;
+    let sentRevision: number | undefined;
     // New people and places are undone together with the text that named them.
     const step = crypto.randomUUID();
     try {
@@ -521,7 +526,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       /** The draft was made from these words. Anything else in the script is somebody's newer work. */
       const isBase = (script: VersionNode | undefined) => {
         const words = wordsOf(script);
-        return Boolean(script) && (words === base || words === ownWordsRef.current);
+        const own = ownSaveRef.current;
+        return Boolean(script) && (words === base || (own?.scriptId === script?.id && words === own?.words));
       };
       const data = await rebasedWrite(
         currentProject.id,
@@ -535,26 +541,26 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             // this is sent as made from has to be one whose words were compared.
             prepare: () => {
               const known = latestProject(currentProject.id) ?? currentProject;
-              const decided = removedScenes ? decisionRevision.current : undefined;
-              if (decided === undefined && !isBase(known.nodes[node.id])) {
+              if (!isBase(known.nodes[node.id])) {
                 throw new ApiError('The script was changed elsewhere.', 409);
               }
+              sentRevision = known.revision ?? 0;
+              // What to do with removed scenes was decided about one version. On a newer one the server asks again.
+              const decided = removedScenes && decisionRevision.current === sentRevision;
               return {
-                revision: decided ?? known.revision ?? 0,
+                revision: sentRevision,
                 body: JSON.stringify({
                   artifacts: { ...(known.nodes[node.id] ?? node).artifacts, scenes: resolvedScenes },
-                  ...(removedScenes ? { removedScenes } : {}),
+                  ...(decided ? { removedScenes } : {}),
                 }),
               };
             },
             errorToast: false,
-            // What to do with removed scenes was decided about one version only.
-            rebases: rebases && !removedScenes,
+            rebases,
           },
         ),
         (fresh) => {
           const newest = fresh.nodes[node.id];
-          if (removedScenes) return false;
           if (!isBase(newest)) {
             scriptMoved = true;
             onUpdateProject(fresh);
@@ -571,7 +577,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         );
         const nextSavedSig = JSON.stringify(normalized);
         lastOwnSaveSignatureRef.current = nextSavedSig;
-        ownWordsRef.current = nextSavedSig;
+        ownSaveRef.current = { scriptId: targetNode.id, words: nextSavedSig, revision: data.project.revision ?? 0 };
 
         const hadConcurrentEdits = JSON.stringify(scenesRef.current) !== savingSignature;
         acceptSavedValue(targetNode.id, normalized, savingSignature);
@@ -605,12 +611,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     } catch (err) {
       const needsDecision = decisionRequired<SceneRemovalCandidate>(err);
       if (needsDecision) {
-        decisionRevision.current =
-          projectRevision(projectRef.current.id) || projectRef.current.revision || 0;
+        decisionRevision.current = sentRevision;
+        if (removedScenes) toast.info('The project changed meanwhile. Look at the scenes again and choose.');
         setRemovalCandidates(needsDecision);
         return false;
       }
       if (scriptMoved) {
+        setRemovalCandidates(null);
         setServerChangedDuringEdit(true);
         return false;
       }

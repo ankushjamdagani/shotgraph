@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
+import { nameConflict } from '../domain/assetMentions.js';
 import { assetReferenceUses } from '../domain/assetReferences.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
@@ -100,7 +101,7 @@ export function typingTarget(changes: readonly ProjectChange[]): string | undefi
     else if (root === 'nodes' && field === 'artifacts' && inner === 'scenes' && isRecord(scene) && part) {
       // Taking a line away or changing what it is stands on its own, so the typing before it can still come back.
       if (part === 'elements' && !isRecord(element)) continue;
-      if (part === 'elements' && (change.path.at(-1) === 'kind' || (change.path.length === 7 && change.after === undefined))) return undefined;
+      if (part === 'elements' && change.path.length === 7 && change.kind === 'value' && change.before !== undefined) return undefined;
       targets.add(`${id}/${scene.id}/${isRecord(element) ? element.id : part === 'objective' ? part : 'heading'}`);
     } else return undefined;
   }
@@ -114,6 +115,10 @@ function trim(stack: Stack) {
   while (stack.undo.length > UNDO_STEPS || (bytes > UNDO_BYTES && stack.undo.length > 1)) bytes -= stack.undo.shift()!.bytes;
 }
 
+/** A person or place made for the text that is saved right after it. */
+const onlyNewAssets = (changes: readonly ProjectChange[]) => changes.every((change) =>
+  follows(change) || (change.path[0] === 'assets' && change.path.length === 2 && change.kind === 'value' && change.before === undefined));
+
 export function recordStep(sessionId: string, info: StepInfo, before: FilmProject, after: FilmProject, stepId?: string, now = Date.now()): void {
   const changes = diffProject(before, plain(after), ignored);
   if (changes.every(follows)) return;
@@ -124,6 +129,7 @@ export function recordStep(sessionId: string, info: StepInfo, before: FilmProjec
   const sameAction = Boolean(top && stepId && top.stepId === stepId);
   const stillTyping = Boolean(top && typing && top.typing === typing && now - top.at <= TYPING_GAP_MS && now - top.startedAt <= TYPING_SPAN_MS);
   if (top && !stack.redo.length && (sameAction || stillTyping)) {
+    if (sameAction && top.commits.every(onlyNewAssets)) top.typing = typing;
     top.commits.push(changes);
     top.at = now;
     top.bytes += bytes;
@@ -225,6 +231,8 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
   const { sessionId, direction, stepId } = input;
   const stack = stackFor(projectId, sessionId);
   const top = () => {
+    // A jump in History dropped it while this waited for its turn.
+    if (stacks.get(keyOf(projectId, sessionId)) !== stack) throw refusal('The project went back in History. There is nothing to undo from before.');
     const step = stack[direction].at(-1);
     if (step?.id !== stepId) throw refusal('Something else changed first. Look at the button, then try again.');
     return step;
@@ -255,6 +263,16 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     for (const id of goneAssets) {
       const used = assetReferenceUses(project, id).length || Object.values(project.nodes).some((node) => node.assetBindings?.some((binding) => binding.assetId === id));
       if (used) throw stop(`${before.assets![id].name} is used elsewhere now.`);
+    }
+    for (const [id, asset] of Object.entries(project.assets ?? {})) {
+      const was = before.assets?.[id];
+      const looks = new Set(asset.variants.map((variant) => variant.id));
+      const lost = was?.variants.find((variant) => !looks.has(variant.id) && (asset.defaultVariantId === variant.id
+        || asset.variants.some((other) => other.generation?.referenceVariantId === variant.id)
+        || Object.values(project.nodes).some((node) => node.assetBindings?.some((binding) => binding.assetId === id && binding.variantId === variant.id))));
+      if (lost) throw stop(`the look ${lost.label} of ${asset.name} is used now.`);
+      const taken = nameConflict(project.assets!, asset);
+      if (taken && !(was && nameConflict(before.assets!, was))) throw stop(`“${taken.alias}” means ${taken.name} now.`);
     }
     for (const node of Object.values(project.nodes)) {
       if (!before.nodes[node.id] && node.metadata.status === 'generating') node.metadata = { ...node.metadata, status: 'idle' };

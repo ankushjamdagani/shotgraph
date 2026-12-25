@@ -41,8 +41,11 @@ export function diffProject(
       const now = new Map(to.map((id, index) => [id, after[index]]));
       for (const id of new Set([...from, ...to])) {
         const next = [...path, { id }];
-        if (old.has(id) && now.has(id)) diffProject(old.get(id), now.get(id), ignored, next, out);
-        else out.push({ kind: 'value', path: next, before: old.get(id), after: now.get(id) });
+        const was = old.get(id), is = now.get(id);
+        // Another kind of thing under the same id: put back whole, with what the ignored fields held.
+        const replaced = isRecord(was) && isRecord(is) && was.kind !== is.kind;
+        if (old.has(id) && now.has(id) && !replaced) diffProject(was, is, ignored, next, out);
+        else out.push({ kind: 'value', path: next, before: was, after: is });
       }
       if (!isDeepStrictEqual(from, to)) out.push({ kind: 'order', path, before: from, after: to });
       return out;

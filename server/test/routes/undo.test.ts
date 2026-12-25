@@ -247,6 +247,73 @@ describe('project undo', () => {
     expect(line(await load())).toMatchObject({ line: 'Hello there.', voice });
   });
 
+  it('gives a line its takes back when it was turned into an action', async () => {
+    const { load, change, me } = await film();
+    const zelda = (await me.send('POST', '/assets', { name: 'Zelda', category: 'character' })).json().asset.id as string;
+    await me.script(greets(zelda));
+    const line = (project: FilmProject) => project.nodes[SCRIPT_ID].artifacts.scenes![0].elements.find((beat) => beat.id === 'line_z');
+    const voice = { takes: [], deliveryNote: 'Softly' };
+    await change((project) => { Object.assign(line(project)!, { voice }); });
+    await me.script((scenes) => {
+      scenes[0].elements = scenes[0].elements.map((beat) => (beat.id === 'line_z' ? { id: 'line_z', kind: 'action', description: 'Hello.' } : beat));
+    });
+    expect((await me.step('undo')).statusCode).toBe(200);
+    expect(line(await load())).toMatchObject({ kind: 'dialogue', line: 'Hello.', voice });
+  });
+
+  it('refuses to take a look or a name that somebody uses by now', async () => {
+    const { load, me, other } = await film();
+    const add = async (name: string) => (await other.send('POST', '/assets', { name, category: 'character' })).json().asset;
+    const [ann, ben] = [await add('Ann'), await add('Ben')];
+    const patch = async (who: typeof me, id: string, body: object) => {
+      const res = await who.send('PATCH', `/assets/${id}`, { revision: (await load()).revision, ...body });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await patch(other, ann.id, { aliases: ['Doc'] });
+    await patch(me, ann.id, { aliases: [] });
+    await patch(other, ben.id, { aliases: ['Doc'] });
+    const blocked = await me.step('undo');
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error).toContain('“Doc” means Ben now');
+    expect((await load()).assets![ann.id].aliases ?? []).toEqual([]);
+
+    const look = (await me.send('POST', `/assets/${ann.id}/variants`, { label: 'Winter' })).json().variant;
+    await patch(other, ann.id, { defaultVariantId: look.id });
+    const kept = await me.step('undo');
+    expect(kept.statusCode).toBe(409);
+    expect(kept.json().error).toContain('Winter');
+    expect((await load()).assets![ann.id].variants.map((variant) => variant.id)).toContain(look.id);
+  });
+
+  it('keeps typing in one step with the new person its line brought', async () => {
+    const { load, me } = await film();
+    const before = await load();
+    const together = { 'x-studio-step': 'save-1' };
+    const zelda = (await me.send('POST', '/assets', { name: 'Zelda', category: 'character' }, together)).json().asset;
+    await me.script(greets(zelda.id), {}, together);
+    await me.script((scenes) => { (scenes[0].elements.find((beat) => beat.id === 'line_z') as { line: string }).line = 'Hello there.'; });
+    expect((await me.step('undo')).statusCode).toBe(200);
+    expect(content(await load())).toEqual(content(before));
+  });
+
+  it('does not run an undo that waited behind a jump in History', async () => {
+    const { projectRoot, load, me } = await film();
+    await me.script(write('One.'));
+    await me.script(write('Two.', 1));
+    const { undo } = await me.history();
+    const now = await load();
+    const entry = (await listProjectHistory(now))[0];
+    const jump = restoreProjectHistory(projectRoot, entry.id, now.revision ?? 0);
+    const late = me.send('POST', '/undo', { direction: 'undo', stepId: undo!.id });
+    await jump;
+    const answer = await late;
+    const after = await load();
+    // Whichever came first, nothing ran on top of the restored project.
+    if (answer.statusCode === 200) expect(after.revision).toBeGreaterThan(answer.json().project.revision);
+    else expect(answer.statusCode).toBe(409);
+    expect((await me.history()).undo).toBeUndefined();
+  });
+
   it('belongs to one tab, runs once per press, and ends with a jump in History', async () => {
     const { projectRoot, load, me, other } = await film();
     await me.script(write('Mine.'));

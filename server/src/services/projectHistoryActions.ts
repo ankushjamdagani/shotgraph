@@ -90,6 +90,8 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
     historyLabel: 'Returned to a saved edit',
     restoredFromId: historyId,
     historyDetail: 'Restored a saved project state. Later versions remain in History.',
+    // Under the write lock, so an undo that waits for it finds its steps gone.
+    onCommitted: () => forgetUndo(restored.id),
     beforePersist: async existing => {
       if (Object.values(existing.nodes).some(node => node.metadata.status === 'generating')
         || (await listMediaJobs(existing)).some(job => !['complete', 'failed'].includes(job.status))) {
@@ -98,6 +100,5 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
       await recordProjectHistory(existing, 'Saved before returning to an edit', 'manual', 'Safety save created before restoring a historical version.');
     },
   });
-  forgetUndo(restored.id);
   return restored;
 }
