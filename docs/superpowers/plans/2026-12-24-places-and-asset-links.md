@@ -1800,7 +1800,7 @@ export function useSceneNames(project: FilmProject, script: VersionNode | undefi
 
 **Interfaces:** Consumes `NameMeaning`, `nameKey`. Produces `nameIndex(assets, ignored?)`, `suggestNames(text, index, meaning?): NameSuggestion[]`, `likelyAsset(name, assets)`, `isTypo(a, b, sure?)`.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 `server/test/domain/nameSuggestions.test.ts`:
 
@@ -1918,13 +1918,13 @@ it('reads a long script once, then only the line that changed', () => {
 });
 ```
 
-- [ ] **Step 2: Run them; they fail** on the missing module
+- [x] **Step 2: Run them; they fail** on the missing module
 
 ```bash
 rtk npm --workspace=server run test -- test/domain/nameSuggestions.test.ts
 ```
 
-- [ ] **Step 3: Create `nameSuggestions.ts`**
+- [x] **Step 3: Create `nameSuggestions.ts`**
 
 `server/src/domain/nameSuggestions.ts`:
 
@@ -2151,8 +2151,8 @@ export function likelyAsset<T extends NamedAsset>(name: string, assets: readonly
 }
 ```
 
-- [ ] **Step 4: Run them again.** Expected: 64 passed.
-- [ ] **Step 5: Commit** `Find words that probably mean an asset`
+- [x] **Step 4: Run them again.** Expected: 64 passed.
+- [x] **Step 5: Commit** `Find words that probably mean an asset`
 
 ---
 
