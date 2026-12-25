@@ -48,6 +48,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Pushed project updates wait while the page saves**: a `project:updated` that arrives while a draft is dirty or a request is open is held and applied after (`App.tsx`). Code that waits for a job's result should react to the project changing, not to its own response. Background jobs also bump the revision, so a draft open meanwhile gets a 409. A save that can rebuild its change on the newest project passes `rebases` to `apiFetch` and `useHudDraft`, and retries (`savePlans` in `useStageActions.ts`).
 
+**Any answer moves the known revision on**, a job poll included, while an open draft may still be from the version before. A save that replaces a whole list must not trust the known revision: compare the newest project (`latestProject`) with what the draft was made from in `prepare`, and send that project's revision (`persistScenes` in `ScriptEditor.tsx`).
+
 **`apiFetch` throws on every error status**: never test `response.status` after it. A 409 that asks the user to decide carries `needsDecision` (read it with `decisionRequired`); any other 409 marks the project as in conflict and blocks saving.
 
 **Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`.

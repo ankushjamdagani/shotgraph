@@ -17,7 +17,7 @@ export function useSoleSound(playing: boolean, stop: () => void) {
   }, [playing]);
 }
 
-type Player = Pick<HTMLMediaElement, 'muted' | 'volume' | 'paused' | 'pause'> & { closest(selector: string): unknown };
+type Player = Pick<HTMLMediaElement, 'muted' | 'volume' | 'paused' | 'pause' | 'addEventListener'> & { closest(selector: string): unknown };
 let holder: { media: Player; signal: AbortSignal } | undefined;
 
 /** A player on the page starts to sound. Inside `data-sound-part` the player around it answers for it. */
@@ -26,7 +26,14 @@ export function claimSound(media: Player) {
   if (holder?.media === media && !holder.signal.aborted) return;
   const { signal } = startAudition();
   holder = { media, signal };
-  signal.addEventListener('abort', () => media.pause(), { once: true });
+  const silence = () => media.pause();
+  // A closed panel's player must not be kept. It also pauses when it leaves the page or ends.
+  const release = () => {
+    signal.removeEventListener('abort', silence);
+    if (holder?.media === media) holder = undefined;
+  };
+  signal.addEventListener('abort', silence, { once: true });
+  media.addEventListener('pause', release, { once: true });
 }
 
 /** Media events do not bubble, so they are caught on the way down. */

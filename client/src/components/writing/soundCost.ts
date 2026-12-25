@@ -18,9 +18,16 @@ export const ROUGH_SOUND_COST: SoundCost = { text: 'Local, free · Rough sound m
 
 const UNSET: VoiceSettings = { providerId: '', modelId: '', voiceId: '', language: 'en-US', deliveryPreset: 'neutral', directionText: '' };
 
+type VoicedLine = Pick<DialogueBeatLike, 'speakerId' | 'delivery' | 'voice'>;
+
 /** The engine of this very line, settled as the server does: the line's own settings, the character's voice, the chosen model. */
+export function voiceEngine(beat: VoicedLine, assets: VoiceCast | undefined, action: Pick<AiActionState, 'model'>) {
+  const { providerId, modelId } = resolveDialogueLineVoiceSettings({ ...UNSET, ...parseVoiceModelId(action.model?.id) }, beat, assets);
+  return `voice:${providerId}/${modelId}`;
+}
+
 export function voiceCost(
-  beat: Pick<DialogueBeatLike, 'speakerId' | 'delivery' | 'voice'>,
+  beat: VoicedLine,
   assets: VoiceCast | undefined,
   action: Pick<AiActionState, 'model' | 'options' | 'loading' | 'unavailableReason'>,
 ): SoundCost {
@@ -29,9 +36,12 @@ export function voiceCost(
   if (follows && action.unavailableReason) {
     return { text: action.unavailableReason, warns: true, unavailable: action.unavailableReason, follows };
   }
-  const { providerId, modelId } = resolveDialogueLineVoiceSettings({ ...UNSET, ...parseVoiceModelId(action.model?.id) }, beat, assets);
-  const option = action.options.find((entry) => entry.id === `voice:${providerId}/${modelId}`);
-  if (!option) return { text: `May cost · ${modelId} · ${providerId}`, warns: true, follows };
+  const engine = voiceEngine(beat, assets, action);
+  const option = action.options.find((entry) => entry.id === engine);
+  if (!option) {
+    const { providerId, modelId } = parseVoiceModelId(engine) ?? UNSET;
+    return { text: `May cost · ${modelId} · ${providerId}`, warns: true, follows };
+  }
   if (!option.available) {
     const reason = option.reason ?? `${option.label} is unavailable`;
     return { text: reason, warns: true, unavailable: reason, follows };

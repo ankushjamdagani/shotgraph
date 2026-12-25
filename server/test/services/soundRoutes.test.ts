@@ -2,9 +2,10 @@ import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
+import { MediaRunner } from '../../src/runners/mediaRunner.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
@@ -82,6 +83,21 @@ it('lists Scene sounds from Script cues and by name, with takes and settings', a
     expect((await importAgain({})).spec.selectedTakeId).toBe(imported.json().take.id);
     const chosen = await importAgain({ select: true });
     expect(chosen.spec.selectedTakeId).toBe(chosen.take.id);
+    // Another take chosen while one is made stays in use.
+    const other = imported.json().take.id;
+    const synthesize = MediaRunner.synthesizeProceduralFoleyStem.bind(MediaRunner);
+    const slow = vi.spyOn(MediaRunner, 'synthesizeProceduralFoleyStem').mockImplementation(async (...args) => {
+      const picked = await server.inject({ method: 'PATCH', url: `${url}/settings`,
+        payload: { revision, edits: [{ itemId, audioSpec: { selectedTakeId: other } }] } });
+      expect(picked.statusCode, picked.body).toBe(200);
+      return synthesize(...args);
+    });
+    const made = await server.inject({ method: 'POST', url: `${url}/generate?itemId=${itemId}`,
+      payload: { revision, prompt: 'Door slam', durationSec: 1, select: true } });
+    slow.mockRestore();
+    expect(made.statusCode, made.body).toBe(200);
+    expect(made.json().project.nodes[scene.id].soundItems[0].spec.selectedTakeId).toBe(other);
+    ({ revision } = made.json().project);
     expect((await server.inject({ method: 'POST', url: `${url}/import`, payload: { revision: revision, base64: stereoWav() } })).statusCode).toBe(400);
     const patch = (revision: number, trimStartSec: number | null) => server.inject({
       method: 'PATCH', url: `${url}/settings`, payload: { revision, edits: [{ itemId, audioSpec: { trimStartSec } }] },
@@ -92,7 +108,7 @@ it('lists Scene sounds from Script cues and by name, with takes and settings', a
     expect(cleared.statusCode, cleared.body).toBe(200);
     const saved = await ProjectService.loadProject(root, { trackOpened: false });
     expect(saved.nodes[scene.id].soundItems?.[0].spec.trimStartSec).toBeUndefined();
-    expect(saved.nodes[scene.id].soundItems?.[0].spec.takes).toHaveLength(3);
+    expect(saved.nodes[scene.id].soundItems?.[0].spec.takes).toHaveLength(4);
   } finally {
     await server.close();
     await rm(root, { recursive: true, force: true });

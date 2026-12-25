@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import type { ToolPlay } from './FloatingTools';
 import { sceneReadSteps } from './sceneRead';
 import { CueSoundControl, isSoundCue, LineVoiceControl, LineVoiceRow, OldCueSound } from './ScriptSoundControls';
-import { withoutVoices } from './scriptVoices';
+import { withoutVoices, wordsOf } from './scriptVoices';
 import { useScriptSound } from './useScriptSound';
 import { useScriptPaper } from './useScriptPaper';
 import {
@@ -35,7 +35,7 @@ import type {
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
 import { formatSlugline } from '../../../../server/src/domain/assetReferences';
 import { likelyAsset, suggestNames } from '../../../../server/src/domain/nameSuggestions';
-import { apiJson, decisionRequired, projectRevision } from '../../services/api';
+import { ApiError, apiJson, decisionRequired, latestProject, projectRevision } from '../../services/api';
 import { useProjectEditor } from '../../services/projectEditing';
 import { rebasedWrite } from '../../services/rebasedWrite';
 import { toast } from '../../services/toastService';
@@ -191,6 +191,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const preRemovalScenesRef = useRef<ScreenplayScene[]>([]);
   const saving = useRef(false);
   const lastOwnSaveSignatureRef = useRef<string | null>(null);
+  /** What this editor saved last, which may not have come back as the stored script yet. */
+  const ownWordsRef = useRef<string | null>(null);
   const prevScopeRef = useRef<{ projectId: string; scriptId?: string; savedSignature: string }>({
     projectId: '',
     scriptId: undefined,
@@ -510,22 +512,35 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       }
 
       let node: VersionNode = targetNode;
+      const base = wasInitialCreation ? wordsOf(targetNode) : savedWords;
+      /** The draft was made from these words. Anything else in the script is somebody's newer work. */
+      const isBase = (script: VersionNode | undefined) => {
+        const words = wordsOf(script);
+        return Boolean(script) && (words === base || words === ownWordsRef.current);
+      };
       const data = await rebasedWrite(
         currentProject.id,
         (_revision, rebases) => apiJson<{ success?: boolean; error?: string; project?: FilmProject }>(
           `/api/projects/${currentProject.id}/nodes/${node.id}`,
           {
             method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(removedScenes && decisionRevision.current !== undefined
-                ? { 'x-project-revision': String(decisionRevision.current) }
-                : {}),
+            headers: { 'Content-Type': 'application/json' },
+            // Other requests move the known revision on without the script on screen, so the version
+            // this is sent as made from has to be one whose words were compared.
+            prepare: () => {
+              const known = latestProject(currentProject.id) ?? currentProject;
+              const decided = removedScenes ? decisionRevision.current : undefined;
+              if (decided === undefined && !isBase(known.nodes[node.id])) {
+                throw new ApiError('The script was changed elsewhere.', 409);
+              }
+              return {
+                revision: decided ?? known.revision ?? 0,
+                body: JSON.stringify({
+                  artifacts: { ...(known.nodes[node.id] ?? node).artifacts, scenes: resolvedScenes },
+                  ...(removedScenes ? { removedScenes } : {}),
+                }),
+              };
             },
-            body: JSON.stringify({
-              artifacts: { ...(node.artifacts ?? {}), scenes: resolvedScenes },
-              ...(removedScenes ? { removedScenes } : {}),
-            }),
             errorToast: false,
             // What to do with removed scenes was decided about one version only.
             rebases: rebases && !removedScenes,
@@ -534,7 +549,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         (fresh) => {
           const newest = fresh.nodes[node.id];
           if (removedScenes) return false;
-          if (!newest || JSON.stringify(withoutVoices(newest.artifacts?.scenes ?? [])) !== savedWords) {
+          if (!isBase(newest)) {
             scriptMoved = true;
             onUpdateProject(fresh);
             return false;
@@ -550,6 +565,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         );
         const nextSavedSig = JSON.stringify(normalized);
         lastOwnSaveSignatureRef.current = nextSavedSig;
+        ownWordsRef.current = nextSavedSig;
 
         const hadConcurrentEdits = JSON.stringify(scenesRef.current) !== savingSignature;
         acceptSavedValue(targetNode.id, normalized, savingSignature);

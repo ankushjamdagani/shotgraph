@@ -2,7 +2,15 @@ import { expect, it, vi } from 'vitest';
 import { startAudition } from './audioAudition';
 import { claimSound } from './soleSound';
 
-const player = (extra: object = {}) => ({ muted: false, volume: 1, paused: false, closest: () => null, pause: vi.fn(), ...extra });
+const player = (extra: object = {}) => {
+  const events = new EventTarget();
+  return {
+    muted: false, volume: 1, paused: false, closest: () => null,
+    pause: vi.fn(() => { events.dispatchEvent(new Event('pause')); }),
+    addEventListener: events.addEventListener.bind(events) as HTMLMediaElement['addEventListener'],
+    ...extra,
+  };
+};
 
 it('a player that starts pauses the one before it, and an audition pauses both', () => {
   const first = player(), second = player();
@@ -24,4 +32,13 @@ it('starting again does not pause itself', () => {
   claimSound(only);
   claimSound(only);
   expect(only.pause).not.toHaveBeenCalled();
+});
+it('a player that was paused is let go, and takes the sound again when it plays on', () => {
+  const first = player(), second = player();
+  claimSound(first);
+  first.pause();
+  claimSound(second);
+  expect(first.pause).toHaveBeenCalledTimes(1);
+  claimSound(first);
+  expect(second.pause).toHaveBeenCalledTimes(1);
 });

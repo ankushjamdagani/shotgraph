@@ -13,7 +13,7 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import { cueSoundItem } from './sceneRead';
 import { findAssetByName } from './scriptDraftValidation';
 import { voicesByLine } from './scriptVoices';
-import { voiceCost } from './soundCost';
+import { voiceCost, voiceEngine } from './soundCost';
 import { resolveSceneNodeForScriptScene } from './writingUtils';
 
 /** Makes and plays what is heard of the scene being written. */
@@ -75,8 +75,23 @@ export function useScriptSound({ project, scriptNode, scene, storyId, onUpdatePr
       setMaking((prev) => new Set([...prev].filter((other) => other !== id)));
     }
   };
-  const makeVoice = (id: string) => work(id, (scriptId) =>
-    makeLineVoice(project.id, scriptId, id, { prefer: true, ...parseVoiceModelId(action.model?.id) }));
+  const makeVoice = (beat: ScriptDialogueBeat) => {
+    const engine = voiceEngine(asSaved(beat), project.assets, action);
+    let words: string | undefined;
+    return work(beat.id, (scriptId) => makeLineVoice(project.id, scriptId, beat.id, {
+      prefer: true,
+      ...parseVoiceModelId(action.model?.id),
+      // Only the engine whose cost stood beside the button, and the line as this press saved it.
+      stands: (now) => {
+        const line = now.nodes[scriptId]?.artifacts?.scenes?.flatMap((entry) => entry.elements)
+          .find((entry) => entry.id === beat.id);
+        if (line?.kind !== 'dialogue' || voiceEngine(line, now.assets, action) !== engine) return false;
+        const said = JSON.stringify([line.line, line.speakerId, line.delivery]);
+        words ??= said;
+        return said === words;
+      },
+    }));
+  };
   const useTake = (id: string, takeId: string) => work(id, (scriptId) => preferLineVoice(project.id, scriptId, id, takeId));
 
   const sceneNode = resolveSceneNodeForScriptScene(project, scriptNode, scene?.id);

@@ -94,7 +94,7 @@ export function LineVoiceRow({ beat, sound }: { beat: ScriptDialogueBeat; sound:
   if (!beat.line.trim()) return null;
   const voice = sound.voiceOf(beat);
   const make = (label: string) => (
-    <GenerateSound label={label} cost={sound.costOf(beat)} models={sound.action} onMake={() => void sound.makeVoice(beat.id)} />
+    <GenerateSound label={label} cost={sound.costOf(beat)} models={sound.action} onMake={() => void sound.makeVoice(beat)} />
   );
   if (voice.kind === 'make') return <SoundRow className={className}>{make('Make voice')}</SoundRow>;
   if (!voice.old) return null;

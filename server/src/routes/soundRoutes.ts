@@ -101,7 +101,8 @@ async function attachSoundTake(
   itemId: string,
   take: SoundTakeRecord,
   label?: string,
-  select?: boolean,
+  /** Puts the take in use, unless another was chosen while it was made. */
+  replaces?: { takeId?: string },
 ) {
   try {
     return await ProjectService.mutateProject(projectRoot, (fresh) => {
@@ -115,7 +116,7 @@ async function attachSoundTake(
       }
       take.label = label ?? `${take.origin === 'imported' ? 'Imported' : 'Take'} ${spec.takes.length + 1}`;
       spec.takes.push(take);
-      if (take.musicCredit || select) spec.selectedTakeId = take.id;
+      if (take.musicCredit || (replaces && spec.selectedTakeId === replaces.takeId)) spec.selectedTakeId = take.id;
       else spec.selectedTakeId ??= take.id;
       if (take.traceId) stampTrace(node, take.traceId, { action: 'sound.generate' });
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
@@ -230,6 +231,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       return reply.code(409).send({ success: false, error: 'Project changed. Reload before importing audio.' });
     }
     const item = getSoundItem(node, req.query);
+    const replaces = body.select ? { takeId: item.spec.selectedTakeId } : undefined;
     let audioBytes: Buffer;
     let mimeType: string;
     let label: string | undefined;
@@ -276,7 +278,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       contentHash: normalized.contentHash,
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label, body.select);
+    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label, replaces);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, provider: musicCredit ? 'music-library' : 'import' });
     return { success: true, take, project: updated };
   });
@@ -290,6 +292,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       return reply.code(409).send({ success: false, error: 'Project changed. Reload before generating sound.' });
     }
     const { id: itemId, spec } = getSoundItem(node, req.query);
+    const replaces = body.select ? { takeId: spec.selectedTakeId } : undefined;
     const role = body.role ?? spec.role;
     if (role !== 'sfx' || spec.role !== 'sfx') return reply.code(422).send({ error: 'Procedural Foley is available for SFX only.' });
     const spotted = spotEarshotAudioPlan({ sceneDescription: body.prompt, durationSec: body.durationSec });
@@ -332,7 +335,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       ...(traceId ? { traceId } : {}),
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label, body.select);
+    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label, replaces);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, traceId, provider: 'earshot-foley' });
     return { success: true, take, project: updated };
   });

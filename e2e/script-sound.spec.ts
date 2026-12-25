@@ -2,16 +2,16 @@ import { createServer } from 'node:http';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test as base, expect, replaceScriptScenes } from './fixtures';
 
-const test = base.extend<{ voices: { made: number } }>({
+const test = base.extend<{ voices: { made: number; delayMs: number } }>({
   voices: [async ({ ports }, use) => {
-    const count = { made: 0 };
+    const count = { made: 0, delayMs: 0 };
     const mock = createServer((_request, response) => {
       count.made += 1;
       response.setHeader('content-type', 'application/json');
       // Two seconds, long enough to be seen playing.
-      response.end(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{
+      setTimeout(() => response.end(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{
         inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.alloc(96000).toString('base64') },
-      }] } }] }));
+      }] } }] })), count.delayMs);
     });
     await new Promise<void>((resolve, reject) => { mock.once('error', reject); mock.listen(ports.voice, '127.0.0.1', resolve); });
     try { await use(count); } finally { await new Promise<void>((resolve) => mock.close(() => resolve())); }
@@ -90,6 +90,26 @@ test('typing on while a voice is made loses nothing', async ({ page, request, pr
     const saved = await (await request.get(`/api/projects/${project.id}`)).json();
     return JSON.stringify(saved.nodes).includes('do not look back');
   }).toBe(true);
+});
+
+test('a voice on its way does not let a save cover what another window wrote', async ({ page, request, project, voices }) => {
+  voices.delayMs = 6000;
+  const { row } = await open(page, request, project);
+  await row('wait').getByRole('button', { name: 'Make voice' }).click();
+  await expect.poll(() => voices.made).toBe(1);
+  await page.getByLabel('Dialogue line 5', { exact: true }).pressSequentially('Go now, ');
+  const now = await (await request.get(`/api/projects/${project.id}`)).json();
+  const script = (Object.values(now.nodes) as any[]).find((node) => node.stage === 'script');
+  const scenes = structuredClone(script.artifacts.scenes);
+  scenes[0].elements[0].description = 'Mara runs to the door.';
+  const elsewhere = await replaceScriptScenes(request, now, script, scenes, now.revision);
+  expect(elsewhere.ok(), await elsewhere.text()).toBeTruthy();
+  await page.getByLabel('Dialogue line 5', { exact: true }).pressSequentially('and do not look back.');
+  await expect(row('wait').getByRole('button', { name: /^Play the voice/ })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  const saved = await (await request.get(`/api/projects/${project.id}`)).json();
+  expect(JSON.stringify(saved.nodes)).toContain('Mara runs to the door.');
+  await expect(page.getByLabel('Dialogue line 5', { exact: true })).toHaveValue(/do not look back/);
 });
 
 test('on a phone the cost stands beside its button, clear of the line', async ({ page, request, project }) => {

@@ -1,4 +1,5 @@
 import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
+import type { VersionNode } from '../../types';
 import type { DialogueVoice } from '../../../../server/src/domain/voiceContracts';
 
 /** The script as written. Voices are made beside it, so they are no change to it. */
@@ -11,6 +12,10 @@ export const withoutVoices = (scenes: readonly ScreenplayScene[]): ScreenplaySce
       return words;
     }),
   }));
+
+/** What a script says, to compare one version with another. */
+export const wordsOf = (script: VersionNode | undefined) =>
+  JSON.stringify(withoutVoices(Array.isArray(script?.artifacts?.scenes) ? script.artifacts.scenes : []));
 
 export const voicesByLine = (scenes: readonly ScreenplayScene[]) =>
   new Map<string, DialogueVoice>(scenes.flatMap((scene) => scene.elements.flatMap((beat) =>
