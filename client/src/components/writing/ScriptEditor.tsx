@@ -13,6 +13,11 @@ import { ScreenplayAssistant } from './ScreenplayAssistant';
 import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
 import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { ToolPlay } from './FloatingTools';
+import { sceneReadSteps } from './sceneRead';
+import { CueSoundControl, isSoundCue, LineVoiceControl, LineVoiceRow, OldCueSound } from './ScriptSoundControls';
+import { withoutVoices } from './scriptVoices';
+import { useScriptSound } from './useScriptSound';
 import { useScriptPaper } from './useScriptPaper';
 import {
   AlertCircle,
@@ -30,7 +35,9 @@ import type {
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
 import { formatSlugline } from '../../../../server/src/domain/assetReferences';
 import { likelyAsset, suggestNames } from '../../../../server/src/domain/nameSuggestions';
-import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../services/api';
+import { apiJson, decisionRequired, projectRevision } from '../../services/api';
+import { useProjectEditor } from '../../services/projectEditing';
+import { rebasedWrite } from '../../services/rebasedWrite';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import {
@@ -95,6 +102,8 @@ interface ScriptEditorProps {
   onNamesToCheck?: (count: number) => void;
   /** Saving everything else says nothing about a script draft that cannot be saved yet: read this first. */
   onRegisterDraftState?: (read: (() => ScriptDraftState) | undefined) => void;
+  /** What Play in the side tools does here. */
+  onPlayChange?: (play: ToolPlay | undefined) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
   /** Adds the first scene to an empty script as it opens. `onStarted` says that is done. */
   startBlank?: boolean;
@@ -138,6 +147,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onRegisterElementTypeHandler,
   onRegisterTools,
   onNamesToCheck,
+  onPlayChange,
   onDraftNoticeChange,
   onRegisterDraftState,
   startBlank,
@@ -147,7 +157,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   generateError,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
-    () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
+    () => (Array.isArray(scriptNode?.artifacts?.scenes) ? withoutVoices(scriptNode.artifacts.scenes) : []),
     [scriptNode?.artifacts?.scenes],
   );
 
@@ -414,9 +424,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
 
     const savingSignature = JSON.stringify(snapshot);
+    const savedWords = savedSignature;
     if (saving.current) return false;
     saving.current = true;
     const wasInitialCreation = !scriptNodeRef.current;
+    let scriptMoved = false;
     try {
       let currentProject = projectRef.current;
       let targetNode = scriptNodeRef.current;
@@ -467,7 +479,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               line: el.line.trim(),
               ...(el.delivery?.trim() ? { delivery: el.delivery.trim() } : {}),
               channel: (el.channel || 'on_screen') as DialogueChannel,
-              ...(el.voice ? { voice: el.voice } : {}),
             });
           } else if (el.kind === 'silence') {
             cleanedElements.push({
@@ -498,29 +509,45 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         });
       }
 
-      const res = await apiFetch(`/api/projects/${currentProject.id}/nodes/${targetNode.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(removedScenes && decisionRevision.current !== undefined
-            ? { 'x-project-revision': String(decisionRevision.current) }
-            : {}),
-        },
-        body: JSON.stringify({
-          artifacts: {
-            ...(targetNode.artifacts ?? {}),
-            scenes: resolvedScenes,
+      let node: VersionNode = targetNode;
+      const data = await rebasedWrite(
+        currentProject.id,
+        (_revision, rebases) => apiJson<{ success?: boolean; error?: string; project?: FilmProject }>(
+          `/api/projects/${currentProject.id}/nodes/${node.id}`,
+          {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(removedScenes && decisionRevision.current !== undefined
+                ? { 'x-project-revision': String(decisionRevision.current) }
+                : {}),
+            },
+            body: JSON.stringify({
+              artifacts: { ...(node.artifacts ?? {}), scenes: resolvedScenes },
+              ...(removedScenes ? { removedScenes } : {}),
+            }),
+            errorToast: false,
+            // What to do with removed scenes was decided about one version only.
+            rebases: rebases && !removedScenes,
           },
-          ...(removedScenes ? { removedScenes } : {}),
-        }),
-        errorToast: false,
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.project) {
-        const savedNode = data.project.nodes?.[targetNode.id];
-        const normalized = Array.isArray(savedNode?.artifacts?.scenes)
-          ? savedNode.artifacts.scenes
-          : resolvedScenes;
+        ),
+        (fresh) => {
+          const newest = fresh.nodes[node.id];
+          if (removedScenes) return false;
+          if (!newest || JSON.stringify(withoutVoices(newest.artifacts?.scenes ?? [])) !== savedWords) {
+            scriptMoved = true;
+            onUpdateProject(fresh);
+            return false;
+          }
+          node = newest;
+          return true;
+        },
+      );
+      if (data.project) {
+        const savedNode = data.project.nodes[targetNode.id];
+        const normalized = withoutVoices(
+          Array.isArray(savedNode?.artifacts?.scenes) ? savedNode.artifacts.scenes : resolvedScenes,
+        );
         const nextSavedSig = JSON.stringify(normalized);
         lastOwnSaveSignatureRef.current = nextSavedSig;
 
@@ -561,6 +588,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         setRemovalCandidates(needsDecision);
         return false;
       }
+      if (scriptMoved) {
+        setServerChangedDuringEdit(true);
+        return false;
+      }
       toast.error(err instanceof Error ? err.message : 'Failed to save script');
       return false;
     } finally {
@@ -571,7 +602,41 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   useHudDraft(isDirty && canPersistToServer, () => saveScript(), {
     signature: scenesSignature,
     valid: canPersistToServer,
+    rebases: true,
   });
+  const editor = useProjectEditor();
+  const saveFirst = async () => {
+    if (draftState.current === 'blocked') {
+      toast.warning(allIssues[0]?.reason ?? 'Settle what the script asks about first.');
+      return undefined;
+    }
+    if (editor?.hasUnsavedChanges() && !(await editor.save(async () => {}))) return undefined;
+    // The saved script is on the page with the next frame.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return scriptNodeRef.current?.id;
+  };
+  const sound = useScriptSound({ project, scriptNode, scene: activeScene, storyId: story?.id, onUpdateProject, saveFirst });
+  const reading = Boolean(sound.sounding?.reading);
+  const readingId = sound.sounding?.reading ? sound.sounding.id : undefined;
+  const canRead = Boolean(activeScene?.elements.some((beat) => beat.kind === 'dialogue' ? beat.line.trim() : sound.itemOf(beat)));
+  const toggleReading = useRef(() => {});
+  toggleReading.current = () => {
+    if (reading) sound.stop();
+    else if (activeScene) void sound.play(sceneReadSteps(activeScene.elements, sound.voiceOf, sound.itemOf), true);
+  };
+  useEffect(() => {
+    onPlayChange?.(canRead || reading
+      ? { label: reading ? 'Stop reading' : 'Play the scene', playing: reading, run: () => toggleReading.current() }
+      : undefined);
+  }, [canRead, reading, onPlayChange]);
+  useEffect(() => () => onPlayChange?.(undefined), [onPlayChange]);
+  useEffect(() => {
+    if (!readingId) return;
+    document.querySelector(`[data-beat-id="${CSS.escape(readingId)}"]`)?.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }, [readingId]);
 
   const handleConfirmRemoval = async (removedScenes: Record<string, SceneRemovalDecision>) => {
     setSavingRemoval(true);
@@ -1623,7 +1688,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               <React.Fragment key={el.id}>
                                 <div
                                   data-beat={el.kind}
-                                  className={`group/block relative rounded-md transition-colors ${
+                                  data-beat-id={el.id}
+                                  aria-current={readingId === el.id || undefined}
+                                  className={`group/block relative rounded-md transition-colors ${readingId === el.id ? 'bg-row-hover ring-1 ring-inset ring-focus' : ''} ${
                                     isInvalidEl
                                       ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
                                       : 'py-0.5 pr-7 hover:bg-row-hover focus-within:bg-row-hover'
@@ -1632,18 +1699,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   <div
                                     className={cn(
                                       '[@container_(min-width:860px)]:pl-[76px]',
+                                      isSoundCue(el) && '[@container_(min-width:860px)]:min-h-[50px]',
                                       isInvalidEl && 'relative px-2 py-1 pr-7 [@container_(min-width:860px)]:pl-[84px]',
                                     )}
                                   >
                                     {/* Beside the line where there is room, above it where there is not. */}
+<div className={cn(
+  'flex items-center gap-1 [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:w-[74px] [@container_(min-width:860px)]:flex-col [@container_(min-width:860px)]:items-start [@container_(min-width:860px)]:gap-0',
+  isInvalidEl
+    ? '[@container_(min-width:860px)]:left-3 [@container_(min-width:860px)]:top-1'
+    : '[@container_(min-width:860px)]:left-0 [@container_(min-width:860px)]:top-0.5',
+)}>
                                     <DropdownMenu>
                                       <DropdownMenuTrigger
                                         aria-label={`Type of beat ${idx + 1}: ${ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}`}
                                         className={cn(
-                                          'flex select-none items-center gap-0.5 rounded px-1 font-sans text-xs text-text-muted transition-colors hover:text-text-primary data-[state=open]:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:top-0.5 [@container_(min-width:860px)]:h-[26px]',
-                                          isInvalidEl
-                                            ? '[@container_(min-width:860px)]:left-3 [@container_(min-width:860px)]:top-1'
-                                            : '[@container_(min-width:860px)]:left-1',
+                                          'flex select-none items-center gap-0.5 rounded px-1 font-sans text-xs text-text-muted transition-colors hover:text-text-primary data-[state=open]:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [@container_(min-width:860px)]:h-[26px]',
                                         )}
                                       >
                                         {ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}
@@ -1682,7 +1753,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                         </DropdownMenuRadioGroup>
                                       </DropdownMenuContent>
                                     </DropdownMenu>
-                                    {beatContent}
+  {el.kind === 'dialogue' && <LineVoiceControl beat={el} sound={sound} />}
+  {isSoundCue(el) && <CueSoundControl beat={el} sound={sound} />}
+</div>
+{beatContent}
+{el.kind === 'dialogue' && <LineVoiceRow beat={el} sound={sound} />}
+{isSoundCue(el) && <OldCueSound beat={el} sound={sound} />}
                                     {(activeScene.elements.length > 1 || el.kind !== 'action' || el.description) && (
                                       <button
                                         type="button"

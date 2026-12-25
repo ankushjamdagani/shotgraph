@@ -71,17 +71,28 @@ it('lists Scene sounds from Script cues and by name, with takes and settings', a
     expect(imported.statusCode, imported.body).toBe(200);
     expect(imported.json().take).toMatchObject({ channels: 2, sampleRate: 48000 });
     expect(imported.json().project.nodes[scene.id].soundItems[1].spec.takes).toEqual([]);
-    expect((await server.inject({ method: 'POST', url: `${url}/import`, payload: { revision: imported.json().project.revision, base64: stereoWav() } })).statusCode).toBe(400);
+    let revision = imported.json().project.revision;
+    const importAgain = async (extra: object) => {
+      const res = await server.inject({ method: 'POST', url: `${url}/import?itemId=${itemId}`,
+        payload: { revision, base64: stereoWav(), mimeType: 'audio/wav', ...extra } });
+      expect(res.statusCode, res.body).toBe(200);
+      ({ revision } = res.json().project);
+      return { take: res.json().take, spec: res.json().project.nodes[scene.id].soundItems[0].spec };
+    };
+    expect((await importAgain({})).spec.selectedTakeId).toBe(imported.json().take.id);
+    const chosen = await importAgain({ select: true });
+    expect(chosen.spec.selectedTakeId).toBe(chosen.take.id);
+    expect((await server.inject({ method: 'POST', url: `${url}/import`, payload: { revision: revision, base64: stereoWav() } })).statusCode).toBe(400);
     const patch = (revision: number, trimStartSec: number | null) => server.inject({
       method: 'PATCH', url: `${url}/settings`, payload: { revision, edits: [{ itemId, audioSpec: { trimStartSec } }] },
     });
-    const trimmed = await patch(imported.json().project.revision, 0.01);
+    const trimmed = await patch(revision, 0.01);
     expect(trimmed.statusCode, trimmed.body).toBe(200);
     const cleared = await patch(trimmed.json().project.revision, null);
     expect(cleared.statusCode, cleared.body).toBe(200);
     const saved = await ProjectService.loadProject(root, { trackOpened: false });
     expect(saved.nodes[scene.id].soundItems?.[0].spec.trimStartSec).toBeUndefined();
-    expect(saved.nodes[scene.id].soundItems?.[0].spec.takes).toHaveLength(1);
+    expect(saved.nodes[scene.id].soundItems?.[0].spec.takes).toHaveLength(3);
   } finally {
     await server.close();
     await rm(root, { recursive: true, force: true });

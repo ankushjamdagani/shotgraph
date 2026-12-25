@@ -24,7 +24,7 @@ export function revise(
     if (b.kind === 'dialogue') {
       const direction = selection ? b.delivery : (delivery ?? b.delivery);
       if (next !== old || direction !== b.delivery)
-        elements[index] = { ...b, line: next, delivery: direction, voice: undefined };
+        elements[index] = { ...b, line: next, delivery: direction };
     } else if (next !== old)
       elements[index] =
         b.kind === 'silence' ? { ...b, beatNote: next } : { ...b, description: next };

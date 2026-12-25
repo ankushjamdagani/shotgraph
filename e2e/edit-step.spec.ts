@@ -231,3 +231,14 @@ test('a shot is looked at level by level, and gets another take without leaving 
     await provider.close();
   }
 });
+
+test('the side tools play the cut on its own player', async ({ page, request, project }) => {
+  test.setTimeout(90_000);
+  await seedEditFilm(caller(request), project);
+  const edit = await openEdit(page, project.id);
+  const tools = page.getByRole('toolbar', { name: 'Tools', exact: true });
+  await tools.getByRole('button', { name: 'Play the cut' }).click();
+  await expect(edit.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await tools.getByRole('button', { name: 'Pause the cut' }).click();
+  await expect(edit.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});

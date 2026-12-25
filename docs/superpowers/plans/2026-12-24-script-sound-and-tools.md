@@ -1,6 +1,6 @@
 # Script Sound and Side Tools Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Every spoken line and sound cue in Linear's script can be made and heard where it is written, and Play joins the side tools without ever generating anything.
 
@@ -67,7 +67,7 @@ Spec: `docs/superpowers/specs/2026-12-24-living-script-design.md`, sections 4 an
 **Interfaces:**
 - Produces: `isDialogueTakeStaleClient(beat, take, settings?)`, `dialogueVoiceRowState(beat, settings?)`, `DialogueVoiceRowState` (unchanged signatures, new home); `lineVoice(beat, assets?): LineVoice`; `ReadStep`, `SoundMix`, `buildTableReadSteps(playlist): ReadStep[]`, `playReadSteps(steps, urlOf, signal, onStep): Promise<void>`
 
-- [ ] **Step 1: Write the failing test** `client/src/services/readAloud.test.ts`
+- [x] **Step 1: Write the failing test** `client/src/services/readAloud.test.ts`
 
 ```ts
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,9 +127,9 @@ describe('the voice of a line', () => {
 });
 ```
 
-- [ ] **Step 2: Run it.** `rtk npx vitest run --config client/vitest.config.ts client/src/services/readAloud.test.ts` — expect FAIL (modules missing).
+- [x] **Step 2: Run it.** `rtk npx vitest run --config client/vitest.config.ts client/src/services/readAloud.test.ts` — expect FAIL (modules missing).
 
-- [ ] **Step 3: Create `voiceTakes.ts`.** Move `DialogueVoiceRowState`, `isDialogueTakeStaleClient` and `dialogueVoiceRowState` from `VoiceTakeStatus.tsx` (lines 8 and 36-82) unchanged, under these imports, and add `lineVoice`:
+- [x] **Step 3: Create `voiceTakes.ts`.** Move `DialogueVoiceRowState`, `isDialogueTakeStaleClient` and `dialogueVoiceRowState` from `VoiceTakeStatus.tsx` (lines 8 and 36-82) unchanged, under these imports, and add `lineVoice`:
 
 ```ts
 import {
@@ -167,7 +167,7 @@ export function lineVoice(beat: VoicedLine, assets?: VoiceCast): LineVoice {
 }
 ```
 
-- [ ] **Step 4: Create `readAloud.ts`**
+- [x] **Step 4: Create `readAloud.ts`**
 
 ```ts
 import type { TableReadPlaylistItem } from '../../../server/src/services/voiceGenerationService';
@@ -208,7 +208,7 @@ export async function playReadSteps(
 }
 ```
 
-- [ ] **Step 5: Switch the node workspace over.**
+- [x] **Step 5: Switch the node workspace over.**
   - `VoiceTakeStatus.tsx` keeps only `states` and the icon, with `import type { DialogueVoiceRowState } from '../../../services/voiceTakes';`.
   - `DialogueVoiceRow.tsx:12` becomes two imports: `VoiceTakeStatus` from `./VoiceTakeStatus`, the two functions from `../../../services/voiceTakes`.
   - `TableReadControls.tsx`: delete `TableReadStep` and `buildTableReadSteps`; import `startAudition` from `audioAudition`, `buildTableReadSteps` and `playReadSteps` from `../../../services/readAloud`, and `mediaUrl` from `../../timeline/productionAssembly`. Replace the `for (const step of steps)` loop with:
@@ -220,8 +220,8 @@ export async function playReadSteps(
 ```
   - `phase4bVoiceAndCast.test.ts`: import from `../../../services/voiceTakes` and `../../../services/readAloud`.
 
-- [ ] **Step 6: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/readAloud.test.ts client/src/components/canvas/hud/phase4bVoiceAndCast.test.ts` — expect PASS. Then `rtk npm run check`.
-- [ ] **Step 7: Commit** `Share voice take state and the read loop between workspaces`
+- [x] **Step 6: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/readAloud.test.ts client/src/components/canvas/hud/phase4bVoiceAndCast.test.ts` — expect PASS. Then `rtk npm run check`.
+- [x] **Step 7: Commit** `Share voice take state and the read loop between workspaces`
 
 ---
 
@@ -236,7 +236,7 @@ Today a voice changes `scriptNode.artifacts.scenes`, so a half-typed draft repor
 **Interfaces:**
 - Produces: `withoutVoices(scenes): ScreenplayScene[]`, `voicesByLine(scenes): Map<string, DialogueVoice>`, `rebasedWrite<T>(projectId, send: (revision: number, rebases: boolean) => Promise<T>, accept?: (fresh: FilmProject) => boolean): Promise<T>`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```ts
 // client/src/components/writing/scriptVoices.test.ts
@@ -279,9 +279,9 @@ it('gives up when the newer project does not suit, and on other errors', async (
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/components/writing/scriptVoices.test.ts client/src/services/rebasedWrite.test.ts` — expect FAIL.
+- [x] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/components/writing/scriptVoices.test.ts client/src/services/rebasedWrite.test.ts` — expect FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```ts
 // client/src/components/writing/scriptVoices.ts
@@ -332,7 +332,7 @@ export async function rebasedWrite<T>(
 }
 ```
 
-- [ ] **Step 4: Use them in `ScriptEditor.tsx`.**
+- [x] **Step 4: Use them in `ScriptEditor.tsx`.**
   - `initialScenes` memo returns `withoutVoices(scriptNode.artifacts.scenes)` instead of the raw list.
   - Delete line 444 (`...(el.voice ? …)`).
   - Declare `let scriptMoved = false;` beside `wasInitialCreation` (line 393) and `const savedWords = savedSignature;` beside `savingSignature` (line 390).
@@ -380,8 +380,8 @@ export async function rebasedWrite<T>(
   - Imports: `rebasedWrite`, `withoutVoices`; drop `apiFetch` if unused.
   - `ScreenplayAssistant.tsx`: delete the "Existing voice takes will be unlinked." block (193-195) and drop `voice: undefined` in `screenplayLayout.ts:27`. The server keeps the takes; the row will say they are old.
 
-- [ ] **Step 5: Run** the two new tests plus `client/src/components/writing/scriptDraftReliability.test.ts client/src/components/writing/screenplayLayout.test.ts` with the same vitest command — expect PASS. Then `rtk npm run check`, and `rtk npx playwright test e2e/writing-workspace.spec.ts`.
-- [ ] **Step 6: Commit** `Keep voices out of the script draft and save it over background work`
+- [x] **Step 5: Run** the two new tests plus `client/src/components/writing/scriptDraftReliability.test.ts client/src/components/writing/screenplayLayout.test.ts` with the same vitest command — expect PASS. Then `rtk npm run check`, and `rtk npx playwright test e2e/writing-workspace.spec.ts`.
+- [x] **Step 6: Commit** `Keep voices out of the script draft and save it over background work`
 
 ---
 
@@ -396,7 +396,7 @@ export async function rebasedWrite<T>(
 **Interfaces:**
 - Produces: `prefer?: boolean` in the line voice body; `select?: boolean` in `/sound/import` (both shapes) and `/sound/generate`
 
-- [ ] **Step 1: Failing tests.** In `voiceRoutes.test.ts`, inside `describe('line voice routes')`:
+- [x] **Step 1: Failing tests.** In `voiceRoutes.test.ts`, inside `describe('line voice routes')`:
 
 ```ts
   it('puts a new take in use only when asked', async () => {
@@ -440,15 +440,15 @@ In `soundRoutes.test.ts`, after the `imported` assertions (line 80), before the 
 
 Then change the later uses of `imported.json().project.revision` in that test to `revision`, and the final `toHaveLength(1)` to `toHaveLength(3)`.
 
-- [ ] **Step 2: Run** `rtk npm --workspace=server test -- test/services/voiceRoutes.test.ts test/services/soundRoutes.test.ts` — expect FAIL (400, unknown key).
+- [x] **Step 2: Run** `rtk npm --workspace=server test -- test/services/voiceRoutes.test.ts test/services/soundRoutes.test.ts` — expect FAIL (400, unknown key).
 
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - `voiceRoutes.ts`, after `label`: `prefer: z.boolean().optional(),`.
   - `startLineVoiceGeneration` input: `/** Puts the new take in use, unless another was chosen meanwhile. */ prefer?: boolean;`. In its `attachTakeToLine` call add `originalPreferredTakeId: beat.voice?.preferredTakeId,` after `defaults,` and pass `{ jobId, makePreferredIfStaleOrEmpty: input.prefer }`.
   - `soundRoutes.ts`: add `select: z.boolean().optional(),` to `generateSoundSchema` and to both objects of `importSoundSchema`; give `attachSoundTake` a last parameter `select?: boolean`; line 115 becomes `if (take.musicCredit || select) spec.selectedTakeId = take.id;`; pass `body.select` in both calls (276 and 332).
 
-- [ ] **Step 4: Run** the same command — expect PASS. Then `rtk npm run check`.
-- [ ] **Step 5: Commit** `Let a new voice or sound take be put in use as it is made`
+- [x] **Step 4: Run** the same command — expect PASS. Then `rtk npm run check`.
+- [x] **Step 5: Commit** `Let a new voice or sound take be put in use as it is made`
 
 ---
 
@@ -462,7 +462,7 @@ Then change the later uses of `imported.json().project.revision` in that test to
 - Consumes: `rebasedWrite` (Task 2), `prefer`/`select` (Task 3)
 - Produces: `makeLineVoice(projectId, scriptId, elementId, options?: { fresh?; prefer?; providerId?; modelId? }): Promise<FilmProject>`, `preferLineVoice(projectId, scriptId, elementId, takeId): Promise<FilmProject>`, `addSoundItem(projectId, nodeId, body: { cueId: string } | { title: string }): Promise<{ project; itemId }>`, `SoundSource`, `addSoundTake(projectId, nodeId, itemId, source, select?): Promise<FilmProject>`
 
-- [ ] **Step 1: Failing test** `client/src/services/lineVoice.test.ts`
+- [x] **Step 1: Failing test** `client/src/services/lineVoice.test.ts`
 
 ```ts
 import { afterEach, expect, it, vi } from 'vitest';
@@ -486,9 +486,9 @@ it('says when the words changed while it was made', async () => {
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/lineVoice.test.ts` — expect FAIL.
+- [x] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/lineVoice.test.ts` — expect FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```ts
 // client/src/services/lineVoice.ts
@@ -586,15 +586,15 @@ export async function addSoundTake(projectId: string, nodeId: string, itemId: st
 }
 ```
 
-- [ ] **Step 4: Switch the node workspace over.**
+- [x] **Step 4: Switch the node workspace over.**
   - `ScriptFloatingHud.handleGenerateVoice`: the `try` body becomes `onUpdateProject(await makeLineVoice(project.id, node.id, elementId, { ...(isRegenerate ? { fresh: true } : {}), ...(parseVoiceModelId(voiceAction.model?.id) ?? {}) }));` then `toast.success('Generated voice take');`. Keep its `catch` and `finally`.
   - `handlePreferVoiceTake`: the `try` body becomes `onUpdateProject(await preferLineVoice(project.id, node.id, elementId, preferredTakeId));`.
   - `SceneSoundSection.add`: `const result = await addSoundItem(project.id, node.id, cueId ? { cueId } : { title: title.trim() });`.
   - `SoundItemEditor`: `item` is always set where these run, so start each with `if (!item) return;`. `handleImportFile` keeps `busy`, its toasts and `catch`, and calls `onUpdateProject(await addSoundTake(project.id, node.id, item.id, { kind: 'file', file }))`; delete its size check and `FileReader`. `useMusicTrack` calls it with `{ kind: 'track', musicTrackId }`, `handleGenerateFoley` with `{ kind: 'words', prompt: cleanPrompt, durationSec }`.
   - Remove imports that are no longer used.
 
-- [ ] **Step 5: Run** the new test (PASS), `rtk npm run check`, then `rtk npx playwright test e2e/voice-generation.spec.ts e2e/scene-audio.spec.ts`.
-- [ ] **Step 6: Commit** `Share voice and scene sound writes between workspaces`
+- [x] **Step 5: Run** the new test (PASS), `rtk npm run check`, then `rtk npx playwright test e2e/voice-generation.spec.ts e2e/scene-audio.spec.ts`.
+- [x] **Step 6: Commit** `Share voice and scene sound writes between workspaces`
 
 ---
 
@@ -608,7 +608,7 @@ export async function addSoundTake(projectId: string, nodeId: string, itemId: st
 - Consumes: `lineVoice` (1), `voicesByLine` (2), `makeLineVoice`, `preferLineVoice` (4), `playReadSteps` (1)
 - Produces: `useScriptSound({ project, scriptNode, scene, storyId, onUpdateProject, saveFirst }): ScriptSound` with `voiceOf(beat)`, `making`, `sounding`, `play(steps, reading)`, `stop()`, `makeVoice(id)`, `useTake(id, takeId)`, `work(id, job)`, `costOf(beat)`, `action`; `SoundCost`, `voiceCost(beat, assets, action)`, `ROUGH_SOUND_COST`; `GenerateSound`, `CostNote`, `SoundRow`
 
-- [ ] **Step 1: Failing e2e** `e2e/script-sound.spec.ts`
+- [x] **Step 1: Failing e2e** `e2e/script-sound.spec.ts`
 
 ```ts
 import { createServer } from 'node:http';
@@ -716,9 +716,9 @@ test('on a phone the cost stands beside its button, clear of the line', async ({
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx playwright test e2e/script-sound.spec.ts` — expect FAIL (no `data-beat-id`).
+- [x] **Step 2: Run** `rtk npx playwright test e2e/script-sound.spec.ts` — expect FAIL (no `data-beat-id`).
 
-- [ ] **Step 3: Failing unit test** `soundCost.test.ts`
+- [x] **Step 3: Failing unit test** `soundCost.test.ts`
 
 ```ts
 import { createElement } from 'react';
@@ -778,7 +778,7 @@ describe('a button that generates', () => {
 
 Run `rtk npx vitest run --config client/vitest.config.ts client/src/components/writing/soundCost.test.ts`: FAIL now, PASS after step 4.
 
-- [ ] **Step 4: Create the three files**
+- [x] **Step 4: Create the three files**
 
 `soundCost.ts`:
 
@@ -1024,7 +1024,7 @@ export function LineVoiceRow({ beat, sound }: { beat: ScriptDialogueBeat; sound:
 }
 ```
 
-- [ ] **Step 5: Mount them in `ScriptEditor.tsx`.** After the `useHudDraft` call (line 548):
+- [x] **Step 5: Mount them in `ScriptEditor.tsx`.** After the `useHudDraft` call (line 548):
 
 ```ts
   const editor = useProjectEditor();
@@ -1058,8 +1058,8 @@ export function LineVoiceRow({ beat, sound }: { beat: ScriptDialogueBeat; sound:
 ```
   - After `{beatContent}`: `{el.kind === 'dialogue' && <LineVoiceRow beat={el} sound={sound} />}`.
 
-- [ ] **Step 6: Run** `rtk npm run check`, the unit test, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/writing-workspace.spec.ts e2e/empty-project.spec.ts` — expect PASS. In the browser check a page of 390 px and of 1440 px, both themes: the label, the buttons and the cost notes never cover the line, and a note is read without hover.
-- [ ] **Step 7: Commit** `Make and hear a line's voice in the script`
+- [x] **Step 6: Run** `rtk npm run check`, the unit test, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/writing-workspace.spec.ts e2e/empty-project.spec.ts` — expect PASS. In the browser check a page of 390 px and of 1440 px, both themes: the label, the buttons and the cost notes never cover the line, and a note is read without hover.
+- [x] **Step 7: Commit** `Make and hear a line's voice in the script`
 
 ---
 
@@ -1073,7 +1073,7 @@ export function LineVoiceRow({ beat, sound }: { beat: ScriptDialogueBeat; sound:
 - Consumes: `addSoundItem`, `addSoundTake`, `SoundSource` (4), `ScriptSound.work` (5)
 - Produces: `cueSoundItem(sceneNode, scriptId, scriptSceneId, elementId): SoundItem | undefined`; `soundMix(spec, take, maxSec?): SoundMix`; `ScriptSound.itemOf(beat)`, `ScriptSound.addSound(beat, source)`
 
-- [ ] **Step 1: Failing test** `sceneRead.test.ts`
+- [x] **Step 1: Failing test** `sceneRead.test.ts`
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -1102,9 +1102,9 @@ describe('sounds of cues', () => {
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/components/writing/sceneRead.test.ts` — expect FAIL.
+- [x] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/components/writing/sceneRead.test.ts` — expect FAIL.
 
-- [ ] **Step 3: Create `sceneRead.ts`**
+- [x] **Step 3: Create `sceneRead.ts`**
 
 ```ts
 import type { AudioSpec, SoundItem, SoundTakeRecord } from '../../../../server/src/domain/audio';
@@ -1131,7 +1131,7 @@ export const saysOldCue = (take: SoundTakeRecord, item: SoundItem, words: string
   item.spec.role === 'sfx' && take.origin === 'foley' && (take.prompt ?? '').trim() !== words.trim().slice(0, 1000);
 ```
 
-- [ ] **Step 4: Add to `useScriptSound`**, before its `return`, and add `itemOf` and `addSound` to what it returns:
+- [x] **Step 4: Add to `useScriptSound`**, before its `return`, and add `itemOf` and `addSound` to what it returns:
 
 ```ts
   const sceneNode = resolveSceneNodeForScriptScene(project, scriptNode, scene?.id);
@@ -1151,7 +1151,7 @@ export const saysOldCue = (take: SoundTakeRecord, item: SoundItem, words: string
 
 Imports: `latestProject` from `../../services/api`; `addSoundItem`, `addSoundTake`, `type SoundSource` from `../../services/sceneSound`; `cueSoundItem` from `./sceneRead`; `resolveSceneNodeForScriptScene` from `./writingUtils`.
 
-- [ ] **Step 5: Add the control to `ScriptSoundControls.tsx`**
+- [x] **Step 5: Add the control to `ScriptSoundControls.tsx`**
 
 ```tsx
 type SoundCue = ScriptCueBeat & { cueType: 'sound' | 'music' };
@@ -1224,7 +1224,7 @@ New imports: `useRef`; `ROUGH_SOUND_COST` from `./soundCost`; `resolveActiveSoun
 
 In the `ScriptEditor` row add `{isSoundCue(el) && <CueSoundControl beat={el} sound={sound} />}` after `LineVoiceControl`, and `{isSoundCue(el) && <OldCueSound beat={el} sound={sound} />}` after `{beatContent}`. One-line cues need room for both parts of the gutter: the inner wrapper (line 1503) gains `isSoundCue(el) && '[@container_(min-width:860px)]:min-h-[50px]'`.
 
-- [ ] **Step 6: Extend the e2e**
+- [x] **Step 6: Extend the e2e**
 
 ```ts
 test('a sound cue gets a rough sound from its words, a title cue shows nothing', async ({ page, request, project }) => {
@@ -1246,8 +1246,8 @@ test('a sound cue gets a rough sound from its words, a title cue shows nothing',
 });
 ```
 
-- [ ] **Step 7: Run** the unit test, `rtk npm run check`, `rtk npx playwright test e2e/script-sound.spec.ts` — expect PASS.
-- [ ] **Step 8: Commit** `Add and hear the sound of a cue in the script`
+- [x] **Step 7: Run** the unit test, `rtk npm run check`, `rtk npx playwright test e2e/script-sound.spec.ts` — expect PASS.
+- [x] **Step 8: Commit** `Add and hear the sound of a cue in the script`
 
 ---
 
@@ -1260,7 +1260,7 @@ test('a sound cue gets a rough sound from its words, a title cue shows nothing',
 - Consumes: `ScriptSound.play/stop/sounding/voiceOf/itemOf`
 - Produces: `ToolPlay { label: string; playing: boolean; run: () => void }` exported by `FloatingTools.tsx`, which takes `play?: ToolPlay`; `sceneReadSteps(beats, voiceOf, itemOf): ReadStep[]`; `stopAudition(): void`; `ScriptEditor` prop `onPlayChange?: (play: ToolPlay | undefined) => void`
 
-- [ ] **Step 1: Failing unit test**, added to `sceneRead.test.ts` (import `sceneReadSteps` and `type ScriptBeat`):
+- [x] **Step 1: Failing unit test**, added to `sceneRead.test.ts` (import `sceneReadSteps` and `type ScriptBeat`):
 
 ```ts
 it('reads a scene in order, holds unvoiced lines, and leaves out what cannot be heard', () => {
@@ -1286,9 +1286,9 @@ it('reads a scene in order, holds unvoiced lines, and leaves out what cannot be 
 });
 ```
 
-- [ ] **Step 2: Run** the unit test — expect FAIL.
+- [x] **Step 2: Run** the unit test — expect FAIL.
 
-- [ ] **Step 3: Add `sceneReadSteps` to `sceneRead.ts`** (imports: `resolveActiveSoundTake`, `lineLengthSec` and `SILENCE_DEFAULT_SEC` from `server/src/domain/beatTiming`, `LINE_GAP_SEC`, `type ReadStep`, `type LineVoice`, and `ScriptBeat`, `ScriptDialogueBeat`):
+- [x] **Step 3: Add `sceneReadSteps` to `sceneRead.ts`** (imports: `resolveActiveSoundTake`, `lineLengthSec` and `SILENCE_DEFAULT_SEC` from `server/src/domain/beatTiming`, `LINE_GAP_SEC`, `type ReadStep`, `type LineVoice`, and `ScriptBeat`, `ScriptDialogueBeat`):
 
 ```ts
 const ACTION_PAUSE_SEC = 0.6;
@@ -1316,7 +1316,7 @@ export const sceneReadSteps = (
 
 Run the unit test — expect PASS.
 
-- [ ] **Step 4: The bar.** In `FloatingTools.tsx` replace the `Images` import with `Play, Square`, drop `openGenerationsGallery`, and add:
+- [x] **Step 4: The bar.** In `FloatingTools.tsx` replace the `Images` import with `Play, Square`, drop `openGenerationsGallery`, and add:
 
 ```tsx
 export interface ToolPlay { label: string; playing: boolean; run: () => void }
@@ -1330,7 +1330,7 @@ export interface ToolPlay { label: string; playing: boolean; run: () => void }
           </button>
 ```
 
-- [ ] **Step 5: The reader.** In `ScriptEditor.tsx`, after the `sound` hook (new prop `onPlayChange`):
+- [x] **Step 5: The reader.** In `ScriptEditor.tsx`, after the `sound` hook (new prop `onPlayChange`):
 
 ```ts
   const reading = Boolean(sound.sounding?.reading);
@@ -1358,14 +1358,14 @@ export interface ToolPlay { label: string; playing: boolean; run: () => void }
 
 `canRead` is false for a scene of actions only, so the button never plays silence. The row div gains `aria-current={readingId === el.id || undefined}` and, when that is so, the classes `bg-row-hover ring-1 ring-inset ring-focus`.
 
-- [ ] **Step 6: The page.** In `audioAudition.ts`: `export function stopAudition() { active?.abort(); }`. In `WritingWorkspace.tsx`:
+- [x] **Step 6: The page.** In `audioAudition.ts`: `export function stopAudition() { active?.abort(); }`. In `WritingWorkspace.tsx`:
   - state after line 150: `const [scriptPlay, setScriptPlay] = useState<ToolPlay>();`
   - `ScriptEditor` gets `onPlayChange={setScriptPlay}`
   - `openRoom`, after its flush: `stopAudition();` with the comment `// The room hides the tools, and with them the way to stop.`
   - before `return (` (line 1589): `const play = scriptPlay?.playing || activeSection === 'script' ? scriptPlay : undefined;`
   - `<FloatingTools play={play} …`. Import `type ToolPlay` with `FloatingTools`.
 
-- [ ] **Step 7: E2E.** `e2e/step-outline.spec.ts:80` becomes `await page.locator('header').getByRole('button', { name: 'All generations' }).click();` and its test name `the tools go to what is next and the writing partner, …`. Add to `script-sound.spec.ts`:
+- [x] **Step 7: E2E.** `e2e/step-outline.spec.ts:80` becomes `await page.locator('header').getByRole('button', { name: 'All generations' }).click();` and its test name `the tools go to what is next and the writing partner, …`. Add to `script-sound.spec.ts`:
 
 ```ts
 test('Play reads the scene with what is there and makes nothing', async ({ page, request, project, voices }) => {
@@ -1401,8 +1401,8 @@ test('on a phone the tools and the line controls fit', async ({ page, request, p
 });
 ```
 
-- [ ] **Step 8: Run** `rtk npm run check`, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/step-outline.spec.ts` — expect PASS.
-- [ ] **Step 9: Commit** `Read a scene aloud from the side tools`
+- [x] **Step 8: Run** `rtk npm run check`, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/step-outline.spec.ts` — expect PASS.
+- [x] **Step 9: Commit** `Read a scene aloud from the side tools`
 
 ---
 
@@ -1417,7 +1417,7 @@ test('on a phone the tools and the line controls fit', async ({ page, request, p
 - Consumes: `ToolPlay` (7)
 - Produces: `EditStepHost.onPlayChange?: (play: ToolPlay | undefined) => void`
 
-- [ ] **Step 1: Failing e2e**, at the end of `edit-step.spec.ts`:
+- [x] **Step 1: Failing e2e**, at the end of `edit-step.spec.ts`:
 
 ```ts
 test('the side tools play the cut on its own player', async ({ page, request, project }) => {
@@ -1432,8 +1432,8 @@ test('the side tools play the cut on its own player', async ({ page, request, pr
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx playwright test e2e/edit-step.spec.ts -g "side tools"` — expect FAIL.
-- [ ] **Step 3: Implement.** Add the prop to `EditStepHost` and to the destructuring at line 64. After `toggle` (line 127):
+- [x] **Step 2: Run** `rtk npx playwright test e2e/edit-step.spec.ts -g "side tools"` — expect FAIL.
+- [x] **Step 3: Implement.** Add the prop to `EditStepHost` and to the destructuring at line 64. After `toggle` (line 127):
 
 ```ts
   // The page's side tools press the same button.
@@ -1454,8 +1454,8 @@ Import `useEffect` and `type { ToolPlay } from '../../writing/FloatingTools'`. I
     ?? (inCut ? cutPlay : activeSection === 'script' ? scriptPlay : undefined);
 ```
 
-- [ ] **Step 4: Run** `rtk npm run check`, then `rtk npx playwright test e2e/edit-step.spec.ts e2e/scene-steps.spec.ts` — expect PASS.
-- [ ] **Step 5: Commit** `Play the cut from the side tools`
+- [x] **Step 4: Run** `rtk npm run check`, then `rtk npx playwright test e2e/edit-step.spec.ts e2e/scene-steps.spec.ts` — expect PASS.
+- [x] **Step 5: Commit** `Play the cut from the side tools`
 
 ---
 
@@ -1470,7 +1470,7 @@ Players with their own `<audio>` or `<video>` (gallery, cast sample, music libra
 **Interfaces:**
 - Produces: `useSoleSound(playing: boolean, stop: () => void): void`, `claimSound(media): void`, `watchMediaSound(target: Document): void`
 
-- [ ] **Step 1: Failing test**
+- [x] **Step 1: Failing test**
 
 ```ts
 import { expect, it, vi } from 'vitest';
@@ -1502,9 +1502,9 @@ it('starting again does not pause itself', () => {
 });
 ```
 
-- [ ] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/soleSound.test.ts` — expect FAIL.
+- [x] **Step 2: Run** `rtk npx vitest run --config client/vitest.config.ts client/src/services/soleSound.test.ts` — expect FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```ts
 import { useEffect, useRef } from 'react';
@@ -1546,15 +1546,15 @@ export function watchMediaSound(target: Document) {
 }
 ```
 
-- [ ] **Step 4: Use it.**
+- [x] **Step 4: Use it.**
   - `main.tsx` after `initMonitoring();`: `watchMediaSound(document);`.
   - `usePlayback`: replace its effect with `useSoleSound(playing, () => setPlaying(false));` and drop the unused imports.
   - `TimelinePreview`: `useSoleSound(playing, onPause);` at the top, `data-sound-part` on its root `<div>`.
   - `MotionWorkspace`, after `send`: `useSoleSound(playing, () => { send('pause'); setPlaying(false); });`. Its preview is an iframe, which the listener cannot see.
   - `CharacterVoiceSection`: `onPlay={() => setIsPlaying(true)}`; delete `auditionRef` and the `startAudition` import. Two claims for one player would pause it.
 
-- [ ] **Step 5: Run** the unit test (PASS), `rtk npm run check`, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/edit-step.spec.ts e2e/scene-audio.spec.ts e2e/cast-and-places.spec.ts`. In the browser: play a voice sample in the cast panel, then Play in the tools; the sample stops.
-- [ ] **Step 6: Commit** `Let one thing sound at a time in the whole app`
+- [x] **Step 5: Run** the unit test (PASS), `rtk npm run check`, then `rtk npx playwright test e2e/script-sound.spec.ts e2e/edit-step.spec.ts e2e/scene-audio.spec.ts e2e/cast-and-places.spec.ts`. In the browser: play a voice sample in the cast panel, then Play in the tools; the sample stops.
+- [x] **Step 6: Commit** `Let one thing sound at a time in the whole app`
 
 ---
 
@@ -1562,11 +1562,11 @@ export function watchMediaSound(target: Document) {
 
 **Files:** Modify `AGENTS.md`, `docs/voice-generation.md`
 
-- [ ] **Step 1:** Add to `AGENTS.md`: **Voices are not part of the script draft**: `ScriptEditor` compares and saves scenes through `withoutVoices`; read a line's voice from the project by its id. And: **Anything that sounds goes through `audioAudition.ts`**: a plain `<audio>`/`<video>` is covered by `watchMediaSound`; a player made of several parts uses `useSoleSound` and marks its root `data-sound-part`.
-- [ ] **Step 2:** In `docs/voice-generation.md` replace what describes the removed `gen.voice` node with one paragraph: takes belong to dialogue lines (`beat.voice`), `prefer` puts a new take in use, Linear's Play only plays what exists, the node workspace's Read also makes what is missing.
-- [ ] **Step 3: Run** `rtk npm run check`, `rtk npm run lint`, `rtk npm test`. The whole Playwright suite waits for the merge.
-- [ ] **Step 4: Look at it** in both themes at 1440, 1000 and 390 px, by keyboard alone: read the cost beside each button that generates, make a voice, change the words, make it again, add a sound, play the scene, stop with the same button.
-- [ ] **Step 5: Commit** `Describe how voices and sounds work in the script`
+- [x] **Step 1:** Add to `AGENTS.md`: **Voices are not part of the script draft**: `ScriptEditor` compares and saves scenes through `withoutVoices`; read a line's voice from the project by its id. And: **Anything that sounds goes through `audioAudition.ts`**: a plain `<audio>`/`<video>` is covered by `watchMediaSound`; a player made of several parts uses `useSoleSound` and marks its root `data-sound-part`.
+- [x] **Step 2:** In `docs/voice-generation.md` replace what describes the removed `gen.voice` node with one paragraph: takes belong to dialogue lines (`beat.voice`), `prefer` puts a new take in use, Linear's Play only plays what exists, the node workspace's Read also makes what is missing.
+- [x] **Step 3: Run** `rtk npm run check`, `rtk npm run lint`, `rtk npm test`. The whole Playwright suite waits for the merge.
+- [x] **Step 4: Look at it** in both themes at 1440, 1000 and 390 px, by keyboard alone: read the cost beside each button that generates, make a voice, change the words, make it again, add a sound, play the scene, stop with the same button.
+- [x] **Step 5: Commit** `Describe how voices and sounds work in the script`
 
 ## Left to the owner
 

@@ -49,8 +49,9 @@ const importSoundSchema = z.union([
     label: z.string().trim().min(1).max(160).optional(),
     base64: z.string().min(1),
     mimeType: z.string().min(1).default('audio/wav'),
+    select: z.boolean().optional(),
   }).strict(),
-  z.object({ revision: z.number().int().nonnegative(), musicTrackId }).strict(),
+  z.object({ revision: z.number().int().nonnegative(), musicTrackId, select: z.boolean().optional() }).strict(),
 ]);
 
 const generateSoundSchema = z
@@ -60,6 +61,7 @@ const generateSoundSchema = z
     role: soundRoleSchema.optional(),
     durationSec: z.number().finite().min(1).max(60).default(5),
     label: z.string().trim().min(1).max(160).optional(),
+    select: z.boolean().optional(),
   })
   .strict();
 
@@ -99,6 +101,7 @@ async function attachSoundTake(
   itemId: string,
   take: SoundTakeRecord,
   label?: string,
+  select?: boolean,
 ) {
   try {
     return await ProjectService.mutateProject(projectRoot, (fresh) => {
@@ -112,7 +115,7 @@ async function attachSoundTake(
       }
       take.label = label ?? `${take.origin === 'imported' ? 'Imported' : 'Take'} ${spec.takes.length + 1}`;
       spec.takes.push(take);
-      if (take.musicCredit) spec.selectedTakeId = take.id;
+      if (take.musicCredit || select) spec.selectedTakeId = take.id;
       else spec.selectedTakeId ??= take.id;
       if (take.traceId) stampTrace(node, take.traceId, { action: 'sound.generate' });
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
@@ -273,7 +276,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       contentHash: normalized.contentHash,
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label);
+    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label, body.select);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, provider: musicCredit ? 'music-library' : 'import' });
     return { success: true, take, project: updated };
   });
@@ -329,7 +332,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       ...(traceId ? { traceId } : {}),
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label);
+    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label, body.select);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, traceId, provider: 'earshot-foley' });
     return { success: true, take, project: updated };
   });

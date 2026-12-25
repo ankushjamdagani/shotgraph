@@ -1,4 +1,3 @@
-import { startAudition } from '../../services/audioAudition';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
@@ -148,7 +147,6 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [shouldAutoPlay, setShouldAutoPlay] = useState(false);
-  const auditionRef = useRef<AbortController | undefined>(undefined);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const seekerRef = useRef<HTMLDivElement | null>(null);
   const seekingRef = useRef(false);
@@ -556,16 +554,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
               onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
               onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              onPlay={(event) => {
-                const audio = event.currentTarget;
-                auditionRef.current = undefined;
-                const run = startAudition();
-                auditionRef.current = run;
-                run.signal.addEventListener('abort', () => {
-                  if (auditionRef.current === run) audio.pause();
-                }, { once: true });
-                setIsPlaying(true);
-              }}
+              onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               onEnded={() => {
                 setIsPlaying(false);

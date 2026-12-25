@@ -1,13 +1,11 @@
 # Voice generation and speech architecture
 
-Shotgraph uses a dedicated **Voice controller (`gen.voice`)** and immutable **Voice takes (`source.voice`)** for speech generation, keeping **Script (`script`)** as the source of spoken dialogue and **Sound (`source.audio`)** for generic imported audio.
+Voices belong to the dialogue lines of the Script. Each line keeps its takes in `beat.voice`: normalized mono WAV files with the words, settings and engine they were made from, and `preferredTakeId` for the one in use. A take whose words or settings no longer fit its line stays, and is shown as old.
 
-## Architecture overview
-
-1. **Script (`script`)**: Spoken dialogue lives in `node.prompt` (never `artifacts.textContent` or visual `direction.look`). Clicking **Generate voice** saves pending Script edits and opens or creates the linked `gen.voice` controller.
-2. **Voice controller (`gen.voice`, stage `voice`)**: Root node (`parentId: null`) linked to one Script via an explicit `in_story` context edge, or switched explicitly to `manual` text mode. Stores validated `VoiceSettings`, `selectedTakeId`, and `latestJobId`. Never stores authoritative audio bytes or `audioUrl`.
-3. **Voice take (`source.voice`, stage `voice_take`)**: Immutable child of its `gen.voice` controller. Holds `artifacts.audioUrl` pointing to a normalized mono `pcm_s16le` WAV file under `assets/voice/takes/<takeId>.wav`, along with provider/model/voice provenance, measured duration, sample rate, SHA-256 content hash, and input fingerprint.
-4. **Timeline & Export**: Placing a `gen.voice` controller resolves to its `selectedTakeId` (`source.voice`) before writing the timeline layer. Switching `selectedTakeId` on the controller does not mutate existing timeline placements; use explicit audio take replacement to swap a placed layer.
+- `POST /scripts/:scriptId/lines/:elementId/voice` makes a take. With `prefer` the new take is put in use.
+- In Linear, voices are made and heard beside the lines. Play in the side tools only plays what exists; it never makes anything.
+- In the node workspace, Read also makes the voices that are missing.
+- Sounds and music belong to the Scene, and are tied to a cue of the script by its id.
 
 ## Server configuration
 

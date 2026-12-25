@@ -134,4 +134,25 @@ describe('line voice routes', () => {
       await app.close();
     }
   });
+  it('puts a new take in use only when asked', async () => {
+    const { app, root, projectId, scriptId, voiceService } = await setupServer();
+    try {
+      const voice = async () => ((await ProjectService.loadProject(root, { trackOpened: false }))
+        .nodes[scriptId].artifacts.scenes![0].elements[1] as any).voice;
+      const make = async (extra: object) => {
+        const { revision = 0 } = await ProjectService.loadProject(root, { trackOpened: false });
+        const res = await app.inject({ method: 'POST', url: `/api/projects/${projectId}/scripts/${scriptId}/lines/dlg_1/voice`,
+          payload: { revision, fresh: true, ...extra } });
+        expect(res.statusCode, res.body).toBe(200);
+        await voiceService.waitForAllWorkers();
+      };
+      await make({});
+      await make({});
+      expect((await voice()).preferredTakeId).toBe((await voice()).takes[0].id);
+      await make({ prefer: true });
+      expect((await voice()).preferredTakeId).toBe((await voice()).takes[2].id);
+    } finally {
+      await app.close();
+    }
+  });
 });

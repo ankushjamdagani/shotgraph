@@ -1,6 +1,7 @@
 import { describeStructure, storyText } from '../../../../server/src/domain/story';
 import { StepNotice } from './StepNotice';
-import { FloatingTools } from './FloatingTools';
+import { FloatingTools, type ToolPlay } from './FloatingTools';
+import { stopAudition } from '../../services/audioAudition';
 import { StepOutline, type OutlineStep } from './StepOutline';
 import { RING_HEIGHT } from './outlineRing';
 import { IdeaChanged } from './IdeaChanged';
@@ -160,6 +161,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [railHost, setRailHost] = useState<HTMLElement | null>(null);
   const [timelineActivated, setTimelineActivated] = useState(false);
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
+  const [scriptPlay, setScriptPlay] = useState<ToolPlay>();
+  const [cutPlay, setCutPlay] = useState<ToolPlay>();
   const castWidth = useCastWidth();
   const { view: castView, goTo: setCastView, guard: castGuard, kept: castKept } = useCastView();
   /** The scene or film picked in the column, and where on the page that was. */
@@ -357,6 +360,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const roomFromEdit = useRef(false);
   const openRoom = async (target: RoomTarget, from?: HTMLElement | null) => {
     if (!(await flushBeforeSwitch())) return;
+    // The room hides the tools, and with them the way to stop.
+    stopAudition();
     setScriptSceneIdx(target.sceneIndex);
     if (room) {
       setRoom(target);
@@ -1622,6 +1627,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (step === 'previs' || step === 'takes') void jump('scene', () => stage.current?.showShot(scene.index, step, planId));
   };
 
+  // Whatever is heard can be stopped from any step.
+  const play = [scriptPlay, cutPlay].find((player) => player?.playing)
+    ?? (inCut ? cutPlay : activeSection === 'script' ? scriptPlay : undefined);
+
   return (
     <CastLinksProvider value={castLinks}>
     <HoverCardProvider>
@@ -1837,6 +1846,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
                     onRegisterTools={registerScriptTools}
                     onNamesToCheck={setNamesToCheck}
+                    onPlayChange={setScriptPlay}
                     onDraftNoticeChange={setScriptDraftNotice}
                     onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
@@ -1941,6 +1951,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         >
           {steps.edit && <CombinedTimelineSection
             project={project}
+            onPlayChange={setCutPlay}
             flowModel={flowModel}
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
@@ -2007,6 +2018,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
       {!room && !(castWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
+          play={play}
           next={upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}

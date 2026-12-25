@@ -9,7 +9,8 @@ import {
 import type { ProjectAsset } from '../../../types';
 import { AiActionButton } from '../../ai/AiActionButton';
 import { parseVoiceModelId, type AiActionState } from '../../ai/useAiAction';
-import { VoiceTakeStatus, dialogueVoiceRowState, isDialogueTakeStaleClient } from './VoiceTakeStatus';
+import { dialogueVoiceRowState, isDialogueTakeStaleClient } from '../../../services/voiceTakes';
+import { VoiceTakeStatus } from './VoiceTakeStatus';
 
 export interface DialogueVoiceRowProps {
   beat: DialogueBeatLike;

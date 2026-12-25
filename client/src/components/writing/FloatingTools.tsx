@@ -1,6 +1,7 @@
-import { ArrowRight, Images, Sparkles, type LucideIcon } from 'lucide-react';
-import { openGenerationsGallery } from '../../services/generations';
+import { ArrowRight, Play, Sparkles, Square, type LucideIcon } from 'lucide-react';
 import { cn } from '../ui/cn';
+
+export interface ToolPlay { label: string; playing: boolean; run: () => void }
 
 export interface NextUp {
   /** What it goes to. */
@@ -11,7 +12,8 @@ export interface NextUp {
 }
 
 /** What is reached for at every step, over the page's lower right corner. */
-export function FloatingTools({ next, asking, onAsk, bottom }: {
+export function FloatingTools({ play, next, asking, onAsk, bottom }: {
+  play?: ToolPlay;
   next?: NextUp;
   /** The writing partner is open. */
   asking: boolean;
@@ -26,7 +28,7 @@ export function FloatingTools({ next, asking, onAsk, bottom }: {
       style={{ bottom }}
       className="absolute right-3 z-20 flex gap-0.5 rounded-2xl border border-subtle bg-surface p-1 shadow-dialog transition-[bottom] duration-fast motion-reduce:transition-none lg:flex-col"
     >
-      <Tool icon={Images} label="All generations" onClick={() => openGenerationsGallery()} />
+      {play && <Tool icon={play.playing ? Square : Play} label={play.label} onClick={play.run} />}
       {next && <Tool icon={ArrowRight} label={`Next: ${next.label}`} count={next.count} onClick={next.run} />}
       <Tool icon={Sparkles} label="Ask AI" pressed={asking} onClick={onAsk} />
     </div>

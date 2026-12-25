@@ -76,6 +76,10 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Clicks on the film stage in e2e**: use `clickOnStage` (`e2e/steps.ts`) for buttons that may still be moving. A retried Playwright click force-scrolls the button to an edge, which turns the pinned stage back a step. It looks like the page jumping from Takes to Previs; the app does not do it.
 
+**Voices are not part of the script draft**: `ScriptEditor` compares and saves scenes through `withoutVoices`. Read a line's voice from the project, by the line's id.
+
+**One thing sounds at a time** (`audioAudition.ts`, `soleSound.ts`): a plain `<audio>` or `<video>` is covered by `watchMediaSound`. A player made of several parts uses `useSoleSound` and marks its root `data-sound-part`. Play in Linear's tools only plays what exists; a control that generates a voice or sound shows its cost beside it (`CostNote`).
+
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 2 workers by default, so the machine stays usable; `STUDIO_E2E_WORKERS=4` is faster, `=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
 - While working, and at the end of a slice or phase, run only the specs the change touches: `npx playwright test e2e/<name>.spec.ts …`. A run that names no spec is refused.
 - The whole suite (about 5 min with 4 workers, longer with 2) runs once, on the branch, right before it is merged to main: `npm run test:e2e:full`. Run it in the background, from the branch's own worktree with `STUDIO_E2E_PORT_SHIFT=10000`, so the main folder stays free to use. After fixing what it found, rerun only the failed specs.

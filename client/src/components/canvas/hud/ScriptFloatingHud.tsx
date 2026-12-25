@@ -23,6 +23,7 @@ import type { StoryCastMatch } from '../../../../../server/src/domain/assetRefer
 import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../../services/api';
 import { SceneRemovalDialog, type SceneRemovalCandidate, type SceneRemovalDecision } from './SceneRemovalDialog';
 import { playClip, startAudition } from '../../../services/audioAudition';
+import { makeLineVoice, preferLineVoice } from '../../../services/lineVoice';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
@@ -485,38 +486,11 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     setGeneratingVoiceBeatId(elementId);
     try {
-      const voiceModel = parseVoiceModelId(voiceAction.model?.id);
-      const started = await apiJson<{ job: { id: string } }>(
-        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(project.id) || project.revision || 0,
-            ...(isRegenerate ? { fresh: true } : {}),
-            ...(voiceModel ?? {}),
-          }),
-        },
-      );
-      let attempts = 0;
-      while (attempts < 120) {
-        attempts += 1;
-        const status = await apiJson<{
-          job: { status: string; error?: { message?: string } };
-          project: FilmProject;
-        }>(`/api/projects/${project.id}/scripts/${node.id}/voice-jobs/${started.job.id}`);
-        if (status.job.status === 'complete') {
-          onUpdateProject(status.project);
-          toast.success('Generated voice take');
-          return;
-        }
-        if (status.job.status === 'failed' || status.job.status === 'conflict' || status.job.status === 'cancelled' || status.job.status === 'interrupted') {
-          toast.error(status.job.error?.message || 'Voice generation failed');
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      toast.error('Voice generation timed out.');
+      onUpdateProject(await makeLineVoice(project.id, node.id, elementId, {
+        ...(isRegenerate ? { fresh: true } : {}),
+        ...(parseVoiceModelId(voiceAction.model?.id) ?? {}),
+      }));
+      toast.success('Generated voice take');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Voice generation failed');
     } finally {
@@ -547,18 +521,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const handlePreferVoiceTake = async (elementId: string, preferredTakeId: string) => {
     try {
-      const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(project.id) || project.revision || 0,
-            preferredTakeId,
-          }),
-        },
-      );
-      onUpdateProject(res.project);
+      onUpdateProject(await preferLineVoice(project.id, node.id, elementId, preferredTakeId));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to prefer take');
     }

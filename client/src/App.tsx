@@ -155,6 +155,8 @@ function App() {
     const { transitions, nextStatuses } = detectJobTransitions(prevJobStatusesRef.current, projectJobs);
     prevJobStatusesRef.current = nextStatuses;
     for (const { type, job } of transitions) {
+      // In Linear the line itself shows its voice, or says what went wrong.
+      if (job.registry === 'voice' && activeWorkspace !== 'nodes') continue;
       const title = jobTitle(job, project);
       const action = job.nodeId && project.nodes[job.nodeId]
         ? { label: 'Open', onClick: () => openActivityNode(project.id, job.nodeId) }
@@ -165,7 +167,7 @@ function App() {
         sonnerToast.error(`${title} failed`, { description: job.error, action });
       }
     }
-  }, [project, projectJobs, openActivityNode]);
+  }, [project, projectJobs, openActivityNode, activeWorkspace]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [autoArrangeProjectId, setAutoArrangeProjectId] = useState<string | null>(null);
 

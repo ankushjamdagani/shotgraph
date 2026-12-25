@@ -133,6 +133,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
           providerId: z.string().trim().min(1).optional(),
           modelId: z.string().trim().min(1).optional(),
           label: z.string().trim().min(1).max(160).optional(),
+          prefer: z.boolean().optional(),
         })
         .strict()
         .parse(req.body ?? {});

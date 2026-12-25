@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { startAudition } from '../../services/audioAudition';
+import { useSoleSound } from '../../services/soleSound';
 import type { AssemblyDocument } from './productionAssembly';
 
 /** The edited cut with its undo history. A drag is one step in it, however many changes it made. */
@@ -111,16 +111,7 @@ export function useAssemblyHistory({ initial, document: controlledDocument, scop
 export function usePlayback() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    const run = startAudition();
-    const pause = () => setPlaying(false);
-    run.signal.addEventListener('abort', pause, { once: true });
-    return () => {
-      run.signal.removeEventListener('abort', pause);
-      run.abort();
-    };
-  }, [playing]);
+  useSoleSound(playing, () => setPlaying(false));
   return { time, setTime, playing, setPlaying };
 }
 

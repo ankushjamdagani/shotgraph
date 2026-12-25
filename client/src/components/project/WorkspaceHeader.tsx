@@ -1,7 +1,8 @@
 import React from 'react';
-import { Command, Film, History, Users } from 'lucide-react';
+import { Command, Film, History, Images, Users } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
+import { openGenerationsGallery } from '../../services/generations';
 import { ThemeToggle, type StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ProjectNameMenu } from './ProjectNameMenu';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -198,6 +199,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {historyContent}
             </PopoverContent>
           </Popover>
+          <button type="button" aria-label="All generations" title="All generations" onClick={() => openGenerationsGallery()} className={TOOL}>
+            <Images aria-hidden="true" className="size-3.5" />
+          </button>
           <ThemeToggle currentTheme={theme} onThemeChange={onThemeChange} className={TOOL} />
           <button
             type="button"

@@ -827,6 +827,8 @@ export class VoiceGenerationService {
       providerId?: string;
       modelId?: string;
       label?: string;
+      /** Puts the new take in use, unless another was chosen meanwhile. */
+      prefer?: boolean;
     },
   ): Promise<{ job: VoiceJob; revision: number }> {
     const readKey = `${project.id}:${scriptId}`;
@@ -932,9 +934,10 @@ export class VoiceGenerationService {
                 supportsDirection: provider.capabilities.direction,
                 adapterVersion: provider.adapterVersion,
                 defaults,
+                originalPreferredTakeId: beat.voice?.preferredTakeId,
                 signal: abortController.signal,
               },
-              { jobId },
+              { jobId, makePreferredIfStaleOrEmpty: input.prefer },
             );
 
             await this.saveJob(project.projectRoot, {

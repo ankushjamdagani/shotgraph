@@ -2,12 +2,14 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { initMonitoring } from './monitoring';
 import App from './App.js';
+import { watchMediaSound } from './services/soleSound';
 import { sessionToken } from './services/api';
 import { Toaster } from './components/ui/toaster';
 import { TooltipProvider } from './components/ui';
 import './index.css';
 
 initMonitoring();
+watchMediaSound(document);
 
 const render = () => ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
