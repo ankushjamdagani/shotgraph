@@ -5,6 +5,7 @@ import { toast } from '../../services/toastService';
 import type { FilmProject } from '../../types';
 import type { ToolHistory } from '../writing/FloatingTools';
 import type { ScriptDraftState } from '../writing/ScriptEditor';
+import { whileUndoing } from '../../services/undoneEdits';
 import { isTextField, midSentence, undoShortcut, type UndoDirection } from './undoKeys';
 
 type Steps = Partial<Record<UndoDirection, { id: string; label: string }>>;
@@ -12,14 +13,12 @@ type Steps = Partial<Record<UndoDirection, { id: string; label: string }>>;
 /** Undo and redo of this tab's saved edits. `busy` while one runs: nothing may be typed over the project it brings. */
 export function useProjectUndo(deps: {
   project: FilmProject;
-  /** Off where another undo is in charge, such as the cut's. */
-  enabled: boolean;
   /** Saves every open editor; false when one could not be saved. */
   flush: () => Promise<boolean>;
-  scriptDraftState: () => ScriptDraftState;
+  scriptDraftState?: () => ScriptDraftState;
   onUpdate: (project: FilmProject) => void;
-}): { history?: ToolHistory; busy: boolean } {
-  const { project, enabled } = deps;
+}): { history: ToolHistory; busy: boolean } {
+  const { project } = deps;
   const latest = useRef(deps);
   latest.current = deps;
   const url = `/api/projects/${encodeURIComponent(project.id)}/undo`;
@@ -43,13 +42,13 @@ export function useProjectUndo(deps: {
       // What was just saved is the last action now.
       const { history } = await apiJson<{ history: Steps }>(url);
       // A draft that cannot be saved yet would later be saved over the undone script.
-      if (latest.current.scriptDraftState() !== 'saved') return void toast.warning('Finish the change in the script first.');
+      if ((latest.current.scriptDraftState?.() ?? 'saved') !== 'saved') return void toast.warning('Finish the change in the script first.');
       const step = history[direction];
       if (!step) return setSteps(history);
-      const result = await apiJson<{ project: FilmProject; history: Steps }>(url, {
+      const result = await whileUndoing(latest.current.project.id, () => apiJson<{ project: FilmProject; history: Steps }>(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false, rebases: true,
         body: JSON.stringify({ direction, stepId: step.id }),
-      });
+      }));
       latest.current.onUpdate(result.project);
       setSteps(result.history);
       // At the foot of the page it would cover the buttons, which are often pressed again.
@@ -67,7 +66,6 @@ export function useProjectUndo(deps: {
   }, [url]);
 
   useEffect(() => {
-    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       const direction = undoShortcut(event, isTextField(event.target));
       if (!direction || document.querySelector('[role=dialog],[role=alertdialog],[role=menu],[role=listbox]')) return;
@@ -76,11 +74,11 @@ export function useProjectUndo(deps: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [enabled, run]);
+  }, [run]);
 
   const tool = (direction: UndoDirection) => {
     const step = steps[direction];
     return step && { label: midSentence(step.label), run: () => void run(direction) };
   };
-  return { history: enabled ? { undo: tool('undo'), redo: tool('redo') } : undefined, busy };
+  return { history: { undo: tool('undo'), redo: tool('redo') }, busy };
 }

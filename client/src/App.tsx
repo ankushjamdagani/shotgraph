@@ -1,5 +1,6 @@
 import { updateWorkingCut } from './components/canvas/workingCuts';
-import { ProjectHistoryPanel, type LayoutHistory } from './components/project/ProjectHistoryPanel';
+import { ProjectUndo } from './components/project/UndoButtons';
+import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { DeleteProjectDialog } from './components/project/DeleteProjectDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
@@ -72,6 +73,7 @@ function App() {
   const removingProject = useRef(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyEpoch, setHistoryEpoch] = useState(0);
+  const [undoBusy, setUndoBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [reviewLatest, setReviewLatest] = useState(false);
@@ -120,7 +122,6 @@ function App() {
   }, [saveProject]);
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const loadSequence = useRef(0);
-  const [layoutHistory, setLayoutHistory] = useState<LayoutHistory | null>(null);
   const [backend, setBackend] = useState<BackendStatus>({ state: 'connecting', attempt: 0 });
   const retryBackend = useRef<() => void>(() => {});
     const [safeAreas, setSafeAreas] = useState(false);
@@ -609,7 +610,6 @@ function App() {
         onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
         onRestore={(id) => applyHistory(id, 'restore')}
         onCopy={(id) => applyHistory(id, 'copy')}
-        layout={layoutHistory}
       />
     ),
     exportControl: <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />,
@@ -644,11 +644,12 @@ function App() {
         {statusBar}
       </div>
     ) : (
-    <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
+    <div inert={historyBusy || undoBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
       <WorkspaceHeader
         {...header}
         activeTab="nodes"
+        undoControl={<ProjectUndo project={project} flush={() => editor.save(async () => {})} onUpdate={updateProject} onBusy={setUndoBusy} />}
         onSwitchWorkspace={(tab) => {
           if (tab !== 'nodes') void requestNavigation(() => setActiveWorkspace(tab));
         }}
@@ -661,7 +662,6 @@ function App() {
         <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
-            onLayoutHistoryChange={setLayoutHistory}
             project={project}
             selectedNodeId={selectedNodeId}
             autoArrangeOnOpen={autoArrangeProjectId === project.id}

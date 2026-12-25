@@ -115,8 +115,8 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   await expect.poll(async () => decoded.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0.05);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect.poll(async () => (await state()).timelines[videoId].sequence.length).toBe(1);
-  await page.getByRole('button', { name: 'Undo timeline edit', exact: true }).click(); await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Redo timeline edit', exact: true }).click(); await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: /^Undo: / }).click(); await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: /^Redo: / }).click(); await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await expect.poll(async () => (await state()).timelines[videoId].sequence.length).toBe(1);
   await expect(page.locator('[data-sonner-toast][data-type=error]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('scifi-fixed-dark.png') }); await page.getByTestId('theme-toggle').click(); await page.screenshot({ path: info.outputPath('scifi-fixed-light.png') });

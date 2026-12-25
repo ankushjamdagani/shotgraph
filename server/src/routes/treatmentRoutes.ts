@@ -18,6 +18,7 @@ import { ImagePipelineError, deleteTreatmentImageIfUnreferenced, persistTreatmen
 import { resolveModelForProvider, type ImageProviderRegistry } from '../services/imageProviders.js';
 import { emitJobChange } from '../services/jobEvents.js';
 import { fetchRemoteImage } from '../services/remoteImage.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { capReferenceImages } from '../services/storyboardFramePrompt.js';
 import { findStoryboardJob, registerKeyframeJob, type StyleFramesJob } from './storyboardRoutes.js';
@@ -148,7 +149,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     if (remove) delete project.edges![existing!.id];
     else linkLook(project, source, destination);
     markTreatmentChanges(project, before);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `${remove ? 'Took away' : 'Chose'} the look ${source.title}`, detail: destination.title, owns: ['cut'] }));
     return { success: true, project };
   });
 

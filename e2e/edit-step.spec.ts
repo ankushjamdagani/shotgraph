@@ -51,9 +51,11 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByText('1 ends here')).toHaveCount(0);
   await expect(shot(/^Shot 1, Mara waits, [12]\.\d seconds$/)).toBeVisible();
   await expect.poll(async () => (await cut()).sequence[0].frames).toBeLessThan(75);
-  await edit.getByRole('button', { name: 'Undo timeline edit' }).click();
+  const undo = page.getByRole('toolbar', { name: 'Tools', exact: true }).getByRole('button', { name: /^(Undo: |Nothing to undo)/ });
+  await expect(undo).toHaveAccessibleName('Undo: edited a shot in the cut');
+  await undo.click();
   await expect(shot(/^Shot 1, Mara waits, 3\.0 seconds$/)).toBeVisible();
-  await expect(edit.getByRole('button', { name: 'Undo timeline edit' })).toBeDisabled();
+  await expect(undo).toHaveAttribute('aria-disabled', 'true');
   await expect.poll(async () => (await cut()).sequence[0].frames).toBe(90);
 
   // Between two shots.

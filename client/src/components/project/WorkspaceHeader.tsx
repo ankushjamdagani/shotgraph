@@ -33,6 +33,8 @@ interface WorkspaceHeaderProps {
   onSwitchWorkspace: (tab: WorkspaceTab) => void;
   /** Opens characters, locations and props, in a workspace that shows them beside the page. */
   onOpenCast?: () => void;
+  /** Undo and redo, in a workspace without side tools. */
+  undoControl?: React.ReactNode;
   onExitToProjects: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (project: FilmProject) => void;
@@ -56,7 +58,7 @@ interface WorkspaceHeaderProps {
 /** What the header shows in every workspace. */
 export type WorkspaceHeaderShared = Omit<
   WorkspaceHeaderProps,
-  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
+  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'undoControl' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
 >;
 
 export const workspaceFromUrl = (): WorkspaceTab =>
@@ -82,6 +84,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onOpenExport,
   onDeleteProject,
   onOpenNewProject,
+  undoControl,
   historyOpen,
   onHistoryChange,
   historyContent,
@@ -180,6 +183,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </button>
         )}
         <div className="flex items-center">
+          {undoControl}
           <Popover open={historyOpen} onOpenChange={onHistoryChange}>
             <PopoverTrigger asChild>
               <button

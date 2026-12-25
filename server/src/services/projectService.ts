@@ -444,6 +444,32 @@ export function propagateBriefChange(
   });
 }
 
+/** Takes made from another plan of the shot need another look. */
+export function markShotTakes(project: FilmProject, shot: VersionNode, before: VersionNode): void {
+  const filled = (value?: object) => (value && Object.keys(value).length ? value : null);
+  const plan = (node: VersionNode) => JSON.stringify([
+    node.prompt, node.extraDirection || null, node.shotPerformanceBeatIds ?? null, node.artifacts.textContent ?? null,
+    node.plannedDurationSec ?? null, filled(node.shotContextOverrides), node.continuitySnapshot ?? null,
+  ]);
+  if (plan(shot) === plan(before)) return;
+  for (const item of Object.values(project.nodes)) {
+    if (item.shotId !== shot.id) continue;
+    item.isStale = true;
+    item.staleReason = 'The shot plan changed.';
+  }
+}
+
+/** A Script written from another version of its Story needs another look. */
+export function markStoryReaders(project: FilmProject, story: VersionNode, before: VersionNode): void {
+  const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent', 'feel', 'pace'] as const;
+  if (!fields.some((key) => JSON.stringify(before.artifacts[key]) !== JSON.stringify(story.artifacts[key]))) return;
+  for (const child of Object.values(project.nodes)) {
+    if (child.stage !== 'script' || child.parentId !== story.id || !child.artifacts.scenes?.length) continue;
+    child.isStale = true;
+    child.staleReason = 'Story changed. Review the screenplay before production.';
+  }
+}
+
 export function propagateIdeaStaleness(
   project: FilmProject,
   ideaNodeId: string,
@@ -1095,10 +1121,11 @@ export class ProjectService {
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
     activate = false,
+    save?: SaveOptions,
   ): Promise<VersionNode> {
     const branch = await this.buildVariant(project, parentNodeId, prompt, modelEngine);
     if (activate) activateNodeVariant(project, branch.id);
-    await this.saveProject(project);
+    await this.saveProject(project, undefined, save);
     return branch;
   }
 
@@ -1315,24 +1342,7 @@ export class ProjectService {
       current.stage === 'script' && patch.artifacts?.scenes !== undefined
         ? structuredClone(current.artifacts.scenes)
         : undefined;
-    const planChanged = current.stage === 'shot' && (
-      (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
-      ('extraDirection' in patch && (patch.extraDirection || undefined) !== (current.extraDirection || undefined)) ||
-      (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
-      (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
-      (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
-      (patch.shotContextOverrides !== undefined &&
-        JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides)) ||
-      (patch.continuitySnapshot !== undefined &&
-        JSON.stringify(patch.continuitySnapshot) !== JSON.stringify(current.continuitySnapshot))
-    );
-    if (planChanged) {
-      for (const item of Object.values(project.nodes)) {
-        if (item.shotId !== nodeId) continue;
-        item.isStale = true;
-        item.staleReason = 'The shot plan changed.';
-      }
-    }
+    if (current.stage === 'shot') markShotTakes(project, { ...current, ...patch } as VersionNode, current);
 
     const mergedPatch =
       current.stage === 'ideation' && patch.artifacts !== undefined
@@ -1342,10 +1352,8 @@ export class ProjectService {
     const updatedNode: VersionNode = {
       ...project.nodes[nodeId],
       ...mergedPatch,
-      shotContextOverrides: {
-        ...(project.nodes[nodeId].shotContextOverrides || {}),
-        ...(mergedPatch.shotContextOverrides || {}),
-      },
+      ...(current.shotContextOverrides || mergedPatch.shotContextOverrides
+        ? { shotContextOverrides: { ...current.shotContextOverrides, ...mergedPatch.shotContextOverrides } } : {}),
     };
     if ((mergedPatch as { staleReason?: string | null }).staleReason === null || (mergedPatch.isStale === false && mergedPatch.staleReason === undefined)) {
       delete updatedNode.staleReason;
@@ -1358,15 +1366,7 @@ export class ProjectService {
     if (current.stage === 'story' && patch.artifacts) {
       // The separate premise endpoint owns the snapshot, even during a concurrent story save.
       updatedNode.artifacts.writingIdea = current.artifacts.writingIdea;
-      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent', 'feel', 'pace'] as const;
-      const changed = fields.some(key => JSON.stringify(current.artifacts[key]) !== JSON.stringify(updatedNode.artifacts[key]));
-      if (changed) {
-        for (const child of Object.values(project.nodes)) {
-          if (child.stage !== 'script' || child.parentId !== nodeId || !child.artifacts.scenes?.length) continue;
-          child.isStale = true;
-          child.staleReason = 'Story changed. Review the screenplay before production.';
-        }
-      }
+      markStoryReaders(project, updatedNode, current);
     }
 
     if (current.stage === 'ideation' && patch.creativeBrief !== undefined) {

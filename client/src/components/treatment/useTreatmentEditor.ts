@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LookFields } from '../../../../server/src/domain/treatment';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService.js';
+import { isUndone } from '../../services/undoneEdits';
 import type { FilmProject, VersionNode } from '../../types';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 
@@ -68,7 +69,7 @@ export function useTreatmentEditor({
     prevNodeIdRef.current = node.id;
     prevTreatmentSerializedRef.current = check.serialized;
     // The answer to our own save must not replace what was typed since.
-    if (check.reset && (nodeChanged || check.serialized !== lastSentRef.current)) {
+    if (check.reset && (nodeChanged || check.serialized !== lastSentRef.current || isUndone(project.id, project.revision))) {
       setDraft({ ...(node.treatment ?? {}) });
     }
   }, [node.id, node.treatment]);

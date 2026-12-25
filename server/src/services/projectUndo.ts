@@ -5,12 +5,23 @@ import { assetReferenceUses } from '../domain/assetReferences.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { diffProject, isRecord, readPath, revertChanges, type ChangePath, type ProjectChange, type ValueChange } from './projectChanges.js';
-import { ProjectService, type FilmProject, type SaveOptions } from './projectService.js';
+import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
+import { markShotTakes, markStoryReaders, ProjectService, propagateBriefChange, propagateIdeaStaleness, type FilmProject, type SaveOptions } from './projectService.js';
 import { validateProject } from './projectValidation.js';
 import { scriptSceneContentSignature } from './scriptSceneSync.js';
 
 export type UndoDirection = 'undo' | 'redo';
-export interface StepInfo { label: string; detail?: string; /** The Script the step wrote in. */ scriptId?: string }
+/** What a step changed on purpose, where the project otherwise writes it by itself: the cut and the chosen variants, names, node places. */
+export type StepOwns = 'cut' | 'title' | 'layout';
+export interface StepInfo {
+  label: string;
+  detail?: string;
+  /** The Script the step wrote in. */
+  scriptId?: string;
+  /** The cut the step edited or picked for. */
+  cutId?: string;
+  owns?: readonly StepOwns[];
+}
 interface UndoStep extends StepInfo {
   id: string;
   /** Set by the client when one action takes several saves. */
@@ -63,33 +74,41 @@ export function undoState(projectId: string, sessionId: string) {
   return { undo: top('undo'), redo: top('redo') };
 }
 
-/** Never part of a step: identity, layout, run state, traces and voice takes. */
-function ignored(path: ChangePath): boolean {
+/** Never part of a step: identity, run state, traces, voice takes, and node places unless the step moved nodes. */
+const ignored = (owns: readonly StepOwns[] = []) => (path: ChangePath): boolean => {
   const [root, , field, inner] = path;
   if (path.length === 1) {
     return ['id', 'projectRoot', 'revision', 'schemaVersion', 'draftId', 'exportHistory', 'aiActionModels', 'activePathNodeIds'].includes(root as string);
   }
   if (root !== 'nodes') return false;
-  if (path.length === 3) return field === 'position' || field === 'width' || field === 'metadata';
-  if (path.length === 4) return field === 'artifacts' && inner === 'metadata';
+  if (path.length === 3) return (field === 'position' && !owns.includes('layout')) || field === 'width' || field === 'metadata';
+  if (field === 'artifacts' && inner === 'metadata') return path.length > 4 && path[4] !== 'aspectRatio';
   return inner === 'scenes' && path.at(-1) === 'voice';
-}
+};
 
 const CUT_ROOTS = ['timelines', 'edges', 'variantChoices', 'sceneEdits', 'scriptCuts', 'activeWorkingCutId', 'activeSinkNodeId'];
 const FOLLOWING_FIELDS = ['isStale', 'staleReason', 'updatedAt', 'title', 'titleSource'];
 const isCutItem = (path: ChangePath) => path[0] === 'timelines' && path.length === 4 && (path[2] === 'sequence' || path[2] === 'layers');
 const isFilmSource = (value: unknown) => isRecord(value) && 'filmTimelineSource' in value;
 
+/** What the project notes about a cut to keep it filled. */
+const CUT_NOTES = ['filmSources', 'filmEdited', 'filmAlternatives'];
+
 /** Written by the project itself after an edit: warnings, scene titles, the cut and its stand-in pictures. */
-function follows(change: ProjectChange): boolean {
+function follows(change: ProjectChange, owns: readonly StepOwns[] = []): boolean {
   const { path } = change;
   const root = path[0] as string;
-  if (CUT_ROOTS.includes(root)) return true;
+  if (CUT_ROOTS.includes(root)) return !owns.includes('cut') || (root === 'timelines' && path.length > 2 && CUT_NOTES.includes(path[2] as string));
   if (root === 'scenes') return path.length !== 2;
   if (root !== 'nodes' && root !== 'assets') return false;
   if (path.length === 2) return isFilmSource(change.before ?? change.after);
-  return path.length === 3 && FOLLOWING_FIELDS.includes(path[2] as string);
+  return path.length === 3 && FOLLOWING_FIELDS.includes(path[2] as string) && !(path[2] === 'title' && owns.includes('title'));
 }
+
+/** Fields that are written in, letter by letter. */
+const TEXTS = ['angle', 'synopsis', 'payoff', 'pitch', 'logLine', 'dramaticQuestion', 'formatNotes', 'sceneNotes', 'weather', 'prompt', 'extraDirection',
+  'action', 'notes', 'label'];
+const isText = (value: unknown) => value === undefined || typeof value === 'string';
 
 /** The text a save typed in, when it did nothing else. */
 export function typingTarget(changes: readonly ProjectChange[]): string | undefined {
@@ -103,12 +122,28 @@ export function typingTarget(changes: readonly ProjectChange[]): string | undefi
       if (part === 'elements' && !isRecord(element)) continue;
       if (part === 'elements' && change.path.length === 7 && change.kind === 'value' && change.before !== undefined) return undefined;
       targets.add(`${id}/${scene.id}/${isRecord(element) ? element.id : part === 'objective' ? part : 'heading'}`);
+    } else if (root === 'nodes' && change.kind === 'value' && change.path.length > 2 && TEXTS.includes(change.path.at(-1) as string)
+      && isText(change.before) && isText(change.after)) {
+      // An idea keeps its pitch as its prompt too.
+      const place = change.path.slice(1, -1).filter((step) => step !== 'artifacts').map((step) => (typeof step === 'string' ? step : step.id));
+      targets.add([...place, change.path.at(-1) === 'prompt' ? 'pitch' : change.path.at(-1)].join('/'));
     } else return undefined;
   }
   return targets.size === 1 ? [...targets][0] : undefined;
 }
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** What a save changed. Notes that only one side has would count as one change with everything in them. */
+function changesBetween(before: FilmProject, after: FilmProject, owns?: readonly StepOwns[]): ProjectChange[] {
+  const old = plain(before), now = plain(after);
+  for (const id of Object.keys(old.nodes)) {
+    if (!now.nodes[id]) continue;
+    old.nodes[id].artifacts.metadata ??= {};
+    now.nodes[id].artifacts.metadata ??= {};
+  }
+  return diffProject(old, now, ignored(owns));
+}
 
 function trim(stack: Stack) {
   let bytes = stack.undo.reduce((sum, step) => sum + step.bytes, 0);
@@ -120,8 +155,8 @@ const onlyNewAssets = (changes: readonly ProjectChange[]) => changes.every((chan
   follows(change) || (change.path[0] === 'assets' && change.path.length === 2 && change.kind === 'value' && change.before === undefined));
 
 export function recordStep(sessionId: string, info: StepInfo, before: FilmProject, after: FilmProject, stepId?: string, now = Date.now()): void {
-  const changes = diffProject(before, plain(after), ignored);
-  if (changes.every(follows)) return;
+  const changes = changesBetween(before, after, info.owns);
+  if (changes.every((change) => follows(change, info.owns))) return;
   const stack = stackFor(after.id, sessionId);
   const top = stack.undo.at(-1);
   const typing = typingTarget(changes);
@@ -133,7 +168,7 @@ export function recordStep(sessionId: string, info: StepInfo, before: FilmProjec
     top.commits.push(changes);
     top.at = now;
     top.bytes += bytes;
-    if (sameAction) Object.assign(top, info);
+    if (sameAction) Object.assign(top, info, { owns: [...new Set([...(top.owns ?? []), ...(info.owns ?? [])])] });
     if (top.typing !== typing) top.typing = undefined;
   } else stack.undo.push({ ...info, id: nanoid(10), stepId, typing, startedAt: now, at: now, bytes, commits: [changes] });
   stack.redo = [];
@@ -186,7 +221,8 @@ function untouched(project: FilmProject, change: ValueChange, current: unknown):
 /** What a refusal is about, in the user's words. */
 function nameOf(project: FilmProject, change: ProjectChange): string {
   const [root, id, , inner] = change.path;
-  if (root === 'timelines') return 'the edit';
+  if (root === 'timelines' || root === 'sceneEdits') return 'the edit';
+  if (CUT_ROOTS.includes(root as string)) return 'what is chosen';
   if (root === 'assets') return project.assets?.[id as string]?.name ?? 'a person, place or prop';
   if (root === 'nodes' && inner === 'scenes') {
     const scene = readPath(project, change.path.slice(0, 5));
@@ -196,10 +232,28 @@ function nameOf(project: FilmProject, change: ProjectChange): string {
 }
 
 /** Previs and shots made since from the words that now go away need another look, like after any script edit. */
-function markMadeSince(before: FilmProject, project: FilmProject, commits: ProjectChange[][], skipped: ProjectChange[]) {
+function markMadeSince(before: FilmProject, project: FilmProject, commits: ProjectChange[][], skipped: ProjectChange[], looks: Record<string, string>) {
   const settled = new Set(commits.flat()
     .filter((change) => change.path[0] === 'nodes' && (change.path.length === 2 || change.path[2] === 'isStale') && !skipped.includes(change))
     .map((change) => change.path[1]));
+  // The rest follows the same rules as an edit, except that what the step itself had marked is as it was before it.
+  const marks = [...settled].flatMap((id) => (project.nodes[id as string] ? [{ node: project.nodes[id as string], isStale: project.nodes[id as string].isStale, staleReason: project.nodes[id as string].staleReason }] : []));
+  markTreatmentChanges(project, looks);
+  for (const node of Object.values(project.nodes)) {
+    const was = before.nodes[node.id];
+    if (!was) continue;
+    if (node.stage === 'story') markStoryReaders(project, node, was);
+    // Another story brings its own idea along.
+    if (node.stage === 'ideation' && project.activeStoryId === before.activeStoryId) {
+      propagateBriefChange(project, node.id, was.creativeBrief, node.creativeBrief);
+      propagateIdeaStaleness(project, node.id, was.artifacts, was.prompt, node);
+    }
+    if (node.stage === 'shot') markShotTakes(project, node, was);
+  }
+  for (const { node, isStale, staleReason } of marks) {
+    if (isStale === undefined) delete node.isStale; else node.isStale = isStale;
+    if (staleReason === undefined) delete node.staleReason; else node.staleReason = staleReason;
+  }
   for (const script of Object.values(project.nodes)) {
     if (script.stage !== 'script') continue;
     const old = new Map(((before.nodes[script.id]?.artifacts.scenes ?? []) as ScreenplayScene[]).map((scene) => [scene.id, scriptSceneContentSignature(scene)]));
@@ -247,8 +301,12 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     if (step.scriptId && project.activeScriptId !== step.scriptId) {
       throw stop(project.nodes[step.scriptId] ? `it belongs to “${project.nodes[step.scriptId].title}”. Switch to that script first.` : 'its script was deleted.');
     }
+    if (step.cutId && project.activeWorkingCutId !== step.cutId) {
+      throw stop(project.nodes[step.cutId] ? `it belongs to the cut “${project.nodes[step.cutId].title}”. Switch to that cut first.` : 'its cut was deleted.');
+    }
+    const looks = captureShotTreatment(project);
     const { conflicts, skipped } = revertChanges(project, step.commits, {
-      yields: (change) => follows(change) && !(isCutItem(change.path) && change.kind === 'value' && change.before === undefined),
+      yields: (change) => follows(change, step.owns) && !(isCutItem(change.path) && change.kind === 'value' && change.before === undefined),
       untouched: (change, current) => untouched(project, change, current),
     });
     if (conflicts.length) throw stop(`${nameOf(before, conflicts[0])} was changed since.`);
@@ -277,7 +335,7 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     for (const node of Object.values(project.nodes)) {
       if (!before.nodes[node.id] && node.metadata.status === 'generating') node.metadata = { ...node.metadata, status: 'idle' };
     }
-    markMadeSince(before, project, step.commits, skipped);
+    markMadeSince(before, project, step.commits, skipped, looks);
     syncDownstreamAssetStaleness(project);
     try { validateProject(project); } catch { throw stop('later changes depend on it.'); }
   }, {
@@ -299,11 +357,11 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       if (lost) throw stop(`${lost.title} was added since.`);
     },
     onCommitted: (_existing, saved) => {
-      const changes = diffProject(before, plain(saved), ignored);
+      const changes = changesBetween(before, saved, step.owns);
       stack[direction].pop();
       const now = Date.now();
       stack[direction === 'undo' ? 'redo' : 'undo'].push({
-        label: step.label, detail: step.detail, scriptId: step.scriptId,
+        label: step.label, detail: step.detail, scriptId: step.scriptId, cutId: step.cutId, owns: step.owns,
         id: nanoid(10), startedAt: now, at: now, bytes: JSON.stringify(changes).length, commits: [changes],
       });
     },

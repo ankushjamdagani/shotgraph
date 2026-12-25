@@ -1446,17 +1446,18 @@ Look at the bar in both themes at 1440 px and 900 px: five tools must not cover 
 
 ---
 
-# Later phases (outlines; each gets its own plan)
+# Later phases (built 2026-12-25)
 
-**Phase 2: shot plans, scene fields, story.** Opt in the shot plan, shot brief, scene and story saves with labels; add their texts to `typingTarget`. *Risks:* `PrevisShotWorkspace` seeds its camera draft once, so an undone camera needs a new editor key or autosave writes it back. Nodes needs the buttons too.
+Phases 2 to 5 share one mechanism, so they landed together. Every edit of a film is a step now: story, idea, scenes, shot plans, cameras, sets, picks, versions, looks, sound, the cut and the canvas.
 
-**Phase 3: picks.** Takes, keyframes, looks, previs picks. *Risks:* a job may pick its own result, which must not become the user's step; undoing a pick must keep the generated take; picks belong to a cut that may no longer be open.
+- **Owned fields.** Clips, titles and positions follow other edits and yield without a word. A step whose own change they are says so with `owns: ['cut' | 'title' | 'layout']`; then they are compared per field, and a newer change refuses the undo.
+- **The open cut.** A step on a cut carries its `cutId` and is refused while another cut is open.
+- **One stack.** The cut's own history and the layout's are gone. The pair stands in the side tools, the header of a shot's room and the header of Nodes.
+- **Forms filled once** open again when an undo changed what they show (`undoneEdits.ts`).
 
-**Phase 4: variants.** `activateNodeVariant` as one step with its `sceneEdits` hand-over, then drop the "Switch to that script first" refusal. *Risks:* clips today yield as derived, but in a switch they are the change itself; `leaveDeletedVariants` must run in reverse; `edges` have no conflict check yet.
+Not a step: approving or keeping a camera, a frame or a take; voice takes; the choice of an AI model; project settings; emptying the trash; anything a job brings.
 
-**Phase 5: the cut and the layout.** Replace `useAssemblyHistory` and the layout undo with this stack, show the pair in Edit, route its keys here. *Risks:* a drag makes many saves and needs one `step` id; the editor's instant local undo becomes a request; clip edits must conflict per field, not per clip.
-
-## Known limits of phase 1
+## Known limits
 
 - The first save of a new script makes its node in an unrecorded request, so undoing it leaves an empty script.
 - Refusing is chosen over guessing: after another tab edits the same line, that step stays blocked, and so do the older ones under it. History still restores.

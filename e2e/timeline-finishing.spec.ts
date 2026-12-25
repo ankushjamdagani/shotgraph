@@ -24,7 +24,7 @@ test('reordering transition clips saves valid timing, clears terminal transition
  await expect.poll(async()=>(await state()).timelines[id].sequence.map((c:any)=>c.id)).toEqual(['C','B','A']);
  await a.click();const transition=page.getByRole('combobox',{name:'Transition to next',exact:true});await expect(transition).toBeDisabled();await expect(transition).toContainText('Cut');
  document=(await state()).timelines[id];expect(document.sequence.at(-1).transition).toBeUndefined();expect(timelineIssues(document)).toEqual([]);
- await page.getByRole('button',{name:'Undo timeline edit',exact:true}).click();
+ await page.getByRole('button',{name:/^Undo: /}).click();
  await expect.poll(async()=>(await state()).timelines[id].sequence.map((c:any)=>c.id)).toEqual(['C','A','B']);
  document=(await state()).timelines[id];expect(document.sequence[1].transition.frames).toBe(5);expect(timelineIssues(document)).toEqual([]);
  await page.reload();await expect(a).toBeVisible();expect(timelineIssues((await state()).timelines[id])).toEqual([]);

@@ -31,6 +31,8 @@ import { RoomPrevis } from "./room/RoomPrevis";
 import { RoomShoot } from "./room/RoomShoot";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
+import { UndoButtons } from "../project/UndoButtons";
+import type { ToolHistory } from "./FloatingTools";
 
 interface ShotRoomProps {
   /** Whether the Previs and Takes steps are open yet. */
@@ -45,6 +47,10 @@ interface ShotRoomProps {
   settled: boolean;
   onTargetChange: (target: RoomTarget) => void;
   onClose: () => void;
+  /** Undo and redo of the whole film. */
+  history: ToolHistory;
+  /** An undo is on its way: nothing here may change until it has arrived. */
+  undoing: boolean;
   onAskAi: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onFlushSave: () => Promise<boolean>;
@@ -113,6 +119,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   settled,
   onTargetChange,
   onClose,
+  history,
+  undoing,
   onAskAi,
   onUpdateProject,
   onFlushSave,
@@ -496,6 +504,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           )}
         </div>
         <div className="flex items-center justify-end gap-1">
+          <UndoButtons history={history} />
           <div
             role="tablist"
             aria-label="Shot steps"
@@ -582,7 +591,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         </p>
       )}
       <div
-        inert={changing}
+        inert={changing || undoing}
         onPointerDownCapture={(event) => {
           // A canvas doesn't take keyboard focus on pointer down by default.
           if (event.target instanceof HTMLCanvasElement && step === "previs") {

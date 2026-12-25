@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { secondsToFrames, timelineFrames } from '../domain/timeline.js';
 import { containedPath } from '../services/fileSafety.js';
 import { musicTrackId, readMusicTrackAudio } from '../services/musicLibrary.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { parseAudioMimeType } from '../services/voiceAudioPipeline.js';
 import { AUDIO_SOURCE_NODE_TYPE } from '../domain/voiceContracts.js';
@@ -51,7 +52,7 @@ export function registerTimelineMusicRoutes(server: FastifyInstance,
       x: 50, y: 50, scale: 1, opacity: 1, volume: 0.6, fadeInFrames: 0, fadeOutFrames: Math.min(frames, Math.round(doc.fps)),
       ...(input.data.loop ? { loop: true } : {}),
     });
-    await ProjectService.saveProject(project, undefined, { historyLabel: `Added music ${track.title}` });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added music ${track.title}`, cutId: timelineId, owns: ['cut'] }));
     return { success: true, project };
   });
 
@@ -83,7 +84,7 @@ export function registerTimelineMusicRoutes(server: FastifyInstance,
       id: nanoid(12), nodeId, kind: 'overlay', laneId: lane.id, startFrame: 0, frames: Math.max(1, timelineFrames(doc)), sourceStartSec: 0,
       x: 50, y: 50, scale: 1, opacity: 1, volume: 1, fadeInFrames: 0, fadeOutFrames: 0, blendMode: 'normal',
     });
-    await ProjectService.saveProject(project, undefined, { historyLabel: `Added overlay ${asset.name}` });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added overlay ${asset.name}`, cutId: timelineId, owns: ['cut'] }));
     return { success: true, project };
   });
 }

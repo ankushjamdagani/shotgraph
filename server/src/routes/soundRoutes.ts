@@ -15,6 +15,7 @@ import {
 import { MediaRunner } from '../runners/mediaRunner.js';
 import { containedPath } from '../services/fileSafety.js';
 import { recordGenerationSafely } from '../services/generationLedger.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { computeAudioWaveform } from '../services/mediaService.js';
 import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
@@ -180,7 +181,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       const role = cue ? cue.type === 'music' ? 'music' : 'sfx' : body.role ?? 'sfx';
       const spec = getDefaultAudioSpec(role, { prompt: cue?.description.slice(0, 1000) });
       (node.soundItems ??= []).push({ id: itemId, title, cue, spec });
-    }, { historyLabel: 'Added a Scene sound' });
+    }, asStep(req.headers, { label: `Added a sound to ${project!.nodes[nodeId].title}` }));
     return { project: updated, itemId };
   });
 
@@ -192,7 +193,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       const node = requireScene(fresh, nodeId);
       const item = getSoundItem(node, { itemId });
       node.soundItems = node.soundItems?.filter((entry) => entry.id !== item.id);
-    }, { historyLabel: 'Removed a Scene sound' });
+    }, asStep(req.headers, { label: `Removed a sound from ${project!.nodes[nodeId].title}` }));
     return { project: updated };
   });
 
@@ -218,7 +219,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       if (title !== undefined) item.title = title;
       if (spec) item.spec = spec;
     }
-    await ProjectService.saveProject(project!, undefined, { historyLabel: 'Updated Scene sound', historyDetail: node.title });
+    await ProjectService.saveProject(project!, undefined, asStep(req.headers, { label: `Changed a sound in ${node.title}` }));
     return { project };
   });
 

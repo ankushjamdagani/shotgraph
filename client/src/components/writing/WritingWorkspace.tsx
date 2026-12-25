@@ -1492,7 +1492,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
   const undo = useProjectUndo({
     project,
-    enabled: !room && !inCut,
     flush: flushBeforeSwitch,
     scriptDraftState: () => readScriptDraft.current?.() ?? 'saved',
     onUpdate: commitProjectUpdate,
@@ -1991,6 +1990,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             setRoom(target);
           }}
           onClose={() => void closeRoom()}
+          history={undo.history}
+          undoing={undo.busy}
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}

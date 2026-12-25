@@ -7,7 +7,7 @@ import {
 import { GraphOutputHandle } from './GraphOutputHandle';
 import { GraphLayoutActions } from './GraphLayoutActions';
 import { GraphNodeCard, graphNodeTypes, type GraphNodeKind } from './GraphNodeCard';
-import { arrangeGraphNodes, type GraphPosition } from './arrangeGraphNodes';
+import { arrangeGraphNodes } from './arrangeGraphNodes';
 
 const meta = { title: 'Graph/Auto-arrange', component: GraphLayoutActions, parameters: { layout: 'fullscreen' }, globals: { theme: 'dark' } } satisfies Meta<typeof GraphLayoutActions>;
 export default meta;
@@ -50,7 +50,6 @@ const nodeTypes = { graphCard: DemoCard };
 function LayoutDemo() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, , onEdgesChange] = useEdgesState(initialEdges);
-  const [previous, setPrevious] = useState<Record<string, GraphPosition>>();
   const [status, setStatus] = useState('');
   const { fitView } = useReactFlow();
 
@@ -67,7 +66,6 @@ function LayoutDemo() {
       x: Math.min(...selected.map(node => node.position.x)),
       y: Math.min(...selected.map(node => node.position.y)),
     } : undefined);
-    setPrevious(Object.fromEntries(moving.map(({ id, position }) => [id, position])));
     setNodes((items) => items.map((item) => ({ ...item, position: positions[item.id] ?? item.position })));
     setStatus('Graph arranged');
   };
@@ -75,12 +73,7 @@ function LayoutDemo() {
   return (
     <section aria-label="Graph layout demo" className="flex h-[min(72vh,650px)] min-h-96 flex-col rounded-lg border border-subtle bg-app">
       <div className="flex items-center gap-3 border-b border-subtle px-3 py-2">
-        <GraphLayoutActions onArrange={arrange} canUndo={Boolean(previous)} onFit={() => { void fitView({ padding: 0.15 }); }} onUndo={() => {
-          if (!previous) return;
-          setNodes((items) => items.map((item) => ({ ...item, position: previous[item.id] ?? item.position })));
-          setPrevious(undefined);
-          setStatus('Placement restored');
-        }} />
+        <GraphLayoutActions onArrange={arrange} onFit={() => { void fitView({ padding: 0.15 }); }} />
         <span role="status" className="text-xs text-text-muted">{status}</span>
       </div>
       <div className="min-h-0 flex-1">

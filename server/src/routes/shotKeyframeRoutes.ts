@@ -9,6 +9,7 @@ import { shotApprovalState, shotKeyframeFreshness } from '../services/frameFresh
 import { recordFailedAttemptSafely } from '../services/generationLedger.js';
 import { resolveModelForProvider } from '../services/imageProviders.js';
 import { emitJobChange } from '../services/jobEvents.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { adoptRehearsal, createShot } from '../services/shotCreation.js';
 import { shotRehearsalState } from '../services/shotRehearsalState.js';
@@ -102,32 +103,35 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     return { approvals, revision: project.revision ?? 0 };
   });
 
-  server.post<{ Params: Params }>(url + '/select', async ({ params, body }) => {
+  server.post<{ Params: Params }>(url + '/select', async ({ params, body, headers }) => {
     const { which, frameId } = z.object({ which: whichSchema, frameId: z.string().min(1) }).strict().parse(body);
-    const { projectRoot } = await load(params.id);
+    const { project: loaded, projectRoot } = await load(params.id);
+    const name = loaded.nodes[params.shotId]?.title ?? 'a shot';
     const project = await ProjectService.mutateProject(projectRoot, fresh => {
       const keys = keysFor(target(fresh, params.shotId).shot);
       if (!keys.takes.some(t => t.which === which && t.id === frameId)) fail('Choose a take for the requested end.');
       keys.selection[`${which}FrameId`] = frameId;
-    });
+    }, asStep(headers, { label: `Picked another ${which} frame of ${name}` }));
     return { success: true, project };
   });
 
-  server.post<{ Params: Params }>(url + '/end-intent', async ({ params, body }) => {
+  server.post<{ Params: Params }>(url + '/end-intent', async ({ params, body, headers }) => {
     const { endFrame } = z.object({ endFrame: z.enum(['none', 'wanted']) }).strict().parse(body);
-    const { projectRoot } = await load(params.id);
+    const { project: loaded, projectRoot } = await load(params.id);
+    const name = loaded.nodes[params.shotId]?.title ?? 'a shot';
     const project = await ProjectService.mutateProject(projectRoot, fresh => {
       keysFor(target(fresh, params.shotId).shot).endFrame = endFrame;
-    });
+    }, asStep(headers, { label: `${endFrame === 'wanted' ? 'Asked for' : 'Left out'} an end frame of ${name}` }));
     return { success: true, project };
   });
 
-  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval', async ({ params, body }, reply) => {
+  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval', async ({ params, body, headers }, reply) => {
     const input = z.object({
       approved: z.boolean(), startFrameId: z.string().min(1).optional(), endFrameId: z.string().min(1).optional(),
       acknowledgeStyleConflict: z.boolean().optional(),
     }).strict().parse(body);
-    const { projectRoot } = await load(params.id);
+    const { project: loaded, projectRoot } = await load(params.id);
+    const name = loaded.nodes[params.shotId]?.title ?? 'a shot';
     let conflict: ReturnType<typeof keyframeStyleGate> | undefined;
     const project = await ProjectService.mutateProject(projectRoot, fresh => {
       const { shot, plan, planOwner } = target(fresh, params.shotId);
@@ -143,7 +147,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         rehearsalId: shot.sourceRehearsal?.id, styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
         castSignature: shotCastSignature(fresh, shot),
       };
-    }, { historyLabel: input.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
+    }, asStep(headers, { label: `${input.approved ? 'Approved the frame' : 'Withdrew the approval'} of ${name}` }));
     if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', needsDecision: conflict.conflicts, ...conflict });
     return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
   });

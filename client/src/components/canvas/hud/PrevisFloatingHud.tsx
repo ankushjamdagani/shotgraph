@@ -49,6 +49,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 import type { PrevisShot } from '../../../../../server/src/services/projectService';
 import { toast } from '../../../services/toastService';
 import { ArrowRight, Box, ChevronDown } from 'lucide-react';
+import { useUndoneKey } from '../../../services/undoneEdits';
 
 const PlaceViewer = lazy(() => import('../../places/PlaceViewer'));
 
@@ -124,6 +125,10 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     setPlanId(id);
     props.onPlanChange?.(id);
   };
+  const undoneKey = useUndoneKey(props.project, activePlanId && [
+    node.id, node.previsShots?.[activePlanId], plans.find(plan => plan.id === activePlanId)?.duration,
+    node.previsBlocking, node.lightRig, node.previsDetailLevel,
+  ]);
   if (!scene || !activePlanId) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-surface p-4 text-xs text-text-primary">
@@ -132,9 +137,9 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
       </div>
     );
   }
-  // Staging a shot in a 3D place replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
+  // Staging a shot in a 3D place, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
   const stagedIn = props.node.previsShots?.[activePlanId]?.stagedIn ?? '';
-  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
+  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
 
 const stateMark: Record<ShotState, string> = {
