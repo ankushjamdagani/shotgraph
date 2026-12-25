@@ -7,6 +7,7 @@ import { MentionText, NameLink, SceneFaces } from '../cast/castLinks';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import { BranchPill, TakePill } from '../variants/BranchPill';
+import { customLabel, variantsOf } from '../../services/variants';
 import { StepTitle } from '../variants/VariantPill';
 import {
   type PipelineFlowModel,
@@ -18,7 +19,7 @@ import { prefersReducedMotion } from './roomMorph';
 import { RAIL_FROM, railWidth } from './pageGrid';
 import { measureCut, showArrival } from './cutArrival';
 import { DescribeShot } from './DescribeShot';
-import { CardTool, SceneActions } from './scene/SceneActions';
+import { CardTool, CardTools, sceneActions, type CardParts } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
 import { sceneOpens, type SceneStep } from './sceneSteps';
 import type { StageActions } from './useStageActions';
@@ -199,6 +200,7 @@ function SceneCard({
   settingsOpen,
   pill,
   actions,
+  variants,
   onToggle,
   onToggleSettings,
   onOpenScript,
@@ -209,7 +211,9 @@ function SceneCard({
   /** The version of the scene, or of its previs, that the film plays. */
   pill?: React.ReactNode;
   /** What can be done with the scene in this step. */
-  actions?: React.ReactNode;
+  actions?: CardParts;
+  /** The variants of a scene that has only one, which needs no name. */
+  variants?: React.ReactNode;
   /** Absent where a card is too narrow to read in; it then leads to the script. */
   onToggle?: () => void;
   onToggleSettings?: () => void;
@@ -281,24 +285,28 @@ function SceneCard({
         </div>
       )}
       {onToggle && (
-        <div data-card-actions className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
-          {actions}
-          <CardTool
-            icon={<PenLine className="size-4" aria-hidden="true" />}
-            name={`Edit scene ${number} in the script`}
-            onClick={onOpenScript}
-          />
-          <button
-            type="button"
-            data-scene-settings-trigger
-            aria-label={`Scene settings for scene ${number}`}
-            title="Scene settings"
-            aria-expanded={settingsOpen}
-            onClick={onToggleSettings}
-            className={cn(CARD_ACTION, 'card-tool')}
-          >
-            <Settings2 className="size-4" aria-hidden="true" />
-          </button>
+        <div data-card-actions className={expanded ? 'flex shrink-0 flex-wrap items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : cn(CARD_ACTIONS, 'whitespace-nowrap')}>
+          {actions?.main}
+          <CardTools over={!expanded}>
+            {actions?.tools}
+            {variants}
+            <CardTool
+              icon={<PenLine className="size-4" aria-hidden="true" />}
+              name={`Edit scene ${number} in the script`}
+              onClick={onOpenScript}
+            />
+            <button
+              type="button"
+              data-scene-settings-trigger
+              aria-label={`Scene settings for scene ${number}`}
+              title="Scene settings"
+              aria-expanded={settingsOpen}
+              onClick={onToggleSettings}
+              className={cn(CARD_ACTION, 'card-tool')}
+            >
+              <Settings2 className="size-4" aria-hidden="true" />
+            </button>
+          </CardTools>
         </div>
       )}
     </div>
@@ -439,8 +447,8 @@ export function FilmStage({
   const hasNotes = scenes.some((scene) => scene.shots.length > 0 && scene.uncoveredBeats.length > 0);
   // The same for every scene, planned or not, so all frames are one size.
   const captioned = useMemo(() => scenes.some((scene) => scene.shots.length > 0), [scenes]);
-  const limit = rowLimit(aspect, captioned);
   const view = useMemo(() => frameView(width, boxWidth, hasNotes ? STAGE.endWidth : 0), [width, boxWidth, hasNotes]);
+  const limit = rowLimit(aspect, captioned, view.w);
 
   useEffect(() => onStep(step), [step, onStep]);
 
@@ -893,6 +901,7 @@ export function FilmStage({
   const card = (i: number) => {
     const versioned = step === 'shots' ? scenes[i].sceneNode : step === 'previs' ? scenes[i].previsNode : undefined;
     const readable = boxWidth >= 190 && step !== 'cut';
+    const showPillName = Boolean(versioned && (variantsOf(project, versioned).length > 1 || customLabel(versioned)));
     return (
       <div
         ref={(el) => {
@@ -910,10 +919,11 @@ export function FilmStage({
           scene={scenes[i]}
           expanded={expanded === i && readable}
           settingsOpen={openSceneState?.index === i && openSceneState.panel === 'settings'}
-          actions={
-            step !== 'cut' ? <SceneActions scene={scenes[i]} step={step} actions={actions} /> : undefined
-          }
-          pill={readable && versioned && (
+          actions={step === 'cut' ? undefined : sceneActions({ scene: scenes[i], step, actions })}
+          variants={readable && versioned && !showPillName && (
+            <BranchPill key={versioned.stage} iconOnly project={project} node={versioned} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />
+          )}
+          pill={readable && versioned && showPillName && (
             <BranchPill key={versioned.stage} project={project} node={versioned} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />
           )}
           onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}

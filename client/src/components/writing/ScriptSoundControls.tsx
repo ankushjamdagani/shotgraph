@@ -96,7 +96,7 @@ export function LineVoiceRow({ beat, sound }: { beat: ScriptDialogueBeat; sound:
   const make = (label: string) => (
     <GenerateSound label={label} cost={sound.costOf(beat)} models={sound.action} onMake={() => void sound.makeVoice(beat)} />
   );
-  if (voice.kind === 'make') return <SoundRow className={className}>{make('Make voice')}</SoundRow>;
+  if (voice.kind === 'make') return <SoundRow className={cn(className, 'quiet-line-tool')}>{make('Make voice')}</SoundRow>;
   if (!voice.old) return null;
   const { fits } = voice;
   return (
@@ -135,7 +135,7 @@ export function CueSoundControl({ beat, sound }: { beat: SoundCue; sound: Script
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger className={SOUND_BUTTON} disabled={!beat.description.trim()}>Add sound</DropdownMenuTrigger>
+        <DropdownMenuTrigger className={cn(SOUND_BUTTON, 'quiet-line-tool')} disabled={!beat.description.trim()}>Add sound</DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           {music
             ? <DropdownMenuItem onSelect={() => setLibrary(true)}>From the music library</DropdownMenuItem>
@@ -155,7 +155,7 @@ export function CueSoundControl({ beat, sound }: { beat: SoundCue; sound: Script
         if (chosen) void sound.addSound(beat, { kind: 'file', file: chosen });
       }} />
       <MusicLibraryDialog disabled={false} open={library} onOpenChange={setLibrary} useLabel="Use for this cue"
-        onUse={(musicTrackId) => sound.addSound(beat, { kind: 'track', musicTrackId })} />
+        onUse={async (musicTrackId) => { await sound.addSound(beat, { kind: 'track', musicTrackId }); }} />
     </>
   );
 }

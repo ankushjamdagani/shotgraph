@@ -13,7 +13,7 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import { cueSoundItem } from './sceneRead';
 import { findAssetByName } from './scriptDraftValidation';
 import { voicesByLine } from './scriptVoices';
-import { voiceCost, voiceEngine } from './soundCost';
+import { sceneVoiceCost, voiceCost, voiceEngine } from './soundCost';
 import { resolveSceneNodeForScriptScene } from './writingUtils';
 
 /** Makes and plays what is heard of the scene being written. */
@@ -29,6 +29,8 @@ export function useScriptSound({ project, scriptNode, scene, storyId, onUpdatePr
 }) {
   const action = useAiAction(project, 'voice.generate', onUpdateProject);
   const [making, setMaking] = useState<ReadonlySet<string>>(new Set());
+  const [makingScene, setMakingScene] = useState(false);
+  const makingSceneRef = useRef(false);
   const [sounding, setSounding] = useState<{ id: string; reading: boolean }>();
   const run = useRef<AbortController | undefined>(undefined);
   const stop = () => run.current?.abort();
@@ -63,14 +65,17 @@ export function useScriptSound({ project, scriptNode, scene, storyId, onUpdatePr
   };
 
   /** Runs one job for a line, on the saved script. */
-  const work = async (id: string, job: (scriptId: string) => Promise<FilmProject>) => {
-    if (making.has(id)) return;
+  const work = async (id: string, job: (scriptId: string) => Promise<FilmProject>): Promise<boolean> => {
+    if (making.has(id)) return false;
     setMaking((prev) => new Set([...prev, id]));
     try {
       const scriptId = await saveFirst();
-      if (scriptId) onUpdateProject(await job(scriptId));
+      if (!scriptId) return false;
+      onUpdateProject(await job(scriptId));
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not make this sound.');
+      return false;
     } finally {
       setMaking((prev) => new Set([...prev].filter((other) => other !== id)));
     }
@@ -108,6 +113,28 @@ export function useScriptSound({ project, scriptNode, scene, storyId, onUpdatePr
     });
   };
 
-  return { action, making, sounding, stop, voiceOf, play, work, makeVoice, useTake, costOf, itemOf, addSound };
+  const missingVoices = (scene?.elements ?? []).filter(
+    (beat): beat is ScriptDialogueBeat =>
+      beat.kind === 'dialogue' && Boolean(beat.line.trim()) && voiceOf(beat).kind === 'make' && !making.has(beat.id),
+  );
+  const missingCost = sceneVoiceCost(missingVoices.map(costOf));
+  const makeMissing = async () => {
+    if (makingSceneRef.current || missingVoices.length === 0) return;
+    makingSceneRef.current = true;
+    setMakingScene(true);
+    try {
+      for (const beat of missingVoices) {
+        if (!(await makeVoice(beat))) break;
+      }
+    } finally {
+      makingSceneRef.current = false;
+      setMakingScene(false);
+    }
+  };
+
+  return {
+    action, making, makingScene, sounding, stop, voiceOf, play, work, makeVoice, useTake, costOf, itemOf, addSound,
+    missingVoices, missingCost, makeMissing,
+  };
 }
 export type ScriptSound = ReturnType<typeof useScriptSound>;

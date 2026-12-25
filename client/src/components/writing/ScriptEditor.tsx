@@ -15,7 +15,7 @@ import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useLayoutE
 import { createPortal } from 'react-dom';
 import type { ToolPlay } from './FloatingTools';
 import { sceneReadSteps } from './sceneRead';
-import { CueSoundControl, isSoundCue, LineVoiceControl, LineVoiceRow, OldCueSound } from './ScriptSoundControls';
+import { CostNote, CueSoundControl, isSoundCue, LineVoiceControl, LineVoiceRow, OldCueSound } from './ScriptSoundControls';
 import { withoutVoices, wordsOf } from './scriptVoices';
 import { useScriptSound } from './useScriptSound';
 import { useScriptPaper } from './useScriptPaper';
@@ -827,53 +827,80 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     </>
   );
 
-  const sceneActions = (scene: ScreenplayScene, index: number) => (
-    <>
-      <ScreenplayAssistant
-        key={scene.id}
-        project={project}
-        story={story}
-        scenes={scenes}
-        index={index}
-        focused={safeIdx === index ? focusedElementId : null}
-        onApply={(next) => updateScene(index, () => next)}
-        className={CARD_ACTION}
-      />
-      {scenes.length > 1 && (
-        <>
-          <button
-            type="button"
-            aria-label={`Move scene ${index + 1} up`}
-            title="Move scene up"
-            disabled={index === 0}
-            onClick={() => moveScene(index, index - 1)}
-            className={cn(CARD_ACTION, 'card-tool ml-auto')}
-          >
-            <ArrowUp className="size-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={`Move scene ${index + 1} down`}
-            title="Move scene down"
-            disabled={index === scenes.length - 1}
-            onClick={() => moveScene(index, index + 1)}
-            className={cn(CARD_ACTION, 'card-tool')}
-          >
-            <ArrowDown className="size-3.5" aria-hidden="true" />
-          </button>
-        </>
-      )}
-      <button
-        type="button"
-        aria-label={`Delete scene ${index + 1}`}
-        title="Delete scene"
-        onClick={() => deleteScene(index)}
-        className={cn(CARD_ACTION, 'card-tool', scenes.length === 1 && 'ml-auto')}
-      >
-        <Trash2 className="size-3.5" aria-hidden="true" />
-      </button>
-    </>
-  );
+  /** Makes every voice the scene in hand still lacks, with what that costs. */
+  const sceneVoices = (scene: ScreenplayScene, index: number) => {
+    const missingCount = sound.missingVoices.length;
+    if (index !== safeIdx || (!missingCount && !sound.makingScene)) return null;
+    const voiceLabel = missingCount > 0
+      ? `Make ${missingCount} ${missingCount === 1 ? 'voice' : 'voices'}`
+      : 'Making voices…';
+    const costId = `${scene.id}-voice-cost`;
+    return (
+      <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-0.5 pt-1">
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={sound.makingScene}
+          disabled={Boolean(sound.missingCost.unavailable)}
+          aria-describedby={sound.missingCost.text ? costId : undefined}
+          onClick={() => void sound.makeMissing()}
+        >
+          {voiceLabel}
+        </Button>
+        {sound.missingCost.text && <CostNote id={costId} cost={sound.missingCost} />}
+      </div>
+    );
+  };
+
+  const sceneActions = (scene: ScreenplayScene, index: number) => {
+    return (
+      <>
+        <ScreenplayAssistant
+          key={scene.id}
+          project={project}
+          story={story}
+          scenes={scenes}
+          index={index}
+          focused={safeIdx === index ? focusedElementId : null}
+          onApply={(next) => updateScene(index, () => next)}
+          className={CARD_ACTION}
+        />
+        {scenes.length > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label={`Move scene ${index + 1} up`}
+              title="Move scene up"
+              disabled={index === 0}
+              onClick={() => moveScene(index, index - 1)}
+              className={cn(CARD_ACTION, 'card-tool ml-auto')}
+            >
+              <ArrowUp className="size-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Move scene ${index + 1} down`}
+              title="Move scene down"
+              disabled={index === scenes.length - 1}
+              onClick={() => moveScene(index, index + 1)}
+              className={cn(CARD_ACTION, 'card-tool')}
+            >
+              <ArrowDown className="size-3.5" aria-hidden="true" />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          aria-label={`Delete scene ${index + 1}`}
+          title="Delete scene"
+          onClick={() => deleteScene(index)}
+          className={cn(CARD_ACTION, 'card-tool', scenes.length === 1 && 'ml-auto')}
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+        </button>
+      </>
+    );
+  };
 
   /** Everyone or everywhere a shared name could mean, to pick from. */
   const choices = (issue: ScriptValidationIssue) => {
@@ -1322,7 +1349,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           </div>
                           <SceneFaces sceneId={scene.id} placeId={placeId} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
                           <ScenePlace sceneId={scene.id} placeId={placeId} />
-                          <div className={CARD_ACTIONS}>{sceneActions(scene, i)}</div>
+                          <div className={cn(CARD_ACTIONS, 'flex-wrap')}>{sceneActions(scene, i)}{sceneVoices(scene, i)}</div>
                         </div>
                       </div>
                     </div>
@@ -1407,6 +1434,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           })}
                           <div className="flex shrink-0 items-center font-sans">{sceneActions(activeScene, sceneIndex)}</div>
                         </div>
+                        <div className="font-sans">{sceneVoices(activeScene, sceneIndex)}</div>
                         {sluglineIssue && sluglineProblem(sluglineIssue)}
                         <SceneFaces sceneId={activeScene.id} className="mt-2 px-1" />
                         {headField(activeScene, sceneIndex, 'objective', {

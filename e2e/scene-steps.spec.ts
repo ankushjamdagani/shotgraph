@@ -120,7 +120,7 @@ test('the film plays from start to end with one scene planned', async ({ page, r
   await film.open();
   await film.step('Edit').click();
   const edit = page.locator('[data-section="edit"]');
-  await expect(edit.getByRole('button', { name: /0 of \d+ shots have takes/ })).toBeVisible({ timeout: 30_000 });
+  await expect(edit.getByRole('button', { name: /\d+ shots? needs? a take/ })).toBeVisible({ timeout: 30_000 });
   // The page ends with the timeline: nothing is left to scroll to under it.
   await expect.poll(() => page.getByRole('main', { name: 'Writing document' }).evaluate((main) => {
     main.scrollTo({ top: main.scrollHeight, behavior: 'instant' });

@@ -33,7 +33,8 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByRole('group', { name: 'Dialogue track' })).toBeInViewport({ ratio: 1 });
   await expect(edit.getByRole('button', { name: 'More for the cut' })).toBeInViewport({ ratio: 1 });
   await expect(edit.getByRole('button', { name: 'Takes', exact: true })).toHaveCount(0);
-  await expect(edit.getByRole('button', { name: /15\.0 s of \d+ s, 2 of 5 shots have takes/ })).toBeVisible();
+  await expect(edit.getByText(/15\.0 s of \d+ s/)).toBeVisible();
+  await expect(edit.getByRole('button', { name: '3 shots need a take' })).toBeVisible();
 
   // Dragging an end shows both sides of the cut, and is one step to undo.
   await shot(/^Shot 1, Mara waits, 3\.0 seconds$/).click();
@@ -72,7 +73,8 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByRole('heading', { name: '2 The lantern goes out' })).toBeVisible();
   await expect.poll(names).toBe('p-wait p-lantern p-face p-rope p-away');
   const from = (await shot(/^Shot 2, /).boundingBox())!, to = (await shot(/^Shot 3, /).boundingBox())!;
-  await page.mouse.move(from.x + 30, from.y + 50);
+  // Clear of the button of the dissolve, which lies over the start of the shot.
+  await page.mouse.move(from.x + from.width / 2, from.y + 50);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width - 20, to.y + 50, { steps: 6 });
   await page.mouse.up();
@@ -225,7 +227,7 @@ test('a shot is looked at level by level, and gets another take without leaving 
     expect(JSON.stringify(await shotNode('p-face'))).not.toContain('She turns away more slowly.');
 
     // The summary leads to the next shot that has no take.
-    await edit.getByRole('button', { name: /2 of 5 shots have takes/ }).click();
+    await edit.getByRole('button', { name: '3 shots need a take' }).click();
     await expect(edit.getByRole('heading', { name: '3 The lantern goes out' })).toBeVisible();
     await expect(level('Frame')).toHaveAttribute('aria-selected', 'true');
     await expect(edit.getByRole('button', { name: 'Make a frame in Shoot' })).toBeVisible();
@@ -234,13 +236,22 @@ test('a shot is looked at level by level, and gets another take without leaving 
   }
 });
 
-test('the side tools play the cut on its own player', async ({ page, request, project }) => {
+test('Edit plays the cut, moves tools to its header without Cast, and lets another step pause it', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   await seedEditFilm(caller(request), project);
   const edit = await openEdit(page, project.id);
   const tools = page.getByRole('toolbar', { name: 'Tools', exact: true });
-  await tools.getByRole('button', { name: 'Play the cut' }).click();
+  await expect(tools).toHaveCount(1);
+  await expect(tools.getByRole('button', { name: 'Ask AI', exact: true })).toBeVisible();
+  await expect(tools.getByRole('button', { name: /Play|Pause/ })).toHaveCount(0);
+  await expect(page.getByRole('toolbar', { name: 'Cast and places' })).toHaveCount(0);
+
+  await edit.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(edit.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Takes', exact: true }).click();
+  await expect(page.getByRole('toolbar', { name: 'Cast and places' })).toBeVisible();
+  await expect(tools).toHaveCount(1);
   await tools.getByRole('button', { name: 'Pause the cut' }).click();
-  await expect(edit.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(tools.getByRole('button', { name: /Play the cut|Pause the cut/ })).toHaveCount(0);
 });

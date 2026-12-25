@@ -7,7 +7,7 @@
  * the window: `.writing-column` in index.css sets `--cards`. Keep the widths there and here the same.
  */
 export const RAIL_FROM = 620;
-export const railWidth = (page: number) => (page >= 860 ? Math.min(320, Math.max(264, page * 0.26)) : page >= RAIL_FROM ? 190 : 0);
+export const railWidth = (page: number) => (page >= 860 ? Math.min(240, Math.max(224, page * 0.17)) : page >= RAIL_FROM ? 190 : 0);
 
 export const PAGE_GRID = '[@container_(min-width:620px)]:pl-[calc(var(--cards)+16px)]';
 

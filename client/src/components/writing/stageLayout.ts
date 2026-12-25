@@ -140,11 +140,17 @@ export function sweepAt(progress: number, scene: number, shot: number, sceneCoun
   return ease(progress * (sceneCount + 0.8) - scene - Math.min(0.8, shot * 0.16));
 }
 
-const frameLimit = (aspect: number) => Math.round(Math.max(STAGE.maxFrame, STAGE.minFrameWidth / aspect));
+/** The tallest a frame gets. When one more would only just miss the edge of the view, all give up a little so it fits whole. */
+function frameLimit(aspect: number, viewWidth: number): number {
+  const most = Math.round(Math.max(STAGE.maxFrame, STAGE.minFrameWidth / aspect));
+  const shown = Math.ceil((viewWidth + STAGE.frameGap) / (most * aspect + STAGE.frameGap));
+  const fitting = Math.floor(((viewWidth - (shown - 1) * STAGE.frameGap) / shown / aspect) * 10) / 10;
+  return fitting >= Math.max(most * 0.9, STAGE.minFrameWidth / aspect) ? Math.min(most, fitting) : most;
+}
 
 /** The tallest a scene's row gets, for the shape of the film. */
-export const rowLimit = (aspect: number, captioned: boolean) =>
-  frameLimit(aspect) + STAGE.rowGap + (captioned ? CAPTION : 0);
+export const rowLimit = (aspect: number, captioned: boolean, viewWidth: number) =>
+  frameLimit(aspect, viewWidth) + STAGE.rowGap + (captioned ? CAPTION : 0);
 
 /**
  * Rows that share the stage, none taller than `limit`. Short films share it equally; long films magnify the scene in focus.
@@ -219,7 +225,7 @@ export function frameRect(
 ): Rect {
   const gap = Math.min(STAGE.rowGap, row.h * 0.2);
   const room = Math.max(2, row.h - gap - captionHeight(row.h, options.captioned));
-  const h = Math.min(room, options.viewWidth / options.aspect, frameLimit(options.aspect));
+  const h = Math.min(room, options.viewWidth / options.aspect, frameLimit(options.aspect, options.viewWidth));
   const w = h * options.aspect;
   return { x: shot * (w + Math.min(STAGE.frameGap, w * 0.2)), y: row.y, w, h };
 }

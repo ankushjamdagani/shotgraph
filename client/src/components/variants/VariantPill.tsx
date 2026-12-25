@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Plus } from 'lucide-react';
+import { Check, ChevronDown, Layers, Plus } from 'lucide-react';
+import { CARD_ACTION } from '../writing/sceneCard';
 import { toast } from '../../services/toastService';
 import {
   AlertDialog,
@@ -33,6 +34,8 @@ export interface VariantPillProps {
   busy?: boolean;
   /** In a card or a caption, beside smaller text. */
   small?: boolean;
+  /** Shown as a small icon among a card's tools when the name adds nothing. */
+  iconOnly?: boolean;
   className?: string;
   /** Switches to one. It is in use at once. */
   onPick: (id: string) => unknown;
@@ -55,6 +58,7 @@ export function VariantPill({
   currentId,
   busy = false,
   small = false,
+  iconOnly = false,
   className,
   onPick,
   onCreate,
@@ -81,6 +85,7 @@ export function VariantPill({
   const disabled = busy || working;
   const label = kind[0].toUpperCase() + kind.slice(1);
   const place = of ? ` of ${of}` : '';
+  const name = `${label} variant${place}: ${current?.name ?? 'none'}`;
   const taken = draft !== undefined && variants.some((variant) =>
     variant.id !== pointed?.id && variant.name.trim().toLowerCase() === draft.trim().toLowerCase());
 
@@ -173,10 +178,10 @@ export function VariantPill({
             type="button"
             // Focus comes back here while the switch is being saved.
             aria-disabled={disabled}
-            aria-label={`${label} variant${place}: ${current?.name ?? 'none'}`}
+            aria-label={name}
             aria-description={current && variants.length > 1 ? `${at + 1} of ${variants.length}` : undefined}
-            title={current?.name}
-            className={cn(
+            title={iconOnly ? name : current?.name}
+            className={iconOnly ? cn(CARD_ACTION, 'card-tool aria-disabled:opacity-60', FOCUS, className) : cn(
               'inline-flex min-w-0 max-w-full shrink items-center font-sans font-medium transition-colors duration-fast aria-disabled:opacity-60',
               small
                 ? 'h-6 gap-1 rounded-full bg-card px-2 text-xs text-text-primary hover:bg-hover data-[state=open]:bg-hover'
@@ -185,9 +190,11 @@ export function VariantPill({
               className,
             )}
           >
-            <span data-pill-name className={cn('min-w-0 truncate', small && 'max-w-60')}>{current?.name ?? `Choose a ${kind}`}</span>
-            {small && variants.length > 1 && <span className="shrink-0 tabular-nums text-text-muted">{variants.length}</span>}
-            <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0', small && 'text-text-muted')} />
+            {iconOnly ? <Layers aria-hidden="true" className="size-4" /> : <>
+              <span data-pill-name className={cn('min-w-0 truncate', small && 'max-w-60')}>{current?.name ?? `Choose a ${kind}`}</span>
+              {small && variants.length > 1 && <span className="shrink-0 tabular-nums text-text-muted">{variants.length}</span>}
+              <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0', small && 'text-text-muted')} />
+            </>}
           </button>
         </PopoverTrigger>
         <PopoverContent

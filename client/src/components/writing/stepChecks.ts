@@ -105,7 +105,6 @@ export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
 export interface UpNext {
   step: LockableStep;
   label: string;
-  count?: number;
   scene?: SceneFlowEntry;
   planId?: string;
 }
@@ -120,7 +119,7 @@ export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowM
   const unplanned = model.scenes.filter((scene) => sceneGap(scene, 'shots'));
   const several = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   if (unplanned.length) {
-    return { step: 'scene', label: several(unplanned.length, 'scene needs its shots', 'scenes need their shots'), count: unplanned.length, scene: unplanned[0] };
+    return { step: 'scene', label: `Plan ${several(unplanned.length, 'scene', 'scenes')}`, scene: unplanned[0] };
   }
   const left = (step: 'previs' | 'takes', done: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
     const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter((shot) => !done(shot)).length, 0);
@@ -128,7 +127,7 @@ export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowM
     return scene && { step, count, scene, planId: sceneGap(scene, step)?.planId };
   };
   const cameras = left('previs', cameraSettled);
-  if (cameras) return { ...cameras, label: several(cameras.count, 'camera to approve', 'cameras to approve') };
+  if (cameras) return { step: cameras.step, scene: cameras.scene, planId: cameras.planId, label: `Approve ${several(cameras.count, 'camera', 'cameras')}` };
   const takes = left('takes', (shot) => shot.bestLayer === 'take');
-  return takes && { ...takes, label: several(takes.count, 'shot needs a take', 'shots need a take') };
+  return takes && { step: takes.step, scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` };
 }

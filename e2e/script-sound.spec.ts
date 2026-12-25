@@ -174,3 +174,16 @@ test('on a phone the tools and the line controls fit', async ({ page, request, p
   await expect(row('go').getByRole('button', { name: 'Make voice' })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('toolbar', { name: 'Tools', exact: true }).getByRole('button', { name: 'Play the scene' })).toBeInViewport({ ratio: 1 });
 });
+
+test('one press makes every missing voice in the scene and hides the button', async ({ page, request, project, voices }) => {
+  test.setTimeout(90_000);
+  const { row } = await open(page, request, project);
+  const card = page.locator('[data-scene-card="0"]');
+  const makeAll = card.getByRole('button', { name: 'Make 2 voices' });
+  await expect(makeAll).toHaveAccessibleDescription(/^Hosted, may cost · .*Gemini/);
+  await makeAll.click();
+  await expect.poll(() => voices.made, { timeout: 20_000 }).toBe(2);
+  await expect(makeAll).toHaveCount(0, { timeout: 20_000 });
+  await expect(row('wait').getByRole('button', { name: /^Play the voice/ })).toBeVisible();
+  await expect(row('go').getByRole('button', { name: /^Play the voice/ })).toBeVisible();
+});

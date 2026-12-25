@@ -68,10 +68,10 @@ describe('step checks', () => {
     expect(nextUp(openSteps({ ...nothing, hasTreatment: true }), film())).toMatchObject({ step: 'story' });
     expect(nextUp(openSteps({ ...nothing, hasStory: true }), film())).toMatchObject({ step: 'script' });
     expect(nextUp(openSteps({ ...nothing, hasStory: true, hasScript: true }), film([]))).toEqual({ step: 'scene', label: 'Plan the shots' });
-    expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', count: 1, scene: { index: 1 } });
+    expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', label: 'Plan 1 scene', scene: { index: 1 } });
     const settled = { rehearsalState: 'approved' };
-    expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'previs', label: '2 cameras to approve', planId: 'b' });
-    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' }), shot('b', settled)]))).toMatchObject({ step: 'takes', label: '1 shot needs a take', planId: 'b' });
+    expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'previs', label: 'Approve 2 cameras', planId: 'b' });
+    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' }), shot('b', settled)]))).toMatchObject({ step: 'takes', label: '1 take to make', planId: 'b' });
     expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' })]))).toBeUndefined();
   });
 });

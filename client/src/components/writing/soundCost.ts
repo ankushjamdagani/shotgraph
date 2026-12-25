@@ -50,3 +50,29 @@ export function voiceCost(
   // The label ends with the provider, which would take a second line beside every button.
   return { text: `${local ? 'Local, free' : 'Hosted, may cost'} · ${option.label.split(' · ')[0]}`, warns: !local, follows };
 }
+
+/** Combined cost for making all missing voices in a scene. */
+export function sceneVoiceCost(costs: readonly SoundCost[]): SoundCost {
+  if (!costs.length) return { text: '', warns: false, follows: false };
+  const follows = costs.some((cost) => cost.follows);
+  const blocked = costs.find((cost) => cost.unavailable);
+  if (blocked) {
+    return {
+      text: blocked.unavailable!,
+      warns: costs.some((cost) => cost.warns) || blocked.warns,
+      unavailable: blocked.unavailable,
+      follows,
+    };
+  }
+  if (costs.every((cost) => cost.text === costs[0].text && cost.warns === costs[0].warns)) {
+    return { text: costs[0].text, warns: costs[0].warns, follows };
+  }
+  const billed = costs.filter((cost) => cost.warns);
+  if (billed.length > 0) {
+    const text = billed.length === costs.length
+      ? 'Hosted, may cost'
+      : `Hosted, may cost · ${billed.length} of ${costs.length} lines`;
+    return { text, warns: true, follows };
+  }
+  return { text: 'Local, free', warns: false, follows };
+}

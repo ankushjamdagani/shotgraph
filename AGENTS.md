@@ -74,6 +74,10 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Project undo** (`projectUndo.ts`, `projectChanges.ts`; plan in `docs/superpowers/plans/2026-12-24-project-undo.md`): a route joins it by passing `asStep(req.headers, { label })` to its save. Job results must not. Saves of one action share a `step` in `apiFetch`. Undo reverts the changed fields on the newest project and refuses when one was changed since. An edit that can be undone must not trash files. Clips, titles and positions yield to newer edits without a word, unless the step `owns` them because they are the change itself. An editor that fills its form once needs `useUndoneKey` (`undoneEdits.ts`) in its key, or autosave writes the undone value back.
 
+**Tools of a scene's card** (`CardTools` in `scene/SceneActions.tsx`): the ones that wait for the pointer lie over the end of the faces' row. Do not put them in the row of buttons: the card has a fixed height and would cut them off, and buttons must not move under the pointer.
+
+**In Edit the cast column is away** and the tools sit in Edit's header (`FloatingTools inline`, through `onToolsHost`), so the page is wider there than in the other steps. Use `activeCastWidth`, not `castWidth`, for anything placed beside the page. Toasts stand clear of the tools bar (`toaster.tsx`); keep that offset when the bar grows.
+
 **The film stage is hidden until shots are planned, but it is still mounted**: its box and anchors then measure 0. Check `getClientRects().length` before placing anything by them.
 
 **Outline and tools of Linear** (`StepOutline.tsx`, `outlineRing.ts`, `FloatingTools.tsx`; choices in `docs/outline-and-tools-plan.md`): the outline is drawn straight into the DOM on every scroll frame, never through React state. The film stage is pinned, so its steps report how far they have turned (`data-step-anchor`, `data-turn`), not a height. The outline clips what leaves it: popovers belong in a portal or beside a step's title (`StepNotice`). "Next" comes from `nextUp` in `stepChecks.ts`.
@@ -90,6 +94,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 - While working, and at the end of a slice or phase, run only the specs the change touches: `npx playwright test e2e/<name>.spec.ts …`. A run that names no spec is refused.
 - The whole suite (about 5 min with 4 workers, longer with 2) runs once, on the branch, right before it is merged to main: `npm run test:e2e:full`. Run it in the background, from the branch's own worktree with `STUDIO_E2E_PORT_SHIFT=10000`, so the main folder stays free to use. After fixing what it found, rerun only the failed specs.
 - Known failures live in `e2e/known-failures.txt`, each marked `test.fixme` with its owner. Diff a run instead of re-running a baseline worktree: `npm run --silent test:e2e:full -- --reporter=json > <scratch>/r.json; node scripts/e2e-diff.mjs <scratch>/r.json` (exits 1 on a new failure). When a phase fixes a quarantined test, remove its `test.fixme` and its line.
+- Keep your own servers off the workers' ports (3100/3131, 4100/4131, 5100/5131, 6100/6131): a worker uses whatever already answers there, and its tests then run against your server and its data. 5700/5731 are free.
 - Two sessions in this folder share the e2e ports and `.tmp-e2e`: before a run, check `ps` for another `playwright test`. Collisions look like random timeouts, or a page from the other session's branch.
 - Worktrees have their own `.tmp-e2e` but share the ports: run with `STUDIO_E2E_PORT_SHIFT=10000` beside another worktree's run.
 - Prose fields (Premise, Synopsis, Pitch…) are CodeMirror editors, not text boxes: `fill` works, but use `expectProse` from `e2e/prose.ts` instead of `toHaveValue`.

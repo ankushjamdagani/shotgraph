@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { StepTitle } from '../../variants/VariantPill';
-import { ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
+import { ArrowRight, Minus, MoreHorizontal, Pause, Play, Plus, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { hasVideoMedia, videoSourceDuration } from '../../../../../server/src/domain/videoSources';
 import type { PictureLayer } from '../../../../../server/src/domain/planPicture';
@@ -28,6 +28,7 @@ export interface EditStepHost {
   onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots' }) => void;
   onOpenScript: (sceneIndex: number) => void;
   onPlayChange?: (play: ToolPlay | undefined) => void;
+  onToolsHost?: (el: HTMLElement | null) => void;
 }
 
 export interface EditStepProps extends EditStepHost {
@@ -62,7 +63,7 @@ const LENGTH_STEP = 0.1;
 export function EditStep({
   project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, defaultTitleSize,
   onChange, onEditing, onImport, onPickSource, onAngle, audioOptions, onReplaceAudio, renderPreview, itemUpdate, cutMenu, addOptions, moreOptions,
-  flowModel, actions, onOpenRoom, onOpenScript, onPlayChange,
+  flowModel, actions, onOpenRoom, onOpenScript, onPlayChange, onToolsHost,
 }: EditStepProps) {
   const { doc, setDoc, beginGesture, endGesture, cancelGesture } = useAssemblyDraft({
     initial: view, document: view, scope: documentScope, onChange, onEditing,
@@ -212,6 +213,7 @@ export function EditStep({
           <StepTitle pill={cutMenu}>Edit</StepTitle>
         </div>
         <div className="flex min-w-0 items-center gap-1">
+          <div ref={onToolsHost} className="flex shrink-0 items-center" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm" variant="quiet" disabled={!canEdit}><Plus /><span className="max-sm:sr-only">Add</span></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">
@@ -243,17 +245,20 @@ export function EditStep({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="quiet" size="sm" className="-mr-2 min-w-0 max-w-16 text-sm tabular-nums sm:max-w-none" disabled={!nextWaiting}
-            title={nextWaiting ? 'Go to the next shot without a take' : undefined}
-            onClick={() => {
-              if (!nextWaiting) return;
-              choose(undefined);
-              goTo(shotStart(shots, nextWaiting.id));
-            }}>
-            <span className="truncate"><span className="text-text-primary">{total.toFixed(1)} s</span> of {targetRuntimeSec(project)} s,{' '}
-              {!shots.length ? 'no shots yet' : waiting.length ? `${shots.length - waiting.length} of ${shots.length} shots have takes` : 'every shot has a take'}</span>
-            {nextWaiting && <ChevronRight />}
-          </Button>
+          <span className="min-w-0 truncate text-sm tabular-nums text-text-muted max-sm:sr-only">
+            {!shots.length ? 'No shots yet' : <><span className="text-text-primary">{total.toFixed(1)} s</span> of {targetRuntimeSec(project)} s</>}
+          </span>
+          {nextWaiting && (
+            <Button variant="secondary" size="sm" className="shrink-0 text-sm tabular-nums"
+              title="Go to the next shot without a take"
+              onClick={() => {
+                choose(undefined);
+                goTo(shotStart(shots, nextWaiting.id));
+              }}>
+              <span>{waiting.length}<span className="max-sm:sr-only">{waiting.length === 1 ? ' shot needs a take' : ' shots need a take'}</span></span>
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </header>
 

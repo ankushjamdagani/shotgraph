@@ -10,6 +10,7 @@ import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } fr
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { scriptLook, storyLook, treatmentLook } from '../variants/variantLooks';
 import { StepTitle, VariantPill } from '../variants/VariantPill';
 import { draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
@@ -164,6 +165,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
   const [scriptPlay, setScriptPlay] = useState<ToolPlay>();
   const [cutPlay, setCutPlay] = useState<ToolPlay>();
+  const [editToolsHost, setEditToolsHost] = useState<HTMLElement | null>(null);
   const castWidth = useCastWidth();
   const { view: castView, goTo: setCastView, guard: castGuard, kept: castKept } = useCastView();
   /** The scene or film picked in the column, and where on the page that was. */
@@ -1490,6 +1492,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
+  const activeCastWidth = castWidth > 0 && (!inCut || Boolean(room)) ? castWidth : 0;
   const undo = useProjectUndo({
     project,
     flush: flushBeforeSwitch,
@@ -1636,7 +1639,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   // Whatever is heard can be stopped from any step.
   const play = [scriptPlay, cutPlay].find((player) => player?.playing)
-    ?? (inCut ? cutPlay : activeSection === 'script' ? scriptPlay : undefined);
+    ?? (activeSection === 'script' ? scriptPlay : undefined);
 
   return (
     <CastLinksProvider value={castLinks}>
@@ -1661,7 +1664,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           });
         }}
         activeTab="linear"
-        onOpenCast={castWidth > 0 ? undefined : () => openAssetPanel(null)}
+        onOpenCast={activeCastWidth > 0 ? undefined : () => openAssetPanel(null)}
         onSwitchWorkspace={(tab) => void handleTopSwitch(tab)}
         onExitToProjects={() =>
           void flushBeforeSwitch().then((ok) => {
@@ -1957,11 +1960,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           hidden={!steps.edit}
           onFocusCapture={() => setActiveSection('edit')}
           onPointerDownCapture={() => setActiveSection('edit')}
-          className="pointer-events-auto sticky top-0 w-full lg:pr-[76px]"
+          className="pointer-events-auto sticky top-0 w-full"
         >
           {steps.edit && <CombinedTimelineSection
             project={project}
             onPlayChange={setCutPlay}
+            onToolsHost={setEditToolsHost}
             flowModel={flowModel}
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
@@ -1975,8 +1979,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       </main>
       </div>
       {/* The room lies over the outline and the page, beside the cast. */}
-      {room && castWidth > 0 && <div className="absolute inset-y-0 right-0 bg-app" style={{ width: castWidth }} />}
-      <div className={cn('absolute inset-y-0 left-0', !room && 'pointer-events-none')} style={{ right: castWidth }}>
+      {room && activeCastWidth > 0 && <div className="absolute inset-y-0 right-0 bg-app" style={{ width: activeCastWidth }} />}
+      <div className={cn('absolute inset-y-0 left-0', !room && 'pointer-events-none')} style={{ right: activeCastWidth }}>
       {room && (
         <ShotRoom
           project={project}
@@ -2013,7 +2017,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         />
       )}
       </div>
-      {castWidth > 0 && (
+      {activeCastWidth > 0 && (
         <CastColumn
           project={project}
           entries={castEntries}
@@ -2028,7 +2032,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           bottom={room ? 0 : TOOLS_SPACE}
         />
       )}
-      {!room && !(castWidth === 0 && (partnerExpanded || castView)) && (
+      {!room && inCut && editToolsHost && createPortal(
+        <FloatingTools
+          inline
+          history={undo.history}
+          asking={partnerExpanded}
+          onAsk={() => setPartnerExpanded(!partnerExpanded)}
+        />,
+        editToolsHost,
+      )}
+      {!room && !inCut && !(activeCastWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
           history={undo.history}
           play={play}
@@ -2036,7 +2049,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
           // The bar that ends a step has its buttons there, where the page has no gutter for the tools.
-          bottom={12 + (barShown && castWidth === 0 ? 100 : 0)}
+          bottom={12 + (barShown ? 100 : 0)}
         />
       )}
       <CastPanel
@@ -2050,7 +2063,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         actions={undo.busy ? { ...castActions, busy: true } : castActions}
         onUpdateProject={commitProjectUpdate}
         onOpenShot={(sceneIndex, planId) => void openRoom({ sceneIndex, planId, step: 'plan' })}
-        right={castWidth}
+        right={activeCastWidth}
         top={overPage}
       />
       </div>
@@ -2103,7 +2116,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onInsertSuggestion={handleInsertSuggestion}
         prefillRequest={partnerPrefill}
         aboveBar={barShown}
-        rightInset={castWidth + castPanelSpace(castView)}
+        rightInset={activeCastWidth + castPanelSpace(castView)}
       />
     </div>
     </HoverCardProvider>
@@ -2122,5 +2135,5 @@ const PANEL_STEPS: Partial<Record<PanelSectionId, StageStep>> = {
 const STEP_NAMES: Record<Exclude<PanelSectionId, 'idea'>, string> = {
   treatment: 'Look', story: 'Story', script: 'Script', scene: 'Scenes', previs: 'Previs', takes: 'Takes', edit: 'Edit',
 };
-/** Height of the tools in the corner, which the cast stops above. */
-const TOOLS_SPACE = 256;
+/** Height of the tools in the corner (54px bar + 12px bottom + 8px gap), which the cast stops above. */
+const TOOLS_SPACE = 74;

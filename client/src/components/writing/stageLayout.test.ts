@@ -32,7 +32,7 @@ it('gives an opened card most of the stage and shrinks the rest evenly', () => {
 });
 
 describe('rows of a short film', () => {
-  const limit = rowLimit(16 / 9, true);
+  const limit = rowLimit(16 / 9, true, 900);
 
   it('stay at their limit and leave the rest of the stage empty', () => {
     const rows = stageRows(3, H, 0, [], undefined, limit);
@@ -42,8 +42,18 @@ describe('rows of a short film', () => {
     expect(stageRows(20, H, 12, [], undefined, limit)).toEqual(stageRows(20, H, 12));
   });
 
+  it('give up a little so that a fourth frame fits whole', () => {
+    const view = { viewWidth: 976, aspect: 16 / 9, captioned: true };
+    const row = { y: 0, h: rowLimit(16 / 9, true, 976) };
+    const fourth = frameRect(row, 3, view);
+    expect(fourth.x + fourth.w).toBeLessThanOrEqual(976);
+    expect(fourth.x + fourth.w).toBeGreaterThan(970);
+    // A frame that would miss by more keeps the others at their size.
+    expect(frameRect({ y: 0, h: 180 }, 0, { ...view, viewWidth: 850 }).h).toBe(STAGE.maxFrame);
+  });
+
   it('are taller for a portrait film, whose frames would be too narrow to work in', () => {
-    const row = { y: 0, h: rowLimit(9 / 16, true) };
+    const row = { y: 0, h: rowLimit(9 / 16, true, 900) };
     expect(frameRect(row, 0, { viewWidth: 900, aspect: 9 / 16, captioned: true }).w).toBeGreaterThanOrEqual(STAGE.minFrameWidth - 1);
   });
 

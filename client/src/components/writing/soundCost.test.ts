@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { VoiceSettings } from '../../../../server/src/domain/voiceContracts';
 import type { AiActionState, AiModelOption } from '../ai/useAiAction';
 import { GenerateSound } from './ScriptSoundControls';
-import { ROUGH_SOUND_COST, voiceCost } from './soundCost';
+import { ROUGH_SOUND_COST, sceneVoiceCost, voiceCost } from './soundCost';
 
 const option = (id: string, label: string, location: 'local' | 'hosted', reason?: string): AiModelOption =>
   ({ id, label, output: 'Voice', location, available: !reason, ...(reason && { reason }) });
@@ -49,5 +49,33 @@ describe('a button that generates', () => {
   it('marks a warning with a sign, and leaves a free one quiet', () => {
     expect(draw(voiceCost(line, {}, action({ model: flash })))).toContain('<svg');
     expect(draw(ROUGH_SOUND_COST)).not.toContain('<svg');
+  });
+});
+
+describe('scene voice cost', () => {
+  const hosted = { text: 'Hosted, may cost · Flash', warns: true, follows: true };
+  const otherHosted = { text: 'Hosted, may cost · Pro', warns: true, follows: false };
+  const local = { text: 'Local, free · Kokoro', warns: false, follows: false };
+  const otherLocal = { text: 'Local, free · Piper', warns: false, follows: false };
+
+  it('keeps the exact text when all lines share it', () => {
+    expect(sceneVoiceCost([hosted, hosted])).toEqual({ text: 'Hosted, may cost · Flash', warns: true, follows: true });
+    expect(sceneVoiceCost([local, local])).toEqual({ text: 'Local, free · Kokoro', warns: false, follows: false });
+  });
+
+  it('warns when any line may cost and counts partial billing', () => {
+    expect(sceneVoiceCost([hosted, otherHosted])).toEqual({ text: 'Hosted, may cost', warns: true, follows: true });
+    expect(sceneVoiceCost([hosted, local, local])).toEqual({ text: 'Hosted, may cost · 1 of 3 lines', warns: true, follows: true });
+    expect(sceneVoiceCost([local, otherLocal])).toEqual({ text: 'Local, free', warns: false, follows: false });
+  });
+
+  it('blocks the whole scene when any line cannot run', () => {
+    const blocked = { text: 'Add a Gemini key', warns: true, unavailable: 'Add a Gemini key', follows: true };
+    expect(sceneVoiceCost([local, blocked])).toEqual({
+      text: 'Add a Gemini key',
+      warns: true,
+      unavailable: 'Add a Gemini key',
+      follows: true,
+    });
   });
 });
