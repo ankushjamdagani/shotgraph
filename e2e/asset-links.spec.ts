@@ -139,3 +139,29 @@ test('Two people called Alex are told apart by scene and by line', async ({ page
   await hoverCard.getByRole('button', { name: 'Only this line' }).click();
   await expect.poll(answers).toEqual([['x2', pilot.id]]);
 });
+
+test('The script counts the names to check and goes through them', async ({ page, request, project }) => {
+  const { load, kitten, harbour, hoverCard } = await film(page, request, project);
+  await page.getByRole('button', { name: '2 names to check' }).click();
+  await expect(hoverCard).toContainText('Is “The kitten” The Tiny Kitten?');
+  await hoverCard.getByRole('button', { name: 'Next' }).click();
+  await expect(hoverCard).toContainText('Is “Harbuor” Harbour?');
+  await expect(hoverCard).toContainText('2 of 2');
+  await hoverCard.getByRole('button', { name: 'Next' }).click();
+  await hoverCard.getByRole('button', { name: 'Link all 2' }).click();
+  await expect(hoverCard).toContainText('Is “Harbuor” Harbour?');
+  await hoverCard.getByRole('button', { name: 'Link', exact: true }).click();
+  await expect(page.getByRole('button', { name: /names? to check$/ })).toHaveCount(0);
+  const { assets } = await load();
+  expect([assets[kitten.id].aliases, assets[harbour.id].aliases]).toEqual([['The kitten'], ['Harbuor']]);
+});
+
+test('A new speaker is first offered as someone who is already there', async ({ page, request, project }) => {
+  const { load, kitten, scenes } = await film(page, request, project);
+  await page.locator('#speaker-d1').fill('KITTEN');
+  await page.locator('#dialogue-d1').click();
+  await page.locator('[data-script-draft-status] button').first().click();
+  await page.getByRole('button', { name: 'Use The Tiny Kitten for KITTEN' }).click();
+  await expect.poll(async () => (await scenes())[0].elements[2].speakerId).toBe(kitten.id);
+  expect(Object.values((await load()).assets).filter((asset: any) => /kitten/i.test(asset.name))).toHaveLength(1);
+});

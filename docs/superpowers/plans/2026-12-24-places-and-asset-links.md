@@ -3109,7 +3109,7 @@ By hand: type quickly in a long script; answer while a line cannot be saved yet,
 
 The same words count once, a shared name once in each scene. After an answer, the next question opens when the script no longer asks about the last one.
 
-- [ ] **Step 1: Add the test**
+- [x] **Step 1: Add the test**
 
 In `e2e/asset-links.spec.ts`:
 
@@ -3131,13 +3131,13 @@ test('The script counts the names to check and goes through them', async ({ page
 });
 ```
 
-- [ ] **Step 2: Run it; it fails** on the missing notice
+- [x] **Step 2: Run it; it fails** on the missing notice
 
 ```bash
 rtk npx playwright test e2e/asset-links.spec.ts -g "counts the names"
 ```
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `client/src/components/writing/ScriptEditor.tsx`:
 
@@ -3227,14 +3227,14 @@ rtk npx playwright test e2e/asset-links.spec.ts -g "counts the names"
 ```
 
 
-- [ ] **Step 4: Check**
+- [x] **Step 4: Check**
 
 ```bash
 rtk npm run check && rtk npm run lint
 rtk npx playwright test e2e/asset-links.spec.ts e2e/writing-workspace.spec.ts
 ```
 
-- [ ] **Step 5: Commit** `Count the names to check and go through them`
+- [x] **Step 5: Commit** `Count the names to check and go through them`
 
 ---
 
@@ -3246,7 +3246,7 @@ rtk npx playwright test e2e/asset-links.spec.ts e2e/writing-workspace.spec.ts
 
 The notice was only sent again when the **number** of its actions changed; it now compares their labels.
 
-- [ ] **Step 1: Add the test**
+- [x] **Step 1: Add the test**
 
 In `e2e/asset-links.spec.ts`:
 
@@ -3262,13 +3262,13 @@ test('A new speaker is first offered as someone who is already there', async ({ 
 });
 ```
 
-- [ ] **Step 2: Run it; it fails** on the missing choice
+- [x] **Step 2: Run it; it fails** on the missing choice
 
 ```bash
 rtk npx playwright test e2e/asset-links.spec.ts -g "already there"
 ```
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `client/src/components/writing/ScriptEditor.tsx`:
 
@@ -3326,7 +3326,7 @@ rtk npx playwright test e2e/asset-links.spec.ts -g "already there"
 ```
 
 
-- [ ] **Step 4: Check everything once**
+- [x] **Step 4: Check everything once**
 
 ```bash
 rtk npm run check && rtk npm run lint && rtk npm test
@@ -3335,7 +3335,7 @@ rtk npx playwright test e2e/asset-links.spec.ts e2e/cast-panel.spec.ts e2e/cast-
 
 The full e2e suite runs once, before the merge to main.
 
-- [ ] **Step 5: Add to `AGENTS.md`,** after the "Outline and tools of Linear" note
+- [x] **Step 5: Add to `AGENTS.md`,** after the "Outline and tools of Linear" note
 
 ```markdown
 **Hover cards** (`hoverCards.ts`, `AssetHoverCard.tsx`): one card for the page. Spread `useAssetHover` on a button; do not add a `title` or a second popover. Words in a script line are found through `data-name-at` in the drawn copy, because the textarea lies over it.
@@ -3345,4 +3345,4 @@ The full e2e suite runs once, before the merge to main.
 **Room on a scene card** is decided in `cardFit.ts` only. The draw loop sets `data-picture`; React does not know which picture shows.
 ```
 
-- [ ] **Step 6: Commit** `Offer someone who is already there for a new speaker`
+- [x] **Step 6: Commit** `Offer someone who is already there for a new speaker`

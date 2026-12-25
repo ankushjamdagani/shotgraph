@@ -11,7 +11,7 @@ import {
 } from '../ui/dropdown-menu';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
-import React, { Suspense, lazy, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useScriptPaper } from './useScriptPaper';
 import {
@@ -29,6 +29,7 @@ import type {
 } from '../../../../server/src/domain/screenplay';
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
 import { formatSlugline } from '../../../../server/src/domain/assetReferences';
+import { likelyAsset, suggestNames } from '../../../../server/src/domain/nameSuggestions';
 import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
@@ -37,7 +38,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import type { NamePlace } from '../cast/hoverCards'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces, useCastLinks } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useHoverCards, type NamePlace } from '../cast/hoverCards'; import { nameGroups } from '../cast/nameChecks'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -45,6 +46,7 @@ import {
   type DraftRecoveryResolution,
 } from './scriptDraftStorage';
 import {
+  assetConfirmationKey,
   canAutoCreateFirstSceneLocation,
   collectScriptDraftIssues,
   collectUnresolvedAssets,
@@ -71,6 +73,8 @@ export interface ScriptTools {
   setPlace: (sceneId: string, assetId: string | null) => void;
   /** The draft as it is written now. */
   scenes: () => readonly ScreenplayScene[];
+  /** Goes to the first name to check and asks about it. */
+  checkNames: () => void;
 }
 
 interface ScriptEditorProps {
@@ -87,6 +91,8 @@ interface ScriptEditorProps {
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
   onRegisterTools?: (tools: ScriptTools | null) => void;
+  /** How many questions there are about names. */
+  onNamesToCheck?: (count: number) => void;
   /** Saving everything else says nothing about a script draft that cannot be saved yet: read this first. */
   onRegisterDraftState?: (read: (() => ScriptDraftState) | undefined) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
@@ -131,6 +137,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
   onRegisterTools,
+  onNamesToCheck,
   onDraftNoticeChange,
   onRegisterDraftState,
   startBlank,
@@ -246,6 +253,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const unconfirmedAssets = useMemo(
     () => unresolvedAssets.filter((asset) => !confirmedAssetKeys.has(asset.key)),
     [unresolvedAssets, confirmedAssetKeys],
+  );
+  /** New names that are probably someone or somewhere the project already has. */
+  const likely = useMemo(
+    () => unconfirmedAssets.flatMap((pending) => {
+      const asset = likelyAsset(pending.name, Object.values(project.assets ?? {}).filter(({ category }) => category === pending.category));
+      return asset ? [{ pending, asset }] : [];
+    }),
+    [unconfirmedAssets, project.assets],
   );
   const firstSceneAuto = useMemo(
     () =>
@@ -604,6 +619,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     setConfirmedAssetKeys(nextKeys);
   };
 
+  /** Links every line or heading with a new name to an asset. Saving then writes the asset's own name there. */
+  const linkExisting = (key: string) => {
+    const found = likely.find(({ pending }) => pending.key === key);
+    if (!found) return;
+    const { pending, asset } = found;
+    const same = (name: string) => assetConfirmationKey(pending.category, name) === key;
+    setScenes((prev) => prev.map((sc) => (pending.category === 'environment'
+      ? !project.assets?.[sc.locationId] && same(parseSluglineParts(sc.slugline).locationName) ? { ...sc, locationId: asset.id } : sc
+      : {
+          ...sc,
+          elements: sc.elements.map((el) =>
+            (el.kind === 'dialogue' && !project.assets?.[el.speakerId] && same(el.speaker) ? { ...el, speakerId: asset.id } : el)),
+        })));
+  };
+
   const updateScene = (index: number, updater: (scene: ScreenplayScene) => ScreenplayScene) => {
     setScenes((prev) => prev.map((sc, idx) => (idx === index ? updater(sc) : sc)));
   };
@@ -874,12 +904,55 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       return { ...scene, ...place, slugline: formatSlugline(place, projectRef.current.assets) };
     });
   };
-  const tools = useRef({ setPlace });
-  tools.current = { setPlace };
+  const castLinks = useCastLinks();
+  const cards = useHoverCards();
+  const nameList = castLinks?.names;
+  const settled = useDeferredValue(scenes);
+  const groups = useMemo(() => (nameList ? nameGroups(settled, nameList, namesOf) : []), [settled, nameList, namesOf]);
+  useEffect(() => {
+    onNamesToCheck?.(groups.length);
+    return () => onNamesToCheck?.(0);
+  }, [groups.length, onNamesToCheck]);
+  const answered = useRef<{ key: string; at: number } | null>(null);
+  const checkName = (at: number) => {
+    const group = groups[at];
+    const box = group && elementRefs.current[group.at.elementId];
+    if (!group || !(box instanceof HTMLTextAreaElement)) return;
+    onSelectSceneIndex(group.at.sceneIndex);
+    box.scrollIntoView({ block: 'center' });
+    const word = box.parentElement?.querySelector(`[data-name-at="${group.at.start}"]`);
+    const scene = settled[group.at.sceneIndex];
+    const place = placeOf(group.at.sceneIndex, group.at.elementId);
+    const check = nameList && suggestNames(box.value, nameList, namesOf(scene).line(group.at.elementId)).find(({ start }) => start === group.at.start);
+    if (!word || !check || !place) return;
+    box.setSelectionRange(check.start, check.start);
+    cards.open({
+      at: word,
+      check,
+      place,
+      sceneIndex: group.at.sceneIndex,
+      steps: {
+        at,
+        of: groups.length,
+        next: () => tools.current.checkName((at + 1) % groups.length),
+        answered: () => { answered.current = { key: group.key, at }; },
+      },
+    }, box);
+  };
+  const tools = useRef({ setPlace, checkName });
+  tools.current = { setPlace, checkName };
+  // The script asks about one fewer once an answer is saved: what was next now stands in its place.
+  useEffect(() => {
+    const last = answered.current;
+    if (!last || groups.some(({ key }) => key === last.key)) return;
+    answered.current = null;
+    if (groups.length) requestAnimationFrame(() => tools.current.checkName(last.at % groups.length));
+  }, [groups]);
   useEffect(() => {
     onRegisterTools?.({
       setPlace: (...args) => tools.current.setPlace(...args),
       scenes: () => scenesRef.current,
+      checkNames: () => tools.current.checkName(0),
     });
     return () => onRegisterTools?.(null);
   }, [onRegisterTools, scenesRef]);
@@ -987,6 +1060,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     discardLocalDraft: () => {},
     restoreLocal: () => {},
     keepMine: () => {},
+    linkExisting: (_key: string) => {},
   });
   alertHandlersRef.current = {
     jumpToIssue: jumpToValidationIssue,
@@ -998,6 +1072,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       setRecoveryState({ status: 'recovered', draft: recoveryState.draft });
     },
     keepMine: () => setServerChangedDuringEdit(false),
+    linkExisting,
   };
 
   const hasSceneValidationIssue =
@@ -1042,7 +1117,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     ? [{ label: 'Jump to issue', primary: true, onClick: () => alertHandlersRef.current.jumpToIssue() }]
                     : []),
                   ...(needsAssetConfirmation && validation.valid
-                    ? [{ label: 'Create & save', primary: true, onClick: () => alertHandlersRef.current.confirmAssetsAndSave() }]
+                    ? [
+                        ...likely.map(({ pending, asset }) => ({
+                          label: `Use ${asset.name} for ${pending.name}`,
+                          primary: true,
+                          onClick: () => alertHandlersRef.current.linkExisting(pending.key),
+                        })),
+                        { label: 'Create & save', primary: likely.length === 0, onClick: () => alertHandlersRef.current.confirmAssetsAndSave() },
+                      ]
                     : []),
                   { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
                 ],
@@ -1064,7 +1146,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   const alertDetail = showRecoveryOrLocalAlert?.detail;
   const alertStatusKey = showRecoveryOrLocalAlert?.statusKey;
-  const alertActionsCount = showRecoveryOrLocalAlert?.actions.length ?? 0;
+  const alertActions = showRecoveryOrLocalAlert?.actions.map(({ label }) => label).join('|') ?? '';
 
   const alertCount =
     storageFailed && isDirty
@@ -1091,7 +1173,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
     return () => onDraftNoticeChange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inlineDraftBadge.label, inlineDraftBadge.tone, stillWriting, alertCount, alertStatusKey, alertDetail, alertActionsCount, onDraftNoticeChange]);
+  }, [inlineDraftBadge.label, inlineDraftBadge.tone, stillWriting, alertCount, alertStatusKey, alertDetail, alertActions, onDraftNoticeChange]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">

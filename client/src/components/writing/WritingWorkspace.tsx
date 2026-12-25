@@ -136,6 +136,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [],
   );
 
+  const [namesToCheck, setNamesToCheck] = useState(0);
   const scriptTools = useRef<ScriptTools | null>(null);
   const registerScriptTools = useCallback((tools: ScriptTools | null) => { scriptTools.current = tools; }, []);
   /** The 3D place being looked around in. */
@@ -1577,6 +1578,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           ]}
         />
       )}
+      {namesToCheck > 0 && (
+        <StepNotice
+          muted
+          label={namesToCheck === 1 ? '1 name to check' : `${namesToCheck} names to check`}
+          onOpen={() => scriptTools.current?.checkNames()}
+        />
+      )}
       {scriptDraftNotice && (
         <StepNotice
           label={scriptDraftNotice.label}
@@ -1828,6 +1836,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     onSelectSceneIndex={setScriptSceneIdx}
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
                     onRegisterTools={registerScriptTools}
+                    onNamesToCheck={setNamesToCheck}
                     onDraftNoticeChange={setScriptDraftNotice}
                     onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
