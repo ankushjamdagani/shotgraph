@@ -14,8 +14,10 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import { IdeaAnswers } from './IdeaAnswers';
 import { useIdeaQuestions } from './useIdeaQuestions';
 import { premiseMoved } from './reviseIdeaAnswer';
-import { useAnswersLayout, useIdeaLayout, type AnswersLayout } from './useIdeaLayout';
+import { useAnswersLayout, type AnswersLayout } from './useIdeaLayout';
 import type { IdeaTurn } from '../../../../server/src/domain/writing';
+import { cn } from '../ui/cn';
+import { coverBackground } from './coverColors';
 import { IdeaCover } from './IdeaCover';
 
 interface IdeaEditorProps {
@@ -120,7 +122,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const ideaNodeRef = useRef(ideaNode);
   ideaNodeRef.current = ideaNode;
 
-  const [layout, setLayout] = useIdeaLayout();
   const [answersLayout, setAnswersLayout] = useAnswersLayout();
   const brief = effectiveBrief(project, ideaNode);
   const [showContext, setShowContext] = useState(false);
@@ -239,12 +240,13 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   };
 
   const coverRelative = ideaNode?.artifacts?.coverImageUrl;
+  const coverColorId = ideaNode?.artifacts?.coverColor;
+  const hasCover = Boolean(coverRelative || coverBackground(coverColorId));
 
   const cover = {
-    layout,
     title: draft.title,
     imageUrl: coverRelative ? mediaUrl(project.id, coverRelative) : undefined,
-    colorId: ideaNode?.artifacts?.coverColor,
+    colorId: coverColorId,
     busy: savingCover,
     onUpload: (file: File) => void changeCover(() => uploadCover(file), 'Cover upload failed'),
     onPickColor: (id: string) => void changeCover(() => saveCover({ coverImageUrl: null, coverColor: id }), 'Could not change the cover'),
@@ -332,31 +334,39 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   );
   return (
     <div data-writing-editor="idea" className="pb-12 text-text-primary">
-      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel layout={layout} onChange={setLayout} answers={answersLayout} onAnswersChange={setAnswersLayout} /></Suspense>}
-      {layout === 'card' ? (
-        <div data-art-exclusion className="space-y-8">
-          <IdeaCover {...cover}>
-            <div className="[@container_(min-width:860px)]:max-w-[62%]">{heading}</div>
-          </IdeaCover>
-          <div className="flex flex-col gap-8 [@container_(min-width:860px)]:flex-row [@container_(min-width:860px)]:items-start [@container_(min-width:860px)]:gap-14">
-            <div className="min-w-0 space-y-6 [@container_(min-width:860px)]:flex-[1.35]">
-              {premise}
-              <div className="border-t border-subtle pt-4">{extraContext}</div>
-            </div>
-            <div className="min-w-0 [@container_(min-width:860px)]:flex-1">{questions}</div>
-          </div>
+      {IdeaLayoutPanel && <Suspense fallback={null}><IdeaLayoutPanel answers={answersLayout} onAnswersChange={setAnswersLayout} /></Suspense>}
+      <div
+        data-art-exclusion
+        className={cn(
+          'grid grid-cols-1 gap-7',
+          !hasCover &&
+            '[@container_(min-width:860px)]:grid-cols-[minmax(0,1fr)_auto] [@container_(min-width:860px)]:items-start [@container_(min-width:860px)]:gap-x-[clamp(28px,4.6cqi,52px)]',
+        )}
+      >
+        <IdeaCover
+          {...cover}
+          className={
+            hasCover
+              ? 'col-start-1 row-start-1 h-full min-h-[240px] w-full [@container_(min-width:620px)]:min-h-[300px]'
+              : 'col-start-1 row-start-3 h-11 w-full max-w-[820px] [@container_(min-width:860px)]:col-start-2 [@container_(min-width:860px)]:row-start-1 [@container_(min-width:860px)]:row-span-2 [@container_(min-width:860px)]:aspect-[2/3] [@container_(min-width:860px)]:h-auto [@container_(min-width:860px)]:w-[clamp(180px,20cqi,260px)] [@container_(min-width:860px)]:justify-self-end [@container_(min-width:860px)]:self-start'
+          }
+        />
+        <div
+          className={cn(
+            'col-start-1 row-start-1 min-w-0',
+            hasCover
+              ? 'on-cover relative z-10 self-end p-5 pt-16 sm:px-8 sm:pb-7 [@container_(min-width:860px)]:max-w-[62%]'
+              : 'max-w-[820px]',
+          )}
+        >
+          {heading}
         </div>
-      ) : (
-        <div className="flex flex-col gap-8 [@container_(min-width:860px)]:flex-row [@container_(min-width:860px)]:gap-[clamp(28px,4.6cqi,52px)]">
-          <IdeaCover {...cover} />
-          <div data-art-exclusion className="min-w-0 max-w-[820px] flex-1 space-y-7">
-            {heading}
-            {premise}
-            {questions}
-            {extraContext}
-          </div>
+        <div className="col-start-1 row-start-2 min-w-0 max-w-[820px] space-y-7">
+          {premise}
+          {questions}
+          {extraContext}
         </div>
-      )}
+      </div>
     </div>
   );
 };

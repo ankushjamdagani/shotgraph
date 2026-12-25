@@ -16,17 +16,29 @@ test('the cover takes a colour or an image and can be removed', async ({ page, p
   await expect(premise).toBeVisible();
   await expect(cover).toHaveCount(0);
 
-  // The whole empty box opens the menu, not only its words.
+  // The whole empty box opens the menu, not only its words, and sits to the right of the title.
   const empty = page.getByRole('button', { name: 'Add cover', exact: true });
-  const emptyBox = await empty.boundingBox();
+  const title = page.getByLabel('Project title', { exact: true });
+  const [emptyBox, titleBefore] = await Promise.all([empty.boundingBox(), title.boundingBox()]);
+  expect(titleBefore!.x + titleBefore!.width).toBeLessThanOrEqual(emptyBox!.x + 1);
+  expect(emptyBox!.height / emptyBox!.width).toBeCloseTo(1.5, 1);
+
+  await premise.fill('A lighthouse keeper');
   await empty.click({ position: { x: 20, y: 20 } });
   await page.getByRole('button', { name: 'Dusk', exact: true }).click();
   await expect(cover).toBeVisible();
   await expect.poll(async () => (await artifacts()).coverColor).toBe('dusk');
+  await expect(premise).toHaveText('A lighthouse keeper');
 
-  const coverBox = await cover.boundingBox();
-  expect(coverBox!.width).toBeCloseTo(emptyBox!.width, 0);
-  expect(coverBox!.height).toBeCloseTo(emptyBox!.height, 0);
+  const [coverBox, titleAfter, premiseBox] = await Promise.all([
+    cover.boundingBox(),
+    title.boundingBox(),
+    premise.boundingBox(),
+  ]);
+  expect(coverBox!.width).toBeGreaterThan(emptyBox!.width);
+  expect(titleAfter!.y).toBeGreaterThan(coverBox!.y);
+  expect(titleAfter!.y + titleAfter!.height).toBeLessThan(coverBox!.y + coverBox!.height);
+  expect(premiseBox!.y).toBeGreaterThan(coverBox!.y + coverBox!.height);
   const edit = cover.getByRole('button', { name: 'Edit cover' });
   await expect(edit).toBeVisible();
   await edit.click();

@@ -399,6 +399,8 @@ test('reference images are one list whose order says what is sent', async ({ pag
   // The keyboard keeps its place on the image that moved.
   await expect(button('Move five.png earlier')).toBeFocused();
 
+  // Scrolling during a drag ends it, so both cards are brought into view first.
+  await card(1).scrollIntoViewIfNeeded();
   await card(4).dragTo(card(1));
   await expect(card(1).getByRole('img', { name: 'five.png' })).toBeVisible();
   await expect(card(2).getByRole('img', { name: 'one.png' })).toBeVisible();
@@ -516,4 +518,53 @@ test('Light and Avoid are dropdowns that also take the user\'s own words', async
   await page.reload();
   await expect(light).toHaveText('Not set');
   await expect(avoid).toHaveText('no rim light, lens flare');
+});
+
+test("with no preset, Look shows the film's own pictures and lets you use or reorder them", async ({ page, request }) => {
+  const id = await startFilm(page, 'Film pictures', { look: true });
+  const section = page.getByRole('region', { name: 'Look', exact: true });
+
+  await section.locator('input[type="file"]').setInputFiles({
+    name: 'ref-one.png',
+    mimeType: 'image/png',
+    buffer: PNG,
+  });
+  await expect(section.getByRole('group', { name: 'Reference image 1', exact: true })).toBeVisible();
+
+  const picked = treatmentSaved(page);
+  await section.getByRole('button', { name: 'Gritty 16mm', exact: true }).click();
+  await picked;
+  const saved = treatmentSaved(page);
+  await section.getByRole('group', { name: 'Look', exact: true }).getByRole('button', { name: 'No preset', exact: true }).click();
+  await saved;
+  // Choosing No preset in the grid leaves the grid open; reloading with no preset opens the film's pictures.
+  await expect(section.getByRole('group', { name: 'Look', exact: true })).toBeVisible();
+  const created = await request.post(`/api/projects/${id}/assets`, {
+    data: { name: 'Signal box', category: 'environment' },
+  });
+  expect(created.ok()).toBe(true);
+  const { asset } = await created.json();
+  const imported = await request.post(
+    `/api/projects/${id}/assets/${asset.id}/variants/${asset.defaultVariantId}/import`,
+    { data: { base64: PNG.toString('base64') } },
+  );
+  expect(imported.ok()).toBe(true);
+
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Look', exact: true }).click();
+
+  await expect(section.getByText('Reference 1, sent with this look', { exact: true })).toBeVisible();
+  const thumbs = section.getByRole('group', { name: 'Film pictures', exact: true });
+  await thumbs.getByRole('button', { name: 'Signal box', exact: true }).click();
+  await expect(section.getByText('Signal box, from Cast and places. Not sent with this look', { exact: true })).toBeVisible();
+
+  await section.getByRole('button', { name: 'Use as reference', exact: true }).click();
+  await expect(section.getByText('Reference 2, sent with this look', { exact: true })).toBeVisible();
+  await section.getByRole('button', { name: 'Make it the first', exact: true }).click();
+  await expect(section.getByText('Reference 1, sent with this look', { exact: true })).toBeVisible();
+
+  await section.getByRole('button', { name: 'Choose a preset', exact: true }).click();
+  await expect(section.getByRole('group', { name: 'Look', exact: true })).toBeVisible();
+  await section.getByRole('button', { name: "Show the film's pictures", exact: true }).click();
+  await expect(section.getByRole('group', { name: 'Film pictures', exact: true })).toBeVisible();
 });

@@ -1,28 +1,20 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Leva, useControls } from 'leva';
-import type { AnswersLayout, IdeaLayout } from './useIdeaLayout';
+import type { AnswersLayout } from './useIdeaLayout';
 
-/** Development only: switches the Idea between the layouts on trial. */
-export default function IdeaLayoutPanel({ layout, onChange, answers, onAnswersChange }: {
-  layout: IdeaLayout;
-  onChange: (next: IdeaLayout) => void;
+/** Development only: switches the Idea questions between the layouts on trial. */
+export default function IdeaLayoutPanel({ answers, onAnswersChange }: {
   answers: AnswersLayout;
   onAnswersChange: (next: AnswersLayout) => void;
 }) {
-  const { ideaLayout, answersLayout } = useControls({
-    ideaLayout: {
-      label: 'Idea',
-      value: layout,
-      options: { 'C6 Poster': 'poster', 'C2 Title card': 'card' } as Record<string, IdeaLayout>,
-    },
+  const { answersLayout } = useControls({
     answersLayout: {
       label: 'Questions',
       value: answers,
       options: { 'Rows': 'rows', '11E Deck': 'deck', '11R Paragraph': 'paragraph' } as Record<string, AnswersLayout>,
     },
   });
-  useEffect(() => onChange(ideaLayout), [ideaLayout, onChange]);
   useEffect(() => onAnswersChange(answersLayout), [answersLayout, onAnswersChange]);
   // In the gap of the header, clear of "Edit cover", and still draggable. On the body: the page column is a container, which would hold a fixed panel inside it.
   return createPortal(

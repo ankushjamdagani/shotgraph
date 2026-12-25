@@ -30,8 +30,8 @@ const IMAGE_DRAG = 'application/x-treatment-image';
 
 const REFERENCE_NOTE = `Order sets priority. Up to ${MAX_STYLE_REFERENCES} go to assets, keyframes and video, after cast, places and props.`;
 
-/** On the page, images hang from the lower edge of the look: two to a row on a phone, all one width otherwise. */
-const PAGE_CARD = 'w-[calc(50%-4px)] shrink-0 rounded-t-none border-t-0 [@container_(min-width:620px)]:w-[136px]';
+/** On the page, images sit in a row under the look's fields: two to a row on a phone, all one width otherwise. */
+const PAGE_CARD = 'w-[calc(50%-4px)] shrink-0 [@container_(min-width:620px)]:w-[136px]';
 
 export function TreatmentImageWall({
   node,
@@ -48,8 +48,14 @@ export function TreatmentImageWall({
   onUpdateProject: (project: FilmProject) => void;
   flushDraft: () => Promise<boolean>;
   projectRef?: RefObject<FilmProject>;
-  /** Lays the parts out on the page: a field for the look's list, and the images to hang under it. A panel stacks them. */
-  page?: (parts: { field: ReactNode; row: ReactNode }) => ReactNode;
+  /** Lays the parts out on the page: a field for the look's list, and the images under it. A panel stacks them. */
+  page?: (parts: {
+    field: ReactNode;
+    row: ReactNode;
+    addFile: (file: File) => Promise<boolean>;
+    moveToFirst: (imageId: string) => Promise<void>;
+    busy: boolean;
+  }) => ReactNode;
 }) {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [dragOverImages, setDragOverImages] = useState(false);
@@ -60,7 +66,6 @@ export function TreatmentImageWall({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const wallRef = useRef<HTMLElement | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
 
   const ownProjectRef = useRef(project);
   ownProjectRef.current = project;
@@ -74,16 +79,6 @@ export function TreatmentImageWall({
   const isGeneratingImages = startingImages || Boolean(activeImagesJob);
 
   const images = node.images ?? [];
-
-  // New images join at the end, which may be out of view.
-  const shownRef = useRef({ nodeId: node.id, count: images.length });
-  useEffect(() => {
-    const shown = shownRef.current;
-    if (shown.nodeId === node.id && images.length > shown.count && listRef.current) {
-      listRef.current.scrollLeft = listRef.current.scrollWidth;
-    }
-    shownRef.current = { nodeId: node.id, count: images.length };
-  }, [node.id, images.length]);
 
   /** Adds images one after another, at the end of the list. */
   const addImages = async (
@@ -128,6 +123,16 @@ export function TreatmentImageWall({
     );
   };
 
+  const addFile = (file: File) =>
+    addImages([
+      (revision) => {
+        const form = new FormData();
+        form.append('file', file);
+        form.append('revision', String(revision));
+        return { body: form };
+      },
+    ]);
+
   const addImageFromUrl = (url: string) =>
     addImages(
       [(revision) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, revision }) })],
@@ -171,8 +176,10 @@ export function TreatmentImageWall({
   };
 
   /** Moves an image to another place; the earliest are the first to be sent. */
+  const refocusOn = useRef<{ imageId: string; move: 'earlier' | 'later' } | undefined>(undefined);
   const moveImage = async (imageId: string, position: number, refocus?: 'earlier' | 'later') => {
     if (images.findIndex((image) => image.id === imageId) === position) return;
+    refocusOn.current = refocus && { imageId, move: refocus };
     setBusyImageId(imageId);
     try {
       if (!(await flushDraft())) return;
@@ -194,15 +201,16 @@ export function TreatmentImageWall({
     } finally {
       setBusyImageId(null);
     }
-    // The button was disabled while saving, so the keyboard would otherwise lose its place.
-    if (refocus) {
-      requestAnimationFrame(() => {
-        const card = wallRef.current?.querySelector(`[data-image-id="${imageId}"]`);
-        const moved = card?.querySelector<HTMLButtonElement>(`[data-move="${refocus}"]`);
-        (moved?.disabled ? card?.querySelector<HTMLButtonElement>('[data-move]:not(:disabled)') : moved)?.focus();
-      });
-    }
   };
+  // The button was disabled while saving, so the keyboard would otherwise lose its place.
+  useEffect(() => {
+    const target = refocusOn.current;
+    if (!target || busyImageId) return;
+    refocusOn.current = undefined;
+    const card = wallRef.current?.querySelector(`[data-image-id="${target.imageId}"]`);
+    const moved = card?.querySelector<HTMLButtonElement>(`[data-move="${target.move}"]`);
+    (moved?.disabled ? card?.querySelector<HTMLButtonElement>('[data-move]:not(:disabled)') : moved)?.focus();
+  }, [busyImageId, images]);
 
   const handleDeleteImage = async (imageId: string) => {
     setBusyImageId(imageId);
@@ -397,11 +405,9 @@ export function TreatmentImageWall({
 
   const list = (
     <div
-      ref={listRef}
       role="group"
       aria-label="Reference images in order"
-      {...(page ? { tabIndex: 0 } : {})}
-      className={page ? 'flex gap-2 overflow-x-auto [scrollbar-width:thin]' : 'grid grid-cols-2 gap-2'}
+      className={page ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2'}
     >
       {images.map(renderImage)}
       {pendingTiles}
@@ -433,7 +439,13 @@ export function TreatmentImageWall({
         {...dropTarget}
         className={cn('rounded-lg', dragOverImages && 'outline outline-2 outline-focus')}
       >
-        {page({ field, row: (images.length > 0 || isGeneratingImages) && <div className="px-3">{list}</div> })}
+        {page({
+          field,
+          row: (images.length > 0 || isGeneratingImages) && <div className="pt-3">{list}</div>,
+          addFile,
+          moveToFirst: (imageId) => moveImage(imageId, 0),
+          busy: uploadingImages || busyImageId !== null,
+        })}
         {fileInput}
         {previewDialog}
       </section>
