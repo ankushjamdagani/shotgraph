@@ -2162,7 +2162,7 @@ export function likelyAsset<T extends NamedAsset>(name: string, assets: readonly
 
 **Interfaces:** Consumes `nameKey`, `NameAnswer`. Produces `NameChoice` (`link`, `unlink`, `means`, `ignore`, `ask`; `means` is `{ scriptId, sceneId, elementId?, words, assetId | null }`), `applyNameChoice(project, choice)`, `nameChoiceLabel(choice)`, `POST /api/projects/:id/asset-names` with `{ revision, choice }` answering `{ success, project }`, `CastActions.chooseName(choice)`, `FilmProject.ignoredNames?: string[]`. History labels: `Linked “the kitten”` (also for a shared name), `Unlinked “…”`, `Marked “…” as not a name`, `Asked about “…” again`.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 `server/test/domain/nameChoices.test.ts`:
 
@@ -2280,7 +2280,7 @@ describe('applyNameChoice', () => {
 ```
 
 
-- [ ] **Step 2: Run them; they fail**
+- [x] **Step 2: Run them; they fail**
 
 ```bash
 rtk npm --workspace=server run test -- test/domain/nameChoices.test.ts test/routes/assetRoutes.test.ts
@@ -2289,7 +2289,7 @@ rtk npm --workspace=server run test -- test/domain/nameChoices.test.ts test/rout
 rtk npx vitest run --config client/vitest.config.ts client/src/components/cast/castApi.test.ts
 ```
 
-- [ ] **Step 3: Create `nameChoices.ts`**
+- [x] **Step 3: Create `nameChoices.ts`**
 
 `server/src/domain/nameChoices.ts`:
 
@@ -2371,7 +2371,7 @@ export function nameChoiceLabel(choice: NameChoice): string {
 }
 ```
 
-- [ ] **Step 4: Add the field and the route.**
+- [x] **Step 4: Add the field and the route.**
 
 `server/src/services/projectService.ts`:
 
@@ -2416,7 +2416,7 @@ export function nameChoiceLabel(choice: NameChoice): string {
 ```
 
 
-- [ ] **Step 5: Add the client action**
+- [x] **Step 5: Add the client action**
 
 `client/src/types.ts`:
 
@@ -2457,8 +2457,8 @@ export function nameChoiceLabel(choice: NameChoice): string {
 ```
 
 
-- [ ] **Step 6: Run the tests again,** then `rtk npm run check`. Expected: all pass.
-- [ ] **Step 7: Commit** `Save what words in the script mean`
+- [x] **Step 6: Run the tests again,** then `rtk npm run check`. Expected: all pass.
+- [x] **Step 7: Commit** `Save what words in the script mean`
 
 ---
 

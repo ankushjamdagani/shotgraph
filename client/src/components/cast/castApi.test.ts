@@ -53,6 +53,20 @@ describe('cast saves', () => {
     expect(sent[0].body).toMatchObject({ mode: 'refine', refinementInstruction: 'Soaked', requestId: expect.any(String) });
   });
 
+  it('say again what words mean when the project changed elsewhere, once', async () => {
+    const { cast, status } = await actions();
+    const choice = { kind: 'link', assetId: 'mara', words: 'the kitten' } as const;
+    answer = ({ body }) => (body.revision === 9 ? saved() : json({ error: 'Project revision conflict.' }, 409));
+    expect(await cast.chooseName(choice)).toEqual({ ok: true, value: undefined });
+    expect(sent.map(({ url, body }) => [url.split('/').at(-1), body])).toEqual([
+      ['asset-names', { revision: 1, choice }], ['asset-names', { revision: 9, choice }],
+    ]);
+    expect(status()).not.toBe('conflict');
+    answer = () => json({ error: 'Project revision conflict.' }, 409);
+    expect(await cast.chooseName(choice)).toMatchObject({ ok: false, reason: 'conflict' });
+    expect(status()).not.toBe('conflict');
+  });
+
   it('wait for open edits, and for the script when a name changes', async () => {
     const stuck = await actions({ flush: async () => false });
     expect(await stuck.cast.change([])).toMatchObject({ ok: false, reason: 'unsaved' });

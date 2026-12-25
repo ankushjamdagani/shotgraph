@@ -1,5 +1,6 @@
 import { applyCastChanges, castChangeSchema } from '../domain/castChanges.js';
 import { normalizeShotSubjects } from '../domain/shotSubjects.js';
+import { applyNameChoice, nameChoiceLabel, nameChoiceSchema } from '../domain/nameChoices.js';
 import { keepNamesOfDeleted } from '../domain/sceneNames.js';
 import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
@@ -172,6 +173,10 @@ const startGenerationBodySchema = z
 
 const castBodySchema = z
   .object({ revision: z.number().int().nonnegative(), changes: z.array(castChangeSchema).min(1).max(500) })
+  .strict();
+
+const nameChoiceBodySchema = z
+  .object({ revision: z.number().int().nonnegative(), choice: nameChoiceSchema })
   .strict();
 
 const updateBindingsBodySchema = z
@@ -986,6 +991,20 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     applyCastChanges(project, body.changes);
     syncDownstreamAssetStaleness(project);
     await ProjectService.saveProject(project);
+    return { success: true, project };
+  });
+
+  server.post('/api/projects/:id/asset-names', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { revision, choice } = nameChoiceBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    if (revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+    applyNameChoice(project, choice);
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project, undefined, { historyLabel: nameChoiceLabel(choice) });
     return { success: true, project };
   });
 

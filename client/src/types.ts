@@ -145,6 +145,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
       endFrameId?: string;
       approvedAt: string;
       styleConflictFingerprint?: string;
+      /** Who the shot showed when it was approved, and in which pictures. */
+      castSignature?: string;
     };
     errors?: { start?: string; end?: string };
     endFrame?: 'none' | 'wanted';
@@ -345,6 +347,8 @@ export interface FilmProject {
   scriptCuts?: Record<string, string>;
   timelines: Record<string, TimelineDocument>;
   assets?: Record<string, ProjectAsset>;
+  /** Words the user said are not a name, so nobody asks about them again. */
+  ignoredNames?: string[];
   builtPlaces?: Record<string, import('../../server/src/domain/builtPlace').BuiltPlace>;
   nodes: Record<string, VersionNode>;
   basePresetId?: string;

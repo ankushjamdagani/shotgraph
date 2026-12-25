@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveNodeAssets } from '../../src/domain/assets.js';
 import { findCharacterByName } from '../../src/domain/assetReferences.js';
 import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
 import * as fileSafety from '../../src/services/fileSafety.js';
@@ -488,6 +489,29 @@ describe('assetRoutes Phase 4', () => {
     expect((await cast(7, add)).statusCode).toBe(409);
     expect((await cast(0, { ...add, assetId: 'gone' })).statusCode).toBe(400);
     expect((await cast(0, add)).json().project.nodes.scene_cast.assetBindings).toEqual([{ assetId: 'asset_1' }]);
+  });
+
+  it('links words in one named save, adds the person to the scene, and refuses an old revision or a taken name', async () => {
+    const server = buildServer();
+    const kitten = (await server.inject({ method: 'POST', url: '/api/projects/proj_1/assets', payload: { name: 'The Tiny Kitten' } })).json().asset;
+    project.nodes.script_n = { id: 'script_n', stage: 'script', parentId: null, title: 'Script', artifacts: { scenes: [
+      { id: 'n', setting: 'INT', elements: [{ id: 'x', kind: 'action', description: 'The kitten sleeps.' }] }] } } as never;
+    project.nodes.scene_n = { id: 'scene_n', stage: 'scene', parentId: 'script_n', title: 'n', artifacts: { scriptSceneId: 'n' } } as never;
+    const choose = (revision: number, choice: object) => server.inject({ method: 'POST', url: '/api/projects/proj_1/asset-names', payload: { revision, choice } });
+    const link = { kind: 'link', assetId: kitten.id, words: 'The kitten' };
+    expect((await choose(7, link)).statusCode).toBe(409);
+    expect((await choose(0, { ...link, words: project.assets!.asset_1.name })).statusCode).toBe(400);
+    const saved = (await choose(0, link)).json().project;
+    expect(saved.assets[kitten.id].aliases).toEqual(['The kitten']);
+    expect(resolveNodeAssets(saved, 'scene_n').map((entry) => entry.asset.id)).toEqual([kitten.id]);
+    expect(vi.mocked(ProjectService.saveProject).mock.lastCall?.[2]).toEqual({ historyLabel: 'Linked “The kitten”' });
+    const other = (await server.inject({ method: 'POST', url: '/api/projects/proj_1/assets', payload: { name: 'The Tiny Kitten' } })).json().asset;
+    await choose(0, { kind: 'means', scriptId: 'script_n', sceneId: 'n', words: 'The Tiny Kitten', assetId: other.id });
+    project.nodes.script_n.artifacts.scenes![0].elements[0] = { id: 'x', kind: 'action', description: 'The Tiny Kitten sleeps.' };
+    expect(resolveNodeAssets(project, 'scene_n').map((entry) => entry.asset.id)).toEqual([other.id]);
+    await server.inject({ method: 'DELETE', url: `/api/projects/proj_1/assets/${other.id}` });
+    expect(resolveNodeAssets(project, 'scene_n')).toEqual([]);
+    expect((await choose(0, { kind: 'ignore', words: 'the dog' })).json().project.ignoredNames).toEqual(['the dog']);
   });
 
   it('renames with the script, marking changed scenes and keeping the voice', async () => {

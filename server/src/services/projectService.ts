@@ -305,6 +305,8 @@ export interface FilmProject {
   exportHistory?: import('../domain/exportRecord.js').ExportRecord[];
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;
+  /** Words the user said are not a name, so nobody asks about them again. */
+  ignoredNames?: string[];
   builtPlaces?: Record<string, import('../domain/builtPlace.js').BuiltPlace>;
   nodes: Record<string, VersionNode>;
   basePresetId?: string;
