@@ -22,6 +22,8 @@ import { CardTool, SceneActions } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
 import { sceneOpens, type SceneStep } from './sceneSteps';
 import type { StageActions } from './useStageActions';
+import { PICTURE_GAP, fitSceneCard } from './cardFit';
+import { ScenePlace } from '../cast/ScenePlace';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { ShotPicture } from './ShotFrame';
 import { shotStatus } from './shotStatus';
@@ -142,29 +144,33 @@ function place(el: HTMLElement | null | undefined, rect: Rect) {
   el.style.height = `${rect.h.toFixed(1)}px`;
 }
 
-/** The faces under a card's heading, with the gap above them. */
-const FACES_ROW = 32;
-/** The pill under it, with its gap. */
-const PILL_ROW = 30;
-
-/** Keeps a card's heading readable, and centred, as its row gets thin. */
-function fitCard(el: HTMLElement | null | undefined, full: number) {
-  const pilled = Boolean(el?.querySelector('[data-card-pill]')) && full >= 64;
-  el?.toggleAttribute('data-pilless', !pilled);
-  const height = full - (pilled ? PILL_ROW : 0);
-  const title = mix(8, 14, clamp01((height - 10) / 30));
-  el?.style.setProperty('--title', `${title.toFixed(1)}px`);
-  el?.style.setProperty('--pad', `${Math.max(0, Math.min(14, (height - 2 - title * 1.4) / 2)).toFixed(1)}px`);
-  el?.style.setProperty('--title-lines', height >= 110 ? '3' : height >= 100 || (height >= 64 && height < 84) ? '2' : '1');
-  // What the heading and the actions leave; the note goes first when that is less than a line.
-  const spare = height - (height >= 110 ? 125 : 104);
-  const faces = spare >= FACES_ROW;
-  const lines = Math.min(8, Math.floor((spare - (faces && el?.querySelector('[data-scene-faces]') ? FACES_ROW : 0)) / 20));
-  el?.toggleAttribute('data-faceless', !faces);
-  el?.style.setProperty('--note', lines > 0 ? '1' : '0');
-  el?.style.setProperty('--note-lines', String(Math.max(1, lines)));
-  el?.toggleAttribute('data-tight', lines < 1);
-  el?.toggleAttribute('data-thin', height < 84);
+/** Keeps a card's heading readable, and centred, as its row gets thin, and gives its place the room that is left. */
+function fitCard(el: HTMLElement | null | undefined, height: number, width: number) {
+  if (!el) return;
+  const fit = fitSceneCard({
+    height,
+    width,
+    titleLength: Number(el.dataset.titleLength ?? 0),
+    noteLength: Number(el.dataset.noteLength ?? 0),
+    pill: Boolean(el.querySelector('[data-card-pill]')),
+    faces: (el.querySelector<HTMLElement>('[data-scene-faces]')?.dataset.sceneFaces as 'place' | 'others' | undefined) ?? 'none',
+    place: Boolean(el.querySelector('[data-scene-place]')),
+    open: Boolean(el.querySelector('[data-card-script]')),
+  });
+  el.toggleAttribute('data-pilless', !fit.pill);
+  el.toggleAttribute('data-faceless', !fit.faces);
+  el.toggleAttribute('data-tight', fit.noteLines < 1);
+  el.toggleAttribute('data-thin', fit.thin);
+  if (el.dataset.picture !== fit.picture) el.dataset.picture = fit.picture;
+  const { style } = el;
+  style.setProperty('--title', `${fit.title.toFixed(1)}px`);
+  style.setProperty('--pad', `${fit.pad.toFixed(1)}px`);
+  style.setProperty('--title-lines', String(fit.titleLines));
+  style.setProperty('--note', fit.noteLines > 0 ? '1' : '0');
+  style.setProperty('--note-lines', String(Math.max(1, fit.noteLines)));
+  style.setProperty('--picture-w', `${fit.pictureWidth}px`);
+  style.setProperty('--picture-top', `${fit.pictureTop.toFixed(1)}px`);
+  style.setProperty('--beside', fit.picture === 'beside' ? `${fit.pictureWidth + PICTURE_GAP}px` : '0px');
 }
 
 function show(el: HTMLElement | null | undefined, opacity: number) {
@@ -175,12 +181,14 @@ function show(el: HTMLElement | null | undefined, opacity: number) {
 
 /** Lays the editor over the last stretch of the stage's scroll, from where the frames leave to the end. */
 function overlapEdit(lap: HTMLElement, outer: HTMLElement, plan: StagePlan) {
+  // Hidden until shots are planned: then it has no place, and Edit follows the script.
+  const shown = outer.getClientRects().length > 0;
   const above = lap.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
   const start = outer.getBoundingClientRect().top + plan.spans.cut.from;
-  const pull = `${Math.round(start - above)}px`;
+  const pull = shown ? `${Math.round(start - above)}px` : '';
   if (lap.style.marginTop !== pull) lap.style.marginTop = pull;
   const room = lap.querySelector<HTMLElement>(':scope > [data-edit-room]');
-  const height = `${plan.length - plan.spans.cut.from}px`;
+  const height = shown ? `${plan.length - plan.spans.cut.from}px` : '';
   if (room && room.style.height !== height) room.style.height = height;
 }
 
@@ -218,7 +226,7 @@ function SceneCard({
         title={slugline}
         onClick={onToggle ?? onOpenScript}
         className={cn(
-          'flex w-full flex-col justify-start px-4 pt-[var(--pad,14px)] text-left focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          'flex w-full flex-col justify-start pl-4 pr-[calc(16px+var(--beside,0px))] pt-[var(--pad,14px)] text-left focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-focus',
           // The whole card opens it, under the actions.
           expanded ? 'shrink-0 pb-3' : 'min-h-0 after:absolute after:inset-0',
         )}
@@ -255,8 +263,10 @@ function SceneCard({
       )}
       <SceneFaces
         sceneId={scene.scriptScene.id}
+        placeId={scene.scriptScene.locationId}
         className={cn('relative z-[1] w-fit px-4', expanded ? 'pb-3' : 'mt-2 group-data-[faceless]/card:hidden')}
       />
+      <ScenePlace sceneId={scene.scriptScene.id} placeId={scene.scriptScene.locationId} />
       {expanded && (
         <div
           data-card-script
@@ -308,7 +318,7 @@ function CardBeat({ beat, sceneIndex }: { beat: ScriptBeat; sceneIndex: number }
   }
   if (beat.kind === 'cue') return <p className="text-right font-bold uppercase text-text-secondary">{beat.description}</p>;
   if (beat.kind === 'silence') return <p className="text-center italic text-text-muted">{beat.beatNote}</p>;
-  return <p><MentionText text={beat.description} sceneIndex={sceneIndex} /></p>;
+  return <p><MentionText text={beat.description} sceneIndex={sceneIndex} elementId={beat.id} /></p>;
 }
 
 interface Clip {
@@ -514,7 +524,7 @@ export function FilmStage({
       const leaving = still ? Math.round(progress.cut) : progress.cut;
       const lap = withEdit ? scroller.querySelector<HTMLElement>('[data-edit-lap]') : null;
       if (lap) overlapEdit(lap, outer, plan);
-      if (withEdit && -offset > plan.spans.cut.from - 90) nearEdit.current();
+      if (withEdit && outer.getClientRects().length > 0 && -offset > plan.spans.cut.from - 90) nearEdit.current();
       const cut = lap && stageRef.current && leaving > 0 && leaving < 1 ? measureCut(lap, stageRef.current) : null;
       const known = Boolean(cut && cut.shots.size + cut.scenes.size > 0);
       found.current = !known ? 0 : leaving < 0.05 ? 1 : Math.min(1, found.current + moved);
@@ -564,7 +574,7 @@ export function FilmStage({
           const below = next ? Math.min(12, Math.max(0, next.y - bottom)) : 12;
           box.style.height = `${(card.h + under).toFixed(1)}px`;
           box.style.borderRadius = `${above}px ${above}px ${below.toFixed(1)}px ${below.toFixed(1)}px`;
-          fitCard(box, card.h);
+          fitCard(box, card.h, boxWidth);
           show(box, handed ? 0 : 1);
         });
       }
@@ -578,10 +588,13 @@ export function FilmStage({
         const rect = target ? blend(slots[i], { ...target, x: target.x - 17, w: target.w + 17 }, t) : slots[i];
         const box = boxes.current[i];
         place(box, rect);
-        fitCard(box, rect.h);
+        fitCard(box, rect.h, rect.w);
         box?.toggleAttribute('data-flying', t > 0);
         if (box && t > 0) {
           box.style.setProperty('--note', '0');
+          // On its way to the timeline it is only a heading.
+          box.dataset.picture = 'none';
+          box.style.setProperty('--beside', '0px');
           box.style.setProperty('--title', `${mix(Math.min(14, parseFloat(box.style.getPropertyValue('--title'))), 12, t).toFixed(1)}px`);
           box.style.setProperty('--title-lines', '1');
         }
@@ -886,6 +899,8 @@ export function FilmStage({
           boxes.current[i] = el;
         }}
         data-scene-card={i}
+        data-title-length={scenes[i].scriptScene.slugline.length}
+        data-note-length={scenes[i].scriptScene.objective.length}
         className={cn(
           CARD,
           'absolute top-0 transition-colors duration-fast hover:bg-surface',

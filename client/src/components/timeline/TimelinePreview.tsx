@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSoleSound } from '../../services/soleSound';
 import { FilmProject, ShotLayer, VersionNode } from '../../types';
 export function TimelinePreview({ project, node, time, playing, onPause, safeAreas, layers, shotTime = 0, timelineLayers, timelineTime = 0 }: {
     project: FilmProject;
@@ -13,6 +14,7 @@ export function TimelinePreview({ project, node, time, playing, onPause, safeAre
     timelineLayers?: ShotLayer[];
     timelineTime?: number;
 }) {
+    useSoleSound(playing, onPause);
     const video = useRef<HTMLVideoElement>(null);
     const audio = useRef<HTMLAudioElement>(null);
     const layerElements = useRef(new Map<string, HTMLMediaElement>());
@@ -52,7 +54,7 @@ export function TimelinePreview({ project, node, time, playing, onPause, safeAre
             } else if (!playing) element.pause();
         }
     }, [layers, shotTime, timelineLayers, timelineTime, playing]);
-    return <div className="flex items-center gap-4 px-4 py-2 bg-app border-b border-subtle">
+    return <div data-sound-part className="flex items-center gap-4 px-4 py-2 bg-app border-b border-subtle">
  <div className="relative h-24 w-40 sm:h-28 sm:w-48 shrink-0 bg-black flex justify-center items-center rounded overflow-hidden">
  {source ? <video ref={video} src={url(source)} playsInline muted={!!dialogue} className="w-full h-full object-contain" onError={() => { setError('Media is missing or cannot be decoded. Import a replacement.'); onPause(); }}/> : <p className="text-xs text-neutral-300 px-5 text-center">No video Take selected.</p>}
  {dialogue && <audio ref={audio} src={url(dialogue)} onError={() => { setError('Dialogue media could not be read.'); onPause(); }}/>}

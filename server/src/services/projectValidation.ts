@@ -1,3 +1,4 @@
+import { nameAnswerSchema } from '../domain/sceneNames.js';
 import { shotPlanSchema, shotKeyframesSchema } from '../domain/storyboard.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
@@ -39,9 +40,10 @@ export const projectSchema = z.object({
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(CURRENT_PROJECT_SCHEMA_VERSION), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
+    ignoredNames: z.array(z.string().trim().min(1).max(80)).optional(),
     builtPlaces: z.record(builtPlaceSchema).optional(),
     exportHistory: z.array(exportRecordSchema).optional(),
-    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly']), parentId: z.string().nullable().optional(), creativeBrief: creativeBriefSchema.optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly']), parentId: z.string().nullable().optional(), creativeBrief: creativeBriefSchema.optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, nameAnswers: z.array(nameAnswerSchema).optional(), metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);

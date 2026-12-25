@@ -1,5 +1,7 @@
 import { applyCastChanges, castChangeSchema } from '../domain/castChanges.js';
 import { normalizeShotSubjects } from '../domain/shotSubjects.js';
+import { applyNameChoice, nameChoiceLabel, nameChoiceSchema } from '../domain/nameChoices.js';
+import { keepNamesOfDeleted } from '../domain/sceneNames.js';
 import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -11,6 +13,8 @@ import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCateg
 import { placeIdSchema } from '../domain/builtPlace.js';
 import { assetReferenceUses, blocksDeletion, countAssetUses, removeFromShots } from '../domain/assetReferences.js';
 import { renameAsset } from '../domain/assetRename.js';
+import { describeAssetEdit, describeCastChanges } from '../domain/editLabels.js';
+import { asStep } from '../services/projectUndo.js';
 import { markScriptScenesChanged } from '../services/scriptSceneSync.js';
 import { STYLE_REFERENCE_NOTE } from '../services/storyboardFramePrompt.js';
 import { treatmentReferences, resolveHierarchyChain } from '../domain/treatment.js';
@@ -173,6 +177,10 @@ const castBodySchema = z
   .object({ revision: z.number().int().nonnegative(), changes: z.array(castChangeSchema).min(1).max(500) })
   .strict();
 
+const nameChoiceBodySchema = z
+  .object({ revision: z.number().int().nonnegative(), choice: nameChoiceSchema })
+  .strict();
+
 const updateBindingsBodySchema = z
   .object({
     revision: z.number().int().nonnegative(),
@@ -272,7 +280,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     // The script may already name it, or it may make a name ambiguous.
     syncDownstreamAssetStaleness(project);
 
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${asset.name}` }));
     return { success: true, asset, project };
   });
 
@@ -286,6 +294,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
 
+    const previous = structuredClone(asset);
     const aliases = body.aliases && uniqueNames(body.aliases);
     if (body.name !== undefined || aliases || body.category !== undefined) {
       const taken = nameConflictMessage(project, {
@@ -411,13 +420,13 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         );
       }
     }
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, describeAssetEdit(previous, project.assets![assetId])));
     return { success: true, asset: project.assets![assetId], project };
   });
 
   server.delete('/api/projects/:id/assets/:assetId', async (req, reply) => {
     const { id, assetId } = req.params as { id: string; assetId: string };
-    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const { project } = await deps.resolveProjectRoot(id);
     const asset = project?.assets?.[assetId];
     if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
 
@@ -438,9 +447,10 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         canRemoveFromShots: !blocking.length,
       });
     }
+    keepNamesOfDeleted(project, assetId);
     removeFromShots(project, assetId);
 
-    const mediaToCheck = asset.variants.map((v) => v.media?.mediaUrl).filter((u): u is string => Boolean(u));
+    // Its pictures stay on disk, so the deletion can be undone. The gallery can move them to Trash.
     delete project.assets![assetId];
 
     for (const node of Object.values(project.nodes)) {
@@ -458,12 +468,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       }
     }
 
-    for (const url of new Set(mediaToCheck)) {
-      await trashIfUnshared(project, projectRoot, url);
-    }
-
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted ${asset.name}` }));
     return { success: true, project };
   });
 
@@ -514,7 +520,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     project.assets = project.assets ?? {};
     project.assets[newAssetId] = cloned;
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Duplicated ${source.name}` }));
     return { success: true, asset: cloned, project };
   });
 
@@ -562,13 +568,13 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       syncDownstreamAssetStaleness(project);
     }
 
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added the look ${newVariant.label}`, detail: asset.name }));
     return { success: true, variant: newVariant, asset, project };
   });
 
   server.delete('/api/projects/:id/assets/:assetId/variants/:variantId', async (req, reply) => {
     const { id, assetId, variantId } = req.params as { id: string; assetId: string; variantId: string };
-    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const { project } = await deps.resolveProjectRoot(id);
     const asset = project?.assets?.[assetId];
     if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
     if (asset.variants.length <= 1) {
@@ -590,9 +596,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
     asset.updatedAt = new Date().toISOString();
 
-    await trashIfUnshared(project, projectRoot, target.media?.mediaUrl);
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted the look ${target.label}`, detail: asset.name }));
     return { success: true, asset, project };
   });
 
@@ -969,7 +974,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
 
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Changed who and what is in ${node.title}` }));
     return { success: true, node, project };
   });
 
@@ -983,7 +988,21 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
     applyCastChanges(project, body.changes);
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: describeCastChanges(project, body.changes) }));
+    return { success: true, project };
+  });
+
+  server.post('/api/projects/:id/asset-names', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { revision, choice } = nameChoiceBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    if (revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+    applyNameChoice(project, choice);
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: nameChoiceLabel(choice) }));
     return { success: true, project };
   });
 

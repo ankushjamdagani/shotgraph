@@ -15,6 +15,7 @@ import {
 import { MediaRunner } from '../runners/mediaRunner.js';
 import { containedPath } from '../services/fileSafety.js';
 import { recordGenerationSafely } from '../services/generationLedger.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { computeAudioWaveform } from '../services/mediaService.js';
 import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
@@ -49,8 +50,9 @@ const importSoundSchema = z.union([
     label: z.string().trim().min(1).max(160).optional(),
     base64: z.string().min(1),
     mimeType: z.string().min(1).default('audio/wav'),
+    select: z.boolean().optional(),
   }).strict(),
-  z.object({ revision: z.number().int().nonnegative(), musicTrackId }).strict(),
+  z.object({ revision: z.number().int().nonnegative(), musicTrackId, select: z.boolean().optional() }).strict(),
 ]);
 
 const generateSoundSchema = z
@@ -60,6 +62,7 @@ const generateSoundSchema = z
     role: soundRoleSchema.optional(),
     durationSec: z.number().finite().min(1).max(60).default(5),
     label: z.string().trim().min(1).max(160).optional(),
+    select: z.boolean().optional(),
   })
   .strict();
 
@@ -99,6 +102,8 @@ async function attachSoundTake(
   itemId: string,
   take: SoundTakeRecord,
   label?: string,
+  /** Puts the take in use, unless another was chosen while it was made. */
+  replaces?: { takeId?: string },
 ) {
   try {
     return await ProjectService.mutateProject(projectRoot, (fresh) => {
@@ -112,7 +117,7 @@ async function attachSoundTake(
       }
       take.label = label ?? `${take.origin === 'imported' ? 'Imported' : 'Take'} ${spec.takes.length + 1}`;
       spec.takes.push(take);
-      if (take.musicCredit) spec.selectedTakeId = take.id;
+      if (replaces && spec.selectedTakeId === replaces.takeId) spec.selectedTakeId = take.id;
       else spec.selectedTakeId ??= take.id;
       if (take.traceId) stampTrace(node, take.traceId, { action: 'sound.generate' });
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
@@ -176,7 +181,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       const role = cue ? cue.type === 'music' ? 'music' : 'sfx' : body.role ?? 'sfx';
       const spec = getDefaultAudioSpec(role, { prompt: cue?.description.slice(0, 1000) });
       (node.soundItems ??= []).push({ id: itemId, title, cue, spec });
-    }, { historyLabel: 'Added a Scene sound' });
+    }, asStep(req.headers, { label: `Added a sound to ${project!.nodes[nodeId].title}` }));
     return { project: updated, itemId };
   });
 
@@ -188,7 +193,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       const node = requireScene(fresh, nodeId);
       const item = getSoundItem(node, { itemId });
       node.soundItems = node.soundItems?.filter((entry) => entry.id !== item.id);
-    }, { historyLabel: 'Removed a Scene sound' });
+    }, asStep(req.headers, { label: `Removed a sound from ${project!.nodes[nodeId].title}` }));
     return { project: updated };
   });
 
@@ -214,7 +219,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       if (title !== undefined) item.title = title;
       if (spec) item.spec = spec;
     }
-    await ProjectService.saveProject(project!, undefined, { historyLabel: 'Updated Scene sound', historyDetail: node.title });
+    await ProjectService.saveProject(project!, undefined, asStep(req.headers, { label: `Changed a sound in ${node.title}` }));
     return { project };
   });
 
@@ -227,6 +232,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       return reply.code(409).send({ success: false, error: 'Project changed. Reload before importing audio.' });
     }
     const item = getSoundItem(node, req.query);
+    const replaces = body.select || 'musicTrackId' in body ? { takeId: item.spec.selectedTakeId } : undefined;
     let audioBytes: Buffer;
     let mimeType: string;
     let label: string | undefined;
@@ -273,7 +279,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       contentHash: normalized.contentHash,
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label);
+    const updated = await attachSoundTake(projectRoot, nodeId, item.id, take, label, replaces);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, provider: musicCredit ? 'music-library' : 'import' });
     return { success: true, take, project: updated };
   });
@@ -287,6 +293,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       return reply.code(409).send({ success: false, error: 'Project changed. Reload before generating sound.' });
     }
     const { id: itemId, spec } = getSoundItem(node, req.query);
+    const replaces = body.select ? { takeId: spec.selectedTakeId } : undefined;
     const role = body.role ?? spec.role;
     if (role !== 'sfx' || spec.role !== 'sfx') return reply.code(422).send({ error: 'Procedural Foley is available for SFX only.' });
     const spotted = spotEarshotAudioPlan({ sceneDescription: body.prompt, durationSec: body.durationSec });
@@ -329,7 +336,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       ...(traceId ? { traceId } : {}),
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label);
+    const updated = await attachSoundTake(projectRoot, nodeId, itemId, take, body.label, replaces);
     await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, traceId, provider: 'earshot-foley' });
     return { success: true, take, project: updated };
   });

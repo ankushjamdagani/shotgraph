@@ -63,7 +63,8 @@ describe('renaming', () => {
     expect(project.assets!.mara.aliases).toBeUndefined();
   });
 
-  it('touches nothing when two people share the name', () => {
+  it('touches nothing when two people share the name and neither is known to be there', () => {
+    script().elements!.pop();
     project.assets!.other = buildProjectAsset({ id: 'other', name: 'Mara' });
     const before = structuredClone(project.nodes);
     rename(true);

@@ -15,8 +15,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiJson, projectRevision } from '../../../services/api';
-import { getDefaultAudioSpec, resolveActiveSoundTake, SOUND_IMPORT_MAX_BYTES, type SoundItem } from '../../../../../server/src/domain/audio';
+import { getDefaultAudioSpec, resolveActiveSoundTake, type SoundItem } from '../../../../../server/src/domain/audio';
 import { playClip, playMixedClip, startAudition } from '../../../services/audioAudition';
+import { addSoundItem, addSoundTake } from '../../../services/sceneSound';
 import { toast } from '../../../services/toastService';
 import type { AudioSpec, FilmProject, SoundRole, VersionNode } from '../../../types';
 import { Badge } from '../../ui/badge';
@@ -119,13 +120,7 @@ export function SceneSoundSection(props: SceneSoundSectionProps) {
   const add = async (cueId?: string) => {
     setAdding(true);
     try {
-      const result = await apiJson<{ project: FilmProject; itemId: string }>(
-        `/api/projects/${project.id}/nodes/${node.id}/sound/items`,
-        {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cueId ? { cueId } : { title: title.trim() }),
-        },
-      );
+      const result = await addSoundItem(project.id, node.id, cueId ? { cueId } : { title: title.trim() });
       onUpdateProject(result.project);
       setSelected(result.itemId);
       if (!cueId) setTitle('');
@@ -287,32 +282,10 @@ function SoundItemEditor({
   };
 
   const handleImportFile = async (file: File) => {
-    if (file.size > SOUND_IMPORT_MAX_BYTES) {
-      toast.error('Audio file exceeds the 32 MB import limit.');
-      return;
-    }
+    if (!item) return;
     setBusy('import');
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ''));
-        reader.onerror = () => reject(new Error('Failed to read audio file'));
-        reader.readAsDataURL(file);
-      });
-      const res = await apiJson<{ project: FilmProject }>(
-        `${endpoint}/import${itemQuery}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(project.id) || project.revision || 0,
-            base64: dataUrl,
-            mimeType: file.type || 'audio/wav',
-            label: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Imported',
-          }),
-        },
-      );
-      onUpdateProject(res.project);
+      onUpdateProject(await addSoundTake(project.id, node.id, item.id, { kind: 'file', file }));
       toast.success(`Imported ${file.name}`);
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to import audio');
@@ -322,13 +295,10 @@ function SoundItemEditor({
   };
 
   const useMusicTrack = async (musicTrackId: string) => {
+    if (!item) return;
     setBusy('import');
     try {
-      const result = await apiJson<{ project: FilmProject }>(`${endpoint}/import${itemQuery}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
-        body: JSON.stringify({ revision: projectRevision(project.id) || project.revision || 0, musicTrackId }),
-      });
-      onUpdateProject(result.project);
+      onUpdateProject(await addSoundTake(project.id, node.id, item.id, { kind: 'track', musicTrackId }));
       toast.success('Added music from your library');
     } finally {
       setBusy(null);
@@ -336,6 +306,7 @@ function SoundItemEditor({
   };
 
   const handleGenerateFoley = async () => {
+    if (!item) return;
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt) {
       toast.warning('Describe the sound or Foley cue first.');
@@ -344,20 +315,7 @@ function SoundItemEditor({
     if (role !== 'sfx' || isDirty) return;
     setBusy('generate');
     try {
-      const res = await apiJson<{ project: FilmProject }>(
-        `${endpoint}/generate${itemQuery}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(project.id) || project.revision || 0,
-            prompt: cleanPrompt,
-            role,
-            durationSec,
-          }),
-        },
-      );
-      onUpdateProject(res.project);
+      onUpdateProject(await addSoundTake(project.id, node.id, item.id, { kind: 'words', prompt: cleanPrompt, durationSec }));
       toast.success('Generated sound take');
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to generate sound');

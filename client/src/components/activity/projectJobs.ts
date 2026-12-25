@@ -48,9 +48,11 @@ export function describeJob(job: ProjectJob) {
   return job.status === 'submitting' ? 'Submitting' : 'Preparing';
 }
 
-export function jobTitle(job: Pick<ProjectJob, 'nodeId' | 'assetId' | 'title'>, project: Pick<FilmProject, 'nodes' | 'assets'>): string {
+export function jobTitle(job: Pick<ProjectJob, 'nodeId' | 'assetId' | 'title' | 'registry'>, project: Pick<FilmProject, 'nodes' | 'assets'>): string {
   const node = job.nodeId ? project.nodes[job.nodeId] : undefined;
   const asset = job.assetId ? project.assets?.[job.assetId] : undefined;
+  // The node is the whole script; the job made one line of it.
+  if (job.registry === 'voice' && node) return `A voice in ${node.title}`;
   return node?.title ?? (asset ? `Asset: ${asset.name}` : job.title ?? 'Removed node');
 }
 

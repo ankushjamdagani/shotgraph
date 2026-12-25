@@ -2,38 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Play, Square } from 'lucide-react';
 import type { TableReadPlaylistItem } from '../../../../../server/src/services/voiceGenerationService';
 import { apiJson, projectRevision } from '../../../services/api';
-import { playClip, startAudition, waitForPause } from '../../../services/audioAudition';
+import { startAudition } from '../../../services/audioAudition';
+import { buildTableReadSteps, playReadSteps } from '../../../services/readAloud';
 import { toast } from '../../../services/toastService';
 import type { FilmProject } from '../../../types';
 import { parseVoiceModelId, type AiActionState } from '../../ai/useAiAction';
+import { mediaUrl } from '../../timeline/productionAssembly';
 import { Button } from '../../ui/button';
-
-export type TableReadStep =
-  | { kind: 'dialogue'; elementId: string; audioUrl: string; gapAfterSec: number }
-  | { kind: 'pause'; elementId: string; pauseSec: number };
-
-export function buildTableReadSteps(
-  playlist: readonly TableReadPlaylistItem[],
-): TableReadStep[] {
-  const steps: TableReadStep[] = [];
-  for (const item of playlist) {
-    if (item.kind === 'dialogue' && item.audioUrl) {
-      steps.push({
-        kind: 'dialogue',
-        elementId: item.elementId,
-        audioUrl: item.audioUrl,
-        gapAfterSec: 0.4,
-      });
-    } else if (item.kind === 'action' || item.kind === 'silence') {
-      steps.push({
-        kind: 'pause',
-        elementId: item.elementId,
-        pauseSec: item.pauseSec,
-      });
-    }
-  }
-  return steps;
-}
 
 interface Props {
   project: FilmProject;
@@ -116,21 +91,9 @@ export function TableReadControls({
       }
 
       setPhase('playing');
-      for (const step of steps) {
-        if (run.signal.aborted) break;
-        if (step.kind === 'dialogue') {
-          onActiveLineChange?.(step.elementId);
-          const mediaUrl = `/api/projects/${project.id}/media/${step.audioUrl
-            .split('/')
-            .map(encodeURIComponent)
-            .join('/')}`;
-          await playClip(mediaUrl, run.signal);
-          if (run.signal.aborted) break;
-          await waitForPause(step.gapAfterSec, run.signal);
-        } else {
-          await waitForPause(step.pauseSec, run.signal);
-        }
-      }
+      await playReadSteps(steps, (file) => mediaUrl(project.id, file), run.signal, (step) => {
+        if (step.kind === 'dialogue') onActiveLineChange?.(step.elementId);
+      });
     } catch (error) {
       await refreshAuthoritativeProject();
       if (!run.signal.aborted) {

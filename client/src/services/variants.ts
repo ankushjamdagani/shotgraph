@@ -31,17 +31,19 @@ export function variantsOf(project: FilmProject, node: VersionNode): { id: strin
 
 /** Makes a copy with a branch of its own, and switches to it. */
 export async function branchVariant(projectId: string, node: VersionNode, name?: string): Promise<{ node: VersionNode; project: FilmProject }> {
+  // The copy and its name are one step to undo.
+  const step = crypto.randomUUID();
   const made = await apiJson<{ node: VersionNode; project: FilmProject }>('/api/tree/branch',
-    json('POST', { projectId, parentNodeId: node.id, versionLabel: name ?? '', prompt: node.prompt ?? '', activate: true }));
+    { step, ...json('POST', { projectId, parentNodeId: node.id, versionLabel: name ?? '', prompt: node.prompt ?? '', activate: true }) });
   if (!name || made.node.title === name) return made;
-  return { node: made.node, project: await renameVariant(projectId, made.node, name) };
+  return { node: made.node, project: await renameVariant(projectId, made.node, name, step) };
 }
 
-export async function renameVariant(projectId: string, node: VersionNode, name: string): Promise<FilmProject> {
+export async function renameVariant(projectId: string, node: VersionNode, name: string, step?: string): Promise<FilmProject> {
   // A scene is titled by its heading in the script.
   const body = node.stage === 'scene' ? { versionLabel: name }
     : customLabel(node) || ['previs', 'footage'].includes(node.stage) ? { title: name, versionLabel: name } : { title: name };
-  return (await apiJson<{ project: FilmProject }>(`/api/projects/${projectId}/nodes/${node.id}`, json('PATCH', body))).project;
+  return (await apiJson<{ project: FilmProject }>(`/api/projects/${projectId}/nodes/${node.id}`, { step, ...json('PATCH', body) })).project;
 }
 
 interface DeletionImpact { nodes: { id: string; title: string }[]; blocker?: string }

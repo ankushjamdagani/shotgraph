@@ -7,6 +7,8 @@ import type { FilmProject } from './projectService.js';
 export const nodePositionsBodySchema = z.object({
   positions: z.record(z.object({ x: z.number().finite(), y: z.number().finite() })),
   revision: z.number().int().nonnegative(),
+  /** The app arranged the nodes by itself, so there is nothing for the user to undo. */
+  automatic: z.literal(true).optional(),
 }).strict();
 
 export const projectPatchBodySchema = z.object({

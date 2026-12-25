@@ -48,6 +48,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Pushed project updates wait while the page saves**: a `project:updated` that arrives while a draft is dirty or a request is open is held and applied after (`App.tsx`). Code that waits for a job's result should react to the project changing, not to its own response. Background jobs also bump the revision, so a draft open meanwhile gets a 409. A save that can rebuild its change on the newest project passes `rebases` to `apiFetch` and `useHudDraft`, and retries (`savePlans` in `useStageActions.ts`).
 
+**Any answer moves the known revision on**, a job poll included, while an open draft may still be from the version before. A save that replaces a whole list must not trust the known revision: compare the newest project (`latestProject`) with what the draft was made from in `prepare`, and send that project's revision (`saveScript` in `ScriptEditor.tsx`).
+
 **`apiFetch` throws on every error status**: never test `response.status` after it. A 409 that asks the user to decide carries `needsDecision` (read it with `decisionRequired`); any other 409 marks the project as in conflict and blocks saving.
 
 **Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`.
@@ -70,11 +72,19 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **3D places**: `server/places-runtime/` is plain browser JavaScript shared by the headless checker and the client. Anything that affects the picture (shadows, tone mapping, environment) belongs in `loadPlace.js`, or the app will differ from what was checked. Fastify's default request limit is 1 MB; the place route raises its own. Saving must give the same bytes for the same description, whatever was drawn before: three.js adds properties such as `_listeners` to materials it has drawn. A part rebuild keeps the saved files of all other parts (`keepOtherParts`). Places, their plans and bookmarks measure lenses on a 36 mm wide sensor; a shot's lens is for the film's own sensor (Super 35 by default). Convert through the field of view, never compare the numbers.
 
+**Project undo** (`projectUndo.ts`, `projectChanges.ts`; plan in `docs/superpowers/plans/2026-12-24-project-undo.md`): a route joins it by passing `asStep(req.headers, { label })` to its save. Job results must not. Saves of one action share a `step` in `apiFetch`. Undo reverts the changed fields on the newest project and refuses when one was changed since. An edit that can be undone must not trash files. Clips, titles and positions yield to newer edits without a word, unless the step `owns` them because they are the change itself. An editor that fills its form once needs `useUndoneKey` (`undoneEdits.ts`) in its key, or autosave writes the undone value back.
+
+**The film stage is hidden until shots are planned, but it is still mounted**: its box and anchors then measure 0. Check `getClientRects().length` before placing anything by them.
+
 **Outline and tools of Linear** (`StepOutline.tsx`, `outlineRing.ts`, `FloatingTools.tsx`; choices in `docs/outline-and-tools-plan.md`): the outline is drawn straight into the DOM on every scroll frame, never through React state. The film stage is pinned, so its steps report how far they have turned (`data-step-anchor`, `data-turn`), not a height. The outline clips what leaves it: popovers belong in a portal or beside a step's title (`StepNotice`). "Next" comes from `nextUp` in `stepChecks.ts`.
 
 **Edit lies over the film stage**: `[data-edit-lap]` overlaps the stage's last stretch of scroll, so the box of `[data-section="edit"]` does not say where Edit starts; `[data-step-anchor="edit"]` does. `cutArrival.ts` measures the open editor and shows its parts by `data-arrive`. Keep that attribute, `data-clip-plan` and `data-cut-scene` when changing `EditStep` or `EditTracks`, and give the editor's root no ground of its own: it would cover the frames on their way. The stage says when the editor may open (`onNearEdit`), because opening it saves a cut.
 
 **Clicks on the film stage in e2e**: use `clickOnStage` (`e2e/steps.ts`) for buttons that may still be moving. A retried Playwright click force-scrolls the button to an edge, which turns the pinned stage back a step. It looks like the page jumping from Takes to Previs; the app does not do it.
+
+**Voices are not part of the script draft**: `ScriptEditor` compares and saves scenes through `withoutVoices`. Read a line's voice from the project, by the line's id.
+
+**One thing sounds at a time** (`audioAudition.ts`, `soleSound.ts`): a plain `<audio>` or `<video>` is covered by `watchMediaSound`. A player made of several parts uses `useSoleSound` and marks its root `data-sound-part`. Play in Linear's tools only plays what exists; a control that generates a voice or sound shows its cost beside it (`CostNote`).
 
 **E2E**: each Playwright worker starts its own API server and Vite client (`e2e/fixtures.ts`): worker N uses ports 3131/3100 + 1000×N, its own `STUDIO_HOME` under `.tmp-e2e/worker-N/`, and mock providers on the `ports.comfy` / `ports.voice` fixture (never hard-code 3198/3199/3100 in a spec). 2 workers by default, so the machine stays usable; `STUDIO_E2E_WORKERS=4` is faster, `=1` runs serially. Still run one e2e command at a time and don't edit `client/` files during a run (Vite picks up edits).
 - While working, and at the end of a slice or phase, run only the specs the change touches: `npx playwright test e2e/<name>.spec.ts …`. A run that names no spec is refused.

@@ -1,7 +1,8 @@
 import React from 'react';
-import { Command, Film, History, Users } from 'lucide-react';
+import { Command, Film, History, Images, Users } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
+import { openGenerationsGallery } from '../../services/generations';
 import { ThemeToggle, type StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ProjectNameMenu } from './ProjectNameMenu';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -32,6 +33,8 @@ interface WorkspaceHeaderProps {
   onSwitchWorkspace: (tab: WorkspaceTab) => void;
   /** Opens characters, locations and props, in a workspace that shows them beside the page. */
   onOpenCast?: () => void;
+  /** Undo and redo, in a workspace without side tools. */
+  undoControl?: React.ReactNode;
   onExitToProjects: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (project: FilmProject) => void;
@@ -55,7 +58,7 @@ interface WorkspaceHeaderProps {
 /** What the header shows in every workspace. */
 export type WorkspaceHeaderShared = Omit<
   WorkspaceHeaderProps,
-  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
+  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'undoControl' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
 >;
 
 export const workspaceFromUrl = (): WorkspaceTab =>
@@ -81,6 +84,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onOpenExport,
   onDeleteProject,
   onOpenNewProject,
+  undoControl,
   historyOpen,
   onHistoryChange,
   historyContent,
@@ -179,6 +183,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </button>
         )}
         <div className="flex items-center">
+          {undoControl}
           <Popover open={historyOpen} onOpenChange={onHistoryChange}>
             <PopoverTrigger asChild>
               <button
@@ -198,6 +203,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {historyContent}
             </PopoverContent>
           </Popover>
+          <button type="button" aria-label="All generations" title="All generations" onClick={() => openGenerationsGallery()} className={TOOL}>
+            <Images aria-hidden="true" className="size-3.5" />
+          </button>
           <ThemeToggle currentTheme={theme} onThemeChange={onThemeChange} className={TOOL} />
           <button
             type="button"

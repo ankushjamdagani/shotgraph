@@ -7,6 +7,7 @@ import { resolveOllamaModel } from '../runners/ollamaRunner.js';
 import { resolveAncestorIdea } from '../domain/idea.js';
 import { ideaTurnSchema, passageEditSchema, replacePassage, writingIdea } from '../domain/writing.js';
 import { screenplaySceneSchema } from '../domain/screenplay.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { activateNodeVariant } from '../services/nodeVariants.js';
 import { generationBudget, generationFailure } from '../services/generationPolicy.js';
@@ -235,10 +236,7 @@ export function registerWritingPartnerRoutes(
       }
     }
     activateNodeVariant(project, script?.id ?? story.id);
-    await ProjectService.saveProject(project, undefined, {
-      historyLabel: 'Branched draft',
-      historyDetail: body.name,
-    });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added the draft ${body.name}`, owns: ['cut', 'title'] }));
     return { project, storyId: story.id, scriptId: script?.id };
   });
 

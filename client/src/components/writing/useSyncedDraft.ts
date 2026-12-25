@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { projectRevision } from '../../services/api';
+import { isUndone } from '../../services/undoneEdits';
 
 export interface SyncedDraftMeta<T> {
   draftRef: MutableRefObject<T>;
@@ -64,7 +66,8 @@ export function useSyncedDraft<T>(
     prevNodeIdRef.current = nodeId;
     prevSavedSignatureRef.current = savedSignature;
 
-    const echo = typedRef.current.includes(savedSignature);
+    // An undo or redo may bring back exactly what was typed before, and then it is news.
+    const echo = typedRef.current.includes(savedSignature) && !(projectId && isUndone(projectId, projectRevision(projectId)));
     if (switchingActualNodes || (localMatchesPrevSaved && !echo)) {
       typedRef.current = [];
       draftRef.current = storedValue;

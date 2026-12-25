@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   dialogueVoiceRowState,
   isDialogueTakeStaleClient,
-} from './VoiceTakeStatus';
-import { buildTableReadSteps } from './TableReadControls';
+} from '../../../services/voiceTakes';
+import { buildTableReadSteps } from '../../../services/readAloud';
 import type { StoryCharacter } from '../../../types';
 
 describe('Phase 4b client unit tests', () => {

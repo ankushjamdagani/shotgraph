@@ -7,6 +7,7 @@ import type {
   ProjectAsset,
 } from '../../../../server/src/domain/assets';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
+import { knownAboutWords, type NameChoice } from '../../../../server/src/domain/nameChoices';
 import type { PlaceBookmark } from '../../../../server/src/domain/builtPlace';
 import { ApiError, apiFetch, decisionRequired } from '../../services/api';
 import { projectSaveState } from '../../services/projectSaveState';
@@ -59,6 +60,8 @@ export interface CastActions {
   /** Saves open edits, checks the script draft and returns the revision the counts belong to. */
   prepareRename(assetId: string): Promise<CastResult<{ revision: number; uses: ReturnType<typeof assetNameUses> }>>;
   rename(assetId: string, name: string, updateText: boolean, revision: number): Promise<CastResult>;
+  /** Says what words in the script mean. */
+  chooseName(choice: NameChoice): Promise<CastResult>;
   patchPlace(placeId: string, patch: { name?: string; versionId?: string; locked?: string[]; bookmarks?: PlaceBookmark[] }): Promise<CastResult>;
   deletePlace(placeId: string): Promise<CastResult>;
   planPlace(input: {
@@ -109,7 +112,7 @@ export function createCastActions(deps: CastDeps): CastActions {
     return undefined;
   };
 
-  const send = async (path: string, method: string, body?: object) => {
+  const send = async (path: string, method: string, body?: object, rebases = false) => {
     const { id } = deps.getProject();
     const state = projectSaveState(id);
     const before = state.getSnapshot().status;
@@ -117,6 +120,7 @@ export function createCastActions(deps: CastDeps): CastActions {
       const response = await apiFetch(`/api/projects/${encodeURIComponent(id)}${path}`, {
         method,
         errorToast: false,
+        rebases,
         ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
       });
       const data = await response.json();
@@ -209,6 +213,19 @@ export function createCastActions(deps: CastDeps): CastActions {
       run(true, async (revision) => ({ revision, uses: assetNameUses(deps.getProject(), assetId) })),
     rename: (assetId, name, updateText, revision) =>
       run(true, async () => void (await send(asset(assetId), 'PATCH', { revision, name, updateText }))),
+    chooseName: (choice) =>
+      run(true, async (revision) => {
+        const known = knownAboutWords(deps.getProject(), choice);
+        try {
+          await send('/asset-names', 'POST', { revision, choice }, true);
+        } catch (error) {
+          // The failed try has loaded the newer project. The answer stands there unless someone else gave one too.
+          const latest = deps.getProject().revision ?? 0;
+          if (!(error instanceof ApiError) || error.status !== 409 || latest === revision
+            || knownAboutWords(deps.getProject(), choice) !== known) throw error;
+          await send('/asset-names', 'POST', { revision: latest, choice }, true);
+        }
+      }),
     patchPlace: (placeId, patch) =>
       run(false, async (revision) =>
         void (await send(`/built-places/${encodeURIComponent(placeId)}`, 'PATCH', { revision, ...patch }))),

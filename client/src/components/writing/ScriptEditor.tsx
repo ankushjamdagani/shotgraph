@@ -11,8 +11,13 @@ import {
 } from '../ui/dropdown-menu';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import type { ScriptDraftNoticeSummary } from '../project/WorkspaceHeader';
-import React, { Suspense, lazy, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { ToolPlay } from './FloatingTools';
+import { sceneReadSteps } from './sceneRead';
+import { CueSoundControl, isSoundCue, LineVoiceControl, LineVoiceRow, OldCueSound } from './ScriptSoundControls';
+import { withoutVoices, wordsOf } from './scriptVoices';
+import { useScriptSound } from './useScriptSound';
 import { useScriptPaper } from './useScriptPaper';
 import {
   AlertCircle,
@@ -28,7 +33,11 @@ import type {
   ScriptBeat,
 } from '../../../../server/src/domain/screenplay';
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
-import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../services/api';
+import { formatSlugline } from '../../../../server/src/domain/assetReferences';
+import { likelyAsset, suggestNames } from '../../../../server/src/domain/nameSuggestions';
+import { ApiError, apiJson, decisionRequired, latestProject, projectRevision } from '../../services/api';
+import { useProjectEditor } from '../../services/projectEditing';
+import { rebasedWrite } from '../../services/rebasedWrite';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import {
@@ -36,7 +45,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces, useCastLinks } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useHoverCards, type NamePlace } from '../cast/hoverCards'; import { nameGroups } from '../cast/nameChecks'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -44,6 +53,7 @@ import {
   type DraftRecoveryResolution,
 } from './scriptDraftStorage';
 import {
+  assetConfirmationKey,
   canAutoCreateFirstSceneLocation,
   collectScriptDraftIssues,
   collectUnresolvedAssets,
@@ -64,6 +74,16 @@ import {
 /** `blocked`: a new name to confirm, a scene removal to decide, invalid text or a conflict. */
 export type ScriptDraftState = 'saved' | 'saveable' | 'blocked';
 
+/** What the rest of the page may ask of the draft. */
+export interface ScriptTools {
+  /** Sets a scene in another place; null leads to its heading. */
+  setPlace: (sceneId: string, assetId: string | null) => void;
+  /** The draft as it is written now. */
+  scenes: () => readonly ScreenplayScene[];
+  /** Goes to the first name to check and asks about it. */
+  checkNames: () => void;
+}
+
 interface ScriptEditorProps {
   story?: VersionNode;
   project: FilmProject;
@@ -77,8 +97,13 @@ interface ScriptEditorProps {
   onRegisterElementTypeHandler?: (
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
+  onRegisterTools?: (tools: ScriptTools | null) => void;
+  /** How many questions there are about names. */
+  onNamesToCheck?: (count: number) => void;
   /** Saving everything else says nothing about a script draft that cannot be saved yet: read this first. */
   onRegisterDraftState?: (read: (() => ScriptDraftState) | undefined) => void;
+  /** What Play in the side tools does here. */
+  onPlayChange?: (play: ToolPlay | undefined) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
   /** Adds the first scene to an empty script as it opens. `onStarted` says that is done. */
   startBlank?: boolean;
@@ -120,6 +145,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   selectedSceneIndex,
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
+  onRegisterTools,
+  onNamesToCheck,
+  onPlayChange,
   onDraftNoticeChange,
   onRegisterDraftState,
   startBlank,
@@ -129,7 +157,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   generateError,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
-    () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
+    () => (Array.isArray(scriptNode?.artifacts?.scenes) ? withoutVoices(scriptNode.artifacts.scenes) : []),
     [scriptNode?.artifacts?.scenes],
   );
 
@@ -163,6 +191,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const preRemovalScenesRef = useRef<ScreenplayScene[]>([]);
   const saving = useRef(false);
   const lastOwnSaveSignatureRef = useRef<string | null>(null);
+  /** What this editor just saved, until the project on screen has it. */
+  const ownSaveRef = useRef<{ scriptId: string; words: string; revision: number } | null>(null);
+  useEffect(() => {
+    const own = ownSaveRef.current;
+    if (own && (own.scriptId !== scriptNode?.id || (project.revision ?? 0) >= own.revision)) ownSaveRef.current = null;
+  }, [project, scriptNode?.id]);
   const prevScopeRef = useRef<{ projectId: string; scriptId?: string; savedSignature: string }>({
     projectId: '',
     scriptId: undefined,
@@ -235,6 +269,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const unconfirmedAssets = useMemo(
     () => unresolvedAssets.filter((asset) => !confirmedAssetKeys.has(asset.key)),
     [unresolvedAssets, confirmedAssetKeys],
+  );
+  /** New names that are probably someone or somewhere the project already has. */
+  const likely = useMemo(
+    () => unconfirmedAssets.flatMap((pending) => {
+      const asset = likelyAsset(pending.name, Object.values(project.assets ?? {}).filter(({ category }) => category === pending.category));
+      return asset ? [{ pending, asset }] : [];
+    }),
+    [unconfirmedAssets, project.assets],
   );
   const firstSceneAuto = useMemo(
     () =>
@@ -349,6 +391,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     currentProject: FilmProject,
     name: string,
     category: 'environment' | 'character',
+    step: string,
   ): Promise<{ asset: ProjectAsset; project: FilmProject }> => {
     const clean = name.trim();
     const existing = findAssetByName(currentProject.assets, clean, category, story?.id);
@@ -358,6 +401,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       `/api/projects/${currentProject.id}/assets`,
       {
         method: 'POST',
+        step,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: clean,
@@ -388,9 +432,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
 
     const savingSignature = JSON.stringify(snapshot);
+    const savedWords = savedSignature;
     if (saving.current) return false;
     saving.current = true;
     const wasInitialCreation = !scriptNodeRef.current;
+    let scriptMoved = false;
+    let sentRevision: number | undefined;
+    // New people and places are undone together with the text that named them.
+    const step = crypto.randomUUID();
     try {
       let currentProject = projectRef.current;
       let targetNode = scriptNodeRef.current;
@@ -410,6 +459,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             currentProject,
             parts.locationName,
             'environment',
+            step,
           );
           locationId = locRes.asset.id;
           currentProject = locRes.project;
@@ -428,7 +478,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             let speakerId = el.speakerId;
             let canonicalSpeaker = speakerName.toUpperCase();
             if (!speakerId || !currentProject.assets?.[speakerId]) {
-              const charRes = await resolveOrCreateAsset(currentProject, speakerName, 'character');
+              const charRes = await resolveOrCreateAsset(currentProject, speakerName, 'character', step);
               speakerId = charRes.asset.id;
               canonicalSpeaker = charRes.asset.name.trim().toUpperCase();
               currentProject = charRes.project;
@@ -441,7 +491,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               line: el.line.trim(),
               ...(el.delivery?.trim() ? { delivery: el.delivery.trim() } : {}),
               channel: (el.channel || 'on_screen') as DialogueChannel,
-              ...(el.voice ? { voice: el.voice } : {}),
             });
           } else if (el.kind === 'silence') {
             cleanedElements.push({
@@ -472,31 +521,63 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         });
       }
 
-      const res = await apiFetch(`/api/projects/${currentProject.id}/nodes/${targetNode.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(removedScenes && decisionRevision.current !== undefined
-            ? { 'x-project-revision': String(decisionRevision.current) }
-            : {}),
-        },
-        body: JSON.stringify({
-          artifacts: {
-            ...(targetNode.artifacts ?? {}),
-            scenes: resolvedScenes,
+      let node: VersionNode = targetNode;
+      const base = wasInitialCreation ? wordsOf(targetNode) : savedWords;
+      /** The draft was made from these words. Anything else in the script is somebody's newer work. */
+      const isBase = (script: VersionNode | undefined) => {
+        const words = wordsOf(script);
+        const own = ownSaveRef.current;
+        return Boolean(script) && (words === base || (own?.scriptId === script?.id && words === own?.words));
+      };
+      const data = await rebasedWrite(
+        currentProject.id,
+        (_revision, rebases) => apiJson<{ success?: boolean; error?: string; project?: FilmProject }>(
+          `/api/projects/${currentProject.id}/nodes/${node.id}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            step,
+            // Other requests move the known revision on without the script on screen, so the version
+            // this is sent as made from has to be one whose words were compared.
+            prepare: () => {
+              const known = latestProject(currentProject.id) ?? currentProject;
+              if (!isBase(known.nodes[node.id])) {
+                throw new ApiError('The script was changed elsewhere.', 409);
+              }
+              sentRevision = known.revision ?? 0;
+              // What to do with removed scenes was decided about one version. On a newer one the server asks again.
+              const decided = removedScenes && decisionRevision.current === sentRevision;
+              return {
+                revision: sentRevision,
+                body: JSON.stringify({
+                  artifacts: { ...(known.nodes[node.id] ?? node).artifacts, scenes: resolvedScenes },
+                  ...(decided ? { removedScenes } : {}),
+                }),
+              };
+            },
+            errorToast: false,
+            rebases,
           },
-          ...(removedScenes ? { removedScenes } : {}),
-        }),
-        errorToast: false,
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.project) {
-        const savedNode = data.project.nodes?.[targetNode.id];
-        const normalized = Array.isArray(savedNode?.artifacts?.scenes)
-          ? savedNode.artifacts.scenes
-          : resolvedScenes;
+        ),
+        (fresh) => {
+          const newest = fresh.nodes[node.id];
+          if (!isBase(newest)) {
+            scriptMoved = true;
+            onUpdateProject(fresh);
+            return false;
+          }
+          node = newest;
+          return true;
+        },
+      );
+      if (data.project) {
+        const savedNode = data.project.nodes[targetNode.id];
+        const normalized = withoutVoices(
+          Array.isArray(savedNode?.artifacts?.scenes) ? savedNode.artifacts.scenes : resolvedScenes,
+        );
         const nextSavedSig = JSON.stringify(normalized);
         lastOwnSaveSignatureRef.current = nextSavedSig;
+        ownSaveRef.current = { scriptId: targetNode.id, words: nextSavedSig, revision: data.project.revision ?? 0 };
 
         const hadConcurrentEdits = JSON.stringify(scenesRef.current) !== savingSignature;
         acceptSavedValue(targetNode.id, normalized, savingSignature);
@@ -530,9 +611,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     } catch (err) {
       const needsDecision = decisionRequired<SceneRemovalCandidate>(err);
       if (needsDecision) {
-        decisionRevision.current =
-          projectRevision(projectRef.current.id) || projectRef.current.revision || 0;
+        decisionRevision.current = sentRevision;
+        if (removedScenes) toast.info('The project changed meanwhile. Look at the scenes again and choose.');
         setRemovalCandidates(needsDecision);
+        return false;
+      }
+      if (scriptMoved) {
+        setRemovalCandidates(null);
+        setServerChangedDuringEdit(true);
         return false;
       }
       toast.error(err instanceof Error ? err.message : 'Failed to save script');
@@ -545,7 +631,41 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   useHudDraft(isDirty && canPersistToServer, () => saveScript(), {
     signature: scenesSignature,
     valid: canPersistToServer,
+    rebases: true,
   });
+  const editor = useProjectEditor();
+  const saveFirst = async () => {
+    if (draftState.current === 'blocked') {
+      toast.warning(allIssues[0]?.reason ?? 'Settle what the script asks about first.');
+      return undefined;
+    }
+    if (editor?.hasUnsavedChanges() && !(await editor.save(async () => {}))) return undefined;
+    // The saved script is on the page with the next frame.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return scriptNodeRef.current?.id;
+  };
+  const sound = useScriptSound({ project, scriptNode, scene: activeScene, storyId: story?.id, onUpdateProject, saveFirst });
+  const reading = Boolean(sound.sounding?.reading);
+  const readingId = sound.sounding?.reading ? sound.sounding.id : undefined;
+  const canRead = Boolean(activeScene?.elements.some((beat) => beat.kind === 'dialogue' ? beat.line.trim() : sound.itemOf(beat)));
+  const toggleReading = useRef(() => {});
+  toggleReading.current = () => {
+    if (reading) sound.stop();
+    else if (activeScene) void sound.play(sceneReadSteps(activeScene.elements, sound.voiceOf, sound.itemOf), true);
+  };
+  useEffect(() => {
+    onPlayChange?.(canRead || reading
+      ? { label: reading ? 'Stop reading' : 'Play the scene', playing: reading, run: () => toggleReading.current() }
+      : undefined);
+  }, [canRead, reading, onPlayChange]);
+  useEffect(() => () => onPlayChange?.(undefined), [onPlayChange]);
+  useEffect(() => {
+    if (!readingId) return;
+    document.querySelector(`[data-beat-id="${CSS.escape(readingId)}"]`)?.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }, [readingId]);
 
   const handleConfirmRemoval = async (removedScenes: Record<string, SceneRemovalDecision>) => {
     setSavingRemoval(true);
@@ -591,6 +711,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       nextKeys.add(asset.key);
     }
     setConfirmedAssetKeys(nextKeys);
+  };
+
+  /** Links every line or heading with a new name to an asset. Saving then writes the asset's own name there. */
+  const linkExisting = (key: string) => {
+    const found = likely.find(({ pending }) => pending.key === key);
+    if (!found) return;
+    const { pending, asset } = found;
+    const same = (name: string) => assetConfirmationKey(pending.category, name) === key;
+    setScenes((prev) => prev.map((sc) => (pending.category === 'environment'
+      ? !project.assets?.[sc.locationId] && same(parseSluglineParts(sc.slugline).locationName) ? { ...sc, locationId: asset.id } : sc
+      : {
+          ...sc,
+          elements: sc.elements.map((el) =>
+            (el.kind === 'dialogue' && !project.assets?.[el.speakerId] && same(el.speaker) ? { ...el, speakerId: asset.id } : el)),
+        })));
   };
 
   const updateScene = (index: number, updater: (scene: ScreenplayScene) => ScreenplayScene) => {
@@ -843,6 +978,79 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   changeElementTypeRef.current = changeElementType;
 
+  const namesOf = useSceneNames(project, scriptNode);
+  const placeOf = (sceneIndex: number, elementId: string): NamePlace | undefined =>
+    scriptNode && { scriptId: scriptNode.id, sceneId: scenes[sceneIndex].id, elementId, sceneIndex };
+  const setPlace: ScriptTools['setPlace'] = (sceneId, assetId) => {
+    const index = scenesRef.current.findIndex((scene) => scene.id === sceneId);
+    if (index < 0) return;
+    if (assetId === null) {
+      goToScene(index);
+      requestAnimationFrame(() => {
+        sluglineRefs.current[sceneId]?.focus({ preventScroll: true });
+        sluglineRefs.current[sceneId]?.select();
+      });
+      return;
+    }
+    updateScene(index, (scene) => {
+      const { setting, timeOfDay } = parseSluglineParts(scene.slugline);
+      const place = { setting, timeOfDay: timeOfDay || scene.timeOfDay, locationId: assetId };
+      return { ...scene, ...place, slugline: formatSlugline(place, projectRef.current.assets) };
+    });
+  };
+  const castLinks = useCastLinks();
+  const cards = useHoverCards();
+  const nameList = castLinks?.names;
+  const settled = useDeferredValue(scenes);
+  const groups = useMemo(() => (nameList ? nameGroups(settled, nameList, namesOf) : []), [settled, nameList, namesOf]);
+  useEffect(() => {
+    onNamesToCheck?.(groups.length);
+    return () => onNamesToCheck?.(0);
+  }, [groups.length, onNamesToCheck]);
+  const answered = useRef<{ key: string; at: number } | null>(null);
+  const checkName = (at: number) => {
+    const group = groups[at];
+    const box = group && elementRefs.current[group.at.elementId];
+    if (!group || !(box instanceof HTMLTextAreaElement)) return;
+    onSelectSceneIndex(group.at.sceneIndex);
+    box.scrollIntoView({ block: 'center' });
+    const word = box.parentElement?.querySelector(`[data-name-at="${group.at.start}"]`);
+    const scene = settled[group.at.sceneIndex];
+    const place = placeOf(group.at.sceneIndex, group.at.elementId);
+    const check = nameList && suggestNames(box.value, nameList, namesOf(scene).line(group.at.elementId)).find(({ start }) => start === group.at.start);
+    if (!word || !check || !place) return;
+    box.setSelectionRange(check.start, check.start);
+    cards.open({
+      at: word,
+      check,
+      place,
+      sceneIndex: group.at.sceneIndex,
+      steps: {
+        at,
+        of: groups.length,
+        next: () => tools.current.checkName((at + 1) % groups.length),
+        answered: () => { answered.current = { key: group.key, at }; },
+      },
+    }, box);
+  };
+  const tools = useRef({ setPlace, checkName });
+  tools.current = { setPlace, checkName };
+  // The script asks about one fewer once an answer is saved: what was next now stands in its place.
+  useEffect(() => {
+    const last = answered.current;
+    if (!last || groups.some(({ key }) => key === last.key)) return;
+    answered.current = null;
+    if (groups.length) requestAnimationFrame(() => tools.current.checkName(last.at % groups.length));
+  }, [groups]);
+  useEffect(() => {
+    onRegisterTools?.({
+      setPlace: (...args) => tools.current.setPlace(...args),
+      scenes: () => scenesRef.current,
+      checkNames: () => tools.current.checkName(0),
+    });
+    return () => onRegisterTools?.(null);
+  }, [onRegisterTools, scenesRef]);
+
   // Set while a type is being picked, so closing the menu goes on to the line instead of back to its label.
   const retypedRef = useRef<{ id: string; kind: ScriptBeat['kind'] } | null>(null);
 
@@ -946,6 +1154,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     discardLocalDraft: () => {},
     restoreLocal: () => {},
     keepMine: () => {},
+    linkExisting: (_key: string) => {},
   });
   alertHandlersRef.current = {
     jumpToIssue: jumpToValidationIssue,
@@ -957,6 +1166,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       setRecoveryState({ status: 'recovered', draft: recoveryState.draft });
     },
     keepMine: () => setServerChangedDuringEdit(false),
+    linkExisting,
   };
 
   const hasSceneValidationIssue =
@@ -1001,7 +1211,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     ? [{ label: 'Jump to issue', primary: true, onClick: () => alertHandlersRef.current.jumpToIssue() }]
                     : []),
                   ...(needsAssetConfirmation && validation.valid
-                    ? [{ label: 'Create & save', primary: true, onClick: () => alertHandlersRef.current.confirmAssetsAndSave() }]
+                    ? [
+                        ...likely.map(({ pending, asset }) => ({
+                          label: `Use ${asset.name} for ${pending.name}`,
+                          primary: true,
+                          onClick: () => alertHandlersRef.current.linkExisting(pending.key),
+                        })),
+                        { label: 'Create & save', primary: likely.length === 0, onClick: () => alertHandlersRef.current.confirmAssetsAndSave() },
+                      ]
                     : []),
                   { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
                 ],
@@ -1023,7 +1240,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   const alertDetail = showRecoveryOrLocalAlert?.detail;
   const alertStatusKey = showRecoveryOrLocalAlert?.statusKey;
-  const alertActionsCount = showRecoveryOrLocalAlert?.actions.length ?? 0;
+  const alertActions = showRecoveryOrLocalAlert?.actions.map(({ label }) => label).join('|') ?? '';
 
   const alertCount =
     storageFailed && isDirty
@@ -1050,7 +1267,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
     return () => onDraftNoticeChange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inlineDraftBadge.label, inlineDraftBadge.tone, stillWriting, alertCount, alertStatusKey, alertDetail, alertActionsCount, onDraftNoticeChange]);
+  }, [inlineDraftBadge.label, inlineDraftBadge.tone, stillWriting, alertCount, alertStatusKey, alertDetail, alertActions, onDraftNoticeChange]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
@@ -1068,16 +1285,20 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <nav aria-label="Scene blocks">
                 {scenes.map((scene, i) => {
                   const issue = validationIssues.find((x) => x.sceneIndex === i && x.field === 'slugline');
+                  const placeId = (project.assets?.[scene.locationId]
+                    ?? findAssetByName(project.assets, parseSluglineParts(scene.slugline).locationName, 'environment'))?.id;
                   return (
                     <div key={scene.id} data-rail-track className="pointer-events-none absolute left-0">
                       <div
                         data-scene-card={i}
+                        data-title-length={scene.slugline.length}
+                        data-note-length={scene.objective.length}
                         onFocusCapture={() => onSelectSceneIndex(i)}
                         onPointerDownCapture={() => onSelectSceneIndex(i)}
                         className={cn(CARD, 'sticky')}
                       >
                         <div className="flex h-full flex-col" style={{ fontFamily: SCREENPLAY_FONT }}>
-                          <div className="flex min-h-0 flex-col px-4 pt-[var(--pad,14px)]">
+                          <div className="flex min-h-0 flex-col pl-4 pr-[calc(16px+var(--beside,0px))] pt-[var(--pad,14px)]">
                             {headField(scene, i, 'slugline', {
                               'aria-invalid': Boolean(issue) || undefined,
                               title: scene.slugline,
@@ -1099,7 +1320,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               ),
                             })}
                           </div>
-                          <SceneFaces sceneId={scene.id} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
+                          <SceneFaces sceneId={scene.id} placeId={placeId} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
+                          <ScenePlace sceneId={scene.id} placeId={placeId} />
                           <div className={CARD_ACTIONS}>{sceneActions(scene, i)}</div>
                         </div>
                       </div>
@@ -1261,6 +1483,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               id={`action-${el.id}`}
                               rows={1}
                               sceneIndex={sceneIndex}
+                              meaning={namesOf(activeScene).line(el.id)}
+                              place={placeOf(sceneIndex, el.id)}
                               value={el.description}
                               aria-label={`Action line ${idx + 1}`}
                               aria-invalid={
@@ -1493,7 +1717,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               <React.Fragment key={el.id}>
                                 <div
                                   data-beat={el.kind}
-                                  className={`group/block relative rounded-md transition-colors ${
+                                  data-beat-id={el.id}
+                                  aria-current={readingId === el.id || undefined}
+                                  className={`group/block relative rounded-md transition-colors ${readingId === el.id ? 'bg-row-hover ring-1 ring-inset ring-focus' : ''} ${
                                     isInvalidEl
                                       ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
                                       : 'py-0.5 pr-7 hover:bg-row-hover focus-within:bg-row-hover'
@@ -1502,18 +1728,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                   <div
                                     className={cn(
                                       '[@container_(min-width:860px)]:pl-[76px]',
+                                      isSoundCue(el) && '[@container_(min-width:860px)]:min-h-[50px]',
                                       isInvalidEl && 'relative px-2 py-1 pr-7 [@container_(min-width:860px)]:pl-[84px]',
                                     )}
                                   >
                                     {/* Beside the line where there is room, above it where there is not. */}
+<div className={cn(
+  'flex items-center gap-1 [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:w-[74px] [@container_(min-width:860px)]:flex-col [@container_(min-width:860px)]:items-start [@container_(min-width:860px)]:gap-0',
+  isInvalidEl
+    ? '[@container_(min-width:860px)]:left-3 [@container_(min-width:860px)]:top-1'
+    : '[@container_(min-width:860px)]:left-0 [@container_(min-width:860px)]:top-0.5',
+)}>
                                     <DropdownMenu>
                                       <DropdownMenuTrigger
                                         aria-label={`Type of beat ${idx + 1}: ${ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}`}
                                         className={cn(
-                                          'flex select-none items-center gap-0.5 rounded px-1 font-sans text-xs text-text-muted transition-colors hover:text-text-primary data-[state=open]:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [@container_(min-width:860px)]:absolute [@container_(min-width:860px)]:top-0.5 [@container_(min-width:860px)]:h-[26px]',
-                                          isInvalidEl
-                                            ? '[@container_(min-width:860px)]:left-3 [@container_(min-width:860px)]:top-1'
-                                            : '[@container_(min-width:860px)]:left-1',
+                                          'flex select-none items-center gap-0.5 rounded px-1 font-sans text-xs text-text-muted transition-colors hover:text-text-primary data-[state=open]:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [@container_(min-width:860px)]:h-[26px]',
                                         )}
                                       >
                                         {ELEMENT_TYPES.find((type) => type.value === el.kind)?.label}
@@ -1552,7 +1782,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                         </DropdownMenuRadioGroup>
                                       </DropdownMenuContent>
                                     </DropdownMenu>
-                                    {beatContent}
+  {el.kind === 'dialogue' && <LineVoiceControl beat={el} sound={sound} />}
+  {isSoundCue(el) && <CueSoundControl beat={el} sound={sound} />}
+</div>
+{beatContent}
+{el.kind === 'dialogue' && <LineVoiceRow beat={el} sound={sound} />}
+{isSoundCue(el) && <OldCueSound beat={el} sound={sound} />}
                                     {(activeScene.elements.length > 1 || el.kind !== 'action' || el.description) && (
                                       <button
                                         type="button"

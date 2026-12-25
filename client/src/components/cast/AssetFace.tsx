@@ -1,7 +1,7 @@
-import { placeFiles } from '../../../../server/src/domain/builtPlace';
 import type { AssetVariant, FilmProject, ProjectAsset } from '../../types';
 import { mediaUrl } from '../timeline/productionAssembly';
 import { cn } from '../ui/cn';
+import { assetPicture } from './castModel';
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? '').join('').toUpperCase();
@@ -18,9 +18,7 @@ export function AssetFace({
   variant?: AssetVariant;
   className?: string;
 }) {
-  const shown = variant ?? asset.variants.find((entry) => entry.id === asset.defaultVariantId) ?? asset.variants[0];
-  const place = asset.category === 'environment' && asset.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
-  const picture = shown?.media?.mediaUrl ?? (place ? placeFiles(place.id, place.versionId).still : undefined);
+  const picture = assetPicture(project, asset, variant);
   return (
     <span
       aria-hidden="true"

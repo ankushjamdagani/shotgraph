@@ -1,13 +1,15 @@
 import { describeStructure, storyText } from '../../../../server/src/domain/story';
 import { StepNotice } from './StepNotice';
-import { FloatingTools } from './FloatingTools';
+import { FloatingTools, type ToolPlay } from './FloatingTools';
+import { stopAudition } from '../../services/audioAudition';
+import { useProjectUndo } from '../project/useProjectUndo';
 import { StepOutline, type OutlineStep } from './StepOutline';
 import { RING_HEIGHT } from './outlineRing';
 import { IdeaChanged } from './IdeaChanged';
 import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scriptLook, storyLook, treatmentLook } from '../variants/variantLooks';
 import { StepTitle, VariantPill } from '../variants/VariantPill';
 import { draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
@@ -30,7 +32,7 @@ import { WritingSelectionToolbar, type SelectionState } from './WritingSelection
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { TreatmentSection } from './TreatmentSection';
-import { ScriptEditor, type ScriptDraftState } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
+import { ScriptEditor, type ScriptDraftState, type ScriptTools } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
 import { cn } from '../ui/cn';
 import { PAGE_COLUMN, PAGE_FLUSH, PAGE_GRID } from './pageGrid';
@@ -66,7 +68,11 @@ import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
+import type { NamedAsset } from '../../../../server/src/domain/assetMentions';
+import { nameIndex } from '../../../../server/src/domain/nameSuggestions';
+import { placeJobPhaseForPlace } from '../places/placeModel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
+import { HoverCardProvider } from '../cast/AssetHoverCard';
 import { CastLinksProvider, type CastLinks } from '../cast/castLinks'; import { useCastActions } from '../cast/useCastActions';
 import {
   listStageNodes,
@@ -95,6 +101,8 @@ interface WritingWorkspaceProps {
   onMediaDrop?: (nodeId: string, file: File) => void;
   projectJobs?: readonly ProjectJob[];
 }
+
+const PlaceViewer = lazy(() => import('../places/PlaceViewer'));
 
 export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   project,
@@ -130,6 +138,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [],
   );
 
+  const [namesToCheck, setNamesToCheck] = useState(0);
+  const scriptTools = useRef<ScriptTools | null>(null);
+  const registerScriptTools = useCallback((tools: ScriptTools | null) => { scriptTools.current = tools; }, []);
+  /** The 3D place being looked around in. */
+  const [openPlaceId, setOpenPlaceId] = useState<string | null>(null);
+
   const handleAskAiSelection = useCallback((selectedText: string) => {
     const trimmed = selectedText.trim();
     if (!trimmed) return;
@@ -148,6 +162,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [railHost, setRailHost] = useState<HTMLElement | null>(null);
   const [timelineActivated, setTimelineActivated] = useState(false);
   const [scriptDraftNotice, setScriptDraftNotice] = useState<ScriptDraftNoticeSummary | null>(null);
+  const [scriptPlay, setScriptPlay] = useState<ToolPlay>();
+  const [cutPlay, setCutPlay] = useState<ToolPlay>();
   const castWidth = useCastWidth();
   const { view: castView, goTo: setCastView, guard: castGuard, kept: castKept } = useCastView();
   /** The scene or film picked in the column, and where on the page that was. */
@@ -345,6 +361,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const roomFromEdit = useRef(false);
   const openRoom = async (target: RoomTarget, from?: HTMLElement | null) => {
     if (!(await flushBeforeSwitch())) return;
+    // The room hides the tools, and with them the way to stop.
+    stopAudition();
     setScriptSceneIdx(target.sceneIndex);
     if (room) {
       setRoom(target);
@@ -1472,6 +1490,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
+  const undo = useProjectUndo({
+    project,
+    flush: flushBeforeSwitch,
+    scriptDraftState: () => readScriptDraft.current?.() ?? 'saved',
+    onUpdate: commitProjectUpdate,
+  });
   /** What the outline takes from the top. The room covers it. */
   const overPage = room ? 0 : RING_HEIGHT;
 
@@ -1499,7 +1523,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [project, flowModel, selectedAssetId],
   );
 
+  const openPlace = openPlaceId ? project.builtPlaces?.[openPlaceId] : undefined;
   const [ringedAssetId, setRingedAssetId] = useState<string | null>(null);
+  // Most saves leave the names alone, and the index remembers every line it has read.
+  const nameKeys = JSON.stringify([
+    Object.values(project.assets ?? {}).map(({ id, name, category, aliases }) => ({ id, name, category, aliases })),
+    project.ignoredNames,
+  ]);
+  const names = useMemo(() => {
+    const [assets, ignored] = JSON.parse(nameKeys) as [NamedAsset[], string[] | null];
+    return nameIndex(assets, ignored ?? []);
+  }, [nameKeys]);
   const castLinks = useMemo<CastLinks>(() => {
     // A name found in a scene is looked at in that scene.
     const inScene = (sceneIndex: number | undefined) => {
@@ -1510,11 +1544,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return {
       project,
       flow: flowModel,
-      openCard: (assetId, sceneIndex) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId }); },
+      openCard: (assetId, sceneIndex, focus) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId, focus }); },
       openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
+      openPlace: setOpenPlaceId,
+      setPlace: (sceneId, assetId) => scriptTools.current?.setPlace(sceneId, assetId),
+      names,
+      scriptScenes: () => scriptTools.current?.scenes() ?? [],
+      chooseName: castActions.chooseName,
       ring: setRingedAssetId,
     };
-  }, [project, flowModel, setCastView]);
+  }, [project, flowModel, setCastView, names, castActions.chooseName]);
 
   const keepScript = async () => {
     if (!(await flushBeforeSwitch())) return;
@@ -1549,6 +1588,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             },
             { label: 'Keep as-is', onClick: () => void keepScript() },
           ]}
+        />
+      )}
+      {namesToCheck > 0 && (
+        <StepNotice
+          muted
+          label={namesToCheck === 1 ? '1 name to check' : `${namesToCheck} names to check`}
+          onOpen={() => scriptTools.current?.checkNames()}
         />
       )}
       {scriptDraftNotice && (
@@ -1588,8 +1634,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (step === 'previs' || step === 'takes') void jump('scene', () => stage.current?.showShot(scene.index, step, planId));
   };
 
+  // Whatever is heard can be stopped from any step.
+  const play = [scriptPlay, cutPlay].find((player) => player?.playing)
+    ?? (inCut ? cutPlay : activeSection === 'script' ? scriptPlay : undefined);
+
   return (
     <CastLinksProvider value={castLinks}>
+    <HoverCardProvider>
     <div
       style={getPageBackground()}
       className="relative isolate flex min-h-0 w-screen flex-1 flex-col overflow-hidden text-text-primary"
@@ -1631,15 +1682,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <div className="absolute inset-x-0 bottom-0" style={{ top: RING_HEIGHT }}>
       <main
         ref={scroll}
-        inert={room ? true : undefined}
+        inert={room || undo.busy ? true : undefined}
         aria-label="Writing document"
         className="relative isolate h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + 112;
           const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
-          // Edit lies over the film stage until the frames have landed in it.
-          const starts = (el: HTMLElement) => (el.dataset.section === 'edit' ? root.querySelector('[data-step-anchor="edit"]') : null);
+          // Edit lies over the film stage until the frames have landed in it. While the stage is hidden its anchor has no place.
+          const starts = (el: HTMLElement) => {
+            const anchor = el.dataset.section === 'edit' && root.querySelector('[data-step-anchor="edit"]');
+            return anchor && anchor.getClientRects().length > 0 ? anchor : null;
+          };
           const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
           // Whoever is typing is in the section they type in, even on a page too short to bring it to the top.
           const field = root.contains(document.activeElement) ? document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') : null;
@@ -1800,6 +1854,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     selectedSceneIndex={scriptSceneIdx}
                     onSelectSceneIndex={setScriptSceneIdx}
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
+                    onRegisterTools={registerScriptTools}
+                    onNamesToCheck={setNamesToCheck}
+                    onPlayChange={setScriptPlay}
                     onDraftNoticeChange={setScriptDraftNotice}
                     onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
@@ -1904,6 +1961,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         >
           {steps.edit && <CombinedTimelineSection
             project={project}
+            onPlayChange={setCutPlay}
             flowModel={flowModel}
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
@@ -1932,6 +1990,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             setRoom(target);
           }}
           onClose={() => void closeRoom()}
+          history={undo.history}
+          undoing={undo.busy}
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
@@ -1970,6 +2030,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
       {!room && !(castWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
+          history={undo.history}
+          play={play}
           next={upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
@@ -1985,13 +2047,29 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onView={setCastView}
         guard={castGuard}
         kept={castKept}
-        actions={castActions}
+        actions={undo.busy ? { ...castActions, busy: true } : castActions}
         onUpdateProject={commitProjectUpdate}
         onOpenShot={(sceneIndex, planId) => void openRoom({ sceneIndex, planId, step: 'plan' })}
         right={castWidth}
         top={overPage}
       />
       </div>
+
+      {openPlace && (
+        <Suspense fallback={null}>
+          <PlaceViewer
+            open
+            onOpenChange={(open) => { if (!open) setOpenPlaceId(null); }}
+            projectId={project.id}
+            place={openPlace}
+            activeJobPhase={placeJobPhaseForPlace(projectJobs ?? [], openPlace.id)}
+            busy={castActions.busy}
+            onRebuildPart={(zoneId, ask) => castActions.rebuildPlacePart(openPlace.id, zoneId, { ask })}
+            onSetLocked={(locked) => castActions.patchPlace(openPlace.id, { locked })}
+            onSaveBookmarks={(bookmarks) => castActions.patchPlace(openPlace.id, { bookmarks })}
+          />
+        </Suspense>
+      )}
 
       {selection && (
         <PassageAlternatives
@@ -2028,6 +2106,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         rightInset={castWidth + castPanelSpace(castView)}
       />
     </div>
+    </HoverCardProvider>
     </CastLinksProvider>
   );
 };
@@ -2044,4 +2123,4 @@ const STEP_NAMES: Record<Exclude<PanelSectionId, 'idea'>, string> = {
   treatment: 'Look', story: 'Story', script: 'Script', scene: 'Scenes', previs: 'Previs', takes: 'Takes', edit: 'Edit',
 };
 /** Height of the tools in the corner, which the cast stops above. */
-const TOOLS_SPACE = 164;
+const TOOLS_SPACE = 256;

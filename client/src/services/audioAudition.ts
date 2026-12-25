@@ -7,6 +7,8 @@ export function startAudition() {
   return active;
 }
 
+export function stopAudition() { active?.abort(); }
+
 export function waitForPause(seconds: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
     if (signal.aborted) return resolve();

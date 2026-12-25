@@ -22,7 +22,7 @@ import { AiActionButton } from "../ai/AiActionButton";
 import { textModelEngine, useAiAction } from "../ai/useAiAction";
 import { Tooltip } from "../ui/tooltip";
 import { Search } from "lucide-react";
-import type { LayoutHistory } from "../project/ProjectHistoryPanel";
+import { useUndoneKey } from "../../services/undoneEdits";
 import { DraggableGraphMinimap } from "./graph/DraggableGraphMinimap";
 import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
 import { TimelinePreview } from "../timeline/TimelinePreview";
@@ -134,8 +134,6 @@ interface SpatialDirectorCanvasProps {
   projectJobs?: ProjectJob[];
   onUpdateProject: (updated: FilmProject) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
-  /** Tells the project history what auto-arrange steps there are to undo; null once the canvas is gone. */
-  onLayoutHistoryChange?: (history: LayoutHistory | null) => void;
   onOpenProjectSettings?: () => void;
 }
 
@@ -220,7 +218,6 @@ function SpatialDirectorCanvasInner({
   onUpdateProject,
   onMediaDrop,
   onOpenProjectSettings,
-  onLayoutHistoryChange,
 }: SpatialDirectorCanvasProps) {
   const {
     fitView,
@@ -666,7 +663,7 @@ function SpatialDirectorCanvasInner({
   );
 
   const handleNodeDragStop = useCallback(
-    async (_event: any, node: Node) => {
+    async (_event: any, node: Node, dragged: Node[]) => {
       // Check if it's a sticky note
       if (node.type === "stickyNote") {
         const updatedNotes = (project.stickyNotes || []).map((n) =>
@@ -686,26 +683,32 @@ function SpatialDirectorCanvasInner({
       const versionNode = project.nodes[node.id];
       if (!versionNode) return;
 
-      const updatedNode = {
-        ...versionNode,
-        position: node.position,
-      };
-
+      // Everything that was selected moved along.
+      const positions = Object.fromEntries(
+        [node, ...dragged]
+          .filter(({ id }) => project.nodes[id])
+          .map(({ id, position }) => [id, position]),
+      );
       onUpdateProject({
         ...project,
         nodes: {
           ...project.nodes,
-          [node.id]: updatedNode,
+          ...Object.fromEntries(
+            Object.entries(positions).map(([id, position]) => [
+              id,
+              { ...project.nodes[id], position },
+            ]),
+          ),
         },
       });
 
       try {
         const response = await apiFetch(
-          `/api/projects/${project.id}/nodes/${node.id}`,
+          `/api/projects/${project.id}/node-positions`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ position: node.position }),
+            body: JSON.stringify({ positions, revision: project.revision ?? 0 }),
           },
         );
         if (response.ok) onUpdateProject((await response.json()).project);
@@ -1024,14 +1027,10 @@ function SpatialDirectorCanvasInner({
       setEdgeInfo(undefined);
     }
   };
-  type LayoutChange = {
-    before: Record<string, GraphPosition>;
-    after: Record<string, GraphPosition>;
-  };
-  const [layoutHistory, setLayoutHistory] = useState<{
-    undo: LayoutChange[];
-    redo: LayoutChange[];
-  }>({ undo: [], redo: [] });
+  const selected = selectedNodeId ? project.nodes[selectedNodeId] : undefined;
+  // The forms of these nodes are filled once, so they open again when an undo brings other values.
+  const undoneKey = useUndoneKey(project, selected && [selected.id, selected.title, selected.prompt, selected.artifacts, selected.shotList, selected.treatment,
+    selected.plannedDurationSec, selected.lookShift, project.scenes.find((scene) => scene.id === selected.sceneId)?.targetDurationSec]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [nodeQuery, setNodeQuery] = useState("");
   const query = nodeQuery.trim().toLowerCase();
@@ -1050,13 +1049,13 @@ function SpatialDirectorCanvasInner({
   );
 
   const [layoutBusy, setLayoutBusy] = useState(false);
-  const saveLayout = async (positions: Record<string, GraphPosition>) => {
+  const saveLayout = async (positions: Record<string, GraphPosition>, automatic?: true) => {
     const response = await apiFetch(
       `/api/projects/${project.id}/node-positions`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ positions, revision: project.revision ?? 0 }),
+        body: JSON.stringify({ positions, revision: project.revision ?? 0, automatic }),
       },
     );
     const result = await response.json();
@@ -1165,18 +1164,9 @@ function SpatialDirectorCanvasInner({
     if (!Object.keys(moved).length) return;
     setLayoutBusy(true);
     try {
-      if (await saveLayout(moved)) {
+      if (await saveLayout(moved, options?.silent || undefined)) {
         setArrangedPositions(moved);
         if (!options?.silent) {
-          const before = Object.fromEntries(
-            moving
-              .filter((node) => moved[node.id])
-              .map((node) => [node.id, node.position]),
-          );
-          setLayoutHistory((history) => ({
-            undo: [...history.undo.slice(-19), { before, after: moved }],
-            redo: [],
-          }));
           toast.success("Graph arranged");
         }
       }
@@ -1203,56 +1193,6 @@ function SpatialDirectorCanvasInner({
       })
       .catch(() => {});
   }, [autoArrangeOnOpen, layoutBusy, nodes, project.nodes]);
-  const replayLayout = async (direction: "undo" | "redo") => {
-    if (layoutBusy) return;
-    const change = layoutHistory[direction].at(-1);
-    if (!change) return;
-    const expected = direction === "undo" ? change.after : change.before;
-    if (
-      Object.entries(expected).some(([id, position]) => {
-        const current = project.nodes[id]?.position;
-        return !current || current.x !== position.x || current.y !== position.y;
-      })
-    ) {
-      toast.warning("This layout changed after it was saved.");
-      return;
-    }
-    setLayoutBusy(true);
-    try {
-      if (
-        await saveLayout(direction === "undo" ? change.before : change.after)
-      ) {
-        setLayoutHistory((history) =>
-          direction === "undo"
-            ? {
-                undo: history.undo.slice(0, -1),
-                redo: [...history.redo, change],
-              }
-            : {
-                undo: [...history.undo, change],
-                redo: history.redo.slice(0, -1),
-              },
-        );
-      }
-    } finally {
-      setLayoutBusy(false);
-    }
-  };
-  const replayLayoutRef = useRef(replayLayout);
-  useEffect(() => {
-    replayLayoutRef.current = replayLayout;
-  });
-  const canUndoLayout = !layoutBusy && layoutHistory.undo.length > 0;
-  const canRedoLayout = !layoutBusy && layoutHistory.redo.length > 0;
-  useEffect(() => {
-    onLayoutHistoryChange?.({
-      canUndo: canUndoLayout,
-      canRedo: canRedoLayout,
-      undo: () => void replayLayoutRef.current("undo").catch(() => {}),
-      redo: () => void replayLayoutRef.current("redo").catch(() => {}),
-    });
-    return () => onLayoutHistoryChange?.(null);
-  }, [onLayoutHistoryChange, canUndoLayout, canRedoLayout]);
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (
@@ -2144,7 +2084,7 @@ function SpatialDirectorCanvasInner({
         };
         return (
           <SceneFloatingHud
-            key={node.id}
+            key={`${node.id}:${undoneKey}`}
             onFocusNode={(id: string, tab?: string, planId?: string) => openHud(id, planId, () => onSelectNode(id), tab)}
             focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
             {...commonProps}
@@ -2162,7 +2102,7 @@ function SpatialDirectorCanvasInner({
       case "story":
         return (
           <StoryFloatingHud
-            key={node.id}
+            key={`${node.id}:${undoneKey}`}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
             onOpenAsset={(assetId) => setActiveAssetId(assetId)}
@@ -2175,17 +2115,17 @@ function SpatialDirectorCanvasInner({
       case "ideation":
         return (
           <IdeaFloatingHud
-            key={node.id}
+            key={`${node.id}:${undoneKey}`}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
           />
         );
       case "treatment":
-        return <TreatmentFloatingHud key={node.id} {...commonProps} projectJobs={projectJobs} />;
+        return <TreatmentFloatingHud key={`${node.id}:${undoneKey}`} {...commonProps} projectJobs={projectJobs} />;
       case 'script':
         return (
           <ScriptFloatingHud
-            key={node.id}
+            key={`${node.id}:${undoneKey}`}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
           />
@@ -2196,7 +2136,7 @@ function SpatialDirectorCanvasInner({
         return <PrevisFloatingHud onExpand={()=>setExpandedHudId(node.id)} key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
 
       default:
-        return <IdeaFloatingHud key={node.id} {...commonProps} />;
+        return <IdeaFloatingHud key={`${node.id}:${undoneKey}`} {...commonProps} />;
     }
   };
 

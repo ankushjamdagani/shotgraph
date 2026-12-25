@@ -179,7 +179,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   expect(split[0].placementId).not.toBe(split[1].placementId);
   expect(split[1].trimStartSec).toBe(2);
   await page
-    .getByRole('button', { name: 'Undo timeline edit', exact: true })
+    .getByRole('button', { name: /^Undo: / })
     .click();
   await expect
     .poll(
@@ -189,7 +189,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
     )
     .toBe(1);
   await page
-    .getByRole('button', { name: 'Redo timeline edit', exact: true })
+    .getByRole('button', { name: /^Redo: / })
     .click();
   await expect
     .poll(

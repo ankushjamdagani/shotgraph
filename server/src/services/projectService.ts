@@ -51,6 +51,16 @@ import { ensureScenePrevis } from './scenePrevisNode.js';
 
 const execAsync = promisify(exec);
 
+export interface SaveOptions {
+  /** The project as it will be written is complete here; throwing writes nothing. */
+  beforePersist?: (existing: FilmProject) => Promise<void>;
+  /** Once the project is written, still inside its write lock. */
+  onCommitted?: (before: FilmProject, after: FilmProject) => void;
+  historyLabel?: string;
+  historyDetail?: string;
+  restoredFromId?: string;
+}
+
 export type ProductionStage =
   | 'story'
   | 'scene'
@@ -164,6 +174,8 @@ export interface VersionNode {
   prompt: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** On a Script: whom its shared names mean. */
+  nameAnswers?: import('../domain/sceneNames.js').NameAnswer[];
   /** The place of a scene whose Script scene was deleted. */
   keptLocationId?: string;
   inputAssetSnapshots?: InputAssetSnapshot[];
@@ -303,6 +315,8 @@ export interface FilmProject {
   exportHistory?: import('../domain/exportRecord.js').ExportRecord[];
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;
+  /** Words the user said are not a name, so nobody asks about them again. */
+  ignoredNames?: string[];
   builtPlaces?: Record<string, import('../domain/builtPlace.js').BuiltPlace>;
   nodes: Record<string, VersionNode>;
   basePresetId?: string;
@@ -428,6 +442,32 @@ export function propagateBriefChange(
     return written ? changed
       .filter((field) => !story.creativeBrief?.[field] && !(field === 'mood' && story.artifacts.feel?.trim())).map((field) => BRIEF_LABELS[field]) : [];
   });
+}
+
+/** Takes made from another plan of the shot need another look. */
+export function markShotTakes(project: FilmProject, shot: VersionNode, before: VersionNode): void {
+  const filled = (value?: object) => (value && Object.keys(value).length ? value : null);
+  const plan = (node: VersionNode) => JSON.stringify([
+    node.prompt, node.extraDirection || null, node.shotPerformanceBeatIds ?? null, node.artifacts.textContent ?? null,
+    node.plannedDurationSec ?? null, filled(node.shotContextOverrides), node.continuitySnapshot ?? null,
+  ]);
+  if (plan(shot) === plan(before)) return;
+  for (const item of Object.values(project.nodes)) {
+    if (item.shotId !== shot.id) continue;
+    item.isStale = true;
+    item.staleReason = 'The shot plan changed.';
+  }
+}
+
+/** A Script written from another version of its Story needs another look. */
+export function markStoryReaders(project: FilmProject, story: VersionNode, before: VersionNode): void {
+  const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent', 'feel', 'pace'] as const;
+  if (!fields.some((key) => JSON.stringify(before.artifacts[key]) !== JSON.stringify(story.artifacts[key]))) return;
+  for (const child of Object.values(project.nodes)) {
+    if (child.stage !== 'script' || child.parentId !== story.id || !child.artifacts.scenes?.length) continue;
+    child.isStale = true;
+    child.staleReason = 'Story changed. Review the screenplay before production.';
+  }
 }
 
 export function propagateIdeaStaleness(
@@ -936,7 +976,7 @@ export class ProjectService {
     existing: FilmProject,
     project: FilmProject,
     afterPersist?: () => Promise<void>,
-    options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {},
+    options: SaveOptions = {},
   ): Promise<FilmProject> {
     // Project settings own output FPS and size: every timeline follows them.
     for (const doc of Object.values(project.timelines ?? {})) conformTimelineOutput(doc, project.fps, project.aspectRatio);
@@ -958,6 +998,8 @@ export class ProjectService {
       await recordProjectHistory(projectV3, options.historyLabel ?? describeProjectChange(existing, projectV3), 'automatic', options.historyDetail ?? describeProjectChangeDetail(existing, projectV3), options.restoredFromId);
     } catch { console.warn('Project saved, but its history entry could not be recorded.'); }
     Object.assign(project, projectV3);
+    try { options.onCommitted?.(existing, projectV3); }
+    catch { console.warn('Project saved, but the edit cannot be undone.'); }
     projectEvents.emit('saved', structuredClone(projectV3));
     if (afterPersist) await afterPersist();
     if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
@@ -974,7 +1016,7 @@ export class ProjectService {
   static async mutateProject(
     projectRoot: string,
     updater: (project: FilmProject) => Promise<void | boolean> | void | boolean,
-    options: { historyLabel?: string; historyDetail?: string } = {},
+    options: SaveOptions = {},
   ): Promise<FilmProject> {
     return serialized(projectRoot, async () => {
       const projectJsonPath = path.join(projectRoot, '.studio', 'project.json');
@@ -988,7 +1030,7 @@ export class ProjectService {
   /**
    * Persists project state to disk.
    */
-  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {}): Promise<void> {
+  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: SaveOptions = {}): Promise<void> {
     await serialized(project.projectRoot, async () => {
       const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
@@ -1079,10 +1121,11 @@ export class ProjectService {
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
     activate = false,
+    save?: SaveOptions,
   ): Promise<VersionNode> {
     const branch = await this.buildVariant(project, parentNodeId, prompt, modelEngine);
     if (activate) activateNodeVariant(project, branch.id);
-    await this.saveProject(project);
+    await this.saveProject(project, undefined, save);
     return branch;
   }
 
@@ -1123,6 +1166,8 @@ export class ProjectService {
       prompt,
       assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
       excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
+      // Another screenplay may use the same scene ids for other scenes.
+      nameAnswers: screenplay ? undefined : structuredClone(parent.nameAnswers),
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
       creativeBrief: structuredClone(parent.creativeBrief),
       artifacts: structuredClone(screenplay ?? parent.artifacts),
@@ -1280,7 +1325,7 @@ export class ProjectService {
     project: FilmProject,
     nodeId: string,
     patch: Partial<VersionNode>,
-    options?: { removedScenes?: Record<string, 'delete' | 'keep'> },
+    options?: { removedScenes?: Record<string, 'delete' | 'keep'>; save?: SaveOptions },
   ): Promise<VersionNode> {
     if (!project.nodes[nodeId]) {
       throw new Error(`Node "${nodeId}" not found in project.`);
@@ -1297,24 +1342,7 @@ export class ProjectService {
       current.stage === 'script' && patch.artifacts?.scenes !== undefined
         ? structuredClone(current.artifacts.scenes)
         : undefined;
-    const planChanged = current.stage === 'shot' && (
-      (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
-      ('extraDirection' in patch && (patch.extraDirection || undefined) !== (current.extraDirection || undefined)) ||
-      (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
-      (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
-      (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
-      (patch.shotContextOverrides !== undefined &&
-        JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides)) ||
-      (patch.continuitySnapshot !== undefined &&
-        JSON.stringify(patch.continuitySnapshot) !== JSON.stringify(current.continuitySnapshot))
-    );
-    if (planChanged) {
-      for (const item of Object.values(project.nodes)) {
-        if (item.shotId !== nodeId) continue;
-        item.isStale = true;
-        item.staleReason = 'The shot plan changed.';
-      }
-    }
+    if (current.stage === 'shot') markShotTakes(project, { ...current, ...patch } as VersionNode, current);
 
     const mergedPatch =
       current.stage === 'ideation' && patch.artifacts !== undefined
@@ -1324,10 +1352,8 @@ export class ProjectService {
     const updatedNode: VersionNode = {
       ...project.nodes[nodeId],
       ...mergedPatch,
-      shotContextOverrides: {
-        ...(project.nodes[nodeId].shotContextOverrides || {}),
-        ...(mergedPatch.shotContextOverrides || {}),
-      },
+      ...(current.shotContextOverrides || mergedPatch.shotContextOverrides
+        ? { shotContextOverrides: { ...current.shotContextOverrides, ...mergedPatch.shotContextOverrides } } : {}),
     };
     if ((mergedPatch as { staleReason?: string | null }).staleReason === null || (mergedPatch.isStale === false && mergedPatch.staleReason === undefined)) {
       delete updatedNode.staleReason;
@@ -1340,15 +1366,7 @@ export class ProjectService {
     if (current.stage === 'story' && patch.artifacts) {
       // The separate premise endpoint owns the snapshot, even during a concurrent story save.
       updatedNode.artifacts.writingIdea = current.artifacts.writingIdea;
-      const fields = ['angle', 'synopsis', 'payoff', 'structure', 'characters', 'textContent', 'feel', 'pace'] as const;
-      const changed = fields.some(key => JSON.stringify(current.artifacts[key]) !== JSON.stringify(updatedNode.artifacts[key]));
-      if (changed) {
-        for (const child of Object.values(project.nodes)) {
-          if (child.stage !== 'script' || child.parentId !== nodeId || !child.artifacts.scenes?.length) continue;
-          child.isStale = true;
-          child.staleReason = 'Story changed. Review the screenplay before production.';
-        }
-      }
+      markStoryReaders(project, updatedNode, current);
     }
 
     if (current.stage === 'ideation' && patch.creativeBrief !== undefined) {
@@ -1397,7 +1415,7 @@ export class ProjectService {
       });
     }
 
-    await this.saveProject(project);
+    await this.saveProject(project, undefined, options?.save);
     return project.nodes[nodeId];
   }
 

@@ -1,6 +1,7 @@
 import { invalidatePreflight } from './preflightCache';
 import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
+import { editSessionId } from './editSession';
 import { captureApiFailure, isFullPayloadsEnabled } from '../monitoring';
 import type { FilmProject } from '../types';
 const revisions = new Map<string, number>();
@@ -35,6 +36,8 @@ export type ApiRequestInit = RequestInit & {
     prepare?: () => { body: string; revision: number };
     /** The caller answers a revision conflict itself by rebuilding its change, so the project is not marked as in conflict. */
     rebases?: boolean;
+    /** Shared by the saves of one action, which are then undone together. */
+    step?: string;
 };
 export class ApiError extends Error {
     constructor(
@@ -102,7 +105,7 @@ export function isAuthoringWrite(url: string, method: string) {
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
-    const { errorToast = true, action, prepare, rebases = false, ...requestInit } = init;
+    const { errorToast = true, action, prepare, rebases = false, step, ...requestInit } = init;
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
@@ -123,6 +126,8 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
             headers.set('x-studio-token', await sessionToken());
+            headers.set('x-studio-session', editSessionId());
+            if (step) headers.set('x-studio-step', step);
             const prepared = prepare?.();
             if (prepared) headers.set('x-project-revision', String(prepared.revision));
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);

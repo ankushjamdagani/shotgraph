@@ -4,6 +4,7 @@ import { placeIdSchema } from './builtPlace.js';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import type { ShotPlan } from './storyboard.js';
 import { findAssetMentions } from './assetMentions.js';
+import { sceneNames, sceneTexts, type NameAnswer } from './sceneNames.js';
 import { activePrevis, activeShot, shotInPrevis, type ChoiceProject } from './activeChoices.js';
 import { resolvePlan } from './shotPlan.js';
 
@@ -137,6 +138,7 @@ export const inputAssetSnapshotSchema = z.object({
 export type InputAssetSnapshot = z.infer<typeof inputAssetSnapshotSchema>;
 
 export interface AssetScriptElementLike {
+  id?: string;
   kind?: string;
   description?: string;
   speaker?: string;
@@ -164,6 +166,8 @@ export interface AssetNodeLike {
   shotId?: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** On a Script: whom its shared names mean. */
+  nameAnswers?: NameAnswer[];
   /** The place of a scene whose Script scene was deleted. */
   keptLocationId?: string;
   versionOfId?: string;
@@ -315,13 +319,12 @@ export function scriptSceneAssetIds(
   source: AssetScriptSceneLike | undefined = findScriptSceneForSceneNode(project, scene),
 ): string[] {
   const elements = source?.elements ?? [];
-  const text = [
-    ...elements.filter((el) => el.kind === 'action').map((el) => el.description),
-    ...(scene.artifacts?.environment?.practicals ?? []),
-    scene.artifacts?.continuity?.enteringState,
-    scene.artifacts?.continuity?.exitingState,
-  ].filter(Boolean).join('\n');
-  const named = findAssetMentions(text, Object.values(project.assets ?? {})).map((mention) => mention.assetId);
+  const assets = Object.values(project.assets ?? {});
+  const texts = sceneTexts(scene, source);
+  const names = sceneNames(project, scene, source);
+  const named = (names.plain
+    ? findAssetMentions(texts.map(({ text }) => text).join('\n'), assets)
+    : texts.flatMap(({ elementId, text }) => findAssetMentions(text, assets, names.line(elementId)))).map((mention) => mention.assetId);
   return [...new Set([source?.locationId, ...elements.map((el) => el.speakerId), ...named])]
     .filter((id): id is string => !!id && !!project.assets?.[id]);
 }
@@ -515,7 +518,7 @@ export function resolveNodeAssetsWithMuted(
   return { active, muted: resolveNodeAssets(open, nodeId).filter((entry) => !here.has(entry.asset.id)) };
 }
 
-function findScriptSceneForSceneNode(
+export function findScriptSceneForSceneNode(
   project: AssetProjectLike,
   sceneNode: AssetNodeLike,
 ): AssetScriptSceneLike | undefined {

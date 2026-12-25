@@ -3,6 +3,19 @@ vi.mock('./toastService', () => ({ toast: { error: vi.fn() } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 describe('project mutation transport', () => {
+  it('names the tab on every request and the action when a save is part of one', async () => {
+    const seen: (string | null)[][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      const headers = new Headers(init?.headers);
+      seen.push([headers.get('x-studio-session'), headers.get('x-studio-step')]);
+      return json({ id: 'step-test', nodes: {}, revision: 1 });
+    }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/api/projects/step-test');
+    await apiFetch('/api/projects/step-test', { step: 'save-1' });
+    expect(seen).toEqual([[expect.stringMatching(/^[\w-]{8,64}$/), null], [seen[0][0], 'save-1']]);
+  });
   it('sends the session token on reads and replays a read once after a restart rejects the old token', async () => {
     let session = 0;
     const seen: (string | null)[] = [];

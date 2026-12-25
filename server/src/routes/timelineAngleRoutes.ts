@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { switchAngle } from '../services/filmTimeline.js';
+import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 
 export function registerTimelineAngleRoutes(server: FastifyInstance,
@@ -18,7 +19,7 @@ export function registerTimelineAngleRoutes(server: FastifyInstance,
         throw Object.assign(new Error('Project changed. Reload before switching angles.'), { statusCode: 409 });
       }
       switchAngle(fresh, timelineId, placementId, input.data.planId);
-    }, { historyLabel: 'Switched placement angle' });
+    }, asStep(req.headers, { label: 'Switched the angle of a shot in the cut', cutId: timelineId, owns: ['cut'] }));
     return { project: updated };
   });
 }

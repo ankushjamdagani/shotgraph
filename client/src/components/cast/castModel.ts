@@ -7,7 +7,9 @@ import {
   type ProjectAsset,
   type ResolvedAssetEntry,
 } from '../../../../server/src/domain/assets';
+import { placeFiles } from '../../../../server/src/domain/builtPlace';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
+import { sceneNames } from '../../../../server/src/domain/sceneNames';
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from '../writing/pipelineFlowModel';
 
@@ -31,6 +33,14 @@ export interface AssetUse {
   /** The scene names this look, instead of following the asset's default. */
   fixed: boolean;
   planIds: string[];
+}
+
+/** The file that shows an asset: its look's picture, or for a place without one a still of its 3D build. */
+export function assetPicture(
+  project: Pick<FilmProject, 'builtPlaces'>, asset: ProjectAsset, variant: AssetVariant = resolveAssetVariant(asset),
+): string | undefined {
+  const place = asset.category === 'environment' && asset.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
+  return variant?.media?.mediaUrl ?? (place && placeFiles(place.id, place.versionId).still);
 }
 
 /** Plan ids can repeat across scenes. */
@@ -83,11 +93,12 @@ export function assetUses(project: FilmProject, flow: PipelineFlowModel, assetId
 /** Where a scene first names each asset: speakers and names in action lines, in reading order. */
 function firstAppearances(project: FilmProject, scene: SceneFlowEntry): string[] {
   const assets = Object.values(project.assets ?? {});
+  const names = sceneNames(project, scene.sceneNode, scene.scriptScene);
   return scene.scriptScene.elements.flatMap((element) =>
     element.kind === 'dialogue'
       ? [element.speakerId]
       : element.kind === 'action'
-        ? findAssetMentions(element.description, assets).map((mention) => mention.assetId)
+        ? findAssetMentions(element.description, assets, names.line(element.id)).map((mention) => mention.assetId)
         : []);
 }
 

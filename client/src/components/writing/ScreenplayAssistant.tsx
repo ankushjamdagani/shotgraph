@@ -190,9 +190,6 @@ export function ScreenplayAssistant({
                   <div className="my-3 border-t border-subtle pt-3" key={beat.id}>
                     <del className="block opacity-60">{show(before)}</del>
                     <p>{show(beat)}</p>
-                    {before.kind === 'dialogue' && before.voice && (
-                      <small>Existing voice takes will be unlinked.</small>
-                    )}
                   </div>
                 );
               })}

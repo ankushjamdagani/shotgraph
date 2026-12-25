@@ -8,7 +8,7 @@ import { storyboardFrameSchema } from '../domain/storyboard.js';
 import { containedPath, moveFilesToTrash } from './fileSafety.js';
 import { isFailedAttemptEntry, pathBytes, readLedger, tombstoneGenerations, type GenerationEntry, type GenerationKind, type GenerationRef } from './generationLedger.js';
 import { collectMediaReferences, hardReferences, type MediaRef } from './mediaReferences.js';
-import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
+import { type SaveOptions, ProjectService, type FilmProject, type VersionNode } from './projectService.js';
 import { pickTake } from './filmTimeline.js';
 import { invalidateProjectStorage, inferGeneration, walkProjectFiles } from './projectStorage.js';
 
@@ -319,7 +319,7 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
 }
 
 /** Repoint the owner of a generation to it. Revision-checked; stamps a manual-edit trace entry. */
-export async function useGeneration(projectRoot: string, id: string, revision: number): Promise<FilmProject> {
+export async function useGeneration(projectRoot: string, id: string, revision: number, save?: SaveOptions): Promise<FilmProject> {
   const entry = (await readLedger(projectRoot)).find(item => item.id === id);
   if (!entry) throw httpError(404, 'Generation not found.');
   if (isFailedAttemptEntry(entry)) throw httpError(422, 'Failed attempts cannot be used.');
@@ -328,7 +328,7 @@ export async function useGeneration(projectRoot: string, id: string, revision: n
     if ((project.revision ?? 0) !== revision) throw httpError(409, 'Project changed. Reload before using this generation.');
     const changed = applyUse(project, entry);
     stampTrace(changed, currentTraceId(), { action: 'generations.use', kind: 'manual-edit' });
-  }, { historyLabel: 'Used generation from gallery', historyDetail: entry.path });
+  }, { historyLabel: 'Used generation from gallery', ...save, historyDetail: entry.path });
 }
 
 export interface DeleteResult { deleted: string[]; failed: Array<{ id: string; error: string }>; project: FilmProject }

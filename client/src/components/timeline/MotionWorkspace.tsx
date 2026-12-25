@@ -8,6 +8,7 @@ import { motionCompositionSchema } from '../../../../server/src/domain/motionCom
 import type { FilmProject, VersionNode } from '../../types';
 import { mediaUrl } from './productionAssembly';
 import { apiJson, projectRevision } from '../../services/api';
+import { useSoleSound } from '../../services/soleSound';
 import { useProjectEditor } from '../../services/projectEditing';
 import { nodeLanguageEngines } from '../canvas/graph/GraphNodeControls';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
@@ -100,6 +101,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
     addEventListener('message', receive); return () => removeEventListener('message', receive);
   }, [preview]);
   const send = (type: string, value?: number) => frame.current?.contentWindow?.postMessage({ channel: 'shotgraph-motion', type, time: value }, '*');
+  useSoleSound(playing, () => { send('pause'); setPlaying(false); });
   const family = variantFamily(project.nodes, node.id);
   const run = async (action: string, extra: object = {}) => {
     setError(''); setBusy(true);

@@ -77,7 +77,7 @@ test('the tools go to what is next, the generations and the writing partner, and
   await ask.click();
   await expect(page.getByLabel('Ask anything', { exact: true })).toHaveCount(0);
 
-  await tools.getByRole('button', { name: 'All generations' }).click();
+  await page.locator('header').getByRole('button', { name: 'All generations' }).click();
   await expect(page.getByRole('dialog', { name: /generations/i })).toBeVisible();
   await page.keyboard.press('Escape');
 

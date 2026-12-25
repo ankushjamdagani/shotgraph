@@ -1,3 +1,4 @@
+import { asStep } from '../services/projectUndo.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { deleteGenerations, listGenerations, useGeneration } from '../services/generationGallery.js';
@@ -40,7 +41,7 @@ export function registerGenerationRoutes(server: FastifyInstance, deps: Generati
     const body = z.object({ id: z.string().min(1), revision: z.number().int().nonnegative() }).strict().parse(req.body);
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
-    return { success: true, project: await useGeneration(projectRoot, body.id, body.revision) };
+    return { success: true, project: await useGeneration(projectRoot, body.id, body.revision, asStep(req.headers, { label: 'Used a picture or take from the gallery', owns: ['cut'] })) };
   });
 
   server.delete('/api/projects/:id/generations', async (req, reply) => {

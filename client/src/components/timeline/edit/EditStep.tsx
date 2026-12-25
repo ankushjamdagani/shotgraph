@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { StepTitle } from '../../variants/VariantPill';
-import { ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, SkipBack, SkipForward, StepBack, StepForward, Undo2 } from 'lucide-react';
+import { ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { hasVideoMedia, videoSourceDuration } from '../../../../../server/src/domain/videoSources';
 import type { PictureLayer } from '../../../../../server/src/domain/planPicture';
@@ -10,9 +10,10 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../ui/dropdown-menu';
 import type { PipelineFlowModel } from '../../writing/pipelineFlowModel';
+import type { ToolPlay } from '../../writing/FloatingTools';
 import type { StageActions } from '../../writing/useStageActions';
 import { assemblyDuration, insideShot, patchItems, sampleItems, shotAt, shotStart, trimShortcut, trimShots, type AssemblyShot } from '../assemblyModel';
-import { useAssemblyHistory, usePlayback, usePlaybackClock } from '../assemblyState';
+import { useAssemblyDraft, usePlayback, usePlaybackClock } from '../assemblyState';
 import { ItemFields } from '../ItemFields';
 import { mediaUrl, removeAssemblyShot, splitAssembly, type AssemblyDocument } from '../productionAssembly';
 import { frameClock } from './cutGeometry';
@@ -26,6 +27,7 @@ export interface EditStepHost {
   actions: StageActions;
   onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots' }) => void;
   onOpenScript: (sceneIndex: number) => void;
+  onPlayChange?: (play: ToolPlay | undefined) => void;
 }
 
 export interface EditStepProps extends EditStepHost {
@@ -60,10 +62,10 @@ const LENGTH_STEP = 0.1;
 export function EditStep({
   project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, defaultTitleSize,
   onChange, onEditing, onImport, onPickSource, onAngle, audioOptions, onReplaceAudio, renderPreview, itemUpdate, cutMenu, addOptions, moreOptions,
-  flowModel, actions, onOpenRoom, onOpenScript,
+  flowModel, actions, onOpenRoom, onOpenScript, onPlayChange,
 }: EditStepProps) {
-  const { doc, setDoc, beginGesture, endGesture, cancelGesture, undo, canUndo, canRedo } = useAssemblyHistory({
-    initial: view, document: view, scope: documentScope, canEdit, onChange, onEditing,
+  const { doc, setDoc, beginGesture, endGesture, cancelGesture } = useAssemblyDraft({
+    initial: view, document: view, scope: documentScope, onChange, onEditing,
   });
   const { time, setTime, playing, setPlaying } = usePlayback();
   const [loop, setLoop] = useState(false);
@@ -124,6 +126,14 @@ export function EditStep({
     if (!playing && time >= total - 0.5 / fps) setTime(0);
     setPlaying(!playing);
   };
+  // The page's side tools press the same button.
+  const press = useRef(toggle);
+  press.current = toggle;
+  const canPlay = playbackReady && total > 0;
+  useEffect(() => {
+    onPlayChange?.(canPlay ? { label: playing ? 'Pause the cut' : 'Play the cut', playing, run: () => press.current() } : undefined);
+  }, [canPlay, playing, onPlayChange]);
+  useEffect(() => () => onPlayChange?.(undefined), [onPlayChange]);
   const setCurrent = (change: (shot: AssemblyShot) => AssemblyShot) =>
     current && setDoc((old) => ({ ...old, shots: old.shots.map((shot) => (shot.id === current.id ? change(shot) : shot)) }));
   const trim = (edge: 'start' | 'end', delta: number) =>
@@ -153,12 +163,6 @@ export function EditStep({
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || target.closest('input:not([type=range]),textarea,[role=menu],[role=dialog],[contenteditable=true]')) return;
     const command = event.metaKey || event.ctrlKey;
-    if (command && event.key.toLowerCase() === 'z') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.shiftKey ? canRedo : canUndo) undo(event.shiftKey);
-      return;
-    }
     if (command || event.altKey) return;
     if (event.key === ' ' && (!target.closest('button') || target.closest('[data-clip]'))) {
       event.preventDefault();
@@ -318,10 +322,6 @@ export function EditStep({
           <span role="group" className="shrink-0 tabular-nums" aria-label="Time">{frameClock(time, fps)}<span className="text-text-muted"> / {frameClock(total, fps)}</span></span>
           <Button variant="ghost" size="sm" className="text-sm" disabled={!canEdit || split === doc} title={split === doc ? 'Move inside the shot to split it' : undefined}
             onClick={() => { setPlaying(false); held.current = undefined; setDoc(() => split); }}>Split</Button>
-          <div className="flex">
-            <IconButton size="icon-sm" variant="quiet" label="Undo timeline edit" disabled={!canEdit || !canUndo} onClick={() => undo()}><Undo2 /></IconButton>
-            <IconButton size="icon-sm" variant="quiet" label="Redo timeline edit" disabled={!canEdit || !canRedo} onClick={() => undo(true)}><Redo2 /></IconButton>
-          </div>
           <label className="flex items-center gap-2 text-text-muted">Zoom
             <input type="range" min={0} max={3} step={0.1} value={Math.log2(zoom)} aria-label="Zoom" className="w-20 accent-text-primary" onChange={(event) => setZoom(2 ** event.currentTarget.valueAsNumber)} />
           </label>

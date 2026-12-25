@@ -31,8 +31,6 @@ import {
   Volume2,
   VolumeX,
   Scissors,
-  Undo2,
-  Redo2,
 } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { Button, IconButton } from '../ui/button';
@@ -67,7 +65,7 @@ import {
   type AssemblyItem,
   type JoinKind,
 } from './assemblyModel';
-import { useAssemblyHistory, usePlayback, usePlaybackClock } from './assemblyState';
+import { useAssemblyDraft, usePlayback, usePlaybackClock } from './assemblyState';
 import { ItemFields, numberField } from './ItemFields';
 
 type Panel = 'preview' | 'timeline';
@@ -251,8 +249,8 @@ export function AssemblyWorkspace({
     items: sampleItems,
     lanes: ['Text', 'Music', 'Station ambience', 'Overlays'],
   };
-  const { doc, setDoc, docRef, change, beginGesture, endGesture, cancelGesture, undo, canUndo, canRedo } = useAssemblyHistory({
-    initial: initialDoc, document: controlledDocument, scope: documentScope, canEdit, onChange, onEditing,
+  const { doc, setDoc, docRef, beginGesture, endGesture, cancelGesture } = useAssemblyDraft({
+    initial: initialDoc, document: controlledDocument, scope: documentScope, onChange, onEditing,
     onScope: (next) => setSelected((id) => next.shots.some((clip) => clip.id === id) || next.items.some((clip) => clip.id === id) ? id : next.shots[0]?.id ?? ''),
   });
   const { shots, items, lanes, muted, laneNames, laneKinds } = doc;
@@ -622,26 +620,6 @@ export function AssemblyWorkspace({
             >
               Timing warning
             </span>
-          )}
-          {name === 'timeline' && !collapsed && !renderTimeline && (
-            <>
-              <IconButton
-                size="icon-sm"
-                label="Undo timeline edit"
-                disabled={!canUndo}
-                onClick={() => undo()}
-              >
-                <Undo2 />
-              </IconButton>
-              <IconButton
-                size="icon-sm"
-                label="Redo timeline edit"
-                disabled={!canRedo}
-                onClick={() => undo(true)}
-              >
-                <Redo2 />
-              </IconButton>
-            </>
           )}
           <span className="ml-auto text-xs text-text-muted">
             {name === 'preview' && !collapsed && (kind === 'motion' ? 'Motion' : 'Film')}
@@ -1046,7 +1024,7 @@ export function AssemblyWorkspace({
                                 ))}
                                 <DropdownMenuItem
                                   onSelect={() =>
-                                    change(removeAssemblyShot(doc, s.id))
+                                    setDoc(removeAssemblyShot(doc, s.id))
                                   }
                                 >
                                   Remove from cut
@@ -1063,7 +1041,7 @@ export function AssemblyWorkspace({
                                   1 / fps
                               }
                               onClick={() =>
-                                change(
+                                setDoc(
                                   splitAssembly(
                                     doc,
                                     s.id,

@@ -127,6 +127,9 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
+import { describeCutEdit, describeNodeEdit, describeScriptEdit } from './domain/editLabels.js';
+import { asStep } from './services/projectUndo.js';
+import { UNDO_ROUTE, registerUndoRoutes } from './routes/undoRoutes.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { HAZE_LEVELS, lookFieldsSchema, treatmentFieldsSchema } from './domain/treatment.js';
 import { keepCamera, sceneChangeReach, rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
@@ -234,7 +237,7 @@ server.addHook('preHandler', async (req, reply) => {
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove'].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -1076,12 +1079,15 @@ server.patch('/api/projects/:id', async (req, reply) => {
 // Merge moved node positions without replacing the project nodes map
 server.patch('/api/projects/:id/node-positions', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const { positions, revision } = nodePositionsBodySchema.parse(req.body);
+  const { positions, revision, automatic } = nodePositionsBodySchema.parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (revision !== (project.revision || 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before saving.' });
   applyNodePositions(project, positions);
-  await ProjectService.saveProject(project);
+  const moved = Object.keys(positions).filter((nodeId) => project.nodes[nodeId]);
+  await ProjectService.saveProject(project, undefined, automatic ? undefined : asStep(req.headers, {
+    label: moved.length === 1 ? `Moved ${project.nodes[moved[0]].title} on the canvas` : `Arranged ${moved.length} steps on the canvas`, owns: ['layout'],
+  }));
   return { success: true, project };
 });
 
@@ -1140,7 +1146,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
         node.previsShots![plan.id].plannedDurationSec = nodeData.plannedDurationSec;
       }
     }
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${node.title}`, owns: ['cut', 'title'] }));
     return { success: true, node, project };
   }
   const directShot = stage === 'shot' && owner.stage === 'scene';
@@ -1156,7 +1162,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
   if (stage === 'shot' && resolved) {
     const node = createShot(project, resolved.planOwner, resolved.plan, { ...nodeData, id: nodeId, position: requestedPosition.data, owner });
-    await ProjectService.saveProject(project);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${node.title}`, owns: ['cut', 'title'] }));
     return { success: true, node, project };
   }
   const newNode = {
@@ -1195,7 +1201,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
   if (nodeData.activate === true || (stage === 'script' && owner?.stage === 'story')) activateNodeVariant(project, nodeId);
   if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
-  await ProjectService.saveProject(project);
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${newNode.title}`, owns: ['cut', 'title'] }));
   return { success: true, node: newNode, project };
 });
 
@@ -1213,13 +1219,16 @@ server.post('/api/projects/:id/graph-deletion', async (req, reply) => {
   if (impact.blocker) return reply.code(409).send({ success: false, error: impact.blocker, impact });
   if (!impact.nodes.length) return reply.code(409).send({ success: false, error: 'Select nodes to delete.' });
   const beforeTreatment = captureShotTreatment(project);
+  const before = { nodes: { ...project.nodes } };
   applyGraphDeletion(project, impact);
   markTreatmentChanges(project, beforeTreatment);
   let failed: string[] = [];
   await ProjectService.saveProject(project, action === 'trash' ? async () => {
     try { failed = await trashGraphDeletionMedia(project.projectRoot, impact.eligible); }
     catch { failed = impact.eligible; }
-  } : undefined);
+  } : undefined, action === 'remove' ? asStep(req.headers, {
+    label: `Deleted ${impact.nodes.length === 1 ? nameOfVariant(before.nodes[impact.nodes[0].id]) : `${impact.nodes.length} steps`}`, owns: ['cut', 'title'],
+  }) : undefined);
   return { success: true, project, failed };
 });
 
@@ -1243,7 +1252,7 @@ server.post('/api/projects/:id/timelines', async (req, reply) => {
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before adding a cut version.' });
   const cutId = createCutVersion(project, title, start, from);
-  await ProjectService.saveProject(project, undefined, { historyLabel: `Added cut version ${title}` });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added cut version ${title}`, owns: ['cut'] }));
   return { success: true, cutId, project };
 });
 
@@ -1255,7 +1264,7 @@ server.delete('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before deleting the cut version.' });
   const title = project.nodes[cutId]?.title ?? 'cut version';
   deleteCutVersion(project, cutId);
-  await ProjectService.saveProject(project, undefined, { historyLabel: `Deleted cut version ${title}` });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted cut version ${title}`, owns: ['cut'] }));
   return { success: true, project };
 });
 
@@ -1269,6 +1278,7 @@ server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   const current = project?.timelines[cutId];
   if (!project || !current) return reply.code(404).send({ success: false, error: 'Video not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the cut.' });
+  const before = structuredClone(current);
   if(document){
     {
       const prior = new Set([...current.sequence.map(c=>`${c.id}:${c.sourceId}`), ...current.layers.map(l=>`${l.id}:${l.nodeId}`)]);
@@ -1280,7 +1290,10 @@ server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   }
   if (title) project.nodes[cutId].title = title;
   if (activate) activateNodeVariant(project, cutId);
-  await ProjectService.saveProject(project, undefined, { historyLabel: document ? 'Edited timeline' : title ? 'Renamed cut version' : 'Switched cut version' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, {
+    label: document ? describeCutEdit(before, project.timelines[cutId]) : title ? `Renamed the cut to ${title}` : `Switched to the cut ${project.nodes[cutId].title}`,
+    ...(activate ? {} : { cutId }), owns: ['cut', 'title'],
+  }));
   return { success: true, project };
 });
 
@@ -1345,7 +1358,7 @@ server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>
   doc.layers.push(layerFrames(doc,{id:nanoid(12),nodeId:source.id,kind,laneId:lane.id,offsetSec:0,durationSec:Math.min(duration,attached?framesToSeconds(attached.frames,doc.fps):doc.sequence.length?framesToSeconds(timelineFrames(doc),doc.fps):duration)},attached?.id));
  }
  if (source.editorialAudio) project.nodes[source.id] = source;
- await ProjectService.saveProject(project,undefined,{historyLabel:'Placed timeline source'});return{project};
+ await ProjectService.saveProject(project,undefined,asStep(req.headers,{label:`Added ${source.title} to the cut`,cutId,owns:['cut']}));return{project};
 });
 
 server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, reply) => {
@@ -1378,10 +1391,9 @@ server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, repl
     });
   }
   layer.nodeId = replacement.id;
-  await ProjectService.saveProject(project, undefined, {
-    historyLabel: 'Replaced placed audio take',
-    historyDetail: replacement.title,
-  });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, {
+    label: 'Replaced a sound in the cut', detail: replacement.title, cutId, owns: ['cut'],
+  }));
   return { success: true, project };
 });
 
@@ -1430,7 +1442,7 @@ server.post('/api/projects/:id/nodes/:nodeId/archive-video-take', async (req, re
   if (!project || take?.stage !== 'footage' || shot?.stage !== 'shot') return reply.code(404).send({ error: 'Video take not found.' });
   take.videoTakeArchived = archived;
   if (archived) for (const { takes } of Object.values(project.timelines)) if (takes?.[shot.id] === nodeId) delete takes[shot.id];
-  await ProjectService.saveProject(project, undefined, { historyLabel: archived ? 'Archived video take' : 'Restored video take' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `${archived ? 'Archived' : 'Restored'} a take of ${shot.title}`, detail: take.title, owns: ['cut'] }));
   return { project };
 });
 
@@ -1449,7 +1461,9 @@ server.post('/api/projects/:id/nodes/:nodeId/prefer-video-take', async (req, rep
   }
   pickTake(project, shot.id, takeId, placement?.timelineId);
   if (placement) playTakeAt(project, placement.timelineId, placement.clipId, take);
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Preferred video take' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, {
+    label: `Picked another take of ${shot.title}`, detail: take.title, cutId: placement?.timelineId ?? project.activeWorkingCutId, owns: ['cut'],
+  }));
   return { project };
 });
 
@@ -1497,7 +1511,7 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
     // The client does not send panel bindings; keep them on the placements it kept.
     placement.shots=shots.map(shot=>{const existing=shot.placementId?placement.shots.find(entry=>entry.placementId===shot.placementId):undefined;return {...shot,angle:existing?.angle,panelOrigin:existing?.panelOrigin};});replaceTimelineScenes(cut!,groups,id=>project.scenes.find(s=>s.id===id)?.targetDurationSec??5);
   }
-  await ProjectService.saveProject(project);
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Edited the shots of ${scene.name} in the cut`, cutId: cutId ?? project.activeWorkingCutId, owns: ['cut'] }));
   return { success: true, project };
 });
 
@@ -1567,7 +1581,7 @@ server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, repl
     if (shot.camera) delete shot.camera.path;
     delete shot.changes;
   }
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Previs camera' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Changed the camera of ${plan.label || 'a shot'}`, detail: scene.title }));
   return { success: true, project };
 });
 
@@ -1648,7 +1662,7 @@ server.post('/api/projects/:id/nodes/:previsId/stage-in-place', async (req, repl
   }
 
   if (staged.length > 0) {
-    await ProjectService.saveProject(project, undefined, { historyLabel: 'Staged shots in 3D place' });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Staged ${staged.length === 1 ? 'a shot' : `${staged.length} shots`} in a 3D place`, detail: scene.title }));
   }
   return { success: true, project, staged, skipped };
 });
@@ -1692,7 +1706,7 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     appliedDrafts: resolvedDrafts,
     requestTraceId: currentTraceId(),
   });
-  await ProjectService.saveProject(project, undefined, { historyLabel: plan ? 'Updated shot blocking' : 'Updated Previs set' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: plan ? `Moved people or things in ${plan.label || 'a shot'}` : 'Changed the set', detail: scene?.title }));
   return { success: true, project, affectedPlanIds: plan ? undefined : sceneChangeReach(project, before, node) };
 });
 
@@ -1709,7 +1723,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/set-visibility', asyn
   if (hideSet) changes.hideSet = true;
   else delete changes.hideSet;
   shot.changes = Object.keys(changes).length ? changes : undefined;
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated set visibility' });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `${hideSet ? 'Hid' : 'Showed'} the set in ${match.plan.label || 'a shot'}` }));
   return { success: true, project };
 });
 
@@ -2071,7 +2085,7 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
     doc.sequence.push({ id: nanoid(12), sourceId: source.id, shotId: shot?.id,
       sceneId: shot?.sceneId ?? source.sceneId, sourceStartSec: aligned.sourceStartSec, frames, volume: 1 });
   }
-  await ProjectService.saveProject(project);
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Used ${source.title} in the cut`, cutId: videoId, owns: ['cut'] }));
   return { project };
 });
 
@@ -2682,10 +2696,7 @@ server.post('/api/projects/:id/stories/:storyId/cast/resolve', async (req, reply
       boundScenes = bound.scenes;
     }
 
-    await ProjectService.saveProject(project, undefined, {
-      historyLabel: 'Resolved story cast',
-      historyDetail: storyNode.title,
-    });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Resolved story cast', detail: storyNode.title }));
 
     return {
       success: true,
@@ -2751,6 +2762,9 @@ server.post('/api/skills/earshot/audio-cues', async (req) => {
 // ==========================================
 // 5. DAG Version Tree Branching & Active Cut
 // ==========================================
+const nameOfVariant = (node: { title: string; variantLabel?: string; versionOfId?: string }) =>
+  (node.versionOfId && node.variantLabel && node.title !== node.variantLabel ? `${node.title}, ${node.variantLabel}` : node.title);
+
 server.post('/api/projects/:id/nodes/:nodeId/activate-variant', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const input = z.object({ revision: z.number().int().nonnegative(), placementId: z.string().optional(), consumerId: z.string().optional() }).strict().parse(req.body);
@@ -2758,7 +2772,7 @@ server.post('/api/projects/:id/nodes/:nodeId/activate-variant', async (req, repl
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'This project changed. Reload before switching variants.' });
   activateNodeVariant(project, nodeId, input);
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Switched variant', historyDetail: project.nodes[nodeId].title });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Switched to ${nameOfVariant(project.nodes[nodeId])}`, owns: ['cut'] }));
   return { success: true, project };
 });
 
@@ -2788,6 +2802,7 @@ server.post('/api/tree/branch', async (req, reply) => {
     prompt,
     modelEngine,
     activate,
+    asStep(req.headers, { label: `Added a version of ${project.nodes[parentNodeId]?.title ?? 'this'}`, owns: ['cut', 'title'] }),
   );
 
   return { success: true, node: newNode, project };
@@ -3005,7 +3020,12 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     nodePatch.artifacts = { ...nodePatch.artifacts, scenes: ensureUniqueScreenplayElementIds(normalizedScenes) };
   }
   try {
-    const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes });
+    const scenes = existing?.stage === 'script' ? nodePatch.artifacts?.scenes : undefined;
+    const edit = existing && describeNodeEdit(existing, { ...existing, ...nodePatch, artifacts: { ...existing.artifacts, ...nodePatch.artifacts } });
+    const save = scenes ? asStep(req.headers, {
+      label: describeScriptEdit(existing.artifacts.scenes ?? [], scenes), detail: existing.title, scriptId: nodeId,
+    }) : edit && asStep(req.headers, { ...edit, owns: ['title'] });
+    const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes, save });
     return { success: true, node: updatedNode, project };
   } catch (err: any) {
     if (err?.statusCode === 409 && Array.isArray(err?.needsDecision)) {
@@ -3047,7 +3067,7 @@ server.post('/api/projects/:id/timelines/:cutId/import', { bodyLimit: 512 * 1024
     if(placement){placement.sourceId=nodeId;placement.sourceStartSec=0;if (!media.image) placement.frames=Math.max(1,Math.min(placement.frames,secondsToFrames(media.duration,cut.fps)));}
     else cut.sequence.push({id:nanoid(12),sourceId:nodeId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(media.duration,cut.fps)),volume:1});
   }else cut.layers.push(layerFrames(cut,layer,placement?.id));
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Imported assembly asset', historyDetail: query.filename });
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${query.filename} to the cut`, cutId, owns: ['cut'] }));
   return { success: true, project, node };
 });
 
@@ -3341,7 +3361,7 @@ server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) =>
   }
   const node = await ProjectService.updateNode(project, nodeId, {
     extraDirection: extraDirection || undefined, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
-  });
+  }, { save: asStep(req.headers, { label: `Edited the direction of ${project.nodes[nodeId].title}` }) });
   return { project, node, brief: shotGenerationBrief(project, nodeId) };
 });
 
@@ -3528,6 +3548,7 @@ registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
 registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
+registerUndoRoutes(server, { resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

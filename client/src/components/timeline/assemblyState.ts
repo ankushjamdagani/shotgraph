@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { startAudition } from '../../services/audioAudition';
+import { useSoleSound } from '../../services/soleSound';
 import type { AssemblyDocument } from './productionAssembly';
 
-/** The edited cut with its undo history. A drag is one step in it, however many changes it made. */
-export function useAssemblyHistory({ initial, document: controlledDocument, scope, canEdit, onChange, onEditing, onScope }: {
+/** The edited cut. A drag may be called off; everything else is taken back with the project's own undo. */
+export function useAssemblyDraft({ initial, document: controlledDocument, scope, onChange, onEditing, onScope }: {
   initial: AssemblyDocument;
   document?: AssemblyDocument;
-  /** Changes when the cut was replaced from outside, which starts a new history. */
+  /** Changes when the cut was replaced from outside. */
   scope?: string;
-  canEdit: boolean;
   onChange?: (doc: AssemblyDocument) => void;
   onEditing?: (editing: boolean) => void;
   onScope?: (doc: AssemblyDocument) => void;
@@ -20,107 +19,39 @@ export function useAssemblyHistory({ initial, document: controlledDocument, scop
   docRef.current = doc;
   const setDoc: Dispatch<SetStateAction<AssemblyDocument>> = action => {
     const next = typeof action === 'function' ? action(docRef.current) : action;
-    docRef.current = next;
-    if (controlledDocument) onChange?.(next); else setLocalDoc(next);
-  };
-  const [, updateHistory] = useState(0);
-  const history = useRef<AssemblyDocument[]>([]),
-    future = useRef<AssemblyDocument[]>([]);
-  const gesture = useRef(false),
-    pendingSnapshot = useRef<AssemblyDocument | undefined>(undefined);
-  const change = (next: AssemblyDocument) => {
     if (next === docRef.current) return;
-    if (!pendingSnapshot.current) pendingSnapshot.current = docRef.current;
-    setDoc(next);
+    docRef.current = next;
+    if (!controlledDocument) setLocalDoc(next);
+    onChange?.(next);
   };
+  const beforeGesture = useRef<AssemblyDocument | undefined>(undefined);
   const beginGesture = () => {
-    pendingSnapshot.current ??= docRef.current;
-    gesture.current = true;
+    beforeGesture.current ??= docRef.current;
     onEditing?.(true);
   };
   const endGesture = () => {
-    gesture.current = false;
-    if (pendingSnapshot.current && pendingSnapshot.current !== docRef.current) {
-      history.current.push(pendingSnapshot.current);
-      future.current = [];
-      pendingSnapshot.current = undefined;
-      lastNotified.current = docRef.current;
-      updateHistory((n) => n + 1);
-    }
-    onChange?.(docRef.current);
+    beforeGesture.current = undefined;
     onEditing?.(false);
   };
   const cancelGesture = () => {
-    const previous = pendingSnapshot.current;
-    pendingSnapshot.current = undefined;
-    gesture.current = false;
-    if (previous) {
-      lastNotified.current = previous;
-      setDoc(previous);
-    }
-    onEditing?.(false);
+    if (beforeGesture.current) setDoc(beforeGesture.current);
+    endGesture();
   };
-  const undo = (redo = false) => {
-    const from = redo ? future : history,
-      to = redo ? history : future;
-    const next = from.current.pop();
-    if (!next) return;
-    to.current.push(docRef.current);
-    pendingSnapshot.current = undefined;
-    lastNotified.current = next;
-    setDoc(next);
-    onChange?.(next);
-  };
-  const lastNotified = useRef(doc);
   const lastScope = useRef(scope);
   useEffect(() => {
-    if (lastScope.current !== scope) {
-      lastScope.current = scope;
-      lastNotified.current = doc;
-      pendingSnapshot.current = undefined;
-      history.current = [];
-      future.current = [];
-      onScope?.(doc);
-      updateHistory((count) => count + 1);
-      return;
-    }
-    if (doc === lastNotified.current || !canEdit) {
-      lastNotified.current = doc;
-      return;
-    }
-    const before = lastNotified.current;
-    onChange?.(doc);
-    const timeout = window.setTimeout(() => {
-      // The end of a drag already recorded it.
-      if (lastNotified.current === doc) return;
-      if (!gesture.current) {
-        history.current.push(pendingSnapshot.current ?? before);
-        future.current = [];
-        pendingSnapshot.current = undefined;
-      }
-      lastNotified.current = doc;
-      updateHistory((n) => n + 1);
-    }, 150);
-    return () => clearTimeout(timeout);
-  }, [doc, onChange, scope, canEdit]);
-  return { doc, setDoc, docRef, change, beginGesture, endGesture, cancelGesture, undo,
-    canUndo: history.current.length > 0, canRedo: future.current.length > 0 };
+    if (lastScope.current === scope) return;
+    lastScope.current = scope;
+    beforeGesture.current = undefined;
+    onScope?.(doc);
+  }, [scope]);
+  return { doc, setDoc, docRef, beginGesture, endGesture, cancelGesture };
 }
 
 /** Where the film is and whether it runs. Only one thing on the page makes sound at a time. */
 export function usePlayback() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    const run = startAudition();
-    const pause = () => setPlaying(false);
-    run.signal.addEventListener('abort', pause, { once: true });
-    return () => {
-      run.signal.removeEventListener('abort', pause);
-      run.abort();
-    };
-  }, [playing]);
+  useSoleSound(playing, () => setPlaying(false));
   return { time, setTime, playing, setPlaying };
 }
 

@@ -52,6 +52,11 @@ async function poll(projectId: string, assetId: string, jobId: string) {
   }
 }
 
+/** Whether a picture of it is being made, for whoever only shows that. */
+export function useAssetMaking(projectId: string | undefined, assetId: string | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => Boolean(generations.get(`${projectId}:${assetId}`)?.jobId));
+}
+
 /** Follows one picture job per asset; survives the card closing. */
 export function useAssetGeneration(projectId: string, assetId: string, onProject: (project: FilmProject) => void) {
   const key = `${projectId}:${assetId}`;

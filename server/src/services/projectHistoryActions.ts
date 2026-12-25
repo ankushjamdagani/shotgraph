@@ -7,6 +7,7 @@ import { readProjectFormat } from './projectFormat.js';
 import { validateProject } from './projectValidation.js';
 import { containedPath } from './fileSafety.js';
 import { listMediaJobs } from './comfyWorkflows.js';
+import { forgetUndo } from './projectUndo.js';
 import { listProjectHistory, readProjectHistorySnapshot, recordProjectHistory } from './projectHistory.js';
 
 export async function historyAuthoringState(snapshot: FilmProject, current: FilmProject): Promise<FilmProject> {
@@ -89,6 +90,8 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
     historyLabel: 'Returned to a saved edit',
     restoredFromId: historyId,
     historyDetail: 'Restored a saved project state. Later versions remain in History.',
+    // Under the write lock, so an undo that waits for it finds its steps gone.
+    onCommitted: () => forgetUndo(restored.id),
     beforePersist: async existing => {
       if (Object.values(existing.nodes).some(node => node.metadata.status === 'generating')
         || (await listMediaJobs(existing)).some(job => !['complete', 'failed'].includes(job.status))) {
