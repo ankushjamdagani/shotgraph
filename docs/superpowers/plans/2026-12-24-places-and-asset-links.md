@@ -1208,7 +1208,7 @@ By hand: select text by dragging across a name; hover a name that wraps over two
 
 This task alone already links "Alex" wherever only one Alex is in the scene. The answers get their route in Task 7.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 `server/test/domain/sceneNames.test.ts`:
 
@@ -1364,13 +1364,13 @@ describe('renaming one of them', () => {
 ```
 
 
-- [ ] **Step 2: Run them; they fail** because `sceneNames.js` does not exist
+- [x] **Step 2: Run them; they fail** because `sceneNames.js` does not exist
 
 ```bash
 rtk npm --workspace=server run test -- test/domain/sceneNames.test.ts test/domain/assetMentions.test.ts test/domain/assetRename.test.ts
 ```
 
-- [ ] **Step 3: Let a mention ask what a shared name means**
+- [x] **Step 3: Let a mention ask what a shared name means**
 
 `server/src/domain/assetMentions.ts`:
 
@@ -1424,7 +1424,7 @@ rtk npm --workspace=server run test -- test/domain/sceneNames.test.ts test/domai
 ```
 
 
-- [ ] **Step 4: Create `sceneNames.ts`**
+- [x] **Step 4: Create `sceneNames.ts`**
 
 `server/src/domain/sceneNames.ts`:
 
@@ -1552,7 +1552,7 @@ export function keepNamesOfDeleted(project: AssetProjectLike, assetId: string): 
 }
 ```
 
-- [ ] **Step 5: Use it for the cast of a scene, renaming and deleting**
+- [x] **Step 5: Use it for the cast of a scene, renaming and deleting**
 
 `server/src/domain/assets.ts`:
 
@@ -1666,7 +1666,7 @@ export function keepNamesOfDeleted(project: AssetProjectLike, assetId: string): 
 ```
 
 
-- [ ] **Step 6: Store the answers with the Script.** The nodes route has a strict body without this field, so saving a draft cannot overwrite it.
+- [x] **Step 6: Store the answers with the Script.** The nodes route has a strict body without this field, so saving a draft cannot overwrite it.
 
 `server/src/services/projectService.ts`:
 
@@ -1698,7 +1698,7 @@ export function keepNamesOfDeleted(project: AssetProjectLike, assetId: string): 
 ```
 
 
-- [ ] **Step 7: Use it in the client**
+- [x] **Step 7: Use it in the client**
 
 `client/src/components/cast/useSceneNames.ts`:
 
@@ -1789,8 +1789,8 @@ export function useSceneNames(project: FilmProject, script: VersionNode | undefi
 ```
 
 
-- [ ] **Step 8: Run the tests again,** then `rtk npm run check && rtk npm run lint && rtk npm test`. Expected: all pass.
-- [ ] **Step 9: Commit** `Tell two assets with one name apart by scene`
+- [x] **Step 8: Run the tests again,** then `rtk npm run check && rtk npm run lint && rtk npm test`. Expected: all pass.
+- [x] **Step 9: Commit** `Tell two assets with one name apart by scene`
 
 ---
 

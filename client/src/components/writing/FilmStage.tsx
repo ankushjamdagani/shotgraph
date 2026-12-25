@@ -316,7 +316,7 @@ function CardBeat({ beat, sceneIndex }: { beat: ScriptBeat; sceneIndex: number }
   }
   if (beat.kind === 'cue') return <p className="text-right font-bold uppercase text-text-secondary">{beat.description}</p>;
   if (beat.kind === 'silence') return <p className="text-center italic text-text-muted">{beat.beatNote}</p>;
-  return <p><MentionText text={beat.description} sceneIndex={sceneIndex} /></p>;
+  return <p><MentionText text={beat.description} sceneIndex={sceneIndex} elementId={beat.id} /></p>;
 }
 
 interface Clip {

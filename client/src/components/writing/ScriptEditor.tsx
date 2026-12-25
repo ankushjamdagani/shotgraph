@@ -37,7 +37,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -852,6 +852,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   changeElementTypeRef.current = changeElementType;
 
+  const namesOf = useSceneNames(project, scriptNode);
   const setPlace: ScriptTools['setPlace'] = (sceneId, assetId) => {
     const index = scenesRef.current.findIndex((scene) => scene.id === sceneId);
     if (index < 0) return;
@@ -1299,6 +1300,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               id={`action-${el.id}`}
                               rows={1}
                               sceneIndex={sceneIndex}
+                              meaning={namesOf(activeScene).line(el.id)}
                               value={el.description}
                               aria-label={`Action line ${idx + 1}`}
                               aria-invalid={

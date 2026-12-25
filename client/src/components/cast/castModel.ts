@@ -9,6 +9,7 @@ import {
 } from '../../../../server/src/domain/assets';
 import { placeFiles } from '../../../../server/src/domain/builtPlace';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
+import { sceneNames } from '../../../../server/src/domain/sceneNames';
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from '../writing/pipelineFlowModel';
 
@@ -92,11 +93,12 @@ export function assetUses(project: FilmProject, flow: PipelineFlowModel, assetId
 /** Where a scene first names each asset: speakers and names in action lines, in reading order. */
 function firstAppearances(project: FilmProject, scene: SceneFlowEntry): string[] {
   const assets = Object.values(project.assets ?? {});
+  const names = sceneNames(project, scene.sceneNode, scene.scriptScene);
   return scene.scriptScene.elements.flatMap((element) =>
     element.kind === 'dialogue'
       ? [element.speakerId]
       : element.kind === 'action'
-        ? findAssetMentions(element.description, assets).map((mention) => mention.assetId)
+        ? findAssetMentions(element.description, assets, names.line(element.id)).map((mention) => mention.assetId)
         : []);
 }
 

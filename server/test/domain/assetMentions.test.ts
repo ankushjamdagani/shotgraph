@@ -26,6 +26,11 @@ describe('findAssetMentions', () => {
   it('links nothing for a name two assets share', () => {
     expect(ids('Mara runs.', [asset('a', 'Mara'), asset('b', 'Mara')])).toEqual([]);
   });
+  it('links a shared name to the one it means there, and an only name to nobody once its asset is gone', () => {
+    const two = [asset('a', 'Mara'), asset('b', 'Mara')];
+    const meaning = { of: (key: string, all: readonly string[]) => (key === 'mara' ? all[1] : undefined), gone: new Set(['tom']) };
+    expect(findAssetMentions('Mara calls Tom.', [...two, asset('t', 'Tom')], meaning).map((mention) => mention.assetId)).toEqual(['b']);
+  });
   it('handles regex characters and letters outside ASCII', () => {
     expect(ids('Zoë (Z.) waits.', [asset('z', 'Zoë')])).toEqual(['z']);
     expect(ids('Mr. K+ waits.', [asset('k', 'Mr. K+')])).toEqual(['k']);

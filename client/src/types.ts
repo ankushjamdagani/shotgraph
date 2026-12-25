@@ -156,6 +156,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   prompt?: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** On a Script: whom its shared names mean. */
+  nameAnswers?: import('../../server/src/domain/sceneNames').NameAnswer[];
   inputAssetSnapshots?: InputAssetSnapshot[];
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
   isPinned?: boolean;

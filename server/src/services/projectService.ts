@@ -164,6 +164,8 @@ export interface VersionNode {
   prompt: string;
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
+  /** On a Script: whom its shared names mean. */
+  nameAnswers?: import('../domain/sceneNames.js').NameAnswer[];
   /** The place of a scene whose Script scene was deleted. */
   keptLocationId?: string;
   inputAssetSnapshots?: InputAssetSnapshot[];
@@ -1123,6 +1125,8 @@ export class ProjectService {
       prompt,
       assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
       excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
+      // Another screenplay may use the same scene ids for other scenes.
+      nameAnswers: screenplay ? undefined : structuredClone(parent.nameAnswers),
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
       creativeBrief: structuredClone(parent.creativeBrief),
       artifacts: structuredClone(screenplay ?? parent.artifacts),

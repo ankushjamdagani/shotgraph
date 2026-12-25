@@ -1,5 +1,6 @@
 import { applyCastChanges, castChangeSchema } from '../domain/castChanges.js';
 import { normalizeShotSubjects } from '../domain/shotSubjects.js';
+import { keepNamesOfDeleted } from '../domain/sceneNames.js';
 import { nameConflict, uniqueNames, type NamedAsset } from '../domain/assetMentions.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -438,6 +439,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         canRemoveFromShots: !blocking.length,
       });
     }
+    keepNamesOfDeleted(project, assetId);
     removeFromShots(project, assetId);
 
     const mediaToCheck = asset.variants.map((v) => v.media?.mediaUrl).filter((u): u is string => Boolean(u));

@@ -1,5 +1,6 @@
 import { createContext, useContext, useDeferredValue, useMemo, useRef, type CSSProperties, type ReactNode, type TextareaHTMLAttributes } from 'react';
-import { findAssetMentions, type AssetMention } from '../../../../server/src/domain/assetMentions';
+import { findAssetMentions, type AssetMention, type NameMeaning } from '../../../../server/src/domain/assetMentions';
+import { sceneNames } from '../../../../server/src/domain/sceneNames';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from '../writing/pipelineFlowModel';
@@ -27,8 +28,8 @@ export const useCastLinks = () => useContext(Links);
 
 const linkFocus = 'rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus';
 
-const mentionsIn = (text: string, project: FilmProject): AssetMention[] =>
-  findAssetMentions(text, Object.values(project.assets ?? {}));
+const mentionsIn = (text: string, project: FilmProject, meaning?: NameMeaning): AssetMention[] =>
+  findAssetMentions(text, Object.values(project.assets ?? {}), meaning);
 
 function split(text: string, mentions: AssetMention[], draw: (mention: AssetMention, words: string) => ReactNode): ReactNode[] {
   let from = 0;
@@ -41,10 +42,14 @@ function split(text: string, mentions: AssetMention[], draw: (mention: AssetMent
 }
 
 /** Text to read, with everyone, everywhere and everything it names as buttons. */
-export function MentionText({ text, sceneIndex }: { text: string; sceneIndex?: number }) {
+export function MentionText({ text, sceneIndex, elementId }: { text: string; sceneIndex?: number; elementId?: string }) {
   const links = useCastLinks();
   const project = links?.project;
-  const mentions = useMemo(() => (project ? mentionsIn(text, project) : []), [text, project]);
+  const scene = links?.flow.scenes.find((entry) => entry.index === sceneIndex);
+  const mentions = useMemo(
+    () => (project ? mentionsIn(text, project, scene && sceneNames(project, scene.sceneNode, scene.scriptScene).line(elementId)) : []),
+    [text, project, scene, elementId],
+  );
   if (!links) return <>{text}</>;
   return (
     <>
@@ -81,18 +86,19 @@ export function NameLink({ assetId, sceneIndex, children }: { assetId?: string; 
 export function MentionTextarea({
   value,
   sceneIndex,
+  meaning,
   className,
   ref,
   onKeyDown,
   ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; sceneIndex: number; ref?: React.Ref<HTMLTextAreaElement> }) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; sceneIndex: number; meaning?: NameMeaning; ref?: React.Ref<HTMLTextAreaElement> }) {
   const links = useCastLinks();
   const project = links?.project;
   const shown = useDeferredValue(value);
-  const mentions = useMemo(() => (project ? mentionsIn(shown, project) : []), [shown, project]);
+  const mentions = useMemo(() => (project ? mentionsIn(shown, project, meaning) : []), [shown, project, meaning]);
 
   const under = (box: HTMLTextAreaElement) =>
-    project && mentionsIn(box.value, project).find(({ start, end }) => box.selectionStart >= start && box.selectionStart <= end);
+    project && mentionsIn(box.value, project, meaning).find(({ start, end }) => box.selectionStart >= start && box.selectionStart <= end);
 
   const cards = useHoverCards();
   const copy = useRef<HTMLDivElement>(null);
