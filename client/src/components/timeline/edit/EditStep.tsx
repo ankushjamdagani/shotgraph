@@ -157,7 +157,8 @@ export function EditStep({
     choose(id);
   };
 
-  const waiting = shots.filter((shot) => !playsTake(project, shot));
+  // A scene without shots holds one place in the cut, which is not a shot to make a take for.
+  const waiting = shots.filter((shot) => !shot.placeholder && !playsTake(project, shot));
   const nextWaiting = waiting.find((shot) => shots.indexOf(shot) > index) ?? waiting[0];
 
   const shortcuts = (event: KeyboardEvent) => {

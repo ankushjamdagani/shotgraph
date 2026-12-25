@@ -621,7 +621,7 @@ function App() {
   };
   const statusBar = (
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
-        checksControl={<ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} />}
+        checksControl={activeWorkspace === 'nodes' ? <ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} /> : undefined}
         activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
         storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
         onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
@@ -637,6 +637,7 @@ function App() {
             onUpdateProject={updateProject}
             header={header}
             onSwitchWorkspace={setActiveWorkspace}
+            onOpenNode={(nodeId) => openActivityNode(project.id, nodeId)}
             onMediaDrop={handleMediaDrop}
             projectJobs={projectJobs}
           />

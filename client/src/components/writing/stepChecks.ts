@@ -109,17 +109,18 @@ export interface UpNext {
   planId?: string;
 }
 
-/** The first thing the film still needs, on the way from its idea to its edit. Nothing once every shot has a take. */
-export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowModel): UpNext | undefined {
+/** Everything the film still needs on the way from its idea to its edit, in order. */
+export function toMakeItems(open: Record<LockableStep, boolean>, model: PipelineFlowModel): UpNext[] {
   const writing = firstClosed('scene', open);
   if (!open[writing]) {
-    if (writing === 'story' && !open.treatment) return { step: 'treatment', label: 'Choose the look' };
-    return { step: writing, label: { story: 'Start the story', script: 'Start the script' }[writing as string] ?? 'Plan the shots' };
+    if (writing === 'story' && !open.treatment) return [{ step: 'treatment', label: 'Choose the look' }];
+    return [{ step: writing, label: { story: 'Start the story', script: 'Start the script' }[writing as string] ?? 'Plan the shots' }];
   }
+  const items: UpNext[] = [];
   const unplanned = model.scenes.filter((scene) => sceneGap(scene, 'shots'));
   const several = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   if (unplanned.length) {
-    return { step: 'scene', label: `Plan ${several(unplanned.length, 'scene', 'scenes')}`, scene: unplanned[0] };
+    items.push({ step: 'scene', label: `Plan ${several(unplanned.length, 'scene', 'scenes')}`, scene: unplanned[0] });
   }
   const left = (step: 'previs' | 'takes', done: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
     const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter((shot) => !done(shot)).length, 0);
@@ -127,7 +128,17 @@ export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowM
     return scene && { step, count, scene, planId: sceneGap(scene, step)?.planId };
   };
   const cameras = left('previs', cameraSettled);
-  if (cameras) return { step: cameras.step, scene: cameras.scene, planId: cameras.planId, label: `Approve ${several(cameras.count, 'camera', 'cameras')}` };
+  if (cameras) {
+    items.push({ step: cameras.step, scene: cameras.scene, planId: cameras.planId, label: `Approve ${several(cameras.count, 'camera', 'cameras')}` });
+  }
   const takes = left('takes', (shot) => shot.bestLayer === 'take');
-  return takes && { step: takes.step, scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` };
+  if (takes) {
+    items.push({ step: takes.step, scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` });
+  }
+  return items;
+}
+
+/** The first thing the film still needs, on the way from its idea to its edit. Nothing once every shot has a take. */
+export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowModel): UpNext | undefined {
+  return toMakeItems(open, model)[0];
 }

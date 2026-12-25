@@ -147,9 +147,6 @@ export function CastColumn({
                   selected || asset.id === ringedId ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-app' : 'group-hover:border-control',
                 )}
               />
-              {missing.length > 0 && (
-                <span className="absolute right-0 top-0 size-2.5 rounded-full border-2 border-app bg-warning" />
-              )}
             </ColumnFace>
           );
         })}

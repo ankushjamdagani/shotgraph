@@ -1,6 +1,9 @@
 import { describeStructure, storyText } from '../../../../server/src/domain/story';
+import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { StepNotice } from './StepNotice';
 import { FloatingTools, type ToolPlay } from './FloatingTools';
+import { LeftToDo } from './LeftToDo';
+import { leftToDo, type LeftToDoAction } from './filmLeft';
 import { stopAudition } from '../../services/audioAudition';
 import { useProjectUndo } from '../project/useProjectUndo';
 import { StepOutline, type OutlineStep } from './StepOutline';
@@ -66,7 +69,7 @@ import { SceneStrip } from './scene/SceneStrip';
 import { morphRoom } from './roomMorph';
 import type { ProjectJob } from '../activity/projectJobs';
 import { CombinedTimelineSection } from './CombinedTimelineSection';
-import { buildPipelineFlowModel } from './pipelineFlowModel';
+import { buildPipelineFlowModel, type SceneFlowEntry } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
 import type { NamedAsset } from '../../../../server/src/domain/assetMentions';
@@ -99,6 +102,7 @@ interface WritingWorkspaceProps {
   header: WorkspaceHeaderShared;
   onUpdateProject: (updated: FilmProject) => void;
   onSwitchWorkspace: (tab: WorkspaceTab) => void;
+  onOpenNode?: (nodeId: string) => void;
   onMediaDrop?: (nodeId: string, file: File) => void;
   projectJobs?: readonly ProjectJob[];
 }
@@ -110,6 +114,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   header,
   onUpdateProject,
   onSwitchWorkspace,
+  onOpenNode,
   onMediaDrop,
   projectJobs,
 }) => {
@@ -844,6 +849,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const reviewStory = () => {
     setActiveSection('story');
     handleAskAiSelection('Review the story against this idea and suggest changes. ' + draftSections(project, current)[0]);
+  };
+
+  const reviewScript = () => {
+    setActiveSection('script');
+    handleAskAiSelection(
+      'Review the screenplay against this story and suggest changes without rewriting it. ' + draftSections(project, current)[1],
+    );
   };
 
   const patchStory = async (id: string, title: string, artifacts: VersionNode['artifacts']) => {
@@ -1581,13 +1593,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             {
               label: 'Preview AI review prompt',
               primary: true,
-              onClick: () => {
-                setActiveSection('script');
-                handleAskAiSelection(
-                  'Review the screenplay against this story and suggest changes without rewriting it. ' +
-                    draftSections(project, current)[1],
-                );
-              },
+              onClick: reviewScript,
             },
             { label: 'Keep as-is', onClick: () => void keepScript() },
           ]}
@@ -1622,19 +1628,73 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       title: STEP_NAMES[id],
       need: need(id),
       closed: !steps[id],
-      alert:
-        (id === 'story' && chain.activeStory?.isStale) || (id === 'script' && chain.activeScript?.isStale)
-          ? 'Needs review'
-          : id === 'script' ? scriptDraftNotice?.label : undefined,
+      alert: id === 'script' ? scriptDraftNotice?.label : undefined,
     })),
   ];
   const upNext = nextUp(steps, flowModel);
-  const goNext = () => {
-    if (!upNext) return;
-    const { step, scene, planId } = upNext;
+  const goToStep = (target: { step: LockableStep; scene?: SceneFlowEntry; planId?: string }) => {
+    const { step, scene, planId } = target;
     if (!scene || step === 'edit') return void jumpToSection(step);
     if (step === 'scene') return void jump('scene', () => stageActions.showGap(scene, 'shots'));
     if (step === 'previs' || step === 'takes') void jump('scene', () => stage.current?.showShot(scene.index, step, planId));
+  };
+  const goNext = () => {
+    if (upNext) goToStep(upNext);
+  };
+
+  const filmCast = useMemo(
+    () => castFor(project, flowModel, { kind: 'film' }, castBoundTo),
+    [project, flowModel, castBoundTo],
+  );
+  const readinessReport = useMemo(
+    () => evaluateProjectReadiness(project as Parameters<typeof evaluateProjectReadiness>[0]),
+    [project],
+  );
+  const leftToDoGroups = useMemo(
+    () =>
+      leftToDo({
+        project,
+        open: steps,
+        model: flowModel,
+        filmCast,
+        report: readinessReport,
+        activeStoryId: chain.activeStory?.id,
+        activeScriptId: chain.activeScript?.id,
+      }),
+    [project, steps, flowModel, filmCast, readinessReport, chain.activeStory?.id, chain.activeScript?.id],
+  );
+  const handleLeftToDoAction = (action: LeftToDoAction) => {
+    switch (action.kind) {
+      case 'keep-story':
+        void keepStory();
+        break;
+      case 'review-story':
+        reviewStory();
+        break;
+      case 'keep-script':
+        void keepScript();
+        break;
+      case 'review-script':
+        reviewScript();
+        break;
+      case 'go-next': {
+        const scene =
+          action.sceneIndex !== undefined
+            ? flowModel.scenes.find((entry) => entry.index === action.sceneIndex)
+            : undefined;
+        goToStep({ step: action.step, scene, planId: action.planId });
+        break;
+      }
+      case 'open-asset':
+        openAssetPanel(action.assetId);
+        break;
+      case 'open-cast':
+        openAssetPanel(null);
+        break;
+      case 'open-node':
+        onOpenNode?.(action.nodeId);
+        break;
+    }
   };
 
   // Whatever is heard can be stopped from any step.
@@ -2036,6 +2096,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <FloatingTools
           inline
           history={undo.history}
+          leftToDo={<LeftToDo inline project={project} groups={leftToDoGroups} report={readinessReport} onAction={handleLeftToDoAction} />}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
         />,
@@ -2045,6 +2106,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <FloatingTools
           history={undo.history}
           play={play}
+          leftToDo={<LeftToDo project={project} groups={leftToDoGroups} report={readinessReport} onAction={handleLeftToDoAction} />}
           next={upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}

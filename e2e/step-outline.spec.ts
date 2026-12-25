@@ -65,6 +65,27 @@ test('the outline turns with the page, by click, drag and keyboard', async ({ pa
 test('the tools go to what is next, the generations and the writing partner, and step aside in the shot room', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   const { outline, tools, step } = await open(page, request, project);
+  await expect(page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: /^Checks/ })).toHaveCount(0);
+
+  const leftToDoButton = tools.getByRole('button', { name: /^Left to do,/ });
+  await leftToDoButton.click();
+  const listDialog = page.getByRole('dialog', { name: 'Left to do' });
+  await expect(listDialog).toBeVisible();
+  const toMake = listDialog.getByRole('region', { name: 'To make' });
+  await expect(toMake).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(listDialog).toHaveCount(0);
+  await expect(leftToDoButton).toBeFocused();
+
+  await leftToDoButton.click();
+  await expect(listDialog).toBeVisible();
+  await toMake.getByRole('button').first().click();
+  await expect(listDialog).toHaveCount(0);
+  await expect(step('Idea')).not.toHaveAttribute('aria-current', 'location');
+
+  await step('Idea').click();
+  await expect(step('Idea')).toHaveAttribute('aria-current', 'location');
+
   const next = tools.getByRole('button', { name: /^Next: / });
   await expect(next).toHaveAccessibleName(/^Next: .+/);
   await next.click();

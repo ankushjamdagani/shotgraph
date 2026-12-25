@@ -6,13 +6,13 @@ import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 
-const GROUPS: { severity: ReadinessItem['severity']; label: string; icon: LucideIcon; tone: string }[] = [
+export const GROUPS: { severity: ReadinessItem['severity']; label: string; icon: LucideIcon; tone: string }[] = [
   { severity: 'blocker', label: 'Blocks export', icon: CircleAlert, tone: 'text-danger' },
   { severity: 'warning', label: 'Warnings', icon: TriangleAlert, tone: 'text-warning' },
   { severity: 'info', label: 'Notes', icon: Info, tone: 'text-text-muted' },
 ];
 
-const CATEGORY: Record<ReadinessItem['category'], string> = {
+export const CATEGORY: Record<ReadinessItem['category'], string> = {
   screenplay: 'Screenplay', coverage: 'Coverage', sources: 'Footage', stale: 'Out of date', continuity: 'Continuity',
   audio: 'Dialogue', timeline: 'Timeline', duration: 'Duration', bundle: 'Shot inputs', scale: 'Timeline size',
 };
@@ -20,7 +20,7 @@ const CATEGORY: Record<ReadinessItem['category'], string> = {
 const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
 /** The canvas node a check is about: its own, or the Scene node of a check about a whole scene. */
-function targetNode(project: FilmProject, item: ReadinessItem) {
+export function targetNode(project: FilmProject, item: ReadinessItem) {
   if (item.nodeId) return project.nodes[item.nodeId];
   return item.sceneId ? Object.values(project.nodes).find(node => node.stage === 'scene' && node.sceneId === item.sceneId) : undefined;
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowRight, Play, Redo2, Sparkles, Square, Undo2, type LucideIcon } from 'lucide-react';
 import { cn } from '../ui/cn';
 
@@ -12,9 +13,10 @@ export interface NextUp {
 export interface ToolHistory { undo?: { label: string; run: () => void }; redo?: { label: string; run: () => void } }
 
 /** What is reached for at every step, over the page's lower right corner or inline in Edit's header. */
-export function FloatingTools({ history, play, next, asking, onAsk, bottom = 12, inline = false }: {
+export function FloatingTools({ history, play, leftToDo, next, asking, onAsk, bottom = 12, inline = false }: {
   history?: ToolHistory;
   play?: ToolPlay;
+  leftToDo?: ReactNode;
   next?: NextUp;
   /** The writing partner is open. */
   asking: boolean;
@@ -22,7 +24,7 @@ export function FloatingTools({ history, play, next, asking, onAsk, bottom = 12,
   bottom?: number;
   inline?: boolean;
 }) {
-  const hasBeforeAsk = Boolean(history?.undo || history?.redo || (!inline && (play || next)));
+  const hasBeforeAsk = Boolean(history?.undo || history?.redo || leftToDo || (!inline && (play || next)));
   return (
     <div
       role="toolbar"
@@ -38,6 +40,7 @@ export function FloatingTools({ history, play, next, asking, onAsk, bottom = 12,
         <Tool icon={Redo2} label={history.redo ? `Redo: ${history.redo.label}` : 'Nothing to redo'} disabled={!history.redo} keys="Meta+Shift+Z Control+Shift+Z" small={inline} onClick={() => history.redo?.run()} />
       </>}
       {!inline && play && <Tool icon={play.playing ? Square : Play} label={play.label} onClick={play.run} />}
+      {leftToDo}
       {!inline && next && (
         <button
           type="button"
