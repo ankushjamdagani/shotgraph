@@ -125,7 +125,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     return { success: true, project };
   });
 
-  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval', async ({ params, body, headers }, reply) => {
+  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval', async ({ params, body }, reply) => {
     const input = z.object({
       approved: z.boolean(), startFrameId: z.string().min(1).optional(), endFrameId: z.string().min(1).optional(),
       acknowledgeStyleConflict: z.boolean().optional(),
@@ -147,7 +147,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         rehearsalId: shot.sourceRehearsal?.id, styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
         castSignature: shotCastSignature(fresh, shot),
       };
-    }, asStep(headers, { label: `${input.approved ? 'Approved the frame' : 'Withdrew the approval'} of ${name}` }));
+    }, { historyLabel: `${input.approved ? 'Approved the frame' : 'Withdrew the approval'} of ${name}` });
     if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', needsDecision: conflict.conflicts, ...conflict });
     return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
   });

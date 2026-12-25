@@ -663,7 +663,7 @@ function SpatialDirectorCanvasInner({
   );
 
   const handleNodeDragStop = useCallback(
-    async (_event: any, node: Node) => {
+    async (_event: any, node: Node, dragged: Node[]) => {
       // Check if it's a sticky note
       if (node.type === "stickyNote") {
         const updatedNotes = (project.stickyNotes || []).map((n) =>
@@ -683,26 +683,32 @@ function SpatialDirectorCanvasInner({
       const versionNode = project.nodes[node.id];
       if (!versionNode) return;
 
-      const updatedNode = {
-        ...versionNode,
-        position: node.position,
-      };
-
+      // Everything that was selected moved along.
+      const positions = Object.fromEntries(
+        [node, ...dragged]
+          .filter(({ id }) => project.nodes[id])
+          .map(({ id, position }) => [id, position]),
+      );
       onUpdateProject({
         ...project,
         nodes: {
           ...project.nodes,
-          [node.id]: updatedNode,
+          ...Object.fromEntries(
+            Object.entries(positions).map(([id, position]) => [
+              id,
+              { ...project.nodes[id], position },
+            ]),
+          ),
         },
       });
 
       try {
         const response = await apiFetch(
-          `/api/projects/${project.id}/nodes/${node.id}`,
+          `/api/projects/${project.id}/node-positions`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ position: node.position }),
+            body: JSON.stringify({ positions, revision: project.revision ?? 0 }),
           },
         );
         if (response.ok) onUpdateProject((await response.json()).project);
@@ -1023,7 +1029,8 @@ function SpatialDirectorCanvasInner({
   };
   const selected = selectedNodeId ? project.nodes[selectedNodeId] : undefined;
   // The forms of these nodes are filled once, so they open again when an undo brings other values.
-  const undoneKey = useUndoneKey(project, selected && [selected.id, selected.title, selected.prompt, selected.artifacts, selected.shotList, selected.treatment]);
+  const undoneKey = useUndoneKey(project, selected && [selected.id, selected.title, selected.prompt, selected.artifacts, selected.shotList, selected.treatment,
+    selected.plannedDurationSec, selected.lookShift, project.scenes.find((scene) => scene.id === selected.sceneId)?.targetDurationSec]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [nodeQuery, setNodeQuery] = useState("");
   const query = nodeQuery.trim().toLowerCase();

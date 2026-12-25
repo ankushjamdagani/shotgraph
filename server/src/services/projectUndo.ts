@@ -1,3 +1,4 @@
+import { stableStringify } from '../domain/shotBundle.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { nameConflict } from '../domain/assetMentions.js';
@@ -32,6 +33,8 @@ interface UndoStep extends StepInfo {
   at: number;
   bytes: number;
   commits: ProjectChange[][];
+  /** The clips it was the first to edit, as it left them. */
+  firstEdits?: Record<string, string>;
 }
 interface Stack { undo: UndoStep[]; redo: UndoStep[]; usedAt: number }
 
@@ -145,6 +148,14 @@ function changesBetween(before: FilmProject, after: FilmProject, owns?: readonly
   return diffProject(old, now, ignored(owns));
 }
 
+/** The clips and layers of every cut that `now` counts as edited by the user and `old` does not. */
+function editedSince(old: FilmProject, now: FilmProject) {
+  return Object.entries(now.timelines).flatMap(([cutId, doc]) => (doc.filmEdited ?? [])
+    .filter((id) => old.timelines[cutId] && !old.timelines[cutId].filmEdited?.includes(id))
+    .map((id) => ({ cutId, id, key: `${cutId}/${id}`, item: stableStringify([...doc.sequence, ...doc.layers].find((item) => item.id === id)) })));
+}
+const firstEditsOf = (old: FilmProject, now: FilmProject) => Object.fromEntries(editedSince(old, now).map(({ key, item }) => [key, item]));
+
 function trim(stack: Stack) {
   let bytes = stack.undo.reduce((sum, step) => sum + step.bytes, 0);
   while (stack.undo.length > UNDO_STEPS || (bytes > UNDO_BYTES && stack.undo.length > 1)) bytes -= stack.undo.shift()!.bytes;
@@ -164,13 +175,19 @@ export function recordStep(sessionId: string, info: StepInfo, before: FilmProjec
   const sameAction = Boolean(top && stepId && top.stepId === stepId);
   const stillTyping = Boolean(top && typing && top.typing === typing && now - top.at <= TYPING_GAP_MS && now - top.startedAt <= TYPING_SPAN_MS);
   if (top && !stack.redo.length && (sameAction || stillTyping)) {
-    if (sameAction && top.commits.every(onlyNewAssets)) top.typing = typing;
+    const opening = top.commits.every(onlyNewAssets);
+    if (sameAction && opening) top.typing = typing;
     top.commits.push(changes);
+    top.firstEdits = { ...top.firstEdits, ...firstEditsOf(before, after) };
+    for (const [cutId, cut] of Object.entries(after.timelines)) for (const item of [...cut.sequence, ...cut.layers]) {
+      const key = `${cutId}/${item.id}`;
+      if (top.firstEdits[key]) top.firstEdits[key] = stableStringify(item);
+    }
     top.at = now;
     top.bytes += bytes;
-    if (sameAction) Object.assign(top, info, { owns: [...new Set([...(top.owns ?? []), ...(info.owns ?? [])])] });
+    if (sameAction) Object.assign(top, opening ? info : {}, { owns: [...new Set([...(top.owns ?? []), ...(info.owns ?? [])])] });
     if (top.typing !== typing) top.typing = undefined;
-  } else stack.undo.push({ ...info, id: nanoid(10), stepId, typing, startedAt: now, at: now, bytes, commits: [changes] });
+  } else stack.undo.push({ ...info, id: nanoid(10), stepId, typing, startedAt: now, at: now, bytes, commits: [changes], firstEdits: firstEditsOf(before, after) });
   stack.redo = [];
   trim(stack);
 }
@@ -310,6 +327,10 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       untouched: (change, current) => untouched(project, change, current),
     });
     if (conflicts.length) throw stop(`${nameOf(before, conflicts[0])} was changed since.`);
+    // A clip that someone edited after this step stays theirs. Without its mark the film would fill it again.
+    for (const { cutId, id, key, item } of editedSince(project, before)) {
+      if (step.firstEdits?.[key] !== item) project.timelines[cutId].filmEdited = [...project.timelines[cutId].filmEdited ?? [], id];
+    }
 
     const goneNodes = Object.keys(before.nodes).filter((id) => !project.nodes[id]);
     const goneAssets = Object.keys(before.assets ?? {}).filter((id) => !project.assets?.[id]);
@@ -345,6 +366,8 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     beforePersist: async () => {
       const declared = new Set(step.commits.flat().filter((change) => change.kind === 'value' && change.before === undefined).map((change) => JSON.stringify(change.path)));
       for (const [cutId, doc] of Object.entries(before.timelines)) {
+        // A whole cut that goes away has been compared as a whole.
+        if (declared.has(JSON.stringify(['timelines', cutId]))) continue;
         for (const list of ['sequence', 'layers'] as const) {
           const left = new Set((edited.timelines[cutId]?.[list] ?? []).map((item) => item.id));
           for (const item of doc[list]) {
@@ -362,7 +385,7 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       const now = Date.now();
       stack[direction === 'undo' ? 'redo' : 'undo'].push({
         label: step.label, detail: step.detail, scriptId: step.scriptId, cutId: step.cutId, owns: step.owns,
-        id: nanoid(10), startedAt: now, at: now, bytes: JSON.stringify(changes).length, commits: [changes],
+        id: nanoid(10), startedAt: now, at: now, bytes: JSON.stringify(changes).length, commits: [changes], firstEdits: firstEditsOf(before, saved),
       });
     },
   });

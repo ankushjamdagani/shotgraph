@@ -159,3 +159,34 @@ test('undo switches a version and a take back, with the clips of the cut', async
   await stays(page, take, film.takes['p-wait'][0]);
   await expect(variantPill(page, 'Take', shot)).toHaveAccessibleName(`Take variant of ${shot}: Take 1`);
 });
+
+test('a scene’s length and a dragged node are taken back in Nodes', async ({ page, request, project }) => {
+  const read = async () => (await request.get(`/api/projects/${project.id}`)).json();
+  const scene = Object.values(project.nodes as Record<string, any>).find((node) => node.stage === 'scene');
+  const length = async () => (await read()).nodes[scene.id].plannedDurationSec ?? null;
+  const place = async () => (await read()).nodes[scene.id].position;
+  await open(page, project.id, 'nodes');
+  await openHud(page, scene.id, scene.title);
+  const panel = page.getByRole('region', { name: 'Selected node inspector' });
+  const field = panel.getByRole('spinbutton', { name: /duration|length/i }).first();
+  await expect(field).toBeVisible();
+  const shown = await field.inputValue(), before = await length();
+  await field.fill('27');
+  await panel.getByRole('button', { name: /^(Apply|Save)/ }).first().click();
+  await expect.poll(length).toBe(27);
+  await undoIn(page).click();
+  await expect(field).toHaveValue(shown);
+  await stays(page, length, before);
+  await panel.getByRole('button', { name: 'Close panel' }).click();
+
+  const from = await place();
+  const card = (await page.locator(`.react-flow__node[data-id="${scene.id}"]`).boundingBox())!;
+  await page.mouse.move(card.x + card.width / 2, card.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(card.x + card.width / 2 + 60, card.y + 48, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(place).not.toEqual(from);
+  await expect(undoIn(page)).toHaveAccessibleName(/^Undo: moved .* on the canvas$/);
+  await undoIn(page).click();
+  await stays(page, place, from);
+});

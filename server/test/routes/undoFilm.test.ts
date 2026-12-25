@@ -131,6 +131,19 @@ describe('undo of picks', () => {
     await thereAndBack(made, /^Chose the look Cold$/, async () => ok(made.me.send('POST', '/treatment-links', { revision: await revision(made), treatmentId: 'look_two', storyId: STORY })));
   });
 
+  it('leaves an approval alone', async () => {
+    const made = await cutFilm();
+    await made.change((project) => {
+      const frame = { id: 'f1', kind: 'keyframe', which: 'start', mediaUrl: 'assets/f1.png', source: 'imported', createdAt: '2026-12-25T00:00:00.000Z' };
+      project.nodes[SHOT].keyframes = { takes: [frame], selection: { startFrameId: 'f1' } } as never;
+    });
+    await ok(made.me.send('PATCH', `/nodes/${SHOT}/shot-brief`, { extraDirection: 'Slower.', performanceBeatIds: [] }));
+    await ok(made.me.send('POST', `/nodes/${SHOT}/keyframe-approval`, { startFrameId: 'f1', approved: true }));
+    expect((await made.me.history()).undo?.label).toBe('Edited the direction of Shot 1');
+    await ok(made.me.step('undo'));
+    expect((await made.load()).nodes[SHOT].keyframes?.approval?.startFrameId).toBe('f1');
+  });
+
   it('refuses to take a pick back over a newer one', async () => {
     const made = await cutFilm();
     await ok(made.me.send('POST', `/nodes/${SHOT}/prefer-video-take`, { takeId: TAKE }));
@@ -200,6 +213,30 @@ describe('undo of the cut and the canvas', () => {
     await ok(made.me.step('undo'));
     expect((await made.cut()).sequence[0]).toMatchObject({ volume: 0.5 });
     expect((await made.cut()).sequence[0].frames).not.toBe(11);
+  });
+
+  it('keeps what another tab did to a clip this tab was the first to edit', async () => {
+    const made = await cutFilm();
+    const id = (await made.cut()).sequence[1].id;
+    await made.saveCut((doc) => { doc.sequence[1].volume = 0.5; });
+    expect((await made.cut()).filmEdited).toContain(id);
+    const document = structuredClone(await made.cut()) as Record<string, any>;
+    document.sequence[1].frames = 11;
+    for (const key of ['filmScriptId', 'filmSources', 'filmEdited', 'filmAlternatives', 'takes']) delete document[key];
+    await ok(made.other.send('PATCH', `/timelines/${made.cutId}`, { document, revision: await revision(made) }));
+    await ok(made.me.step('undo'));
+    const clip = (await made.cut()).sequence[1];
+    expect(clip.frames).toBe(11);
+    expect(clip.volume).not.toBe(0.5);
+  });
+
+  it('takes back a copy of a cut that was edited before it was copied', async () => {
+    const made = await cutFilm();
+    await made.saveCut((doc) => { doc.sequence[0].frames = 11; });
+    const before = content(await made.load());
+    await ok(made.me.send('POST', '/timelines', { revision: await revision(made), title: 'Short', start: 'copy' }));
+    await ok(made.me.step('undo'));
+    expect(content(await made.load())).toEqual(before);
   });
 
   it('refuses in another cut than the one it edited', async () => {
