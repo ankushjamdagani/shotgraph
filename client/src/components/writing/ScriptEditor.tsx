@@ -387,6 +387,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     currentProject: FilmProject,
     name: string,
     category: 'environment' | 'character',
+    step: string,
   ): Promise<{ asset: ProjectAsset; project: FilmProject }> => {
     const clean = name.trim();
     const existing = findAssetByName(currentProject.assets, clean, category, story?.id);
@@ -396,6 +397,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       `/api/projects/${currentProject.id}/assets`,
       {
         method: 'POST',
+        step,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: clean,
@@ -431,6 +433,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     saving.current = true;
     const wasInitialCreation = !scriptNodeRef.current;
     let scriptMoved = false;
+    // New people and places are undone together with the text that named them.
+    const step = crypto.randomUUID();
     try {
       let currentProject = projectRef.current;
       let targetNode = scriptNodeRef.current;
@@ -450,6 +454,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             currentProject,
             parts.locationName,
             'environment',
+            step,
           );
           locationId = locRes.asset.id;
           currentProject = locRes.project;
@@ -468,7 +473,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             let speakerId = el.speakerId;
             let canonicalSpeaker = speakerName.toUpperCase();
             if (!speakerId || !currentProject.assets?.[speakerId]) {
-              const charRes = await resolveOrCreateAsset(currentProject, speakerName, 'character');
+              const charRes = await resolveOrCreateAsset(currentProject, speakerName, 'character', step);
               speakerId = charRes.asset.id;
               canonicalSpeaker = charRes.asset.name.trim().toUpperCase();
               currentProject = charRes.project;
@@ -525,6 +530,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
+            step,
             // Other requests move the known revision on without the script on screen, so the version
             // this is sent as made from has to be one whose words were compared.
             prepare: () => {

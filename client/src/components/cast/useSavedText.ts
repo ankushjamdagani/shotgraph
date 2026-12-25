@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CastResult } from './castApi';
 
+/** Saving trims a text, so spaces at its ends are no edit. */
+export const isUnedited = (text: string, saved: string) => text.trim() === saved.trim();
+
 /** Text that saves when you leave it or press Enter. What could not be saved stays, with the reason. */
 export function useSavedText(saved: string, save: (text: string) => Promise<CastResult | 'later'>) {
   const [text, setText] = useState(saved);
@@ -15,7 +18,7 @@ export function useSavedText(saved: string, save: (text: string) => Promise<Cast
   };
   // Changed elsewhere: shown unless something else is being typed here.
   useEffect(() => {
-    if (now.current === base.current) write(saved);
+    if (isUnedited(now.current, base.current)) write(saved);
     base.current = saved;
   }, [saved]);
 

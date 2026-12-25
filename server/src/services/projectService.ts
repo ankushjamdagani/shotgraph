@@ -51,6 +51,16 @@ import { ensureScenePrevis } from './scenePrevisNode.js';
 
 const execAsync = promisify(exec);
 
+export interface SaveOptions {
+  /** The project as it will be written is complete here; throwing writes nothing. */
+  beforePersist?: (existing: FilmProject) => Promise<void>;
+  /** Once the project is written, still inside its write lock. */
+  onCommitted?: (before: FilmProject, after: FilmProject) => void;
+  historyLabel?: string;
+  historyDetail?: string;
+  restoredFromId?: string;
+}
+
 export type ProductionStage =
   | 'story'
   | 'scene'
@@ -940,7 +950,7 @@ export class ProjectService {
     existing: FilmProject,
     project: FilmProject,
     afterPersist?: () => Promise<void>,
-    options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {},
+    options: SaveOptions = {},
   ): Promise<FilmProject> {
     // Project settings own output FPS and size: every timeline follows them.
     for (const doc of Object.values(project.timelines ?? {})) conformTimelineOutput(doc, project.fps, project.aspectRatio);
@@ -962,6 +972,8 @@ export class ProjectService {
       await recordProjectHistory(projectV3, options.historyLabel ?? describeProjectChange(existing, projectV3), 'automatic', options.historyDetail ?? describeProjectChangeDetail(existing, projectV3), options.restoredFromId);
     } catch { console.warn('Project saved, but its history entry could not be recorded.'); }
     Object.assign(project, projectV3);
+    try { options.onCommitted?.(existing, projectV3); }
+    catch { console.warn('Project saved, but the edit cannot be undone.'); }
     projectEvents.emit('saved', structuredClone(projectV3));
     if (afterPersist) await afterPersist();
     if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
@@ -978,7 +990,7 @@ export class ProjectService {
   static async mutateProject(
     projectRoot: string,
     updater: (project: FilmProject) => Promise<void | boolean> | void | boolean,
-    options: { historyLabel?: string; historyDetail?: string } = {},
+    options: SaveOptions = {},
   ): Promise<FilmProject> {
     return serialized(projectRoot, async () => {
       const projectJsonPath = path.join(projectRoot, '.studio', 'project.json');
@@ -992,7 +1004,7 @@ export class ProjectService {
   /**
    * Persists project state to disk.
    */
-  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {}): Promise<void> {
+  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: SaveOptions = {}): Promise<void> {
     await serialized(project.projectRoot, async () => {
       const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
@@ -1286,7 +1298,7 @@ export class ProjectService {
     project: FilmProject,
     nodeId: string,
     patch: Partial<VersionNode>,
-    options?: { removedScenes?: Record<string, 'delete' | 'keep'> },
+    options?: { removedScenes?: Record<string, 'delete' | 'keep'>; save?: SaveOptions },
   ): Promise<VersionNode> {
     if (!project.nodes[nodeId]) {
       throw new Error(`Node "${nodeId}" not found in project.`);
@@ -1403,7 +1415,7 @@ export class ProjectService {
       });
     }
 
-    await this.saveProject(project);
+    await this.saveProject(project, undefined, options?.save);
     return project.nodes[nodeId];
   }
 

@@ -2,6 +2,7 @@ import { describeStructure, storyText } from '../../../../server/src/domain/stor
 import { StepNotice } from './StepNotice';
 import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { stopAudition } from '../../services/audioAudition';
+import { useProjectUndo } from '../project/useProjectUndo';
 import { StepOutline, type OutlineStep } from './StepOutline';
 import { RING_HEIGHT } from './outlineRing';
 import { IdeaChanged } from './IdeaChanged';
@@ -1489,6 +1490,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const inCut = activeSection === 'edit' || (activeSection === 'scene' && stageStep === 'cut');
+  const undo = useProjectUndo({
+    project,
+    enabled: !room && !inCut,
+    flush: flushBeforeSwitch,
+    scriptDraftState: () => readScriptDraft.current?.() ?? 'saved',
+    onUpdate: commitProjectUpdate,
+  });
   /** What the outline takes from the top. The room covers it. */
   const overPage = room ? 0 : RING_HEIGHT;
 
@@ -1675,15 +1683,18 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <div className="absolute inset-x-0 bottom-0" style={{ top: RING_HEIGHT }}>
       <main
         ref={scroll}
-        inert={room ? true : undefined}
+        inert={room || undo.busy ? true : undefined}
         aria-label="Writing document"
         className="relative isolate h-full overflow-y-auto overflow-x-clip motion-safe:scroll-smooth"
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + 112;
           const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
-          // Edit lies over the film stage until the frames have landed in it.
-          const starts = (el: HTMLElement) => (el.dataset.section === 'edit' ? root.querySelector('[data-step-anchor="edit"]') : null);
+          // Edit lies over the film stage until the frames have landed in it. While the stage is hidden its anchor has no place.
+          const starts = (el: HTMLElement) => {
+            const anchor = el.dataset.section === 'edit' && root.querySelector('[data-step-anchor="edit"]');
+            return anchor && anchor.getClientRects().length > 0 ? anchor : null;
+          };
           const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
           // Whoever is typing is in the section they type in, even on a page too short to bring it to the top.
           const field = root.contains(document.activeElement) ? document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') : null;
@@ -2018,6 +2029,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
       {!room && !(castWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
+          history={undo.history}
           play={play}
           next={upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
@@ -2034,7 +2046,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         onView={setCastView}
         guard={castGuard}
         kept={castKept}
-        actions={castActions}
+        actions={undo.busy ? { ...castActions, busy: true } : castActions}
         onUpdateProject={commitProjectUpdate}
         onOpenShot={(sceneIndex, planId) => void openRoom({ sceneIndex, planId, step: 'plan' })}
         right={castWidth}
@@ -2110,4 +2122,4 @@ const STEP_NAMES: Record<Exclude<PanelSectionId, 'idea'>, string> = {
   treatment: 'Look', story: 'Story', script: 'Script', scene: 'Scenes', previs: 'Previs', takes: 'Takes', edit: 'Edit',
 };
 /** Height of the tools in the corner, which the cast stops above. */
-const TOOLS_SPACE = 164;
+const TOOLS_SPACE = 256;

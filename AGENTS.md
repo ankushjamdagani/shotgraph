@@ -48,7 +48,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Pushed project updates wait while the page saves**: a `project:updated` that arrives while a draft is dirty or a request is open is held and applied after (`App.tsx`). Code that waits for a job's result should react to the project changing, not to its own response. Background jobs also bump the revision, so a draft open meanwhile gets a 409. A save that can rebuild its change on the newest project passes `rebases` to `apiFetch` and `useHudDraft`, and retries (`savePlans` in `useStageActions.ts`).
 
-**Any answer moves the known revision on**, a job poll included, while an open draft may still be from the version before. A save that replaces a whole list must not trust the known revision: compare the newest project (`latestProject`) with what the draft was made from in `prepare`, and send that project's revision (`persistScenes` in `ScriptEditor.tsx`).
+**Any answer moves the known revision on**, a job poll included, while an open draft may still be from the version before. A save that replaces a whole list must not trust the known revision: compare the newest project (`latestProject`) with what the draft was made from in `prepare`, and send that project's revision (`saveScript` in `ScriptEditor.tsx`).
 
 **`apiFetch` throws on every error status**: never test `response.status` after it. A 409 that asks the user to decide carries `needsDecision` (read it with `decisionRequired`); any other 409 marks the project as in conflict and blocks saving.
 
@@ -71,6 +71,10 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 **Dialog content mounts late**: an effect in the component that renders a `Dialog` runs before the dialog's content exists, so a ref to an element inside it is still null and never triggers the effect again. Keep the element in state (`ref={setStage}`) and depend on it.
 
 **3D places**: `server/places-runtime/` is plain browser JavaScript shared by the headless checker and the client. Anything that affects the picture (shadows, tone mapping, environment) belongs in `loadPlace.js`, or the app will differ from what was checked. Fastify's default request limit is 1 MB; the place route raises its own. Saving must give the same bytes for the same description, whatever was drawn before: three.js adds properties such as `_listeners` to materials it has drawn. A part rebuild keeps the saved files of all other parts (`keepOtherParts`). Places, their plans and bookmarks measure lenses on a 36 mm wide sensor; a shot's lens is for the film's own sensor (Super 35 by default). Convert through the field of view, never compare the numbers.
+
+**Project undo** (`projectUndo.ts`, `projectChanges.ts`; plan in `docs/superpowers/plans/2026-12-24-project-undo.md`): a route joins it by passing `asStep(req.headers, { label })` to its save. Job results must not. Saves of one action share a `step` in `apiFetch`. Undo reverts the changed fields on the newest project and refuses when one was changed since. An edit that can be undone must not trash files.
+
+**The film stage is hidden until shots are planned, but it is still mounted**: its box and anchors then measure 0. Check `getClientRects().length` before placing anything by them.
 
 **Outline and tools of Linear** (`StepOutline.tsx`, `outlineRing.ts`, `FloatingTools.tsx`; choices in `docs/outline-and-tools-plan.md`): the outline is drawn straight into the DOM on every scroll frame, never through React state. The film stage is pinned, so its steps report how far they have turned (`data-step-anchor`, `data-turn`), not a height. The outline clips what leaves it: popovers belong in a portal or beside a step's title (`StepNotice`). "Next" comes from `nextUp` in `stepChecks.ts`.
 

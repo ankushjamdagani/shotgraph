@@ -7,6 +7,7 @@ import { readProjectFormat } from './projectFormat.js';
 import { validateProject } from './projectValidation.js';
 import { containedPath } from './fileSafety.js';
 import { listMediaJobs } from './comfyWorkflows.js';
+import { forgetUndo } from './projectUndo.js';
 import { listProjectHistory, readProjectHistorySnapshot, recordProjectHistory } from './projectHistory.js';
 
 export async function historyAuthoringState(snapshot: FilmProject, current: FilmProject): Promise<FilmProject> {
@@ -97,5 +98,6 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
       await recordProjectHistory(existing, 'Saved before returning to an edit', 'manual', 'Safety save created before restoring a historical version.');
     },
   });
+  forgetUndo(restored.id);
   return restored;
 }

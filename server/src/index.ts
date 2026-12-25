@@ -127,6 +127,9 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
+import { describeScriptEdit } from './domain/editLabels.js';
+import { asStep } from './services/projectUndo.js';
+import { UNDO_ROUTE, registerUndoRoutes } from './routes/undoRoutes.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { HAZE_LEVELS, lookFieldsSchema, treatmentFieldsSchema } from './domain/treatment.js';
 import { keepCamera, sceneChangeReach, rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
@@ -234,7 +237,7 @@ server.addHook('preHandler', async (req, reply) => {
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove'].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -2682,10 +2685,7 @@ server.post('/api/projects/:id/stories/:storyId/cast/resolve', async (req, reply
       boundScenes = bound.scenes;
     }
 
-    await ProjectService.saveProject(project, undefined, {
-      historyLabel: 'Resolved story cast',
-      historyDetail: storyNode.title,
-    });
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Resolved story cast', detail: storyNode.title }));
 
     return {
       success: true,
@@ -3005,7 +3005,11 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     nodePatch.artifacts = { ...nodePatch.artifacts, scenes: ensureUniqueScreenplayElementIds(normalizedScenes) };
   }
   try {
-    const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes });
+    const scenes = existing?.stage === 'script' ? nodePatch.artifacts?.scenes : undefined;
+    const save = scenes && asStep(req.headers, {
+      label: describeScriptEdit(existing.artifacts.scenes ?? [], scenes), detail: existing.title, scriptId: nodeId,
+    });
+    const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes, save });
     return { success: true, node: updatedNode, project };
   } catch (err: any) {
     if (err?.statusCode === 409 && Array.isArray(err?.needsDecision)) {
@@ -3528,6 +3532,7 @@ registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
 registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
+registerUndoRoutes(server, { resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

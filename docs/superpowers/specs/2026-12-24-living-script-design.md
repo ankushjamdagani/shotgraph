@@ -124,7 +124,7 @@ When the plans meet:
   with `nameChoiceLabel(choice)` as the label, and cover it in a test. `nameAnswers` (on the Script node) and `ignoredNames`
   must come back too. Answers have no `id`, so undo compares that list as a whole; test two answers undone one after the other.
 - A link's toast takes it back with `unlink`, `ask` or `restore` (`nameChoices.ts`), which put back only what that answer replaced.
-- The toast's own Undo after a link then calls the project undo instead of sending the opposite choice.
+- The toast's own Undo keeps sending the opposite choice. The project undo takes back the newest step, which may be another one by the time the toast is pressed.
 - Sound Task 2 rewrites how the script is saved. Undo Task 4 adds its step id to that new call, not to the `apiFetch` it quotes.
 - Sound Task 9 (one sound at a time) must include "Hear voice" on the hover card.
 - `TOOLS_SPACE` is 164 after sound and grows when undo adds its pair; measure it again with Play present.

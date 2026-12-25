@@ -181,12 +181,14 @@ function show(el: HTMLElement | null | undefined, opacity: number) {
 
 /** Lays the editor over the last stretch of the stage's scroll, from where the frames leave to the end. */
 function overlapEdit(lap: HTMLElement, outer: HTMLElement, plan: StagePlan) {
+  // Hidden until shots are planned: then it has no place, and Edit follows the script.
+  const shown = outer.getClientRects().length > 0;
   const above = lap.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
   const start = outer.getBoundingClientRect().top + plan.spans.cut.from;
-  const pull = `${Math.round(start - above)}px`;
+  const pull = shown ? `${Math.round(start - above)}px` : '';
   if (lap.style.marginTop !== pull) lap.style.marginTop = pull;
   const room = lap.querySelector<HTMLElement>(':scope > [data-edit-room]');
-  const height = `${plan.length - plan.spans.cut.from}px`;
+  const height = shown ? `${plan.length - plan.spans.cut.from}px` : '';
   if (room && room.style.height !== height) room.style.height = height;
 }
 
@@ -522,7 +524,7 @@ export function FilmStage({
       const leaving = still ? Math.round(progress.cut) : progress.cut;
       const lap = withEdit ? scroller.querySelector<HTMLElement>('[data-edit-lap]') : null;
       if (lap) overlapEdit(lap, outer, plan);
-      if (withEdit && -offset > plan.spans.cut.from - 90) nearEdit.current();
+      if (withEdit && outer.getClientRects().length > 0 && -offset > plan.spans.cut.from - 90) nearEdit.current();
       const cut = lap && stageRef.current && leaving > 0 && leaving < 1 ? measureCut(lap, stageRef.current) : null;
       const known = Boolean(cut && cut.shots.size + cut.scenes.size > 0);
       found.current = !known ? 0 : leaving < 0.05 ? 1 : Math.min(1, found.current + moved);

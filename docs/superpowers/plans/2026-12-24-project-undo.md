@@ -1,6 +1,6 @@
 # Project Undo and Redo Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Undo and Redo buttons in Linear's side tools take back the last whole action in the script, its links and the cast, without ever losing work that was saved since.
 
@@ -73,7 +73,7 @@ Spec: `docs/superpowers/specs/2026-12-24-living-script-design.md` section 6; Inc
 
 **Interfaces:** Produces `diffProject(before, after, ignored?)`, `readPath`, `mergeOrder`, `revertChanges(target, commits, rules): { conflicts, skipped }`, types `ProjectChange`, `ValueChange`, `ChangePath`, `RevertRules`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -134,8 +134,8 @@ describe('project changes', () => {
 });
 ```
 
-- [ ] **Step 2: See it fail.** From `server/`: `rtk npx vitest run test/services/projectChanges.test.ts`. Expected: cannot find `projectChanges.js`.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: See it fail.** From `server/`: `rtk npx vitest run test/services/projectChanges.test.ts`. Expected: cannot find `projectChanges.js`.
+- [x] **Step 3: Implement**
 
 ```ts
 import { isDeepStrictEqual } from 'node:util';
@@ -278,8 +278,8 @@ export function revertChanges(target: unknown, commits: readonly (readonly Proje
 }
 ```
 
-- [ ] **Step 4: See it pass.** Same command: 6 passed.
-- [ ] **Commit:** `git add server/src/services/projectChanges.ts server/test/services/projectChanges.test.ts && git commit -m "Diff and revert saved projects by field" -m "$BY"`
+- [x] **Step 4: See it pass.** Same command: 6 passed.
+- [x] **Commit:** `git add server/src/services/projectChanges.ts server/test/services/projectChanges.test.ts && git commit -m "Diff and revert saved projects by field" -m "$BY"`
 
 ### Task 2: Labels
 
@@ -287,7 +287,7 @@ export function revertChanges(target: unknown, commits: readonly (readonly Proje
 
 **Interfaces:** Produces `describeScriptEdit(before, after): string`, `describeAssetEdit(before, after): { label, detail? }`, `describeCastChanges(project, changes): string`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -320,8 +320,8 @@ describe('edit labels', () => {
 });
 ```
 
-- [ ] **Step 2: See it fail.** `rtk npx vitest run test/domain/editLabels.test.ts`
-- [ ] **Step 3: Implement**
+- [x] **Step 2: See it fail.** `rtk npx vitest run test/domain/editLabels.test.ts`
+- [x] **Step 3: Implement**
 
 ```ts
 import type { ProjectAsset } from './assets.js';
@@ -379,7 +379,7 @@ export function describeCastChanges(
 }
 ```
 
-- [ ] **Step 4: See it pass** (7 passed), then commit. `git add server/src/domain/editLabels.ts server/test/domain/editLabels.test.ts && git commit -m "Name script, link and cast edits" -m "$BY"`
+- [x] **Step 4: See it pass** (7 passed), then commit. `git add server/src/domain/editLabels.ts server/test/domain/editLabels.test.ts && git commit -m "Name script, link and cast edits" -m "$BY"`
 
 ### Task 3: Record steps and undo them
 
@@ -387,7 +387,7 @@ export function describeCastChanges(
 
 **Interfaces:** Consumes tasks 1 and 2. Produces `SaveOptions` (from `projectService.ts`), `asStep(headers, info): SaveOptions`, `forgetUndo(projectId)`; `GET /api/projects/:id/undo` → `{ success, history: { undo?, redo? } }`, each `{ id, label, detail? }`; `POST` with `{ direction, stepId }` → `{ success, project, history }` or 409 `{ error }`. Headers `x-studio-session` and `x-studio-step`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import fs from 'node:fs/promises';
@@ -612,8 +612,8 @@ describe('project undo', () => {
 });
 ```
 
-- [ ] **Step 2: See it fail.** `rtk npx vitest run test/routes/undo.test.ts`
-- [ ] **Step 3: A hook after the write.** In `projectService.ts` (`onCommitted` runs inside the lock, before `saved` is emitted, so a tab that hears of the save already finds its step):
+- [x] **Step 2: See it fail.** `rtk npx vitest run test/routes/undo.test.ts`
+- [x] **Step 3: A hook after the write.** In `projectService.ts` (`onCommitted` runs inside the lock, before `saved` is emitted, so a tab that hears of the save already finds its step):
 
 ```ts
 export interface SaveOptions {
@@ -637,7 +637,7 @@ export interface SaveOptions {
 
   - `updateNode` (1279): its options become `{ removedScenes?: Record<string, 'delete' | 'keep'>; save?: SaveOptions }`, and its last save `await this.saveProject(project, undefined, options?.save);`.
 
-- [ ] **Step 4: Create `projectUndo.ts`**
+- [x] **Step 4: Create `projectUndo.ts`**
 
 ```ts
 import { isDeepStrictEqual } from 'node:util';
@@ -935,7 +935,7 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
 }
 ```
 
-- [ ] **Step 5: Create `undoRoutes.ts`**
+- [x] **Step 5: Create `undoRoutes.ts`**
 
 ```ts
 import type { FastifyInstance } from 'fastify';
@@ -973,7 +973,7 @@ export function registerUndoRoutes(server: FastifyInstance, deps: {
 }
 ```
 
-- [ ] **Step 6: Wire it.** In `projectHistoryActions.ts` import `forgetUndo` from `./projectUndo.js` and call `forgetUndo(restored.id);` just before `restoreProjectHistory` returns `restored`. In `server/src/index.ts`:
+- [x] **Step 6: Wire it.** In `projectHistoryActions.ts` import `forgetUndo` from `./projectUndo.js` and call `forgetUndo(restored.id);` just before `restoreProjectHistory` returns `restored`. In `server/src/index.ts`:
   - Import `describeScriptEdit` from `./domain/editLabels.js`, `asStep` from `./services/projectUndo.js`, `UNDO_ROUTE, registerUndoRoutes` from `./routes/undoRoutes.js`.
   - Add `UNDO_ROUTE` to the end of the route list in the revision `preHandler` (line 237): undo checks its own step.
   - After `registerTreatmentRoutes(…)` (line 3530): `registerUndoRoutes(server, { resolveProjectRoot });`
@@ -988,7 +988,7 @@ export function registerUndoRoutes(server: FastifyInstance, deps: {
     const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any, { removedScenes, save });
 ```
 
-- [ ] **Step 7: The asset routes**, and deletions that keep their pictures. In `assetRoutes.ts` import `describeAssetEdit, describeCastChanges` from `../domain/editLabels.js` and `asStep` from `../services/projectUndo.js`. In these routes `await ProjectService.saveProject(project);` becomes `await ProjectService.saveProject(project, undefined, asStep(req.headers, INFO));`
+- [x] **Step 7: The asset routes**, and deletions that keep their pictures. In `assetRoutes.ts` import `describeAssetEdit, describeCastChanges` from `../domain/editLabels.js` and `asStep` from `../services/projectUndo.js`. In these routes `await ProjectService.saveProject(project);` becomes `await ProjectService.saveProject(project, undefined, asStep(req.headers, INFO));`
 
 | Save at | Route | INFO |
 | --- | --- | --- |
@@ -1003,8 +1003,8 @@ export function registerUndoRoutes(server: FastifyInstance, deps: {
 
   Delete `mediaToCheck` (443) with its `trashIfUnshared` loop (461-463), and the `trashIfUnshared` call at 593. Both routes then need only `const { project } =` from `resolveProjectRoot`. Leave a comment in the first: `// Its pictures stay on disk, so the deletion can be undone. The gallery can move them to Trash.`
 
-- [ ] **Step 8: See it pass, with the neighbours.** `rtk npx vitest run test/routes/undo.test.ts test/routes/assetRoutes.test.ts test/routes/phase4cScriptScenes.test.ts test/services/projectHistoryActions.test.ts`, then `rtk npm --workspace=server run check` at the root.
-- [ ] **Commit:** `git add server/src server/test/routes/undo.test.ts && git commit -m "Undo script, link and cast edits on the server" -m "$BY"`
+- [x] **Step 8: See it pass, with the neighbours.** `rtk npx vitest run test/routes/undo.test.ts test/routes/assetRoutes.test.ts test/routes/phase4cScriptScenes.test.ts test/services/projectHistoryActions.test.ts`, then `rtk npm --workspace=server run check` at the root.
+- [x] **Commit:** `git add server/src server/test/routes/undo.test.ts && git commit -m "Undo script, link and cast edits on the server" -m "$BY"`
 
 ### Task 4: Name the tab and the action
 
@@ -1012,7 +1012,7 @@ export function registerUndoRoutes(server: FastifyInstance, deps: {
 
 **Interfaces:** Produces `editSessionId(): string`, `step?: string` on `ApiRequestInit`, `isUnedited(text, saved)`.
 
-- [ ] **Step 1: Write the failing tests.** First in the `describe` of `api.test.ts`:
+- [x] **Step 1: Write the failing tests.** First in the `describe` of `api.test.ts`:
 
 ```ts
   it('names the tab on every request and the action when a save is part of one', async () => {
@@ -1042,8 +1042,8 @@ it('sees no edit in the spaces that saving takes off, so an undone name shows', 
 });
 ```
 
-- [ ] **Step 2: See them fail.** At the root: `rtk npx vitest run --config client/vitest.config.ts client/src/services/api.test.ts client/src/components/cast/useSavedText.test.ts`
-- [ ] **Step 3: Create `editSession.ts`**
+- [x] **Step 2: See them fail.** At the root: `rtk npx vitest run --config client/vitest.config.ts client/src/services/api.test.ts client/src/components/cast/useSavedText.test.ts`
+- [x] **Step 3: Create `editSession.ts`**
 
 ```ts
 const KEY = 'studio.editSession';
@@ -1061,7 +1061,7 @@ export function editSessionId(): string {
 }
 ```
 
-- [ ] **Step 4: `api.ts`**
+- [x] **Step 4: `api.ts`**
 
 ```diff
 @@ -3,0 +4 @@
@@ -1077,7 +1077,7 @@ export function editSessionId(): string {
 +            if (step) headers.set('x-studio-step', step);
 ```
 
-- [ ] **Step 5: `useSavedText.ts`**
+- [x] **Step 5: `useSavedText.ts`**
 
 ```diff
 @@ -3,0 +4,3 @@
@@ -1089,7 +1089,7 @@ export function editSessionId(): string {
 +    if (isUnedited(now.current, base.current)) write(saved);
 ```
 
-- [ ] **Step 6: `ScriptEditor.tsx`**: one id for everything `saveScript` sends. The diff shows `resolveOrCreateAsset`'s new parameter and request option, then `saveScript`'s id, its two calls and its PATCH:
+- [x] **Step 6: `ScriptEditor.tsx`**: one id for everything `saveScript` sends. The diff shows `resolveOrCreateAsset`'s new parameter and request option, then `saveScript`'s id, its two calls and its PATCH:
 
 ```diff
 @@ -351,0 +352 @@
@@ -1108,7 +1108,7 @@ export function editSessionId(): string {
 +        step,
 ```
 
-- [ ] **Step 7: See them pass**, run `rtk npm --workspace=client run check`, commit. `git add client/src/services client/src/components/cast client/src/components/writing/ScriptEditor.tsx && git commit -m "Name the tab and the action behind each save" -m "$BY"`
+- [x] **Step 7: See them pass**, run `rtk npm --workspace=client run check`, commit. `git add client/src/services client/src/components/cast client/src/components/writing/ScriptEditor.tsx && git commit -m "Name the tab and the action behind each save" -m "$BY"`
 
 ### Task 5: The two buttons and the keys
 
@@ -1116,7 +1116,7 @@ export function editSessionId(): string {
 
 **Interfaces:** Consumes the undo routes, `flushBeforeSwitch`, `readScriptDraft`, `castActions`. Produces `ToolHistory` and `history?: ToolHistory` on `FloatingTools`, as the spec names them.
 
-- [ ] **Step 1: Write the failing unit test**
+- [x] **Step 1: Write the failing unit test**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -1140,7 +1140,7 @@ describe('undo keys', () => {
 });
 ```
 
-- [ ] **Step 2: See it fail**, then create `undoKeys.ts` and see it pass. `rtk npx vitest run --config client/vitest.config.ts client/src/components/project/undoKeys.test.ts`
+- [x] **Step 2: See it fail**, then create `undoKeys.ts` and see it pass. `rtk npx vitest run --config client/vitest.config.ts client/src/components/project/undoKeys.test.ts`
 
 ```ts
 export type UndoDirection = 'undo' | 'redo';
@@ -1161,7 +1161,7 @@ export const isTextField = (target: EventTarget | null) => target instanceof Ele
 export const midSentence = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
 ```
 
-- [ ] **Step 3: Create `useProjectUndo.ts`**
+- [x] **Step 3: Create `useProjectUndo.ts`**
 
 ```ts
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -1250,7 +1250,7 @@ export function useProjectUndo(deps: {
 }
 ```
 
-- [ ] **Step 4: `FloatingTools.tsx`.** The script-sound plan changes the same file: keep its `play` prop, and put the pair first in the bar.
+- [x] **Step 4: `FloatingTools.tsx`.** The script-sound plan changes the same file: keep its `play` prop, and put the pair first in the bar.
 
 ```diff
 @@ -1 +1 @@
@@ -1281,7 +1281,7 @@ export function useProjectUndo(deps: {
 +        disabled && 'cursor-default text-text-muted opacity-50 hover:bg-transparent',
 ```
 
-- [ ] **Step 5: `WritingWorkspace.tsx`.** The hook goes right after `inCut`; the page and the cast panel are locked while it runs, and the cast column leaves room for five tools.
+- [x] **Step 5: `WritingWorkspace.tsx`.** The hook goes right after `inCut`; the page and the cast panel are locked while it runs, and the cast column leaves room for five tools.
 
 ```diff
 @@ -3,0 +4 @@
@@ -1322,7 +1322,7 @@ export function useProjectUndo(deps: {
 +const TOOLS_SPACE = 256;
 ```
 
-- [ ] **Step 6: Write the e2e spec**
+- [x] **Step 6: Write the e2e spec**
 
 ```ts
 import type { APIRequestContext, Page } from '@playwright/test';
@@ -1431,7 +1431,7 @@ test('the keys undo the project outside text fields and leave a text field to th
 });
 ```
 
-- [ ] **Step 7: Check.** `rtk npm --workspace=client run check`, `rtk npm run lint`, then one at a time:
+- [x] **Step 7: Check.** `rtk npm --workspace=client run check`, `rtk npm run lint`, then one at a time:
 
 ```bash
 rtk npx playwright test e2e/project-undo.spec.ts
@@ -1440,7 +1440,7 @@ rtk npx playwright test e2e/project-saving.spec.ts e2e/project-history-actions.s
 ```
 
 Look at the bar in both themes at 1440 px and 900 px: five tools must not cover the cast column.
-- [ ] **Step 8: Document and commit.** Add to `AGENTS.md`: "**Undo**: a route becomes undoable by passing `asStep(req.headers, { label })` to its save. Anything else it writes outside `project.json` is not undone, so do not trash files there." In `docs/project-saving-history.md`, note phase 1 under Increment 3.
+- [x] **Step 8: Document and commit.** Add to `AGENTS.md`: "**Undo**: a route becomes undoable by passing `asStep(req.headers, { label })` to its save. Anything else it writes outside `project.json` is not undone, so do not trash files there." In `docs/project-saving-history.md`, note phase 1 under Increment 3.
 
 `git add client/src e2e/project-undo.spec.ts AGENTS.md docs/project-saving-history.md && git commit -m "Add Undo and Redo to the side tools" -m "$BY"`
 
