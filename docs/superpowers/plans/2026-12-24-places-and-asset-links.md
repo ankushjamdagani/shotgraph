@@ -688,7 +688,7 @@ Then look at it in both themes with `verify-client`: a tall card beside the scri
 
 **Interfaces:** Consumes `PlaceChoices`, `CastLinks`. Produces `HoverCardProvider`, `useHoverCards(): HoverCards`, `useAssetHover(assetId, sceneIndex?)` (props to spread on a button), `CastLinks.openCard(assetId, sceneIndex?, focus?: 'looks')`.
 
-- [ ] **Step 1: Add the tests**
+- [x] **Step 1: Add the tests**
 
 In `e2e/asset-links.spec.ts`:
 
@@ -718,13 +718,13 @@ test('Change place sets the scene somewhere else', async ({ page, request, proje
 });
 ```
 
-- [ ] **Step 2: Run them; they fail** because no hover card exists
+- [x] **Step 2: Run them; they fail** because no hover card exists
 
 ```bash
 rtk npx playwright test e2e/asset-links.spec.ts -g "A face shows its card|Change place"
 ```
 
-- [ ] **Step 3: Create `hoverCards.ts`**
+- [x] **Step 3: Create `hoverCards.ts`**
 
 `client/src/components/cast/hoverCards.ts`:
 
@@ -778,7 +778,7 @@ export function useAssetHover(assetId: string | undefined, sceneIndex?: number) 
 }
 ```
 
-- [ ] **Step 4: Create `AssetHoverCard.tsx`**
+- [x] **Step 4: Create `AssetHoverCard.tsx`**
 
 `client/src/components/cast/AssetHoverCard.tsx`:
 
@@ -942,7 +942,7 @@ function VoiceSample({ projectId, asset }: { projectId: string; asset: ProjectAs
 }
 ```
 
-- [ ] **Step 5: Use it.** The native `title` goes, or two tooltips would show.
+- [x] **Step 5: Use it.** The native `title` goes, or two tooltips would show.
 
 `client/src/components/cast/castLinks.tsx`:
 
@@ -1066,7 +1066,7 @@ function VoiceSample({ projectId, asset }: { projectId: string; asset: ProjectAs
 ```
 
 
-- [ ] **Step 6: Check**
+- [x] **Step 6: Check**
 
 ```bash
 rtk npm run check && rtk npm run lint
@@ -1075,7 +1075,7 @@ rtk npx playwright test e2e/asset-links.spec.ts e2e/cast-panel.spec.ts
 
 By hand: move from a face into the card and it stays; Escape in a card over an open cast panel closes only the card.
 
-- [ ] **Step 7: Commit** `Show a card for a person or place on hover`
+- [x] **Step 7: Commit** `Show a card for a person or place on hover`
 
 ---
 
@@ -1085,7 +1085,7 @@ By hand: move from a face into the card and it stays; Escape in a card over an o
 
 **Interfaces:** Consumes `useHoverCards`. Produces `data-name-at="<start>"` on each marked word in the drawn copy.
 
-- [ ] **Step 1: Add the test**
+- [x] **Step 1: Add the test**
 
 In `e2e/asset-links.spec.ts`:
 
@@ -1107,13 +1107,13 @@ test('A name in a line shows its card, and typing goes on', async ({ page, reque
 });
 ```
 
-- [ ] **Step 2: Run it; it fails** at the first hover
+- [x] **Step 2: Run it; it fails** at the first hover
 
 ```bash
 rtk npx playwright test e2e/asset-links.spec.ts -g "typing goes on"
 ```
 
-- [ ] **Step 3: Change `MentionTextarea`**
+- [x] **Step 3: Change `MentionTextarea`**
 
 `client/src/components/cast/castLinks.tsx`:
 
@@ -1187,7 +1187,7 @@ rtk npx playwright test e2e/asset-links.spec.ts -g "typing goes on"
 ```
 
 
-- [ ] **Step 4: Check**
+- [x] **Step 4: Check**
 
 ```bash
 rtk npm run check && rtk npm run lint
@@ -1196,7 +1196,7 @@ rtk npx playwright test e2e/asset-links.spec.ts e2e/cast-panel.spec.ts e2e/writi
 
 By hand: select text by dragging across a name; hover a name that wraps over two lines.
 
-- [ ] **Step 5: Commit** `Show the card for names in the script`
+- [x] **Step 5: Commit** `Show the card for names in the script`
 
 ---
 

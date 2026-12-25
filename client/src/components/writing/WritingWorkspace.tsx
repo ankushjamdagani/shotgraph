@@ -68,6 +68,7 @@ import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
 import { placeJobPhaseForPlace } from '../places/placeModel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
+import { HoverCardProvider } from '../cast/AssetHoverCard';
 import { CastLinksProvider, type CastLinks } from '../cast/castLinks'; import { useCastActions } from '../cast/useCastActions';
 import {
   listStageNodes,
@@ -1519,7 +1520,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     return {
       project,
       flow: flowModel,
-      openCard: (assetId, sceneIndex) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId }); },
+      openCard: (assetId, sceneIndex, focus) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId, focus }); },
       openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
       openPlace: setOpenPlaceId,
       setPlace: (sceneId, assetId) => scriptTools.current?.setPlace(sceneId, assetId),
@@ -1601,6 +1602,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   return (
     <CastLinksProvider value={castLinks}>
+    <HoverCardProvider>
     <div
       style={getPageBackground()}
       className="relative isolate flex min-h-0 w-screen flex-1 flex-col overflow-hidden text-text-primary"
@@ -2056,6 +2058,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         rightInset={castWidth + castPanelSpace(castView)}
       />
     </div>
+    </HoverCardProvider>
     </CastLinksProvider>
   );
 };

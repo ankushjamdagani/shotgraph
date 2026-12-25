@@ -9,7 +9,7 @@ import type { CastActions } from './castApi';
 import type { CastScope } from './castModel';
 
 export type CastView =
-  | { kind: 'card' | 'editor'; assetId: string }
+  | { kind: 'card' | 'editor'; assetId: string; focus?: 'looks' }
   | { kind: 'studio'; assetId: string; tab?: 'visuals' | 'voice' }
   | { kind: 'list'; pick?: { sceneNodeId: string; planId: string } }
   | null;
@@ -91,6 +91,7 @@ export function CastBody({ project, flow, scope, view, onView, guard, kept, acti
         flow={flow}
         scope={scope}
         asset={asset}
+        focus={view.focus}
         actions={actions}
         typed={typed[asset.id] ?? ''}
         onTyped={(text) => setTyped((all) => ({ ...all, [asset.id]: text }))}

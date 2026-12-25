@@ -1,16 +1,17 @@
-import { createContext, useContext, useDeferredValue, useMemo, type CSSProperties, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { createContext, useContext, useDeferredValue, useMemo, useRef, type CSSProperties, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { findAssetMentions, type AssetMention } from '../../../../server/src/domain/assetMentions';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from '../writing/pipelineFlowModel';
 import { AssetFace } from './AssetFace';
 import { castFor } from './castModel';
+import { useAssetHover, useHoverCards } from './hoverCards';
 
 export interface CastLinks {
   project: FilmProject;
   flow: PipelineFlowModel;
   /** Opens the card, for the scene the name was found in when there is one. */
-  openCard: (assetId: string, sceneIndex?: number) => void;
+  openCard: (assetId: string, sceneIndex?: number, focus?: 'looks') => void;
   openList: (sceneIndex: number, pick?: { sceneNodeId: string; planId: string }) => void;
   /** Opens the 3D view of a built place. */
   openPlace: (builtPlaceId: string) => void;
@@ -57,10 +58,12 @@ export function MentionText({ text, sceneIndex }: { text: string; sceneIndex?: n
 /** A name that opens its card. Plain text when there is nothing to open. */
 export function NameLink({ assetId, sceneIndex, children }: { assetId?: string; sceneIndex?: number; children: ReactNode }) {
   const links = useCastLinks();
+  const hover = useAssetHover(assetId, sceneIndex);
   if (!links || !assetId || !links.project.assets?.[assetId]) return <>{children}</>;
   return (
     <button
       type="button"
+      {...hover}
       onClick={() => links.openCard(assetId, sceneIndex)}
       className={cn('inline text-left underline decoration-text-muted decoration-dotted underline-offset-4 hover:decoration-solid', linkFocus)}
       style={{ font: 'inherit', textTransform: 'inherit' }}
@@ -72,13 +75,15 @@ export function NameLink({ assetId, sceneIndex, children }: { assetId?: string; 
 
 /**
  * An ordinary textarea with dotted lines under the names in it. The lines belong to a copy of the text behind it,
- * so both must wrap alike: the same font, padding and width.
+ * so both must wrap alike: the same font, padding and width. The copy also says which name the pointer is on: the
+ * textarea lies over it and keeps every event.
  */
 export function MentionTextarea({
   value,
   sceneIndex,
   className,
   ref,
+  onKeyDown,
   ...rest
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; sceneIndex: number; ref?: React.Ref<HTMLTextAreaElement> }) {
   const links = useCastLinks();
@@ -87,17 +92,38 @@ export function MentionTextarea({
   const mentions = useMemo(() => (project ? mentionsIn(shown, project) : []), [shown, project]);
 
   const under = (box: HTMLTextAreaElement) =>
-    project && mentionsIn(box.value, project).find(({ start, end }) => box.selectionStart >= start && box.selectionStart <= end)?.assetId;
+    project && mentionsIn(box.value, project).find(({ start, end }) => box.selectionStart >= start && box.selectionStart <= end);
+
+  const cards = useHoverCards();
+  const copy = useRef<HTMLDivElement>(null);
+  const names = () => [...(copy.current?.querySelectorAll<HTMLElement>('[data-name-at]') ?? [])];
+  const targetOf = (name: HTMLElement) => {
+    const mention = mentions.find(({ start }) => start === Number(name.dataset.nameAt));
+    return mention && { at: name, assetId: mention.assetId, sceneIndex };
+  };
+  const onName = useRef<HTMLElement | undefined>(undefined);
+  const point = (event: React.PointerEvent<HTMLTextAreaElement>) => {
+    // A pressed button is selecting text.
+    const name = event.pointerType === 'touch' || event.buttons ? undefined
+      : names().find((entry) => [...entry.getClientRects()].some((box) =>
+        event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom));
+    if (name === onName.current) return;
+    onName.current = name;
+    const target = name && targetOf(name);
+    if (target) cards.over(target);
+    else cards.leave();
+  };
 
   return (
     <div className="grid">
       {mentions.length > 0 && (
         <div
+          ref={copy}
           aria-hidden="true"
           className={cn(className, 'pointer-events-none col-start-1 row-start-1 select-none whitespace-pre-wrap break-words !text-transparent !no-underline')}
         >
           {split(shown, mentions, ({ start }, words) => (
-            <span key={start} className="underline decoration-text-muted decoration-dotted underline-offset-4">{words}</span>
+            <span key={start} data-name-at={start} className="underline decoration-text-muted decoration-dotted underline-offset-4">{words}</span>
           ))}
         </div>
       )}
@@ -107,11 +133,31 @@ export function MentionTextarea({
         value={value}
         style={{ fieldSizing: 'content' } as CSSProperties}
         className={cn(className, 'col-start-1 row-start-1')}
-        onSelect={(event) => links?.ring(under(event.currentTarget) ?? null)}
+        onPointerMove={point}
+        onPointerLeave={() => {
+          if (onName.current) cards.leave();
+          onName.current = undefined;
+        }}
+        onPointerDown={() => cards.close()}
+        onKeyDown={(event) => {
+          // Escape has already closed the card, and must not also leave the line.
+          if (event.key === 'Escape' && event.defaultPrevented) return;
+          if (event.key === 'Enter' && event.altKey) {
+            event.preventDefault();
+            const start = under(event.currentTarget)?.start;
+            const name = names().find((entry) => Number(entry.dataset.nameAt) === start);
+            const target = name && targetOf(name);
+            if (target) cards.open(target, event.currentTarget);
+            return;
+          }
+          if (event.key !== 'Alt') cards.close();
+          onKeyDown?.(event);
+        }}
+        onSelect={(event) => links?.ring(under(event.currentTarget)?.assetId ?? null)}
         onBlur={() => links?.ring(null)}
         onClick={(event) => {
           if (!event.metaKey && !event.ctrlKey) return;
-          const assetId = under(event.currentTarget);
+          const assetId = under(event.currentTarget)?.assetId;
           if (assetId) links?.openCard(assetId, sceneIndex);
         }}
       />
@@ -135,13 +181,14 @@ export function FaceLink({
   onMouseDown?: React.MouseEventHandler;
 }) {
   const links = useCastLinks();
+  const hover = useAssetHover(asset.id, sceneIndex);
   if (!links) return null;
   return (
     <button
       type="button"
+      {...hover}
       {...rest}
       aria-label={asset.name}
-      title={asset.name}
       onClick={() => links.openCard(asset.id, sceneIndex)}
       className={cn('block shrink-0', linkFocus, 'rounded-md')}
     >

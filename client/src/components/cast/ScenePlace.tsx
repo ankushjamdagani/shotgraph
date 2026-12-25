@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AssetFace } from './AssetFace';
 import { assetPicture, castFor } from './castModel';
 import { useCastLinks } from './castLinks';
+import { useAssetHover } from './hoverCards';
 import { useAssetMaking } from './useAssetGeneration';
 
 /**
@@ -13,10 +14,11 @@ import { useAssetMaking } from './useAssetGeneration';
 export function ScenePlace({ sceneId, placeId }: { sceneId: string; placeId?: string }) {
   const links = useCastLinks();
   const making = useAssetMaking(links?.project.id, placeId);
+  const sceneIndex = links?.flow.scenes.find((scene) => scene.scriptScene.id === sceneId)?.index;
+  const hover = useAssetHover(placeId, sceneIndex);
   if (!links) return null;
   const { project, flow } = links;
   const asset = placeId ? project.assets?.[placeId] : undefined;
-  const sceneIndex = flow.scenes.find((scene) => scene.scriptScene.id === sceneId)?.index;
   const variant = sceneIndex === undefined ? undefined
     : castFor(project, flow, { kind: 'scene', sceneIndex }).find((entry) => entry.asset.id === placeId)?.variant;
   const built = asset?.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
@@ -48,6 +50,7 @@ export function ScenePlace({ sceneId, placeId }: { sceneId: string; placeId?: st
         <>
           <button
             type="button"
+            {...hover}
             aria-label={built ? `Look around ${asset.name}` : asset.name}
             onClick={() => (built ? links.openPlace(built.id) : links.openCard(asset.id, sceneIndex))}
             className={cn(button, 'block')}
@@ -67,8 +70,8 @@ export function ScenePlace({ sceneId, placeId }: { sceneId: string; placeId?: st
         // Opens the card, where the picture is asked for: nothing paid starts here.
         <button
           type="button"
+          {...hover}
           aria-label={making ? `Making a picture of ${asset.name}` : `Make a picture of ${asset.name}`}
-          title={`Make a picture of ${asset.name}`}
           onClick={() => links.openCard(asset.id, sceneIndex)}
           className={button}
         >
@@ -81,21 +84,25 @@ export function ScenePlace({ sceneId, placeId }: { sceneId: string; placeId?: st
 }
 
 /** Every place of the film, to set a scene in one of them. */
-export function PlaceChoices({ sceneId, current }: { sceneId: string; current?: string }) {
+export function PlaceChoices({ sceneId, current, onChosen }: { sceneId: string; current?: string; onChosen?: () => void }) {
   const links = useCastLinks();
   if (!links) return null;
   const places = Object.values(links.project.assets ?? {})
     .filter((asset) => asset.category === 'environment' && asset.id !== current)
     .sort((a, b) => a.name.localeCompare(b.name));
+  const choose = (assetId: string | null) => {
+    onChosen?.();
+    links.setPlace(sceneId, assetId);
+  };
   return (
     <DropdownMenuContent align="start" className="max-h-[60vh] max-w-72 overflow-y-auto">
       {places.map((asset) => (
-        <DropdownMenuItem key={asset.id} onSelect={() => links.setPlace(sceneId, asset.id)}>
+        <DropdownMenuItem key={asset.id} onSelect={() => choose(asset.id)}>
           <AssetFace project={links.project} asset={asset} className="aspect-video w-10 text-xs" />
           <span className="truncate">{asset.name}</span>
         </DropdownMenuItem>
       ))}
-      <DropdownMenuItem onSelect={() => links.setPlace(sceneId, null)}>Write a new place in the heading</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => choose(null)}>Write a new place in the heading</DropdownMenuItem>
     </DropdownMenuContent>
   );
 }

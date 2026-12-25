@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { resolveAssetVariant, sceneLocationId, type ProjectAsset } from '../../../../server/src/domain/assets';
 import type { FilmProject } from '../../types';
@@ -36,6 +36,7 @@ export function CastCard({
   onOpen,
   onClose,
   onUpdateProject,
+  focus,
 }: {
   project: FilmProject;
   flow: PipelineFlowModel;
@@ -50,7 +51,13 @@ export function CastCard({
   onOpen: (view: 'editor' | 'studio', tab?: 'visuals' | 'voice') => void;
   onClose: () => void;
   onUpdateProject: (project: FilmProject) => void;
+  /** What it was opened for. */
+  focus?: 'looks';
 }) {
+  const looks = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus) looks.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
+  }, [focus]);
   const [span, setSpan] = useState<LookSpan>('onward');
   const [problem, setProblem] = useState<{ message: string; settings?: boolean } | null>(null);
   const generation = useAssetGeneration(project.id, asset.id, onUpdateProject);
@@ -164,7 +171,7 @@ export function CastCard({
         {!pictured && <p className="mt-1.5 text-xs text-text-secondary">Fills this look everywhere it is used.</p>}
       </form>
 
-      <div role="group" aria-label="Looks" className="-m-1 grid max-h-72 shrink-0 grid-cols-3 gap-2 overflow-y-auto p-1">
+      <div ref={looks} role="group" aria-label="Looks" className="-m-1 grid max-h-72 shrink-0 grid-cols-3 gap-2 overflow-y-auto p-1">
         {asset.variants.map((variant) => {
           const chosen = variant.id === picked.id;
           return (

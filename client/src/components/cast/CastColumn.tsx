@@ -11,6 +11,7 @@ import {
 import { cn } from '../ui/cn';
 import { AssetFace } from './AssetFace';
 import type { CastEntry, CastScope, Missing } from './castModel';
+import { useAssetHover } from './hoverCards';
 
 const COLUMN_WIDTH = 76;
 /** Below this the page needs the width, and the header opens the cast instead. */
@@ -33,6 +34,10 @@ export const missingText = (missing: Missing[]) =>
   missing.length ? `needs a ${missing.join(' and a ')}` : '';
 
 const itemClass = 'rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+
+function ColumnFace({ assetId, sceneIndex, ...rest }: React.ComponentProps<'button'> & { assetId: string; sceneIndex?: number }) {
+  return <button type="button" {...useAssetHover(assetId, sceneIndex)} {...rest} />;
+}
 
 /** Everyone and everywhere in the current scene or the film, floating at the top right of every step. */
 export function CastColumn({
@@ -123,13 +128,13 @@ export function CastColumn({
         {entries.map(({ asset, variant, missing }) => {
           const selected = asset.id === selectedId;
           return (
-            <button
+            <ColumnFace
               key={asset.id}
-              type="button"
+              assetId={asset.id}
+              sceneIndex={scope.kind === 'scene' ? scope.sceneIndex : undefined}
               {...item(asset.id)}
               aria-pressed={selected}
               aria-label={[asset.name, missingText(missing)].filter(Boolean).join(', ')}
-              title={[asset.name, missingText(missing)].filter(Boolean).join(': ')}
               onClick={() => onSelect(asset.id)}
               className={cn(itemClass, 'group relative block size-11 shrink-0 rounded-full')}
             >
@@ -145,7 +150,7 @@ export function CastColumn({
               {missing.length > 0 && (
                 <span className="absolute right-0 top-0 size-2.5 rounded-full border-2 border-app bg-warning" />
               )}
-            </button>
+            </ColumnFace>
           );
         })}
         {entries.length === 0 && (

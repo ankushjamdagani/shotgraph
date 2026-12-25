@@ -54,3 +54,43 @@ test('A scene without a place gets one from its card, and it is saved in the hea
   await expect.poll(async () => (await scenes()).at(-1)?.locationId).toBe(attic.id);
   expect((await scenes()).at(-1).slugline).toContain('ATTIC');
 });
+
+test('A face shows its card on hover and from the keyboard', async ({ page, request, project }) => {
+  const { card, hoverCard } = await film(page, request, project);
+  const face = card.getByRole('button', { name: 'Bob' });
+  await face.hover();
+  await expect(hoverCard).toContainText('Bob');
+  await page.keyboard.press('Escape');
+  await expect(hoverCard).toHaveCount(0);
+  await face.focus();
+  await page.keyboard.press('Alt+Enter');
+  await expect(hoverCard.getByRole('button', { name: 'Open card' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(face).toBeFocused();
+  await expect(hoverCard).toHaveCount(0);
+});
+
+test('Change place sets the scene somewhere else', async ({ page, request, project }) => {
+  const { card, hoverCard, attic, scenes } = await film(page, request, project);
+  await card.getByRole('button', { name: 'Make a picture of Harbour' }).hover();
+  await hoverCard.getByRole('button', { name: 'Change place' }).click();
+  await page.getByRole('menuitem', { name: 'Attic' }).click();
+  await expect.poll(async () => (await scenes())[0].locationId).toBe(attic.id);
+  expect((await scenes())[1].locationId).not.toBe(attic.id);
+});
+
+test('A name in a line shows its card, and typing goes on', async ({ page, request, project }) => {
+  const { hoverCard } = await film(page, request, project);
+  const line = page.locator('#action-a1');
+  await line.hover(FIRST_WORD);
+  await expect(hoverCard).toContainText('The Tiny Kitten');
+  await line.press('End');
+  await expect(hoverCard).toHaveCount(0);
+  await line.press('Home');
+  await line.press('Alt+Enter');
+  await expect(hoverCard.getByRole('button', { name: 'Open card' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(line).toBeFocused();
+  await page.keyboard.type('Now ');
+  await expect(line).toHaveValue('Now The Tiny Kitten sleeps.');
+});
