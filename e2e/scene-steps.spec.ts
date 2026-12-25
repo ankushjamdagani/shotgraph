@@ -75,7 +75,6 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   // The script is written, so Scenes only waits for its button.
   await expect(film.step('Scenes')).toHaveAccessibleDescription('');
   await expect(page.getByRole('region', { name: 'Scenes', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Watch the film' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Plan the shots', exact: true }).click();
   await expect.poll(() => asked.length).toBe(3);
@@ -119,9 +118,17 @@ test('the film plays from start to end with one scene planned', async ({ page, r
   const film = await openWritten(page, request, scratch);
   await film.save(0, [plan('lamp-1', 'The keeper lights the lamp.')]);
   await film.open();
-  await page.getByRole('button', { name: 'Watch the film' }).click();
+  await film.step('Edit').click();
   const edit = page.locator('[data-section="edit"]');
   await expect(edit.getByRole('button', { name: /0 of \d+ shots have takes/ })).toBeVisible({ timeout: 30_000 });
+  // The page ends with the timeline: nothing is left to scroll to under it.
+  await expect.poll(() => page.getByRole('main', { name: 'Writing document' }).evaluate((main) => {
+    main.scrollTo({ top: main.scrollHeight, behavior: 'instant' });
+    const { top, bottom } = main.querySelector('[data-section="edit"]')!.getBoundingClientRect();
+    const view = main.getBoundingClientRect();
+    return [Math.round(top - view.top), Math.round(bottom - view.bottom)];
+  })).toEqual([0, 0]);
+  await edit.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(edit.getByRole('button', { name: /^Pause/ }).first()).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: test.info().outputPath('edit.png') });
   const saved = await (await request.get(film.base)).json();

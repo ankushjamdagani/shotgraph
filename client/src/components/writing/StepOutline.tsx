@@ -58,6 +58,8 @@ export function StepOutline<Id extends string>({ scrollRef, hidden, active, step
     const places: StepPlace[] = list.map((id) => {
       const section = scroller.querySelector<HTMLElement>(`[data-section="${id}"]`);
       if (!section || section.getClientRects().length === 0) return undefined;
+      // Edit lies over the stage, which turns to it as to its own steps.
+      if (id !== STAGE && scroller.querySelector(`[data-step-anchor="${id}"]`)) return undefined;
       const box = section.getBoundingClientRect();
       return { top: box.top - top, bottom: box.bottom - top };
     });

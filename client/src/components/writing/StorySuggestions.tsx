@@ -130,13 +130,14 @@ export function StorySuggestions({
   };
   if (!open) {
     return (
-      <div className="flex items-start justify-end pt-6 lg:pt-8">
+      // The story's header runs on under this column, and its own buttons must stay in reach.
+      <div className="pointer-events-none flex items-start justify-end pt-6 lg:pt-8">
         <button
           ref={triggerRef}
           type="button"
           aria-expanded={false}
           onClick={onOpen}
-          className={quietButton}
+          className={cn(quietButton, 'pointer-events-auto')}
         >
           <Sparkles aria-hidden="true" className="size-4" />
           Suggest stories

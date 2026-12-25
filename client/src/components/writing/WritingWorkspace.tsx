@@ -329,7 +329,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         else if (scene) stageActions.showScene(scene, step);
       });
     }
-    // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its strip lands.
+    // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its frames land.
     const step = PANEL_STEPS[id];
     const section = id === 'previs' || id === 'takes' ? 'scene' : id;
     const onStage = step && flowModel.scenes.length > 0;
@@ -1424,6 +1424,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     : 'The premise is enough to start.';
   // The last step on the page ends in a bar, so nothing is left under it. A short page still reaches the window's edge.
   const docked = showStoryStart || showScriptStart || !steps.scene;
+  // Edit lies over the end of the columns and closes the page itself: room left under them would show below its timeline.
+  const roomBelow = !docked && !steps.edit;
   const ends = (here: boolean) => (here ? 'flex w-full flex-1 flex-col' : 'w-full');
   /** Ends the Idea, or the Treatment once there is one. */
   const beforeStory = showStoryStart && (
@@ -1636,6 +1638,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + 112;
           const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-section]:not([hidden])'));
+          // Edit lies over the film stage until the frames have landed in it.
+          const starts = (el: HTMLElement) => (el.dataset.section === 'edit' ? root.querySelector('[data-step-anchor="edit"]') : null);
           const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
           // Whoever is typing is in the section they type in, even on a page too short to bring it to the top.
           const field = root.contains(document.activeElement) ? document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') : null;
@@ -1645,15 +1649,15 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               ? field?.closest<HTMLElement>('[data-section]')
               : null;
           const section = (
-            typing ? typing : atEnd ? visible.at(-1) : visible.filter((el) => el.getBoundingClientRect().top <= line).at(-1)
+            typing ? typing : atEnd ? visible.at(-1) : visible.filter((el) => (starts(el) ?? el).getBoundingClientRect().top <= line).at(-1)
           )?.dataset.section;
           if (section) setActiveSection(section as PageSection);
         }}
       >
         <div
-          className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked ? 'flex min-h-full flex-col' : 'pb-6')}
+          className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked && 'flex min-h-full flex-col', roomBelow && 'pb-6')}
         >
-          <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip', docked ? 'flex flex-1 flex-col' : 'pb-28')}>
+          <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip has-[[data-flying]]:overflow-x-visible', docked && 'flex flex-1 flex-col', roomBelow && 'pb-28')}>
             {/* 01 · IDEA */}
             <section
               data-section="idea"
@@ -1855,6 +1859,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   onOpenRoom={(target, from) => void openRoom(target, from)}
                   onOpenScript={jumpToScript}
                   onStep={setStageStep}
+                  onNearEdit={() => setTimelineActivated(true)}
                   onUpdateProject={commitProjectUpdate}
                   onFlushScene={flushBeforeSwitch}
                   dimmed={dimmedPlans}
@@ -1886,14 +1891,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             </section>
           </div>
         </div>
-        {/* 06 · COMBINED EDIT & TIMELINE. Outside the columns, so it has the whole width to itself. */}
+        {/* 06 · COMBINED EDIT & TIMELINE. Outside the columns, so it has the whole width to itself. It is pinned over the
+            film stage for as long as the frames take to land in it: the stage sets the overlap, and shows its parts. */}
+        <div data-edit-lap hidden={!steps.edit} className="pointer-events-none relative z-[1]">
         <section
           data-section="edit"
           aria-label="Edit and Timeline"
           hidden={!steps.edit}
           onFocusCapture={() => setActiveSection('edit')}
           onPointerDownCapture={() => setActiveSection('edit')}
-          className="w-full bg-app lg:pr-[76px]"
+          className="pointer-events-auto sticky top-0 w-full lg:pr-[76px]"
         >
           {steps.edit && <CombinedTimelineSection
             project={project}
@@ -1901,11 +1908,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
             onUpdateProject={commitProjectUpdate}
-            onBack={() => jumpToSection('takes')}
             onOpenRoom={(target) => void openRoom(target, clipInHand())}
             onOpenScript={jumpToScript}
           />}
         </section>
+        <div data-edit-room aria-hidden="true" />
+        </div>
       </main>
       </div>
       {/* The room lies over the outline and the page, beside the cast. */}

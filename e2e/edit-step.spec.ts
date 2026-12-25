@@ -10,8 +10,8 @@ const caller = (request: APIRequestContext): Call => async (method, path, body) 
   return response.json();
 };
 
-async function openEdit(page: Page, projectId: string) {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+async function openEdit(page: Page, projectId: string, reducedMotion: 'reduce' | 'no-preference' = 'reduce') {
+  await page.emulateMedia({ reducedMotion });
   await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
   await page.goto(`/?projectId=${projectId}&workspace=linear`);
   await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -31,7 +31,8 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
 
   // It has the page to itself: the preview and the last track are in view together.
   await expect(edit.getByRole('group', { name: 'Dialogue track' })).toBeInViewport({ ratio: 1 });
-  await expect(edit.getByRole('button', { name: 'Takes', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(edit.getByRole('button', { name: 'More for the cut' })).toBeInViewport({ ratio: 1 });
+  await expect(edit.getByRole('button', { name: 'Takes', exact: true })).toHaveCount(0);
   await expect(edit.getByRole('button', { name: /15\.0 s of \d+ s, 2 of 5 shots have takes/ })).toBeVisible();
 
   // Dragging an end shows both sides of the cut, and is one step to undo.
@@ -101,6 +102,55 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await page.screenshot({ path: test.info().outputPath('sound.png') });
   await edit.getByRole('button', { name: 'Back to the shot' }).click();
   await expect(edit.getByRole('tablist')).toBeVisible();
+});
+
+test('the frames of Takes land in the one timeline, which opens around them', async ({ page, request, project }) => {
+  test.setTimeout(120_000);
+  await seedEditFilm(caller(request), project);
+  // With reduced motion the frames would go straight to their clips.
+  const edit = await openEdit(page, project.id, 'no-preference');
+  // The cut has its own order, so the frames cannot go by the order of the scenes.
+  await edit.getByRole('button', { name: /^Shot 1, Mara waits/ }).press('Alt+ArrowRight');
+  await expect(edit.getByRole('button', { name: /^Shot 2, Mara waits/ })).toBeVisible();
+
+  const main = page.getByRole('main', { name: 'Writing document' });
+  const stage = page.locator('[data-film-stage]');
+  const end = await main.evaluate((el) => el.scrollHeight - el.clientHeight);
+  const anchor = await page.locator('[data-step-anchor="edit"]').evaluate((el) => ({
+    top: el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top + el.closest('main')!.scrollTop,
+    turn: Number((el as HTMLElement).dataset.turn),
+  }));
+  expect(end).toBeGreaterThanOrEqual(anchor.top);
+  const scrollTo = (progress: number) => main.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), anchor.top - anchor.turn * (1 - progress));
+
+  // Before they leave, the stage has the page to itself and can be worked on.
+  await scrollTo(-0.1);
+  await expect(edit).toBeHidden();
+  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
+  await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click({ trial: true });
+
+  // Landed, every frame covers its own clip.
+  await scrollTo(0.74);
+  await expect.poll(() => page.evaluate(() => {
+    const clips = [...document.querySelectorAll<HTMLElement>('[data-clip-plan]')];
+    const far = clips.map((clip) => {
+      const frame = document.querySelector(`[data-shot-frame="${clip.dataset.clipPlan}"]`)!.closest('button')!.getBoundingClientRect();
+      const to = clip.getBoundingClientRect();
+      return Math.max(Math.abs(frame.x - to.x), Math.abs(frame.y - to.y), Math.abs(frame.width - to.width), Math.abs(frame.height - to.height));
+    });
+    return clips.length === 5 ? Math.max(...far) : Infinity;
+  })).toBeLessThan(1.5);
+
+  // At the end only the editor is left, and it is where it was all along.
+  await scrollTo(1);
+  await expect(edit.getByRole('button', { name: 'Play', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: /^Open shot 1, Mara waits/ })).toBeHidden();
+  const top = () => edit.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top));
+  expect(await top()).toBe(0);
+
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Takes', exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
 });
 
 test('a shot is looked at level by level, and gets another take without leaving the cut', async ({ page, request, project, ports }) => {

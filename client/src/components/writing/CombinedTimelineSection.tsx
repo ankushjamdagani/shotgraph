@@ -5,7 +5,7 @@ import { TimelineEditorWorkspace } from '../timeline/TimelineEditorWorkspace';
 
 interface CombinedTimelineSectionProps extends EditStepHost {
   project: FilmProject;
-  /** Opening the editor saves a cut, so it waits until the step is near. */
+  /** Opening the editor saves a cut, so it waits until the step is near: the film stage says when. */
   forceActivate?: boolean;
   onUpdateProject: (updated: FilmProject) => void;
 }
@@ -26,15 +26,6 @@ export function CombinedTimelineSection({ project, forceActivate = false, onUpda
     setHeight(page.clientHeight);
     return () => observer.disconnect();
   }, []);
-
-  useLayoutEffect(() => {
-    if (activated || !place.current) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setActivated(true);
-    }, { rootMargin: '320px 0px' });
-    observer.observe(place.current);
-    return () => observer.disconnect();
-  }, [activated]);
 
   return (
     <div ref={place} data-art-exclusion className="min-h-[620px]" style={{ height: height ?? '100dvh' }}>

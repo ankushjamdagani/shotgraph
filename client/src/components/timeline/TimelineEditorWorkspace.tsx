@@ -396,7 +396,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
       sources={[...(forced?.sources ?? []), ...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
       safeAreas={screening.guides}
     />; };
-    return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
+    return <div className={`flex size-full min-h-0 flex-col ${edit ? '' : 'bg-app'}`} data-testid="timeline-editor-workspace">
   {node && job?.status === 'running' && (!edit || job.action === 'render') && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
   {edit ? <EditStep key={node?.id} {...edit} project={project} timelineId={node?.id} document={view} documentScope={String(epoch)} canEdit={canEdit}
     playbackReady={!!preview && readyPreview === preview} fps={rate} aspect={settings.width / settings.height} defaultTitleSize={defaultTitleSize}

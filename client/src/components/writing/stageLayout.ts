@@ -1,6 +1,6 @@
 /**
  * Geometry for the film stage: scene boxes on the left, one frame per shot beside them, and the scroll that
- * walks the frames from shots to previs to takes and into one timeline. Pure: same scroll, same picture.
+ * walks the frames from shots to previs to takes and into the timeline of the editor. Pure: same scroll, same picture.
  */
 
 export type StageStep = 'shots' | 'previs' | 'takes' | 'cut';
@@ -28,9 +28,9 @@ export const STAGE = {
   maxFrame: 142,
   /** A portrait film's frames may be taller, so a shot can still be described and worked on in one. */
   minFrameWidth: 116,
-  stripHeight: 72,
-  headerHeight: 26,
-  laneHeight: 24,
+  /** The editor's own timeline: the column with the names of its tracks, and its clips. */
+  trackLabels: 112,
+  trackHeight: 116,
   /** Scroll for which a finished step holds still. */
   hold: 110,
 } as const;
@@ -224,50 +224,62 @@ export function frameRect(
   return { x: shot * (w + Math.min(STAGE.frameGap, w * 0.2)), y: row.y, w, h };
 }
 
-/** Every clip side by side, sized by duration, at the foot of the stage where the editor follows. */
-export function stripRects(
-  clips: ReadonlyArray<{ durationSec: number }>,
-  options: { width: number; stageHeight: number; laneCount: number },
-): Rect[] {
+/** Every clip side by side, sized by duration: where the timeline will be, until the editor has opened and says so itself. */
+export function stripRects(clips: ReadonlyArray<{ durationSec: number }>, options: { width: number; stageHeight: number }): Rect[] {
   const total = clips.reduce((sum, clip) => sum + clip.durationSec, 0) || 1;
-  const y = options.stageHeight - STAGE.bottom - options.laneCount * STAGE.laneHeight - STAGE.stripHeight;
+  const width = Math.max(40, options.width - STAGE.trackLabels);
   let elapsed = 0;
   return clips.map((clip) => {
-    const x = (elapsed / total) * options.width;
+    const x = STAGE.trackLabels + (elapsed / total) * width;
     elapsed += clip.durationSec;
-    return { x, y, w: Math.max(2, (clip.durationSec / total) * options.width - 2), h: STAGE.stripHeight };
+    return { x, y: options.stageHeight * 0.6, w: Math.max(2, (clip.durationSec / total) * width - 2), h: STAGE.trackHeight };
   });
 }
 
-/** The scene's header above its clips on the finished strip. */
-export function headerRect(clips: readonly Rect[]): Rect {
-  const first = clips[0];
-  const last = clips[clips.length - 1];
-  return { x: first.x, y: first.y - STAGE.headerHeight - 6, w: last.x + last.w - first.x, h: STAGE.headerHeight };
+/** A rect part of the way to another. */
+export const blend = (from: Rect, to: Rect, t: number): Rect => ({
+  x: mix(from.x, to.x, t),
+  y: mix(from.y, to.y, t),
+  w: mix(from.w, to.w, t),
+  h: mix(from.h, to.h, t),
+});
+
+/**
+ * How far a shot is on its way from its row into the timeline. The last scene leaves first and, within a scene, the
+ * last shot, so that no row crosses another. All have landed at `LANDED`.
+ */
+export function landAt(progress: number, scene: number, sceneCount: number, shotsAfter: number): number {
+  const wait = ((sceneCount - 1 - scene) / Math.max(1, sceneCount - 1)) * 0.26 + Math.min(0.04, shotsAfter * 0.02);
+  return ease((progress - wait) / 0.42);
+}
+export const LANDED = 0.72;
+
+/** How much of each part of the editor is there. The timeline fades in over the frames that have landed on it. */
+export function arrivalAt(progress: number): { tracks: number; preview: number; rest: number; ground: number } {
+  const between = (from: number, to: number) => ease((progress - from) / (to - from));
+  return {
+    tracks: between(LANDED, 0.8),
+    /** How far the preview has grown out of the shot in hand. */
+    preview: between(LANDED - 0.12, 0.95),
+    rest: between(0.86, 1),
+    ground: between(0.9, 1),
+  };
 }
 
 /**
- * One frame or scene box on its way to the strip. It first spreads sideways to its place in time, so the rows
- * read as a staircase, and only then drops onto the strip.
+ * Shows an element as the picture in `at`, without squeezing it: scaled to cover that rect and cut to it.
+ * `rest` is where the element is by itself, and its transform origin is its top left corner.
  */
-export function foldIntoStrip(
-  from: Rect,
-  to: Rect,
-  row: { y: number; h: number },
-  t: number,
-  part: 'frame' | 'header',
-): Rect {
-  const spread = ease(t / 0.55);
-  const drop = ease((t - 0.45) / 0.55);
-  // In the staircase the header sits over its own frames.
-  const over = Math.min(STAGE.headerHeight, row.h * 0.4);
-  const rowY = part === 'header' ? from.y : from.y + over + 4;
-  const rowH = part === 'header' ? over : Math.max(4, Math.min(STAGE.stripHeight, row.h - over - 10));
+export function coverRect(rest: Rect, at: Rect): { x: number; y: number; scale: number; insetX: number; insetY: number } {
+  const scale = Math.max(at.w / rest.w, at.h / rest.h);
+  const overX = rest.w * scale - at.w;
+  const overY = rest.h * scale - at.h;
   return {
-    x: mix(from.x, to.x, spread),
-    y: mix(mix(from.y, rowY, spread), to.y, drop),
-    w: mix(from.w, to.w, spread),
-    h: mix(mix(from.h, rowH, spread), to.h, drop),
+    x: at.x - overX / 2 - rest.x,
+    y: at.y - overY / 2 - rest.y,
+    scale,
+    insetX: overX / 2 / scale,
+    insetY: overY / 2 / scale,
   };
 }
 

@@ -16,6 +16,7 @@ import {
 } from './pipelineFlowModel';
 import { prefersReducedMotion } from './roomMorph';
 import { RAIL_FROM, railWidth } from './pageGrid';
+import { measureCut, showArrival } from './cutArrival';
 import { DescribeShot } from './DescribeShot';
 import { CardTool, SceneActions } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
@@ -27,14 +28,15 @@ import { shotStatus } from './shotStatus';
 import { useDraftStills } from './useDraftStills';
 import {
   STAGE,
+  arrivalAt,
+  blend,
   captionHeight,
   cardsBesideScript,
   clamp01,
   ease,
-  foldIntoStrip,
   frameRect,
   frameView,
-  headerRect,
+  landAt,
   mix,
   planStage,
   rowLimit,
@@ -44,6 +46,7 @@ import {
   stripRects,
   sweepAt,
   type Rect,
+  type StagePlan,
   type StageStep,
 } from './stageLayout';
 
@@ -84,6 +87,8 @@ interface FilmStageProps {
   onOpenRoom: (target: RoomTarget, from?: HTMLElement | null) => void;
   onOpenScript: (index: number) => void;
   onStep: (step: StageStep) => void;
+  /** The frames are about to leave for the timeline, so the editor should open. */
+  onNearEdit: () => void;
   onUpdateProject: (project: FilmProject) => void;
   onFlushScene?: () => Promise<boolean>;
   /** `planKey`s of the shots without the selected person, place or prop. */
@@ -166,6 +171,17 @@ function show(el: HTMLElement | null | undefined, opacity: number) {
   if (!el) return;
   el.style.opacity = opacity.toFixed(3);
   el.style.visibility = opacity > 0.02 ? 'visible' : 'hidden';
+}
+
+/** Lays the editor over the last stretch of the stage's scroll, from where the frames leave to the end. */
+function overlapEdit(lap: HTMLElement, outer: HTMLElement, plan: StagePlan) {
+  const above = lap.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
+  const start = outer.getBoundingClientRect().top + plan.spans.cut.from;
+  const pull = `${Math.round(start - above)}px`;
+  if (lap.style.marginTop !== pull) lap.style.marginTop = pull;
+  const room = lap.querySelector<HTMLElement>(':scope > [data-edit-room]');
+  const height = `${plan.length - plan.spans.cut.from}px`;
+  if (room && room.style.height !== height) room.style.height = height;
 }
 
 /** A scene's card: its heading and objective, opening onto its script. */
@@ -255,7 +271,7 @@ function SceneCard({
         </div>
       )}
       {onToggle && (
-        <div className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
+        <div data-card-actions className={expanded ? 'flex shrink-0 items-center gap-0.5 border-t border-subtle px-3 py-1 font-sans' : CARD_ACTIONS}>
           {actions}
           <CardTool
             icon={<PenLine className="size-4" aria-hidden="true" />}
@@ -327,7 +343,7 @@ interface FrameParts {
 
 /**
  * The film as one pinned stage. Scene cards collect on the left as the script is read, then each production step arrives
- * beside them in place as the page scrolls, and the frames finally close up into the timeline. Everything on
+ * beside them in place as the page scrolls, and the frames finally land in the timeline of the editor, which opens around them. Everything on
  * it is positioned from the scroll offset, so scrolling back rewinds it.
  */
 export function FilmStage({
@@ -342,6 +358,7 @@ export function FilmStage({
   onOpenRoom,
   onOpenScript,
   onStep,
+  onNearEdit,
   onUpdateProject,
   onFlushScene,
   dimmed,
@@ -358,7 +375,6 @@ export function FilmStage({
   const pagers = useRef<Array<HTMLElement | null>>([]);
   const pans = useRef<number[]>([]);
   const frames = useRef<FrameParts[]>([]);
-  const lanesRef = useRef<HTMLDivElement>(null);
   const waitingRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
   const magnified = useRef<{ scene: number; at: number; arrived: boolean } | null>(null);
@@ -372,6 +388,10 @@ export function FilmStage({
   const openingRef = useRef(0);
   const expandedRef = useRef(expanded);
   const opened = useRef<number[]>([]);
+  /** How far the frames have turned from the place the timeline was expected in to where it is. */
+  const found = useRef(0);
+  const nearEdit = useRef(onNearEdit);
+  nearEdit.current = onNearEdit;
   const drawnAt = useRef(0);
   const [still] = useState(prefersReducedMotion);
 
@@ -403,15 +423,7 @@ export function FilmStage({
   }, [scenes.length, reach, withEdit, lead]);
   /** Scenes that have not come as far as the step on screen. */
   const waiting = step === 'previs' || step === 'takes' ? scenes.filter((_, i) => !plan.scenes[step].includes(i)) : [];
-  const lanes = (['dialogue', 'cue'] as const).filter((kind) =>
-    clips.some((clip) => clip.shot?.beats.some((beat) => beat.kind === kind)),
-  );
-  const laneCount = lanes.length;
-  const strip = useMemo(
-    () => stripRects(clips, { width, stageHeight: height, laneCount }),
-    [clips, width, height, laneCount],
-  );
-  const stripTop = height - STAGE.bottom - laneCount * STAGE.laneHeight - STAGE.stripHeight;
+  const strip = useMemo(() => stripRects(clips, { width, stageHeight: height }), [clips, width, height]);
   const boxWidth = railWidth(width) || (width >= 520 ? 120 : 72);
   const aspect = aspectNumber(project);
   const hasNotes = scenes.some((scene) => scene.shots.length > 0 && scene.uncoveredBeats.length > 0);
@@ -498,6 +510,21 @@ export function FilmStage({
         if (next !== target) settled = false;
         return next;
       });
+
+      const leaving = still ? Math.round(progress.cut) : progress.cut;
+      const lap = withEdit ? scroller.querySelector<HTMLElement>('[data-edit-lap]') : null;
+      if (lap) overlapEdit(lap, outer, plan);
+      if (withEdit && -offset > plan.spans.cut.from - 90) nearEdit.current();
+      const cut = lap && stageRef.current && leaving > 0 && leaving < 1 ? measureCut(lap, stageRef.current) : null;
+      const known = Boolean(cut && cut.shots.size + cut.scenes.size > 0);
+      found.current = !known ? 0 : leaving < 0.05 ? 1 : Math.min(1, found.current + moved);
+      if (known && found.current < 1) settled = false;
+      /** Where a frame or a heading lands. Nothing once the cut is known not to have it. */
+      const landing = (guess: Rect, real: Rect | undefined) => (!known ? guess : real && blend(guess, real, ease(found.current)));
+      const arrived = arrivalAt(leaving);
+      // The timeline has faded in over the frames by then.
+      const covered = leaving === 1 || (known && arrived.tracks === 1);
+
       if (!settled) schedule();
       const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence, limit, rowsTop);
       // One unbroken list, so neighbours share a border.
@@ -507,10 +534,6 @@ export function FilmStage({
         w: boxWidth,
         h: row.h + (i < rows.length - 1 ? 1 : 0),
       }));
-      const cutAt = (scene: number) => {
-        const t = ease(progress.cut * 1.3 - (scene / Math.max(1, scenes.length)) * 0.3);
-        return still ? Math.round(t) : t;
-      };
       const sweep = (name: 'previs' | 'takes', clip: Clip) => {
         const inStep = plan.scenes[name];
         const rank = inStep.indexOf(clip.scene.index);
@@ -546,16 +569,23 @@ export function FilmStage({
         });
       }
 
-      const headers = scenes.map((scene) => strip.filter((_, k) => clips[k].scene === scene));
-      scenes.forEach((_, i) => {
-        const rect = foldIntoStrip(slots[i], headerRect(headers[i]), rows[i], cutAt(i), 'header');
+      scenes.forEach((scene, i) => {
+        const t = landAt(leaving, i, scenes.length, 0);
+        const own = strip.filter((_, k) => clips[k].scene === scene);
+        const last = own[own.length - 1];
+        const target = landing({ x: own[0].x, y: own[0].y - 28, w: last.x + last.w - own[0].x, h: 24 }, cut?.scenes.get(scene.sceneNode?.id ?? ''));
+        // The heading itself lands on the name of the scene, so the card reaches out by its own edge and padding.
+        const rect = target ? blend(slots[i], { ...target, x: target.x - 17, w: target.w + 17 }, t) : slots[i];
         const box = boxes.current[i];
         place(box, rect);
         fitCard(box, rect.h);
-        // Thin rows have no room for a header over their frames, so theirs comes back on the strip.
-        const t = cutAt(i);
-        const crowded = rows[i].h < 70 ? clamp01(Math.abs(t - 0.5) / 0.4) : 1;
-        show(box, (handed ? 1 : 0) * crowded * presence[i]);
+        box?.toggleAttribute('data-flying', t > 0);
+        if (box && t > 0) {
+          box.style.setProperty('--note', '0');
+          box.style.setProperty('--title', `${mix(Math.min(14, parseFloat(box.style.getPropertyValue('--title'))), 12, t).toFixed(1)}px`);
+          box.style.setProperty('--title-lines', '1');
+        }
+        show(box, (handed && !covered ? 1 : 0) * presence[i] * (target ? 1 : 1 - t));
         if (box) {
           const round = (edge: boolean) => (edge ? '12px' : '0');
           const top = round(presence.findIndex((p) => p > 0.5) === i);
@@ -567,7 +597,7 @@ export function FilmStage({
       const spaces = scenes.map((scene, i) => {
         const last = frameRect(rows[i], Math.max(1, scene.shots.length) - 1, { viewWidth: view.w, aspect, captioned });
         const content = last.x + last.w;
-        const loose = cutAt(i) > 0;
+        const loose = landAt(leaving, i, scenes.length, 0) > 0;
         const shelf = shelves.current[i];
         const origin = { x: view.x - GUTTER, y: rows[i].y - BLEED };
         place(shelf, { ...origin, w: view.w + GUTTER + BLEED, h: rows[i].h + BLEED });
@@ -595,12 +625,13 @@ export function FilmStage({
         return { origin, pan: loose ? pan : 0, seen: pan, end: Math.min(content - pan, view.w), arrived, arrival };
       });
 
+      let inHand: Rect | undefined;
       clips.forEach((clip, k) => {
         const parts = frames.current[k];
         if (!parts?.frame) return;
         const i = clip.scene.index;
         const row = rows[i];
-        const cut = cutAt(i);
+        const away = landAt(leaving, i, scenes.length, clip.count - 1 - clip.order);
         const { origin, pan, seen, end: rowEnd, arrived, arrival } = spaces[i];
         const shown = arrival(clip.order);
         const slot = frameRect(row, clip.order, { viewWidth: view.w, aspect, captioned });
@@ -612,45 +643,48 @@ export function FilmStage({
           w: slot.w * (1 - inset),
           h: slot.h * (1 - inset),
         };
-        const onStage = foldIntoStrip(from, strip[k], row, cut, 'frame');
+        const planId = clip.shot?.plan?.id;
+        const target = landing(strip[k], clip.shot ? cut?.shots.get(planId ?? '') : cut?.empty.get(clip.scene.sceneNode?.id ?? ''));
+        const onStage = target ? blend(from, target, away) : from;
+        if (planId && planId === cut?.inHand) inHand = onStage;
         const rect = { ...onStage, x: onStage.x - origin.x, y: onStage.y - origin.y };
         place(parts.frame, rect);
         // What was scrolled out of sight unrolls as the frames set off, instead of popping up.
-        const hidden = cut > 0 ? 1 - ease(cut * 2) : 0;
+        const hidden = away > 0 ? 1 - ease(away * 2) : 0;
         const before = clamp01((seen - slot.x) / slot.w) * hidden;
         const after = clamp01((slot.x + slot.w - seen - view.w) / slot.w) * hidden;
         parts.frame.style.clipPath =
           before + after > 0 ? `inset(0 ${(after * 100).toFixed(1)}% 0 ${(before * 100).toFixed(1)}%)` : '';
         parts.frame.toggleAttribute('data-tiny', rect.w < 56);
-        show(parts.frame, shown * presence[i]);
+        show(parts.frame, covered ? 0 : shown * presence[i] * (target ? 1 : 1 - away));
         // A portrait frame is narrow, so its field is taller.
         const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
         place(parts.describe, { x: rect.x + 6, y: rect.y + rect.h - field - 6, w: rect.w - 12, h: field });
         place(parts.tools, { x: rect.x + 6, y: rect.y + rect.h - 6, w: rect.w - 12, h: 0 });
         parts.tools?.toggleAttribute('data-narrow', rect.w < 96);
-        show(parts.tools, rect.w < 40 || rect.h < 70 || cut > 0 ? 0 : shown * presence[i]);
-        show(parts.describe, rect.w < 96 || rect.h < 90 || progress.previs > 0 || cut > 0 ? 0 : shown);
+        show(parts.tools, rect.w < 40 || rect.h < 70 || leaving > 0 ? 0 : shown * presence[i]);
+        show(parts.describe, rect.w < 96 || rect.h < 90 || progress.previs > 0 || leaving > 0 ? 0 : shown);
         const wipe = (el: HTMLElement | null | undefined, t: number) => {
           if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
         };
         wipe(parts.previs, sweep('previs', clip));
         wipe(parts.take, sweep('takes', clip));
         // The timeline plays the best picture a shot has.
-        if (parts.best) parts.best.style.opacity = cut.toFixed(3);
+        if (parts.best) parts.best.style.opacity = away.toFixed(3);
         const room = captionHeight(row.h, captioned);
         place(parts.caption, { x: rect.x, y: rect.y + rect.h + 4, w: rect.w, h: Math.max(0, room - 4) });
         parts.caption?.toggleAttribute('data-wide', rect.w > 180);
-        show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(cut * 5), before + after > 0 ? 0 : 1, presence[i]));
+        show(parts.caption, Math.min(shown, clamp01((room - 14) / 8), 1 - clamp01(leaving * 5), before + after > 0 ? 0 : 1, presence[i]));
         if (clip.order === clip.count - 1) {
           const end = ends.current[i];
           place(end, { x: view.x + rowEnd + 12, y: slot.y, w: STAGE.endWidth - 14, h: slot.h });
-          show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(cut * 5), presence[i]));
+          show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(leaving * 5), presence[i]));
         }
       });
       const foremost = rows[rows.length - 1];
       place(waitingRef.current, { x: view.x, y: Math.min(rowsHeight, foremost ? foremost.y + foremost.h : 0), w: view.w, h: WAITING_LINE });
       show(waitingRef.current, foot > WAITING_LINE * 0.9 ? 1 : 0);
-      if (lanesRef.current) show(lanesRef.current, clamp01((progress.cut - 0.8) / 0.2));
+      if (lap) showArrival(lap, leaving, arrived, cut, inHand);
 
       setStep(moment.step);
     };
@@ -669,15 +703,20 @@ export function FilmStage({
     // Scenes added, deleted or reordered bring cards that have no place yet.
     const cards = new MutationObserver(draw);
     if (railHost) cards.observe(railHost, { childList: true, subtree: true });
+    // The editor opens on its own time. Its parts take their places as they come.
+    const editor = new MutationObserver(schedule);
+    const lap = scroller.querySelector('[data-edit-lap]');
+    if (lap) editor.observe(lap, { childList: true, subtree: true });
     return () => {
       cards.disconnect();
+      editor.disconnect();
       if (raf) cancelAnimationFrame(raf);
       scroller.removeEventListener('scroll', schedule);
       script?.removeEventListener('focusin', schedule);
       script?.removeEventListener('focusout', schedule);
       observer.disconnect();
     };
-  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, captioned, limit, still]);
+  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, captioned, limit, still, withEdit]);
 
   useLayoutEffect(() => {
     expandedRef.current = expanded;
@@ -711,12 +750,9 @@ export function FilmStage({
 
   const goTo = useCallback(
     (target: StageStep, behavior?: ScrollBehavior) => {
-      const editor = target === 'cut' && scrollRef.current?.querySelector('[data-section="edit"]');
-      // The frames have closed up into the strip above the editor, which then has the page to itself.
-      if (editor) editor.scrollIntoView({ block: 'start', behavior });
-      else scrollToStage(plan.spans[target].to + STAGE.hold / 2, behavior);
+      scrollToStage(target === 'cut' ? plan.length : plan.spans[target].to + STAGE.hold / 2, behavior);
     },
-    [plan, scrollToStage, scrollRef],
+    [plan, scrollToStage],
   );
 
   const showScene = useCallback(
@@ -1023,36 +1059,6 @@ export function FilmStage({
               {step === 'takes' && waiting.every((scene) => reach[scene.index] === 'previs') ? 'in Previs' : 'being planned'}
             </button>
           )}
-        </div>
-
-        {/* Dialogue and sound settle under the picture once it is one strip. */}
-        <div ref={lanesRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
-          {lanes.map((kind, lane) => (
-            <div
-              key={kind}
-              className="absolute inset-x-0 h-5"
-              style={{ top: stripTop + STAGE.stripHeight + 6 + lane * STAGE.laneHeight }}
-            >
-              {clips.flatMap((clip, k) => {
-                const beats = clip.shot?.beats.filter((beat) => beat.kind === kind) ?? [];
-                return beats.map((beat, b) => (
-                  <span
-                    key={beat.id}
-                    className={cn(
-                      'absolute h-5 truncate rounded px-1.5 text-xs leading-5',
-                      kind === 'dialogue' ? 'bg-white/[0.12] text-text-secondary' : 'bg-white/[0.05] text-text-muted',
-                    )}
-                    style={{
-                      left: strip[k].x + (strip[k].w / beats.length) * b,
-                      width: Math.max(4, strip[k].w / beats.length - 2),
-                    }}
-                  >
-                    {beat.kind === 'dialogue' ? beat.line : beatText(beat)}
-                  </span>
-                ));
-              })}
-            </div>
-          ))}
         </div>
 
         {openSceneState !== null && renderScene && scenes[openSceneState.index] && (() => {

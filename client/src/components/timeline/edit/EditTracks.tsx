@@ -274,6 +274,7 @@ export function EditTracks({
                     <button
                       type="button"
                       aria-label={`Scene ${sceneName(group.shots[0])}`}
+                      data-cut-scene={group.shots[0].panelOrigin?.ownerId}
                       onKeyDown={(event) => {
                         if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
                         event.preventDefault();
@@ -313,6 +314,7 @@ export function EditTracks({
                   key={shot.id}
                   data-clip={shot.id}
                   data-clip-plan={planOf(shot)}
+                  data-clip-scene={shot.panelOrigin?.ownerId}
                   data-in-hand={shot.id === current?.id || undefined}
                   className={cn('group absolute top-0 overflow-hidden rounded-md bg-card', held && 'opacity-50')}
                   style={{ left: at(shotStart(shots, shot.id)), width: Math.max(3, wide), height: PICTURE, zIndex: chosen ? 12 : index < 10 ? 1 : 2 }}

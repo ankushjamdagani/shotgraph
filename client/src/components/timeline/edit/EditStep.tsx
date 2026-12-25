@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { StepTitle } from '../../variants/VariantPill';
-import { ChevronLeft, ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, SkipBack, SkipForward, StepBack, StepForward, Undo2 } from 'lucide-react';
+import { ChevronRight, Minus, MoreHorizontal, Pause, Play, Plus, Redo2, SkipBack, SkipForward, StepBack, StepForward, Undo2 } from 'lucide-react';
 import { targetRuntimeSec } from '../../../../../server/src/domain/creativeBrief';
 import { hasVideoMedia, videoSourceDuration } from '../../../../../server/src/domain/videoSources';
 import type { PictureLayer } from '../../../../../server/src/domain/planPicture';
@@ -24,7 +24,6 @@ import { levelPicture, openingLevel, playsTake, shotOfClip, standIn, type ShotLe
 export interface EditStepHost {
   flowModel: PipelineFlowModel;
   actions: StageActions;
-  onBack: () => void;
   onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots' }) => void;
   onOpenScript: (sceneIndex: number) => void;
 }
@@ -61,7 +60,7 @@ const LENGTH_STEP = 0.1;
 export function EditStep({
   project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, defaultTitleSize,
   onChange, onEditing, onImport, onPickSource, onAngle, audioOptions, onReplaceAudio, renderPreview, itemUpdate, cutMenu, addOptions, moreOptions,
-  flowModel, actions, onBack, onOpenRoom, onOpenScript,
+  flowModel, actions, onOpenRoom, onOpenScript,
 }: EditStepProps) {
   const { doc, setDoc, beginGesture, endGesture, cancelGesture, undo, canUndo, canRedo } = useAssemblyHistory({
     initial: view, document: view, scope: documentScope, canEdit, onChange, onEditing,
@@ -195,7 +194,7 @@ export function EditStep({
   const tag = trying ? `Trying take ${takes.findIndex((take) => take.id === trying) + 1}` : early === 'camera' ? 'Camera' : early === 'frame' ? 'Frame' : undefined;
 
   return (
-    <div className="flex size-full min-h-0 flex-col bg-app px-6 text-text-primary" onKeyDown={shortcuts}
+    <div className="flex size-full min-h-0 flex-col px-6 text-text-primary" onKeyDown={shortcuts}
       onDragOver={(event) => { if (canEdit && event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={(event) => {
         const file = event.dataTransfer.files[0];
@@ -204,9 +203,8 @@ export function EditStep({
         void onImport(file);
       }}>
       <p className="sr-only" aria-live="polite">{notice}</p>
-      <header className="flex h-10 shrink-0 items-center justify-between gap-2 text-sm sm:gap-4">
+      <header data-arrive="rest" className="flex h-10 shrink-0 items-center justify-between gap-2 text-sm sm:gap-4">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-          <Button variant="quiet" size="sm" className="-ml-2 text-sm" onClick={onBack}><ChevronLeft />Takes</Button>
           <StepTitle pill={cutMenu}>Edit</StepTitle>
         </div>
         <div className="flex min-w-0 items-center gap-1">
@@ -256,14 +254,14 @@ export function EditStep({
       </header>
 
       <div className="flex min-h-[220px] flex-1 gap-6">
-        <div ref={picture} className="relative h-full max-w-[56%] shrink-0 overflow-hidden rounded-md bg-black" style={{ aspectRatio: aspect }}>
+        <div ref={picture} data-arrive="preview" className="relative h-full max-w-[56%] shrink-0 overflow-hidden rounded-md bg-black" style={{ aspectRatio: aspect }}>
           {renderPreview(shown, Math.min(time, Math.max(0, total - 1 / fps)), playing, () => setPlaying(false), {
             muted, guides, only: early && current ? { clipId: current.id, layer: early === 'camera' ? 'previs' : 'keyframe' } : undefined,
           })}
           {tag && <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/75 px-2 py-1 text-sm text-white">{tag}</span>}
           {trimmed && current && <CutSides shots={shots} edge={trimmed} fps={fps} source={source} />}
         </div>
-        <section aria-label={item ? item.name : current ? `Shot ${index + 1}, ${current.name}` : 'Shot'} className="flex min-w-0 flex-1 flex-col">
+        <section data-arrive="rest" aria-label={item ? item.name : current ? `Shot ${index + 1}, ${current.name}` : 'Shot'} className="flex min-w-0 flex-1 flex-col">
           {item ? (
             <div className="min-h-0 overflow-y-auto pr-1 [scrollbar-width:thin]">
               <PanelHeading onClose={() => choose(undefined)}>{item.name}</PanelHeading>
@@ -293,7 +291,7 @@ export function EditStep({
         </section>
       </div>
 
-      <div role="toolbar" aria-label="Edit the shot and play the film" className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 py-2 text-sm">
+      <div data-arrive="rest" role="toolbar" aria-label="Edit the shot and play the film" className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 py-2 text-sm">
         <div className="flex min-w-0 items-center gap-3">
           {current && <>
             <h3 className="min-w-0 truncate font-semibold" title={current.name}><span className="mr-0.5 tabular-nums">{index + 1}</span> {current.name}</h3>
@@ -330,7 +328,7 @@ export function EditStep({
         </div>
       </div>
 
-      <div className="-mx-6 flex max-h-[52%] shrink-0 flex-col border-t border-subtle pl-6">
+      <div data-arrive="tracks" className="isolate -mx-6 flex max-h-[52%] shrink-0 flex-col border-t border-subtle pl-6">
         <EditTracks doc={doc} setDoc={setDoc} beginGesture={beginGesture} endGesture={endGesture} cancelGesture={cancelGesture}
           canEdit={canEdit} fps={fps} total={total} time={time} playing={playing} zoom={zoom} snapping={snapping} current={current} selectedItem={item?.id}
           look={(shot) => ({ picture: source(shot).src, video: source(shot).video, tag: standIn(project, shot, shotOfClip(flowModel, shot)) })}
