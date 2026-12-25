@@ -12,6 +12,10 @@ export interface CastLinks {
   /** Opens the card, for the scene the name was found in when there is one. */
   openCard: (assetId: string, sceneIndex?: number) => void;
   openList: (sceneIndex: number, pick?: { sceneNodeId: string; planId: string }) => void;
+  /** Opens the 3D view of a built place. */
+  openPlace: (builtPlaceId: string) => void;
+  /** Sets a scene in another place, or with null leads to its heading to write a new one. */
+  setPlace: (sceneId: string, assetId: string | null) => void;
   /** Marks a face in the column while its name is under the cursor. */
   ring: (assetId: string | null) => void;
 }
@@ -148,8 +152,11 @@ export function FaceLink({
 
 const SHOWN = 4;
 
+/** Hidden on a card that shows the place as a picture (`ScenePlace`). */
+const unlessPictured = 'group-data-[picture=wide]/card:hidden group-data-[picture=beside]/card:hidden';
+
 /** Who and what a scene has, in the look they have there. */
-export function SceneFaces({ sceneId, className }: { sceneId: string; className?: string }) {
+export function SceneFaces({ sceneId, placeId, className }: { sceneId: string; placeId?: string; className?: string }) {
   const links = useCastLinks();
   const project = links?.project;
   const flow = links?.flow;
@@ -159,12 +166,15 @@ export function SceneFaces({ sceneId, className }: { sceneId: string; className?
     [project, flow, sceneIndex],
   );
   if (!links || entries.length === 0) return null;
-  const more = entries.length - SHOWN;
+  const place = entries.find(({ asset }) => asset.id === placeId);
+  const others = entries.filter((entry) => entry !== place);
+  const more = others.length - SHOWN;
   return (
-    <div role="group" aria-label={`Cast and places of scene ${sceneIndex + 1}`} data-scene-faces className={cn('flex shrink-0 items-center gap-1 font-sans', className)}>
-      {entries.slice(0, SHOWN).map(({ asset, variant }) => (
+    <div role="group" aria-label={`Cast and places of scene ${sceneIndex + 1}`} data-scene-faces={others.length ? 'others' : 'place'} className={cn('flex shrink-0 items-center gap-1 font-sans', others.length === 0 && unlessPictured, className)}>
+      {others.slice(0, SHOWN).map(({ asset, variant }) => (
         <FaceLink key={asset.id} asset={asset} variant={variant} sceneIndex={sceneIndex} />
       ))}
+      {place && <span className={unlessPictured}><FaceLink asset={place.asset} variant={place.variant} sceneIndex={sceneIndex} /></span>}
       {more > 0 && (
         <button
           type="button"

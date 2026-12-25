@@ -28,6 +28,7 @@ import type {
   ScriptBeat,
 } from '../../../../server/src/domain/screenplay';
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
+import { formatSlugline } from '../../../../server/src/domain/assetReferences';
 import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
@@ -36,7 +37,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -64,6 +65,12 @@ import {
 /** `blocked`: a new name to confirm, a scene removal to decide, invalid text or a conflict. */
 export type ScriptDraftState = 'saved' | 'saveable' | 'blocked';
 
+/** What the rest of the page may ask of the draft. */
+export interface ScriptTools {
+  /** Sets a scene in another place; null leads to its heading. */
+  setPlace: (sceneId: string, assetId: string | null) => void;
+}
+
 interface ScriptEditorProps {
   story?: VersionNode;
   project: FilmProject;
@@ -77,6 +84,7 @@ interface ScriptEditorProps {
   onRegisterElementTypeHandler?: (
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
+  onRegisterTools?: (tools: ScriptTools | null) => void;
   /** Saving everything else says nothing about a script draft that cannot be saved yet: read this first. */
   onRegisterDraftState?: (read: (() => ScriptDraftState) | undefined) => void;
   onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
@@ -120,6 +128,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   selectedSceneIndex,
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
+  onRegisterTools,
   onDraftNoticeChange,
   onRegisterDraftState,
   startBlank,
@@ -843,6 +852,30 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   changeElementTypeRef.current = changeElementType;
 
+  const setPlace: ScriptTools['setPlace'] = (sceneId, assetId) => {
+    const index = scenesRef.current.findIndex((scene) => scene.id === sceneId);
+    if (index < 0) return;
+    if (assetId === null) {
+      goToScene(index);
+      requestAnimationFrame(() => {
+        sluglineRefs.current[sceneId]?.focus({ preventScroll: true });
+        sluglineRefs.current[sceneId]?.select();
+      });
+      return;
+    }
+    updateScene(index, (scene) => {
+      const { setting, timeOfDay } = parseSluglineParts(scene.slugline);
+      const place = { setting, timeOfDay: timeOfDay || scene.timeOfDay, locationId: assetId };
+      return { ...scene, ...place, slugline: formatSlugline(place, projectRef.current.assets) };
+    });
+  };
+  const tools = useRef<ScriptTools>({ setPlace });
+  tools.current = { setPlace };
+  useEffect(() => {
+    onRegisterTools?.({ setPlace: (...args) => tools.current.setPlace(...args) });
+    return () => onRegisterTools?.(null);
+  }, [onRegisterTools]);
+
   // Set while a type is being picked, so closing the menu goes on to the line instead of back to its label.
   const retypedRef = useRef<{ id: string; kind: ScriptBeat['kind'] } | null>(null);
 
@@ -1068,16 +1101,20 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <nav aria-label="Scene blocks">
                 {scenes.map((scene, i) => {
                   const issue = validationIssues.find((x) => x.sceneIndex === i && x.field === 'slugline');
+                  const placeId = (project.assets?.[scene.locationId]
+                    ?? findAssetByName(project.assets, parseSluglineParts(scene.slugline).locationName, 'environment'))?.id;
                   return (
                     <div key={scene.id} data-rail-track className="pointer-events-none absolute left-0">
                       <div
                         data-scene-card={i}
+                        data-title-length={scene.slugline.length}
+                        data-note-length={scene.objective.length}
                         onFocusCapture={() => onSelectSceneIndex(i)}
                         onPointerDownCapture={() => onSelectSceneIndex(i)}
                         className={cn(CARD, 'sticky')}
                       >
                         <div className="flex h-full flex-col" style={{ fontFamily: SCREENPLAY_FONT }}>
-                          <div className="flex min-h-0 flex-col px-4 pt-[var(--pad,14px)]">
+                          <div className="flex min-h-0 flex-col pl-4 pr-[calc(16px+var(--beside,0px))] pt-[var(--pad,14px)]">
                             {headField(scene, i, 'slugline', {
                               'aria-invalid': Boolean(issue) || undefined,
                               title: scene.slugline,
@@ -1099,7 +1136,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               ),
                             })}
                           </div>
-                          <SceneFaces sceneId={scene.id} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
+                          <SceneFaces sceneId={scene.id} placeId={placeId} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
+                          <ScenePlace sceneId={scene.id} placeId={placeId} />
                           <div className={CARD_ACTIONS}>{sceneActions(scene, i)}</div>
                         </div>
                       </div>

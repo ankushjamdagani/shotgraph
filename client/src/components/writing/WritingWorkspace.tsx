@@ -7,7 +7,7 @@ import { IdeaChanged } from './IdeaChanged';
 import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
 import { briefChanges } from './briefChanges';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scriptLook, storyLook, treatmentLook } from '../variants/variantLooks';
 import { StepTitle, VariantPill } from '../variants/VariantPill';
 import { draftSections, lookVariants, writingHierarchy, type WritingDraft, type WritingVariant } from './writingBranches';
@@ -30,7 +30,7 @@ import { WritingSelectionToolbar, type SelectionState } from './WritingSelection
 import { IdeaEditor } from './IdeaEditor';
 import { StoryEditor } from './StoryEditor';
 import { TreatmentSection } from './TreatmentSection';
-import { ScriptEditor, type ScriptDraftState } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
+import { ScriptEditor, type ScriptDraftState, type ScriptTools } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
 import { cn } from '../ui/cn';
 import { PAGE_COLUMN, PAGE_FLUSH, PAGE_GRID } from './pageGrid';
@@ -66,6 +66,7 @@ import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
+import { placeJobPhaseForPlace } from '../places/placeModel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
 import { CastLinksProvider, type CastLinks } from '../cast/castLinks'; import { useCastActions } from '../cast/useCastActions';
 import {
@@ -95,6 +96,8 @@ interface WritingWorkspaceProps {
   onMediaDrop?: (nodeId: string, file: File) => void;
   projectJobs?: readonly ProjectJob[];
 }
+
+const PlaceViewer = lazy(() => import('../places/PlaceViewer'));
 
 export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   project,
@@ -129,6 +132,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     },
     [],
   );
+
+  const scriptTools = useRef<ScriptTools | null>(null);
+  const registerScriptTools = useCallback((tools: ScriptTools | null) => { scriptTools.current = tools; }, []);
+  /** The 3D place being looked around in. */
+  const [openPlaceId, setOpenPlaceId] = useState<string | null>(null);
 
   const handleAskAiSelection = useCallback((selectedText: string) => {
     const trimmed = selectedText.trim();
@@ -1499,6 +1507,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     [project, flowModel, selectedAssetId],
   );
 
+  const openPlace = openPlaceId ? project.builtPlaces?.[openPlaceId] : undefined;
   const [ringedAssetId, setRingedAssetId] = useState<string | null>(null);
   const castLinks = useMemo<CastLinks>(() => {
     // A name found in a scene is looked at in that scene.
@@ -1512,6 +1521,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       flow: flowModel,
       openCard: (assetId, sceneIndex) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId }); },
       openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
+      openPlace: setOpenPlaceId,
+      setPlace: (sceneId, assetId) => scriptTools.current?.setPlace(sceneId, assetId),
       ring: setRingedAssetId,
     };
   }, [project, flowModel, setCastView]);
@@ -1800,6 +1811,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     selectedSceneIndex={scriptSceneIdx}
                     onSelectSceneIndex={setScriptSceneIdx}
                     onRegisterElementTypeHandler={registerScriptElementTypeHandler}
+                    onRegisterTools={registerScriptTools}
                     onDraftNoticeChange={setScriptDraftNotice}
                     onRegisterDraftState={registerScriptDraftState}
                     startBlank={startScript}
@@ -1992,6 +2004,22 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         top={overPage}
       />
       </div>
+
+      {openPlace && (
+        <Suspense fallback={null}>
+          <PlaceViewer
+            open
+            onOpenChange={(open) => { if (!open) setOpenPlaceId(null); }}
+            projectId={project.id}
+            place={openPlace}
+            activeJobPhase={placeJobPhaseForPlace(projectJobs ?? [], openPlace.id)}
+            busy={castActions.busy}
+            onRebuildPart={(zoneId, ask) => castActions.rebuildPlacePart(openPlace.id, zoneId, { ask })}
+            onSetLocked={(locked) => castActions.patchPlace(openPlace.id, { locked })}
+            onSaveBookmarks={(bookmarks) => castActions.patchPlace(openPlace.id, { bookmarks })}
+          />
+        </Suspense>
+      )}
 
       {selection && (
         <PassageAlternatives

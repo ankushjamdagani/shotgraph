@@ -7,6 +7,7 @@ import {
   type ProjectAsset,
   type ResolvedAssetEntry,
 } from '../../../../server/src/domain/assets';
+import { placeFiles } from '../../../../server/src/domain/builtPlace';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from '../writing/pipelineFlowModel';
@@ -31,6 +32,14 @@ export interface AssetUse {
   /** The scene names this look, instead of following the asset's default. */
   fixed: boolean;
   planIds: string[];
+}
+
+/** The file that shows an asset: its look's picture, or for a place without one a still of its 3D build. */
+export function assetPicture(
+  project: Pick<FilmProject, 'builtPlaces'>, asset: ProjectAsset, variant: AssetVariant = resolveAssetVariant(asset),
+): string | undefined {
+  const place = asset.category === 'environment' && asset.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
+  return variant?.media?.mediaUrl ?? (place && placeFiles(place.id, place.versionId).still);
 }
 
 /** Plan ids can repeat across scenes. */
