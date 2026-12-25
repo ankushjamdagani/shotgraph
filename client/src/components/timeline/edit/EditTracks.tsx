@@ -8,7 +8,7 @@ import {
   type AssemblyItem, type AssemblyShot, type JoinKind,
 } from '../assemblyModel';
 import type { AssemblyDocument } from '../productionAssembly';
-import { dropSlot, rulerStep, shortClock, stackItems } from './cutGeometry';
+import { dropSlot, nameRoom, rulerStep, shortClock, stackItems } from './cutGeometry';
 import { PEAKS_PER_SEC, useAudioPeaks } from './useAudioPeaks';
 
 /** Width of the column that names the tracks. */
@@ -481,6 +481,7 @@ function Lane({ lane, doc, setDoc, px, slide, selected, handle, onOpen, label }:
   const { shots, lanes, laneNames, muted } = doc;
   const items = doc.items.filter((item) => item.lane === lane);
   const { rows, count } = stackItems(shots, items);
+  const room = nameRoom(shots, items, rows);
   const name = laneNames[lane] ?? lane;
   const off = muted.includes(lane);
   const words = lane === 'editorial-dialogue';
@@ -534,7 +535,7 @@ function Lane({ lane, doc, setDoc, px, slide, selected, handle, onOpen, label }:
       )}
       <div className={cn('relative flex-1', off && 'opacity-40')} style={{ transform: `translateX(${slide}px)` }}>
         {items.map((item) => (
-          <Placed key={item.id} item={item} words={words} left={itemStart(shots, item) * px} width={Math.max(4, item.duration * px)} top={(rows.get(item.id) ?? 0) * row}
+          <Placed key={item.id} item={item} words={words} left={itemStart(shots, item) * px} width={Math.max(4, item.duration * px)} top={(rows.get(item.id) ?? 0) * row} room={room.has(item.id) ? room.get(item.id)! * px : undefined}
             height={row} px={px} chosen={selected === item.id} late={overruns(shots, item)} handle={handle} onOpen={onOpen} />
         ))}
       </div>
@@ -542,8 +543,8 @@ function Lane({ lane, doc, setDoc, px, slide, selected, handle, onOpen, label }:
   );
 }
 
-function Placed({ item, words, left, width, top, height, px, chosen, late, handle, onOpen }: {
-  item: AssemblyItem; words: boolean; left: number; width: number; top: number; height: number; px: number; chosen: boolean; late: boolean;
+function Placed({ item, words, left, width, top, height, room, px, chosen, late, handle, onOpen }: {
+  item: AssemblyItem; words: boolean; left: number; width: number; top: number; height: number; /** Pixels its name has before the next one starts. */ room?: number; px: number; chosen: boolean; late: boolean;
   handle: (item: AssemblyItem, edge: 'move' | 'start' | 'end') => object; onOpen: (id: string) => void;
 }) {
   const peaks = useAudioPeaks(item.kind === 'audio' && !words && !item.placeholder ? item.source : undefined);
@@ -560,6 +561,8 @@ function Placed({ item, words, left, width, top, height, px, chosen, late, handl
     return path;
   }, [peaks, width, px, item.sourceStart, item.loop]);
   const missing = item.placeholder && item.kind === 'audio';
+  // A name may be longer than its sound, but never runs into the next one.
+  const named = { width: room === undefined ? 'max-content' : Math.max(0, room - 8) };
   return (
     <div className="group/item absolute" style={{ left, width, top, height }}>
       <button
@@ -574,11 +577,11 @@ function Placed({ item, words, left, width, top, height, px, chosen, late, handl
         {words ? (
           <>
             <span className={cn('mt-1.5 block h-[3px] rounded-full', late ? 'bg-danger' : missing ? 'bg-control' : 'bg-text-secondary')} />
-            <span className={cn('block whitespace-nowrap pt-1 font-screenplay text-sm', late ? 'text-danger' : chosen ? 'text-text-primary' : 'text-text-secondary')}>{spoken}</span>
+            <span style={named} className={cn('block truncate pt-1 font-screenplay text-sm', late ? 'text-danger' : chosen ? 'text-text-primary' : 'text-text-secondary')}>{spoken}</span>
           </>
         ) : item.kind === 'audio' ? (
           <>
-            <span className={cn('block whitespace-nowrap pt-0.5 text-xs leading-4', late ? 'text-danger' : missing ? 'italic text-text-muted' : 'text-text-secondary')}>{item.name}</span>
+            <span style={named} className={cn('block truncate pt-0.5 text-xs leading-4', late ? 'text-danger' : missing ? 'italic text-text-muted' : 'text-text-secondary')}>{item.name}</span>
             {wave
               ? <svg aria-hidden="true" width={width} height="20" className="block text-text-muted"><path d={wave} stroke="currentColor" strokeWidth="1.5" /></svg>
               : <span className={cn('mt-2 block h-[3px] rounded-full bg-control', missing && 'bg-transparent border-t border-dashed border-control')} />}

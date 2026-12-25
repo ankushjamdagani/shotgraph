@@ -33,3 +33,16 @@ export function stackItems(shots: AssemblyShot[], items: AssemblyItem[]): { rows
   }));
   return { rows, count: Math.max(1, ends.length) };
 }
+
+/** Seconds from the start of each item to the next one in its row, which is as far as its name may run. The last in a row has no limit. */
+export function nameRoom(shots: AssemblyShot[], items: AssemblyItem[], rows: Map<string, number>): Map<string, number> {
+  const room = new Map<string, number>();
+  const last = new Map<number, AssemblyItem>();
+  for (const item of [...items].sort((a, b) => itemStart(shots, a) - itemStart(shots, b))) {
+    const row = rows.get(item.id) ?? 0;
+    const before = last.get(row);
+    if (before) room.set(before.id, itemStart(shots, item) - itemStart(shots, before));
+    last.set(row, item);
+  }
+  return room;
+}

@@ -251,7 +251,7 @@ export function EditStep({
               goTo(shotStart(shots, nextWaiting.id));
             }}>
             <span className="truncate"><span className="text-text-primary">{total.toFixed(1)} s</span> of {targetRuntimeSec(project)} s,{' '}
-              {waiting.length ? `${shots.length - waiting.length} of ${shots.length} shots have takes` : 'every shot has a take'}</span>
+              {!shots.length ? 'no shots yet' : waiting.length ? `${shots.length - waiting.length} of ${shots.length} shots have takes` : 'every shot has a take'}</span>
             {nextWaiting && <ChevronRight />}
           </Button>
         </div>

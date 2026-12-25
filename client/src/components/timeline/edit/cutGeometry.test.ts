@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssemblyItem, AssemblyShot } from '../assemblyModel';
-import { dropSlot, frameClock, rulerStep, stackItems } from './cutGeometry';
+import { dropSlot, frameClock, nameRoom, rulerStep, stackItems } from './cutGeometry';
 
 const shots = [['a', 2], ['b', 4], ['c', 2]].map(([id, duration]) => ({ id, duration, scene: 's', name: id, take: '' })) as AssemblyShot[];
 const item = (id: string, start: number, duration: number) => ({ id, start, duration, lane: 'l' }) as AssemblyItem;
@@ -25,5 +25,11 @@ describe('cut geometry', () => {
     expect(Object.fromEntries(rows)).toEqual({ long: 0, over: 1, late: 0 });
     expect(count).toBe(2);
     expect(stackItems(shots, []).count).toBe(1);
+  });
+
+  it('lets a name run up to the next sound in its row, and no further', () => {
+    const items = [item('next', 3, 1), item('first', 0, 1), item('over', 0.5, 1)];
+    const room = nameRoom(shots, items, stackItems(shots, items).rows);
+    expect(Object.fromEntries(room)).toEqual({ first: 3 });
   });
 });
