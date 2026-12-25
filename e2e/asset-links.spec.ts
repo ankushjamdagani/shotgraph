@@ -68,6 +68,13 @@ test('A face shows its card on hover and from the keyboard', async ({ page, requ
   await page.keyboard.press('Escape');
   await expect(face).toBeFocused();
   await expect(hoverCard).toHaveCount(0);
+  // Also into a card that the pointer has opened already.
+  await page.mouse.move(5, 5);
+  await face.hover();
+  await expect(hoverCard).toContainText('Bob');
+  await face.focus();
+  await page.keyboard.press('Alt+Enter');
+  await expect(hoverCard.getByRole('button', { name: 'Open card' })).toBeFocused();
 });
 
 test('Change place sets the scene somewhere else', async ({ page, request, project }) => {

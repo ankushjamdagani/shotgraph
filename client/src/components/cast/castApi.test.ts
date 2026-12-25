@@ -67,6 +67,16 @@ describe('cast saves', () => {
     expect(status()).not.toBe('conflict');
   });
 
+  it('do not overwrite what someone else answered about the same words', async () => {
+    const { cast } = await actions();
+    answer = () => {
+      project = { ...project, ignoredNames: ['The kitten'] };
+      return json({ error: 'Project revision conflict.' }, 409);
+    };
+    expect(await cast.chooseName({ kind: 'link', assetId: 'mara', words: 'the kitten' })).toMatchObject({ ok: false, reason: 'conflict' });
+    expect(sent).toHaveLength(1);
+  });
+
   it('wait for open edits, and for the script when a name changes', async () => {
     const stuck = await actions({ flush: async () => false });
     expect(await stuck.cast.change([])).toMatchObject({ ok: false, reason: 'unsaved' });

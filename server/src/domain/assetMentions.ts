@@ -62,10 +62,10 @@ export function findAssetMentions(text: string, assets: readonly NamedAsset[], m
 
 /** Changes an asset's own name in text. Aliases, and names that belong to other assets, stay. */
 export function renameInText(text: string, assets: readonly NamedAsset[], assetId: string, to: string, meaning?: NameMeaning): string {
-  const from = assets.find((asset) => asset.id === assetId)?.name.trim();
+  const from = key(assets.find((asset) => asset.id === assetId)?.name ?? '');
   let result = text;
   for (const { start, end } of findAssetMentions(text, assets, meaning)
-    .filter((mention) => mention.assetId === assetId && mention.name === from).reverse()) {
+    .filter((mention) => mention.assetId === assetId && key(mention.name) === from).reverse()) {
     const found = text.slice(start, end);
     const upper = found === found.toUpperCase() && found !== found.toLowerCase() && found.length > 1;
     result = result.slice(0, start) + (upper ? to.toUpperCase() : to) + result.slice(end);

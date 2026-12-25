@@ -37,12 +37,21 @@ describe('applyNameChoice', () => {
     expect(cast()).toEqual(['b', 'a']);
     applyNameChoice(project, { ...scene, assetId: 'b' });
     expect(cast()).toEqual(['b']);
-    applyNameChoice(project, { ...scene, assetId: null });
-    applyNameChoice(project, { ...scene, elementId: 'one', assetId: null });
+    applyNameChoice(project, { ...scene, kind: 'restore', answers: [{ assetId: null }, { elementId: 'one', assetId: null }] });
     expect(cast()).toEqual([]);
     expect(before.nameAnswers).toBeUndefined();
     expect(() => applyNameChoice(project, { ...scene, assetId: 'boat' })).toThrow('Boat is not called "Mara".');
     expect(() => applyNameChoice(project, { ...scene, elementId: 'gone', assetId: 'a' })).toThrow('This line is no longer in the script.');
+  });
+  it('answers for a scene also where lines still meant a deleted asset, and puts that back', () => {
+    const scene = { kind: 'means', scriptId: 'script', sceneId: 's', words: 'Mara' } as const;
+    const gone = { sceneId: 's', elementId: 'one', words: 'Mara', assetId: 'deleted' };
+    const chosen = { sceneId: 's', elementId: 'two', words: 'Mara', assetId: 'b' };
+    project.nodes.script.nameAnswers = [gone, chosen];
+    applyNameChoice(project, { ...scene, assetId: 'a' });
+    expect(project.nodes.script.nameAnswers).toEqual([chosen, { sceneId: 's', words: 'Mara', assetId: 'a' }]);
+    applyNameChoice(project, { ...scene, kind: 'restore', answers: [{ elementId: 'one', assetId: 'deleted' }, { assetId: null }] });
+    expect(project.nodes.script.nameAnswers).toEqual([chosen, gone]);
   });
   it('never makes a shared name an alias', () => {
     expect(() => applyNameChoice(project, { kind: 'link', assetId: 'a', words: 'Mara' })).toThrow('"Mara" already means Mara.');

@@ -123,6 +123,7 @@ When the plans meet:
 - `POST /asset-names` (links) is written before undo exists. Undo Task 3 must pass `asStep(req.headers, { label })` to its save,
   with `nameChoiceLabel(choice)` as the label, and cover it in a test. `nameAnswers` (on the Script node) and `ignoredNames`
   must come back too. Answers have no `id`, so undo compares that list as a whole; test two answers undone one after the other.
+- A link's toast takes it back with `unlink`, `ask` or `restore` (`nameChoices.ts`), which put back only what that answer replaced.
 - The toast's own Undo after a link then calls the project undo instead of sending the opposite choice.
 - Sound Task 2 rewrites how the script is saved. Undo Task 4 adds its step id to that new call, not to the `apiFetch` it quotes.
 - Sound Task 9 (one sound at a time) must include "Hear voice" on the hover card.

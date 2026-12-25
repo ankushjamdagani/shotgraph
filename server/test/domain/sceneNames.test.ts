@@ -127,3 +127,10 @@ describe('renaming one of them', () => {
     expect(project).toEqual(before);
   });
 });
+
+it('renames the one who is meant, also when the other writes the name differently', () => {
+  project.assets!.pilot.name = 'ALEX';
+  renameAsset(project, 'pilot', 'Sam', { updateText: true });
+  expect(source('s2').elements![1].description).toBe('Sam lands.');
+  expect(source('s1').elements![1].description).toBe('Alex stirs.');
+});

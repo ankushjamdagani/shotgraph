@@ -4,14 +4,19 @@ import type { AssetProjectLike } from './assets.js';
 import type { NameAnswer } from './sceneNames.js';
 
 const words = z.string().trim().min(1).max(80);
-/** What the user says some words in the script mean. `unlink` and `ask` take back `link` and `ignore`. */
+/** What the user says some words in the script mean. `unlink`, `ask` and `restore` take back `link`, `ignore` and `means`. */
 export const nameChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('link'), assetId: z.string().min(1), words }).strict(),
   z.object({ kind: z.literal('unlink'), assetId: z.string().min(1), words }).strict(),
-  /** Whom a shared name means in a scene, or in one line of it. Null takes the answer back. */
+  /** Whom a shared name means in a scene, or in one line of it. */
   z.object({
     kind: z.literal('means'), scriptId: z.string().min(1), sceneId: z.string().min(1), elementId: z.string().min(1).optional(),
-    words, assetId: z.string().min(1).nullable(),
+    words, assetId: z.string().min(1),
+  }).strict(),
+  /** Puts earlier answers back, also one about a deleted asset. Null: there was none. */
+  z.object({
+    kind: z.literal('restore'), scriptId: z.string().min(1), sceneId: z.string().min(1), words,
+    answers: z.array(z.object({ elementId: z.string().min(1).optional(), assetId: z.string().min(1).nullable() }).strict()).min(1),
   }).strict(),
   z.object({ kind: z.literal('ignore'), words }).strict(),
   z.object({ kind: z.literal('ask'), words }).strict(),
@@ -20,12 +25,32 @@ export type NameChoice = z.infer<typeof nameChoiceSchema>;
 
 export type NamedProject = Pick<AssetProjectLike, 'assets' | 'nodes'> & { ignoredNames?: string[] };
 
+const GONE = 'This person, place or prop is no longer in the project.';
 function refuse(message: string): never {
   throw Object.assign(new Error(message), { statusCode: 400 });
 }
 
 const without = (names: string[] | undefined, key: string) => (names ?? []).filter((name) => nameKey(name) !== key);
 const answers = (asset: NamedAsset, key: string) => [asset.name, ...(asset.aliases ?? [])].some((name) => nameKey(name) === key);
+
+type SceneChoice = Extract<NameChoice, { kind: 'means' | 'restore' }>;
+const about = (choice: SceneChoice) => (entry: NameAnswer) => entry.sceneId === choice.sceneId && nameKey(entry.words) === nameKey(choice.words);
+
+/** The answers a choice for a scene or line replaces: its own, and for a scene those of lines about a deleted asset. */
+export function replacedAnswers(project: NamedProject, choice: Extract<NameChoice, { kind: 'means' }>): NameAnswer[] {
+  return (project.nodes[choice.scriptId]?.nameAnswers ?? []).filter(about(choice)).filter((entry) =>
+    entry.elementId === choice.elementId || (!choice.elementId && !project.assets?.[entry.assetId]));
+}
+
+/** All that is known about the words of a choice. When it differs, someone else has said something about them. */
+export function knownAboutWords(project: NamedProject, choice: NameChoice): string {
+  const key = nameKey(choice.words);
+  return JSON.stringify([
+    Object.values(project.assets ?? {}).filter((asset) => answers(asset, key)).map((asset) => asset.id).sort(),
+    (project.ignoredNames ?? []).some((name) => nameKey(name) === key),
+    choice.kind === 'means' || choice.kind === 'restore' ? (project.nodes[choice.scriptId]?.nameAnswers ?? []).filter(about(choice)) : [],
+  ]);
+}
 
 /** Puts new assets and nodes in place of changed ones, so a caller may pass a shallow copy to see what would happen. */
 export function applyNameChoice(project: NamedProject, choice: NameChoice): void {
@@ -37,22 +62,29 @@ export function applyNameChoice(project: NamedProject, choice: NameChoice): void
   if (choice.kind === 'ignore') return setIgnored(uniqueNames([...(project.ignoredNames ?? []), choice.words]));
   if (choice.kind === 'ask') return setIgnored(without(project.ignoredNames, key));
 
-  const found = () => project.assets?.[choice.assetId ?? ''] ?? refuse('This person, place or prop is no longer in the project.');
-  if (choice.kind === 'means') {
-    const { scriptId, sceneId, elementId, assetId } = choice;
+  if (choice.kind === 'means' || choice.kind === 'restore') {
+    const { scriptId, sceneId, words: said } = choice;
     const script = project.nodes[scriptId];
     const scene = script?.stage === 'script' ? script.artifacts?.scenes?.find((entry) => entry.id === sceneId) : undefined;
-    if (!scene || (elementId && !scene.elements?.some((el) => el.id === elementId))) refuse('This line is no longer in the script.');
-    if (assetId && !answers(found(), key)) refuse(`${found().name} is not called "${choice.words}".`);
-    const others = (script.nameAnswers ?? []).filter((entry) =>
-      entry.sceneId !== sceneId || entry.elementId !== elementId || nameKey(entry.words) !== key);
-    const answer: NameAnswer[] = assetId ? [{ sceneId, ...(elementId ? { elementId } : {}), words: choice.words, assetId }] : [];
-    project.nodes[scriptId] = { ...script, nameAnswers: [...others, ...answer] };
-    if (assetId) setIgnored(without(project.ignoredNames, key));
+    const hasLine = (elementId?: string) => !elementId || Boolean(scene?.elements?.some((el) => el.id === elementId));
+    if (!scene || (choice.kind === 'means' && !hasLine(choice.elementId))) refuse('This line is no longer in the script.');
+    const next = choice.kind === 'means' ? [choice] : choice.answers.filter((entry) => hasLine(entry.elementId));
+    for (const { assetId } of next) {
+      const asset = project.assets?.[assetId ?? ''];
+      if (choice.kind === 'means' && !asset) refuse(GONE);
+      if (asset && !answers(asset, key)) refuse(`${asset.name} is not called "${said}".`);
+    }
+    const replaced = new Set(choice.kind === 'means' ? replacedAnswers(project, choice) : []);
+    const kept = (script.nameAnswers ?? []).filter((entry) =>
+      !replaced.has(entry) && !(about(choice)(entry) && next.some(({ elementId }) => elementId === entry.elementId)));
+    const added = next.flatMap(({ elementId, assetId }): NameAnswer[] =>
+      (assetId ? [{ sceneId, ...(elementId ? { elementId } : {}), words: said, assetId }] : []));
+    project.nodes[scriptId] = { ...script, nameAnswers: [...kept, ...added] };
+    if (choice.kind === 'means') setIgnored(without(project.ignoredNames, key));
     return;
   }
 
-  const asset = found();
+  const asset = project.assets?.[choice.assetId] ?? refuse(GONE);
   const setAliases = (aliases: string[]) => {
     const { aliases: _before, ...rest } = asset;
     project.assets![asset.id] = { ...rest, ...(aliases.length ? { aliases } : {}) };
@@ -68,8 +100,7 @@ export function applyNameChoice(project: NamedProject, choice: NameChoice): void
 
 export function nameChoiceLabel(choice: NameChoice): string {
   const { kind, words: said } = choice;
-  if (kind === 'means') return choice.assetId ? `Linked “${said}”` : `Unlinked “${said}”`;
-  if (kind === 'link') return `Linked “${said}”`;
-  if (kind === 'unlink') return `Unlinked “${said}”`;
+  if (kind === 'link' || kind === 'means') return `Linked “${said}”`;
+  if (kind === 'unlink' || kind === 'restore') return `Unlinked “${said}”`;
   return kind === 'ignore' ? `Marked “${said}” as not a name` : `Asked about “${said}” again`;
 }

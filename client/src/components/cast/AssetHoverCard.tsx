@@ -50,6 +50,11 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
         clearTimeout(timer.current);
         from.current = opener;
         setTarget(next);
+        // A card that was open already does not take the focus by itself.
+        requestAnimationFrame(() => {
+          const card = document.querySelector('[data-hover-card]');
+          if (from.current === opener && card && !card.contains(document.activeElement)) card.querySelector<HTMLElement>('button')?.focus();
+        });
       },
       close,
     };

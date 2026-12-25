@@ -53,8 +53,8 @@ function namedTexts(project: AssetProjectLike): NamedText[] {
 
 function saysName(project: AssetProjectLike, assetId: string): (entry: NamedText) => boolean {
   const assets = Object.values(project.assets ?? {});
-  const name = project.assets?.[assetId]?.name.trim();
-  return ({ text, meaning }) => findAssetMentions(text, assets, meaning).some((mention) => mention.assetId === assetId && mention.name === name);
+  const name = nameKey(project.assets?.[assetId]?.name ?? '');
+  return ({ text, meaning }) => findAssetMentions(text, assets, meaning).some((mention) => mention.assetId === assetId && nameKey(mention.name) === name);
 }
 
 /** How many script lines, shots and spoken lines say the asset's name. */

@@ -7,7 +7,7 @@ import type {
   ProjectAsset,
 } from '../../../../server/src/domain/assets';
 import type { CastChange } from '../../../../server/src/domain/castChanges';
-import type { NameChoice } from '../../../../server/src/domain/nameChoices';
+import { knownAboutWords, type NameChoice } from '../../../../server/src/domain/nameChoices';
 import type { PlaceBookmark } from '../../../../server/src/domain/builtPlace';
 import { ApiError, apiFetch, decisionRequired } from '../../services/api';
 import { projectSaveState } from '../../services/projectSaveState';
@@ -215,12 +215,14 @@ export function createCastActions(deps: CastDeps): CastActions {
       run(true, async () => void (await send(asset(assetId), 'PATCH', { revision, name, updateText }))),
     chooseName: (choice) =>
       run(true, async (revision) => {
+        const known = knownAboutWords(deps.getProject(), choice);
         try {
           await send('/asset-names', 'POST', { revision, choice }, true);
         } catch (error) {
-          // The words mean the same on a newer project, which the failed try has already loaded.
+          // The failed try has loaded the newer project. The answer stands there unless someone else gave one too.
           const latest = deps.getProject().revision ?? 0;
-          if (!(error instanceof ApiError) || error.status !== 409 || latest === revision) throw error;
+          if (!(error instanceof ApiError) || error.status !== 409 || latest === revision
+            || knownAboutWords(deps.getProject(), choice) !== known) throw error;
           await send('/asset-names', 'POST', { revision: latest, choice }, true);
         }
       }),

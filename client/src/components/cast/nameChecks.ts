@@ -1,6 +1,6 @@
-import { findAssetMentions, nameKey } from '../../../../server/src/domain/assetMentions';
+import { findAssetMentions } from '../../../../server/src/domain/assetMentions';
 import { castSignature, resolveNodeAssets } from '../../../../server/src/domain/assets';
-import { applyNameChoice, type NameChoice } from '../../../../server/src/domain/nameChoices';
+import { applyNameChoice, replacedAnswers, type NameChoice } from '../../../../server/src/domain/nameChoices';
 import { suggestNames, type NameIndex, type NameSuggestion } from '../../../../server/src/domain/nameSuggestions';
 import { activeSceneNode, sceneNames, type SceneNames } from '../../../../server/src/domain/sceneNames';
 import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
@@ -35,14 +35,15 @@ export const choiceFor = (suggestion: NameSuggestion, assetId: string, place: Na
     words: suggestion.words, assetId,
   });
 
-/** Takes a choice back: an earlier answer for the same scene or line returns. */
+/** Takes a choice back: the answers it replaced return. */
 export function undoOf(project: FilmProject, choice: NameChoice): NameChoice {
   if (choice.kind === 'link') return { ...choice, kind: 'unlink' };
   if (choice.kind === 'ignore') return { ...choice, kind: 'ask' };
   if (choice.kind !== 'means') return choice;
-  const before = project.nodes[choice.scriptId]?.nameAnswers?.find((answer) => answer.sceneId === choice.sceneId
-    && answer.elementId === choice.elementId && nameKey(answer.words) === nameKey(choice.words) && project.assets?.[answer.assetId]);
-  return { ...choice, assetId: before?.assetId ?? null };
+  const { scriptId, sceneId, words, elementId } = choice;
+  const before = replacedAnswers(project, choice).map((answer) => ({ ...(answer.elementId ? { elementId: answer.elementId } : {}), assetId: answer.assetId }));
+  const own = before.some((answer) => answer.elementId === elementId) ? [] : [{ ...(elementId ? { elementId } : {}), assetId: null }];
+  return { kind: 'restore', scriptId, sceneId, words, answers: [...before, ...own] };
 }
 
 export interface LinkEffect {

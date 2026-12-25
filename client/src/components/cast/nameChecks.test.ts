@@ -67,13 +67,28 @@ describe('names to check', () => {
     const { project, index, place } = film();
     const [suggestion] = suggestNames('Alex stops.', index);
     const first = choiceFor(suggestion, 'pilot', place);
-    expect(undoOf(project, first)).toMatchObject({ kind: 'means', assetId: null });
+    expect(undoOf(project, first)).toMatchObject({ kind: 'restore', answers: [{ assetId: null }] });
     applyNameChoice(project, first);
     const second = choiceFor(suggestion, 'chef', place);
     const undo = undoOf(project, second);
     applyNameChoice(project, second);
     applyNameChoice(project, undo);
     expect(project.nodes.script.nameAnswers).toEqual([{ sceneId: 'b', words: 'Alex', assetId: 'pilot' }]);
+  });
+
+  it('undoes an answer back to a line that meant someone deleted', () => {
+    const { project, index, place } = film();
+    const [suggestion] = suggestNames('Alex stops.', index);
+    const gone = [{ sceneId: place.sceneId, elementId: place.elementId, words: 'Alex', assetId: 'deleted' }];
+    for (const span of ['line', 'scene'] as const) {
+      project.nodes.script.nameAnswers = gone;
+      const choice = choiceFor(suggestion, 'chef', place, span);
+      const undo = undoOf(project, choice);
+      applyNameChoice(project, choice);
+      expect(project.nodes.script.nameAnswers).not.toEqual(gone);
+      applyNameChoice(project, undo);
+      expect(project.nodes.script.nameAnswers).toEqual(gone);
+    }
   });
 
   it('says why words cannot be linked', () => {
