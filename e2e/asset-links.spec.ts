@@ -94,3 +94,48 @@ test('A name in a line shows its card, and typing goes on', async ({ page, reque
   await page.keyboard.type('Now ');
   await expect(line).toHaveValue('Now The Tiny Kitten sleeps.');
 });
+
+test('Words that may be a name are linked everywhere, or not asked about again', async ({ page, request, project }) => {
+  const { load, kitten, hoverCard } = await film(page, request, project);
+  const names = async () => (await load()).assets[kitten.id].aliases ?? [];
+  const line = page.locator('#action-a2');
+  await line.click(FIRST_WORD);
+  await expect(hoverCard).toContainText('Is “The kitten” The Tiny Kitten?');
+  await expect(hoverCard).toContainText('Adds The Tiny Kitten to scene 2.');
+  await hoverCard.getByRole('button', { name: 'Link all 2' }).click();
+  await expect.poll(names).toEqual(['The kitten']);
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(names).toEqual([]);
+
+  await line.click(FIRST_WORD);
+  await hoverCard.getByRole('button', { name: 'Not a name' }).click();
+  await expect.poll(async () => (await load()).ignoredNames).toEqual(['The kitten']);
+  await page.getByRole('button', { name: /^All cast and places/ }).click();
+  await page.getByRole('button', { name: 'Ask about The kitten again' }).click();
+  await expect.poll(async () => (await load()).ignoredNames ?? []).toEqual([]);
+});
+
+test('Two people called Alex are told apart by scene and by line', async ({ page, request, project }) => {
+  const { base, load, hoverCard } = await film(page, request, project);
+  const [chef, pilot] = [await createAsset(request, base, { name: 'Alex', category: 'character', tags: ['Chef'] }), await createAsset(request, base, { name: 'Alex', category: 'character', tags: ['Pilot'] })];
+  const now = await load();
+  const script = Object.values(now.nodes).find((node: any) => node.stage === 'script') as any;
+  const [first, second] = script.artifacts.scenes;
+  const line = (id: string) => ({ id, kind: 'action', description: 'Alex waves.' });
+  expect((await replaceScriptScenes(request, now, script, [{ ...first, elements: [...first.elements, line('x1'), line('x2')] }, second])).ok()).toBeTruthy();
+  await page.reload();
+  const answers = async () => ((await load()).nodes[script.id].nameAnswers ?? []).map(({ elementId, assetId }: any) => [elementId, assetId]);
+
+  await page.locator('#action-x1').click(FIRST_WORD);
+  await expect(hoverCard).toContainText('Which Alex?');
+  await hoverCard.getByRole('button', { name: /Chef/ }).click();
+  await hoverCard.getByRole('button', { name: 'In this scene' }).click();
+  await expect.poll(answers).toEqual([[undefined, chef.id]]);
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(answers).toEqual([]);
+
+  await page.locator('#action-x2').click(FIRST_WORD);
+  await hoverCard.getByRole('button', { name: /Pilot/ }).click();
+  await hoverCard.getByRole('button', { name: 'Only this line' }).click();
+  await expect.poll(answers).toEqual([['x2', pilot.id]]);
+});

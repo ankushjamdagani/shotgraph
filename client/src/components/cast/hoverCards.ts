@@ -1,15 +1,28 @@
+import type { NameSuggestion } from '../../../../server/src/domain/nameSuggestions';
 import { createContext, useContext, type KeyboardEvent, type PointerEvent } from 'react';
 
-/** What a card is about, and the name, face or picture it opens at. */
-export interface HoverTarget {
-  at: Element;
-  assetId: string;
-  sceneIndex?: number;
+/** Going through all names to check, one after another. */
+export interface NameSteps {
+  at: number;
+  of: number;
+  next: () => void;
+  /** This one is saved: the next opens once the script no longer asks about it. */
+  answered: () => void;
 }
+
+/** The line some words are in. Its Script and ids are stable; the index is only where it stands now. */
+export interface NamePlace { scriptId: string; sceneId: string; elementId: string; sceneIndex: number }
+
+/** What a card is about, and the name, face or picture it opens at. */
+export type HoverTarget = { at: Element; sceneIndex?: number } & (
+  | { assetId: string; check?: undefined }
+  /** Words that may mean something, to ask about. */
+  | { check: NameSuggestion; place: NamePlace; steps?: NameSteps }
+);
 
 export interface HoverCards {
   /** The pointer or the keyboard is on it: opens after a moment. */
-  over(target: HoverTarget): void;
+  over(target: HoverTarget, now?: boolean): void;
   /** It has left: closes after a moment, unless it went into the card. */
   leave(): void;
   /** At once, with the focus in the card and back to `from` afterwards. */

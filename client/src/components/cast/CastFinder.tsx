@@ -82,6 +82,10 @@ export function CastFinder({
     return next;
   });
 
+  const askAgain = async (words: string) => {
+    const result = await actions.chooseName({ kind: 'ask', words });
+    if (!result.ok) setMessage({ text: result.message, bad: true });
+  };
   const addToScene = async (list: ProjectAsset[]) => {
     if (!sceneNodeId) return;
     const there = new Set(castFor(project, flow, scope).map((entry) => entry.asset.id));
@@ -298,6 +302,17 @@ export function CastFinder({
           </li>
         )}
       </ul>
+
+      {Boolean(project.ignoredNames?.length) && !pick && (
+        <div role="group" aria-label="Not names" className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto border-t border-subtle px-4 py-2 text-xs text-text-secondary">
+          <span>Not names:</span>
+          {project.ignoredNames!.map((words) => (
+            <Button key={words} variant="quiet" size="sm" disabled={actions.busy} aria-label={`Ask about ${words} again`} title="Ask again" onClick={() => void askAgain(words)}>
+              {words}<X aria-hidden="true" />
+            </Button>
+          ))}
+        </div>
+      )}
 
       {removing && (
         <DeleteAssetDialog

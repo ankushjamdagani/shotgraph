@@ -37,7 +37,7 @@ import {
   type SceneRemovalCandidate,
   type SceneRemovalDecision,
 } from '../canvas/hud/SceneRemovalDialog';
-import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
+import { AssetFace } from '../cast/AssetFace'; import { FaceLink, MentionTextarea, SceneFaces } from '../cast/castLinks'; import { ScenePlace } from '../cast/ScenePlace'; import type { NamePlace } from '../cast/hoverCards'; import { useSceneNames } from '../cast/useSceneNames'; import { useSyncedDraft } from './useSyncedDraft';
 import {
   clearScriptDraft,
   resolveScriptDraftRecovery,
@@ -69,6 +69,8 @@ export type ScriptDraftState = 'saved' | 'saveable' | 'blocked';
 export interface ScriptTools {
   /** Sets a scene in another place; null leads to its heading. */
   setPlace: (sceneId: string, assetId: string | null) => void;
+  /** The draft as it is written now. */
+  scenes: () => readonly ScreenplayScene[];
 }
 
 interface ScriptEditorProps {
@@ -853,6 +855,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   changeElementTypeRef.current = changeElementType;
 
   const namesOf = useSceneNames(project, scriptNode);
+  const placeOf = (sceneIndex: number, elementId: string): NamePlace | undefined =>
+    scriptNode && { scriptId: scriptNode.id, sceneId: scenes[sceneIndex].id, elementId, sceneIndex };
   const setPlace: ScriptTools['setPlace'] = (sceneId, assetId) => {
     const index = scenesRef.current.findIndex((scene) => scene.id === sceneId);
     if (index < 0) return;
@@ -870,12 +874,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       return { ...scene, ...place, slugline: formatSlugline(place, projectRef.current.assets) };
     });
   };
-  const tools = useRef<ScriptTools>({ setPlace });
+  const tools = useRef({ setPlace });
   tools.current = { setPlace };
   useEffect(() => {
-    onRegisterTools?.({ setPlace: (...args) => tools.current.setPlace(...args) });
+    onRegisterTools?.({
+      setPlace: (...args) => tools.current.setPlace(...args),
+      scenes: () => scenesRef.current,
+    });
     return () => onRegisterTools?.(null);
-  }, [onRegisterTools]);
+  }, [onRegisterTools, scenesRef]);
 
   // Set while a type is being picked, so closing the menu goes on to the line instead of back to its label.
   const retypedRef = useRef<{ id: string; kind: ScriptBeat['kind'] } | null>(null);
@@ -1301,6 +1308,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               rows={1}
                               sceneIndex={sceneIndex}
                               meaning={namesOf(activeScene).line(el.id)}
+                              place={placeOf(sceneIndex, el.id)}
                               value={el.description}
                               aria-label={`Action line ${idx + 1}`}
                               aria-invalid={

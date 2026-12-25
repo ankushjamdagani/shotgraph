@@ -2472,7 +2472,7 @@ For a shared name the question lists everyone who has it, with picture and look.
 
 The underline is `sky-600`: contrast 4.1 on white and 4.2 on `#1c1c1c`, enough for a mark (3).
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 `client/src/components/cast/nameChecks.test.ts`:
 
@@ -2610,7 +2610,7 @@ test('Two people called Alex are told apart by scene and by line', async ({ page
 });
 ```
 
-- [ ] **Step 2: Run them; they fail**
+- [x] **Step 2: Run them; they fail**
 
 ```bash
 rtk npx vitest run --config client/vitest.config.ts client/src/components/cast/nameChecks.test.ts
@@ -2619,7 +2619,7 @@ rtk npx vitest run --config client/vitest.config.ts client/src/components/cast/n
 rtk npx playwright test e2e/asset-links.spec.ts -g "may be a name|told apart"
 ```
 
-- [ ] **Step 3: Create `nameChecks.ts`**
+- [x] **Step 3: Create `nameChecks.ts`**
 
 `client/src/components/cast/nameChecks.ts`:
 
@@ -2720,7 +2720,7 @@ export function effectText(name: string, { scenes, shots }: LinkEffect): string 
 }
 ```
 
-- [ ] **Step 4: Create `NameCheck.tsx`**
+- [x] **Step 4: Create `NameCheck.tsx`**
 
 `client/src/components/cast/NameCheck.tsx`:
 
@@ -2857,7 +2857,7 @@ export function NameCheck({ suggestion, place, steps, onDone }: { suggestion: Na
 }
 ```
 
-- [ ] **Step 5: Let the hover card ask**
+- [x] **Step 5: Let the hover card ask**
 
 `client/src/components/cast/hoverCards.ts`:
 
@@ -2920,7 +2920,7 @@ export function NameCheck({ suggestion, place, steps, onDone }: { suggestion: Na
 ```
 
 
-- [ ] **Step 6: Draw the underlines**
+- [x] **Step 6: Draw the underlines**
 
 `client/src/components/cast/castLinks.tsx`:
 
@@ -3010,7 +3010,7 @@ export function NameCheck({ suggestion, place, steps, onDone }: { suggestion: Na
 ```
 
 
-- [ ] **Step 7: Wire the script, the workspace and the list of what is not a name**
+- [x] **Step 7: Wire the script, the workspace and the list of what is not a name**
 
 `client/src/components/writing/ScriptEditor.tsx`:
 
@@ -3088,7 +3088,7 @@ export function NameCheck({ suggestion, place, steps, onDone }: { suggestion: Na
 ```
 
 
-- [ ] **Step 8: Check**
+- [x] **Step 8: Check**
 
 ```bash
 rtk npm run check && rtk npm run lint
@@ -3097,7 +3097,7 @@ rtk npx playwright test e2e/asset-links.spec.ts e2e/cast-panel.spec.ts
 
 By hand: type quickly in a long script; answer while a line cannot be saved yet, and the question says "Finish the change in the script first."
 
-- [ ] **Step 9: Commit** `Offer links for words that may be a name`
+- [x] **Step 9: Commit** `Offer links for words that may be a name`
 
 ---
 

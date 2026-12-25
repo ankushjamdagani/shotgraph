@@ -1,12 +1,15 @@
 import { createContext, useContext, useDeferredValue, useMemo, useRef, type CSSProperties, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { findAssetMentions, type AssetMention, type NameMeaning } from '../../../../server/src/domain/assetMentions';
+import { suggestNames, type NameIndex } from '../../../../server/src/domain/nameSuggestions';
 import { sceneNames } from '../../../../server/src/domain/sceneNames';
+import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
 import type { FilmProject, ProjectAsset } from '../../types';
 import { cn } from '../ui/cn';
 import type { PipelineFlowModel } from '../writing/pipelineFlowModel';
 import { AssetFace } from './AssetFace';
+import type { CastActions } from './castApi';
 import { castFor } from './castModel';
-import { useAssetHover, useHoverCards } from './hoverCards';
+import { useAssetHover, useHoverCards, type HoverTarget, type NamePlace } from './hoverCards';
 
 export interface CastLinks {
   project: FilmProject;
@@ -18,6 +21,11 @@ export interface CastLinks {
   openPlace: (builtPlaceId: string) => void;
   /** Sets a scene in another place, or with null leads to its heading to write a new one. */
   setPlace: (sceneId: string, assetId: string | null) => void;
+  /** Everything the script's names are matched with. */
+  names: NameIndex;
+  /** The script as it is written now, saved or not. */
+  scriptScenes: () => readonly ScreenplayScene[];
+  chooseName: CastActions['chooseName'];
   /** Marks a face in the column while its name is under the cursor. */
   ring: (assetId: string | null) => void;
 }
@@ -31,7 +39,7 @@ const linkFocus = 'rounded-sm focus-visible:outline focus-visible:outline-2 focu
 const mentionsIn = (text: string, project: FilmProject, meaning?: NameMeaning): AssetMention[] =>
   findAssetMentions(text, Object.values(project.assets ?? {}), meaning);
 
-function split(text: string, mentions: AssetMention[], draw: (mention: AssetMention, words: string) => ReactNode): ReactNode[] {
+function split<T extends { start: number; end: number }>(text: string, mentions: T[], draw: (mention: T, words: string) => ReactNode): ReactNode[] {
   let from = 0;
   const parts = mentions.flatMap((mention) => {
     const before = text.slice(from, mention.start);
@@ -79,7 +87,7 @@ export function NameLink({ assetId, sceneIndex, children }: { assetId?: string; 
 }
 
 /**
- * An ordinary textarea with dotted lines under the names in it. The lines belong to a copy of the text behind it,
+ * An ordinary textarea with dotted lines under the names in it, and wavy ones under words that may be a name. The lines belong to a copy of the text behind it,
  * so both must wrap alike: the same font, padding and width. The copy also says which name the pointer is on: the
  * textarea lies over it and keeps every event.
  */
@@ -87,31 +95,43 @@ export function MentionTextarea({
   value,
   sceneIndex,
   meaning,
+  place,
   className,
   ref,
   onKeyDown,
   ...rest
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; sceneIndex: number; meaning?: NameMeaning; ref?: React.Ref<HTMLTextAreaElement> }) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; sceneIndex: number; meaning?: NameMeaning; place?: NamePlace; ref?: React.Ref<HTMLTextAreaElement> }) {
   const links = useCastLinks();
   const project = links?.project;
   const shown = useDeferredValue(value);
   const mentions = useMemo(() => (project ? mentionsIn(shown, project, meaning) : []), [shown, project, meaning]);
 
-  const under = (box: HTMLTextAreaElement) =>
-    project && mentionsIn(box.value, project, meaning).find(({ start, end }) => box.selectionStart >= start && box.selectionStart <= end);
+  const index = place && links?.names;
+  const checks = useMemo(() => (index ? suggestNames(shown, index, meaning) : []), [shown, index, meaning]);
+  const marks = useMemo(() => [...mentions, ...checks].sort((a, b) => a.start - b.start), [mentions, checks]);
+
+  const atCaret = (box: HTMLTextAreaElement) => ({ start, end }: { start: number; end: number }) =>
+    box.selectionStart >= start && box.selectionStart <= end;
+  const under = (box: HTMLTextAreaElement) => project && mentionsIn(box.value, project, meaning).find(atCaret(box));
 
   const cards = useHoverCards();
   const copy = useRef<HTMLDivElement>(null);
-  const names = () => [...(copy.current?.querySelectorAll<HTMLElement>('[data-name-at]') ?? [])];
-  const targetOf = (name: HTMLElement) => {
-    const mention = mentions.find(({ start }) => start === Number(name.dataset.nameAt));
-    return mention && { at: name, assetId: mention.assetId, sceneIndex };
+  const spans = () => [...(copy.current?.querySelectorAll<HTMLElement>('[data-name-at]') ?? [])];
+  const targetOf = (name: HTMLElement): HoverTarget | undefined => {
+    const mark = marks.find(({ start }) => start === Number(name.dataset.nameAt));
+    if (!mark) return undefined;
+    return 'assetId' in mark ? { at: name, assetId: mark.assetId, sceneIndex } : place && { at: name, check: mark, place, sceneIndex };
+  };
+  const targetAtCaret = (box: HTMLTextAreaElement) => {
+    const mark = marks.find(atCaret(box));
+    const name = mark && spans().find((entry) => Number(entry.dataset.nameAt) === mark.start);
+    return name && targetOf(name);
   };
   const onName = useRef<HTMLElement | undefined>(undefined);
   const point = (event: React.PointerEvent<HTMLTextAreaElement>) => {
     // A pressed button is selecting text.
     const name = event.pointerType === 'touch' || event.buttons ? undefined
-      : names().find((entry) => [...entry.getClientRects()].some((box) =>
+      : spans().find((entry) => [...entry.getClientRects()].some((box) =>
         event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom));
     if (name === onName.current) return;
     onName.current = name;
@@ -122,14 +142,20 @@ export function MentionTextarea({
 
   return (
     <div className="grid">
-      {mentions.length > 0 && (
+      {marks.length > 0 && (
         <div
           ref={copy}
           aria-hidden="true"
           className={cn(className, 'pointer-events-none col-start-1 row-start-1 select-none whitespace-pre-wrap break-words !text-transparent !no-underline')}
         >
-          {split(shown, mentions, ({ start }, words) => (
-            <span key={start} data-name-at={start} className="underline decoration-text-muted decoration-dotted underline-offset-4">{words}</span>
+          {split(shown, marks, (mark, words) => (
+            <span
+              key={mark.start}
+              data-name-at={mark.start}
+              className={cn('underline underline-offset-4', 'assetId' in mark ? 'decoration-text-muted decoration-dotted' : 'decoration-sky-600 decoration-wavy')}
+            >
+              {words}
+            </span>
           ))}
         </div>
       )}
@@ -150,9 +176,7 @@ export function MentionTextarea({
           if (event.key === 'Escape' && event.defaultPrevented) return;
           if (event.key === 'Enter' && event.altKey) {
             event.preventDefault();
-            const start = under(event.currentTarget)?.start;
-            const name = names().find((entry) => Number(entry.dataset.nameAt) === start);
-            const target = name && targetOf(name);
+            const target = targetAtCaret(event.currentTarget);
             if (target) cards.open(target, event.currentTarget);
             return;
           }
@@ -162,7 +186,13 @@ export function MentionTextarea({
         onSelect={(event) => links?.ring(under(event.currentTarget)?.assetId ?? null)}
         onBlur={() => links?.ring(null)}
         onClick={(event) => {
-          if (!event.metaKey && !event.ctrlKey) return;
+          if (!event.metaKey && !event.ctrlKey) {
+            // Touch has no hover, so a press on the words asks too. The caret stays where it was put.
+            const box = event.currentTarget;
+            const target = box.selectionStart === box.selectionEnd ? targetAtCaret(box) : undefined;
+            if (target?.check) cards.over(target, true);
+            return;
+          }
           const assetId = under(event.currentTarget)?.assetId;
           if (assetId) links?.openCard(assetId, sceneIndex);
         }}

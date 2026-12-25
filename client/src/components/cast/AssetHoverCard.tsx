@@ -10,6 +10,7 @@ import { AssetFace } from './AssetFace';
 import { useCastLinks } from './castLinks';
 import { castFor } from './castModel';
 import { HoverCardsProvider, type HoverCards, type HoverTarget } from './hoverCards';
+import { NameCheck } from './NameCheck';
 import { PlaceChoices } from './ScenePlace';
 
 const OPEN_AFTER = 350;
@@ -34,11 +35,11 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
       setTarget(null);
     };
     return {
-      over: (next) => {
+      over: (next, now) => {
         if (shown.current?.at === next.at) return clearTimeout(timer.current);
         // One that is being used stays until it is closed.
         if (from.current) return;
-        later(() => { if (next.at.isConnected) setTarget(next); }, shown.current ? CLOSE_AFTER : OPEN_AFTER);
+        later(() => { if (next.at.isConnected) setTarget(next); }, now ? 0 : shown.current ? CLOSE_AFTER : OPEN_AFTER);
       },
       leave: () => {
         if (from.current) return;
@@ -62,6 +63,7 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
           <>
             <PopoverAnchor virtualRef={{ current: target.at }} />
             <PopoverContent
+              key={target.check ? `${target.place.elementId}/${target.check.start}` : target.assetId}
               side="bottom"
               align="start"
               className="w-72 p-3 font-sans text-sm"
@@ -69,6 +71,8 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
               onOpenAutoFocus={(event) => { if (!from.current) event.preventDefault(); }}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
+                // The next one is open already.
+                if (shown.current) return;
                 const back = from.current;
                 from.current = null;
                 // Only from the card or nowhere: what the user went on to keeps the focus.
@@ -77,7 +81,9 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
               onPointerEnter={() => clearTimeout(timer.current)}
               onPointerLeave={() => cards.leave()}
             >
-              <AssetCard key={target.assetId} {...target} onDone={cards.close} />
+              {target.check
+                ? <NameCheck suggestion={target.check} place={target.place} steps={target.steps} onDone={cards.close} />
+                : <AssetCard assetId={target.assetId} sceneIndex={target.sceneIndex} onDone={cards.close} />}
             </PopoverContent>
           </>
         )}
@@ -86,7 +92,7 @@ export function HoverCardProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function AssetCard({ assetId, sceneIndex, onDone }: HoverTarget & { onDone: () => void }) {
+function AssetCard({ assetId, sceneIndex, onDone }: { assetId: string; sceneIndex?: number; onDone: () => void }) {
   const links = useCastLinks();
   const asset = links?.project.assets?.[assetId];
   const gone = !asset;

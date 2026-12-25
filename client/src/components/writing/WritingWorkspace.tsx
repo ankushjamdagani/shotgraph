@@ -66,6 +66,8 @@ import { CombinedTimelineSection } from './CombinedTimelineSection';
 import { buildPipelineFlowModel } from './pipelineFlowModel';
 import { CastColumn, useCastWidth } from '../cast/CastColumn';
 import { CastPanel, castPanelSpace, useCastView } from '../cast/CastPanel';
+import type { NamedAsset } from '../../../../server/src/domain/assetMentions';
+import { nameIndex } from '../../../../server/src/domain/nameSuggestions';
 import { placeJobPhaseForPlace } from '../places/placeModel';
 import { castFor, plansWithout, type CastScope } from '../cast/castModel';
 import { HoverCardProvider } from '../cast/AssetHoverCard';
@@ -1510,6 +1512,15 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const openPlace = openPlaceId ? project.builtPlaces?.[openPlaceId] : undefined;
   const [ringedAssetId, setRingedAssetId] = useState<string | null>(null);
+  // Most saves leave the names alone, and the index remembers every line it has read.
+  const nameKeys = JSON.stringify([
+    Object.values(project.assets ?? {}).map(({ id, name, category, aliases }) => ({ id, name, category, aliases })),
+    project.ignoredNames,
+  ]);
+  const names = useMemo(() => {
+    const [assets, ignored] = JSON.parse(nameKeys) as [NamedAsset[], string[] | null];
+    return nameIndex(assets, ignored ?? []);
+  }, [nameKeys]);
   const castLinks = useMemo<CastLinks>(() => {
     // A name found in a scene is looked at in that scene.
     const inScene = (sceneIndex: number | undefined) => {
@@ -1524,9 +1535,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
       openPlace: setOpenPlaceId,
       setPlace: (sceneId, assetId) => scriptTools.current?.setPlace(sceneId, assetId),
+      names,
+      scriptScenes: () => scriptTools.current?.scenes() ?? [],
+      chooseName: castActions.chooseName,
       ring: setRingedAssetId,
     };
-  }, [project, flowModel, setCastView]);
+  }, [project, flowModel, setCastView, names, castActions.chooseName]);
 
   const keepScript = async () => {
     if (!(await flushBeforeSwitch())) return;
