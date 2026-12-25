@@ -102,6 +102,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
   await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
+  await expect(stage.getByRole('heading', { name: 'Scenes', exact: true })).toBeInViewport({ ratio: 1 });
   await capture('01-shots');
 
   // 2. A frame opens into the shot room, on the step where its next work is.
@@ -155,6 +156,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   const sections = page.getByRole('navigation', { name: 'Writing sections' });
   await sections.getByRole('button', { name: 'Previs', exact: true }).click();
   await expect(stage).toHaveAttribute('data-film-stage', 'previs');
+  await expect(stage.getByRole('heading', { name: 'Previs', exact: true })).toBeInViewport({ ratio: 1 });
   await capture('05-previs');
   await card.click();
   await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
@@ -164,6 +166,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   // Its scene is planned, so Takes is open before any frame has been made.
   await sections.getByRole('button', { name: 'Takes', exact: true }).click();
   await expect(stage).toHaveAttribute('data-film-stage', 'takes');
+  await expect(stage.getByRole('heading', { name: 'Takes', exact: true })).toBeInViewport({ ratio: 1 });
   await expect(card).toHaveAccessibleName(/Make a frame/);
 
   // A card opens onto its scene's script, and leads back to it.

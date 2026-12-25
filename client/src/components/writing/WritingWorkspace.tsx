@@ -1778,12 +1778,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
                   starts as far from the top as the cards stay when they stick. */}
               <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
-              <div className={`pt-6 pb-6 lg:pb-8 ${PAGE_GRID}`}>
+              {!showScriptStart && (
+                <div data-art-exclusion className={`${PAGE_COLUMN} pt-6`}>
+                  <StepTitle className="mb-5" pill={writingPill('script', storyCard?.scripts ?? [], scriptId)} status={scriptReminders}>Script</StepTitle>
+                </div>
+              )}
+              <div className={`pb-6 lg:pb-8 ${PAGE_GRID}`}>
                 {!showScriptStart && (
-                  <>
-                  <div data-art-exclusion className={PAGE_COLUMN}>
-                    <StepTitle className="mb-5" pill={writingPill('script', storyCard?.scripts ?? [], scriptId)} status={scriptReminders}>Script</StepTitle>
-                  </div>
                   <ScriptEditor
                     key={chain.activeStory?.id}
                     story={chain.activeStory}
@@ -1803,7 +1804,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     generating={draftingScript}
                     generateError={stepFailed?.step === 'script' ? stepFailed.reason : undefined}
                   />
-                  </>
                 )}
               </div>
               {!showScriptStart && !steps.scene && (

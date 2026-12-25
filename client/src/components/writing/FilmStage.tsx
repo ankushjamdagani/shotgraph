@@ -7,6 +7,7 @@ import { MentionText, NameLink, SceneFaces } from '../cast/castLinks';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
 import { BranchPill, TakePill } from '../variants/BranchPill';
+import { StepTitle } from '../variants/VariantPill';
 import {
   type PipelineFlowModel,
   type SceneFlowEntry,
@@ -96,8 +97,8 @@ interface FilmStageProps {
 /** Room under the rows for the line about scenes that are not in this step yet. */
 const WAITING_LINE = 28;
 
-/** Height of the film strip along the bottom edge, which the stage stays clear of. */
-const FILM_STRIP = 76;
+/** Page left under the stage. */
+const FOOT = 20;
 
 const ROOM_STEP: Record<StageStep, SceneRailStation> = {
   shots: 'plan',
@@ -105,6 +106,8 @@ const ROOM_STEP: Record<StageStep, SceneRailStation> = {
   takes: 'shots',
   cut: 'shots',
 };
+
+const TITLE: Record<Exclude<StageStep, 'cut'>, string> = { shots: 'Scenes', previs: 'Previs', takes: 'Takes' };
 
 const TONE = {
   idle: 'text-text-muted',
@@ -357,6 +360,7 @@ export function FilmStage({
   const frames = useRef<FrameParts[]>([]);
   const lanesRef = useRef<HTMLDivElement>(null);
   const waitingRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const magnified = useRef<{ scene: number; at: number; arrived: boolean } | null>(null);
   const drawRef = useRef<() => void>(() => {});
   const [size, setSize] = useState({ width: 0, height: 0, beside: false });
@@ -424,7 +428,7 @@ export function FilmStage({
     const measure = () =>
       setSize({
         width: stageRef.current?.clientWidth || railHost?.clientWidth || 0,
-        height: Math.max(420, scroller.clientHeight - FILM_STRIP),
+        height: Math.max(420, scroller.clientHeight - FOOT),
         // The window can be too narrow for cards beside the script, or the script hidden.
         beside: (railHost?.clientWidth ?? 0) >= RAIL_FROM,
       });
@@ -464,6 +468,11 @@ export function FilmStage({
       const sceneTops = articles.map((el) => el.getBoundingClientRect().top - scriptTop - 1);
       const scriptEnd = articles.length > 0 ? articles[articles.length - 1].getBoundingClientRect().bottom - top : lead + offset - SCRIPT_TAIL;
 
+      // The cards move down for the title of this step as the script leaves with its own.
+      const titled = beside ? clamp01((height * 0.5 - scriptEnd) / (height * 0.4)) : 1;
+      const rowsTop = mix(STAGE.top, STAGE.titledTop, ease(titled));
+      show(titleRef.current, clamp01((titled - 0.7) / 0.3) * (1 - clamp01(progress.cut * 5)));
+
       // The scene being read, until the shots take the focus back up to the top.
       const read = sceneTops.reduce(
         (sum, y, i) => (i === 0 ? 0 : sum + clamp01((height * 0.6 - (y + scriptTop - top)) / (height * 0.4))),
@@ -490,7 +499,7 @@ export function FilmStage({
         return next;
       });
       if (!settled) schedule();
-      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence, limit);
+      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence, limit, rowsTop);
       // One unbroken list, so neighbours share a border.
       const slots = rows.map((row, i): Rect => ({
         x: 0,
@@ -514,7 +523,7 @@ export function FilmStage({
       if (beside && script && railHost) {
         const bottom = height - STAGE.bottom;
         // A scene just added or deleted in the script is not on the stage until it is saved.
-        const seats = articles.length === scenes.length ? rows : stageRows(articles.length, height, focus, [], undefined, limit);
+        const seats = articles.length === scenes.length ? rows : stageRows(articles.length, height, focus, [], undefined, limit, rowsTop);
         const cards = cardsBesideScript(seats, sceneTops, top - scriptTop, bottom, scriptEnd);
         const end = script.offsetHeight + height;
         railHost.querySelectorAll<HTMLElement>('[data-rail-track]').forEach((rail, i) => {
@@ -889,6 +898,9 @@ export function FilmStage({
         />
       ))}
       <div ref={stageRef} className="sticky top-0" style={{ height }}>
+        <div ref={titleRef} className="absolute left-0 top-6">
+          <StepTitle>{TITLE[step === 'cut' ? 'takes' : step]}</StepTitle>
+        </div>
         <ol>
           {scenes.map((scene, i) => {
             const title = scene.scriptScene.slugline || `Scene ${i + 1}`;

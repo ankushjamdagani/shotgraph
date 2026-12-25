@@ -14,6 +14,8 @@ export interface Rect {
 
 export const STAGE = {
   top: 24,
+  /** Where the rows start once the step's title is above them: as far down as the script starts under its own. */
+  titledTop: 80,
   bottom: 12,
   rowGap: 16,
   frameGap: 8,
@@ -148,6 +150,7 @@ export const rowLimit = (aspect: number, captioned: boolean) =>
  * Rows that share the stage, none taller than `limit`. Short films share it equally; long films magnify the scene in focus.
  * `opened` is how far each scene's card is expanded (0 to 1): an open one takes most of the height, and the
  * others give it up in proportion. `presence` is how much of its row each scene keeps; the others share the rest.
+ * `top` is where the first row starts.
  */
 export function stageRows(
   sceneCount: number,
@@ -156,9 +159,10 @@ export function stageRows(
   opened: readonly number[] = [],
   presence?: readonly number[],
   limit = Number.POSITIVE_INFINITY,
+  top: number = STAGE.top,
 ): Array<{ y: number; h: number }> {
   if (sceneCount === 0) return [];
-  const height = Math.max(0, stageHeight - STAGE.top - STAGE.bottom);
+  const height = Math.max(0, stageHeight - top - STAGE.bottom);
   const kept = Array.from({ length: sceneCount }, (_, i) => presence?.[i] ?? 1);
   const count = Math.max(1, kept.reduce((sum, p) => sum + p, 0));
   const equal = Math.min(limit, height / count);
@@ -187,7 +191,7 @@ export function stageRows(
       }, h * rest),
     );
   }
-  let y: number = STAGE.top;
+  let y = top;
   return heights.map((h) => {
     const row = { y, h };
     y += h;
