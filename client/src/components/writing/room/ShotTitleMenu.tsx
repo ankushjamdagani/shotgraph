@@ -30,7 +30,8 @@ export function ShotTitleMenu({
   rename,
   select,
   commit,
-  hasShot,
+  takes,
+  onDelete,
   disabled,
 }: {
   plan: ShotPlan;
@@ -38,8 +39,10 @@ export function ShotTitleMenu({
   rename: (label: string) => void;
   select: (id: string) => void;
   commit: (plans: ShotPlan[], next: string) => void;
-  /** A Shot in any Previs keeps the plan from being deleted. */
-  hasShot: boolean;
+  /** Takes that are deleted with the shot, in any version of its camera work. */
+  takes: number;
+  /** Deletes the shot and goes to `next`. */
+  onDelete: (next: string) => void;
   disabled: boolean;
 }) {
   const [original, setOriginal] = useState<string>();
@@ -50,15 +53,7 @@ export function ShotTitleMenu({
   };
   const remove = () => {
     const result = deleteShot(plans, plan.id);
-    if (!result) return;
-    // The server validates the old group before dissolving its last member.
-    if (angles.length === 2) {
-      const survivor = angles.find((angle) => angle.id !== plan.id);
-      result.plans = result.plans.map((item) =>
-        item.id === survivor?.id ? survivor : item,
-      );
-    }
-    commit(result.plans, result.next);
+    if (result) onDelete(result.next);
   };
   if (original !== undefined)
     return (
@@ -124,10 +119,9 @@ export function ShotTitleMenu({
         >
           Duplicate
         </DropdownMenuItem>
-        {hasShot || plans.length === 1 ? (
+        {plans.length === 1 ? (
           <DropdownMenuItem disabled>
-            Delete ·{" "}
-            {hasShot ? "Delete its Shot in Nodes first" : "Only shot"}
+            Delete · Only shot
           </DropdownMenuItem>
         ) : (
           <DropdownMenuSub>
@@ -136,7 +130,7 @@ export function ShotTitleMenu({
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               <DropdownMenuItem destructive onSelect={remove}>
-                Delete this shot?
+                {takes ? `Delete this shot and its ${takes === 1 ? "take" : `${takes} takes`}?` : "Delete this shot?"}
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>

@@ -48,6 +48,9 @@ const SEVERITY_ORDER: Record<ReadinessItem['severity'], number> = {
   info: 2,
 };
 
+/** Missing shots, frames and takes are already counted under “To make”. */
+const SAID_BY_TO_MAKE = /^(scene-no-shots|no-real-take|bundle:(no_keyframe|keyframe_not_current)):/;
+
 function formatCastNames(entries: CastEntry[], singular: string, plural: string): string {
   const names = entries.map((entry) => entry.asset.name);
   if (names.length === 1) return `${names[0]} ${singular}`;
@@ -132,7 +135,7 @@ export function leftToDo({
   }
 
   const exportRows: LeftToDoRow[] = report.items
-    .filter((item) => item.category !== 'stale')
+    .filter((item) => item.category !== 'stale' && !SAID_BY_TO_MAKE.test(item.id))
     .slice()
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
     .map((item) => {

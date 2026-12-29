@@ -111,11 +111,19 @@ export function toMakeItems(open: Record<LockableStep, boolean>, model: Pipeline
     return [{ step: writing, label: { story: 'Start the story', script: 'Start the script' }[writing as string] ?? 'Plan the shots' }];
   }
   const items: UpNext[] = [];
-  const unplanned = model.scenes.filter((scene) => sceneGap(scene, 'shots'));
   const several = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-  if (unplanned.length) {
-    items.push({ step: 'scene', label: `Plan ${several(unplanned.length, 'scene', 'scenes')}`, scene: unplanned[0] });
-  }
+  // Worded like the buttons of the scenes. The scene that comes first in the film goes first.
+  const planning: UpNext[] = [];
+  const plan = (count: (scene: SceneFlowEntry) => number, label: (count: number) => string) => {
+    const scene = model.scenes.find((entry) => count(entry) > 0);
+    if (!scene) return;
+    const total = model.scenes.reduce((sum, entry) => sum + count(entry), 0);
+    planning.push({ step: 'scene', label: label(total), scene, planId: sceneGap(scene, 'shots')?.planId });
+  };
+  plan((scene) => (scene.shots.length ? 0 : 1), (count) => `Plan ${several(count, 'scene', 'scenes')}`);
+  plan((scene) => scene.shots.filter((shot) => !shot.plan?.action?.trim()).length, (count) => `Describe ${several(count, 'shot', 'shots')}`);
+  plan((scene) => (scene.shots.length ? scene.uncoveredBeats.length : 0), (count) => `Cover ${several(count, 'script line', 'script lines')}`);
+  items.push(...planning.sort((a, b) => a.scene!.index - b.scene!.index));
   const left = (step: 'previs' | 'takes', needs: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
     const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter(needs).length, 0);
     const scene = model.scenes.find((entry) => entry.shots.some(needs));

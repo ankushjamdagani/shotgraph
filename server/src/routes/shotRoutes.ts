@@ -17,6 +17,9 @@ import {
   saveMoveClipFrames,
 } from '../services/moveClips.js';
 import { ProjectService, type FilmProject, type RehearsalFrames } from '../services/projectService.js';
+import { captureShotTreatment, markTreatmentChanges } from '../services/directorSequence.js';
+import { asStep } from '../services/projectUndo.js';
+import { deleteShotPlan } from '../services/shotDeletion.js';
 import { listWorkflows } from '../services/comfyWorkflows.js';
 import { buildAndStoreShotBundle, previousTakeBundle } from '../services/shotBundleBuilder.js';
 import { ADAPTER_CAPABILITIES } from '../services/videoAdapters/capabilities.js';
@@ -108,6 +111,20 @@ const BOUND_FIELDS = COMFY_BINDINGS as readonly ComfyBinding[];
 
 export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps): void {
   // The client captures the previs start and end frames at approval; they become the keyframe composition guide.
+  /** Takes a shot out of its scene with its camera, frames and takes. Undo brings it back: no file is removed. */
+  server.delete('/api/projects/:id/nodes/:sceneNodeId/shots/:planId', async (req, reply) => {
+    const { id, sceneNodeId, planId } = req.params as { id: string; sceneNodeId: string; planId: string };
+    const { revision } = z.object({ revision: z.number().int().nonnegative() }).strict().parse(req.body);
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+    if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'The project changed. Try again.' });
+    const before = captureShotTreatment(project);
+    const { scene, plan } = deleteShotPlan(project, sceneNodeId, planId);
+    markTreatmentChanges(project, before);
+    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted ${plan.label || 'a shot'}`, detail: scene.title, owns: ['cut', 'title'] }));
+    return { success: true, project };
+  });
+
   server.post('/api/projects/:id/nodes/:previsId/shots/:planId/rehearsal-frames', { bodyLimit: 34 * 1024 * 1024 }, async (req, reply) => {
     const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
     const body = framesBodySchema.parse(req.body ?? {});

@@ -2,10 +2,12 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { activePrevis, shotInPrevis } from '../../../../server/src/domain/activeChoices';
+import { activePrevis, activeTake, shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
+import { currentInputs } from '../../../../server/src/domain/shotBundleReadiness';
+import { takeFlag } from '../../../../server/src/domain/takeFreshness';
 import type { FilmProject, VersionNode } from '../../types';
 import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 import {
@@ -78,6 +80,8 @@ export interface SceneShotEntry {
   /** The same for its frames, and for the takes made of the whole scene. */
   frameJob?: PartWork;
   takeJob?: PartWork;
+  /** Made from something that has changed since: its approved frame, or the take the film plays. */
+  behind?: 'frame' | 'take';
   /** The script lines, sounds and actions this shot covers. */
   beats: ScriptBeat[];
   dots: {
@@ -159,6 +163,13 @@ function resolveBestLayer(
   const sketch = layerPicture(project, sceneNode, plan, 'sketch');
   if (sketch) return { bestLayer: 'sketch', previewPath: sketch.file };
   return { bestLayer: 'slate' };
+}
+
+function madeFromOld(project: FilmProject, sceneNode: VersionNode, plan: ShotPlan, shot: VersionNode | undefined): SceneShotEntry['behind'] {
+  if (!shot) return undefined;
+  if (shot.keyframes?.approval && !currentInputs(project, shot, sceneNode, plan)) return 'frame';
+  const take = activeTake(project, shot.id);
+  return take && ['frame_changed', 'camera_changed'].includes(takeFlag(shot, take)) ? 'take' : undefined;
 }
 
 function resolveRehearsalState(
@@ -247,6 +258,7 @@ export function buildPipelineFlowModel(
             cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
             takeJob: partWork(jobs, 'take-batch', sceneNode.id, plan.id),
+            behind: madeFromOld(project, sceneNode, plan, shotNode),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,

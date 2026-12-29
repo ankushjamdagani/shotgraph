@@ -34,6 +34,11 @@ export function playsTake(project: FilmProject, clip: AssemblyShot): boolean {
   return Boolean(source && !source.filmTimelineSource);
 }
 
+/** A scene without shots holds one place in the cut, which is not a shot to make a take for. */
+export function holdsScene(project: FilmProject, clip: AssemblyShot): boolean {
+  return Boolean(clip.placeholder) || project.nodes[clip.takeId ?? '']?.filmTimelineSource?.kind === 'scene';
+}
+
 /** What a placement shows while it has no take. */
 export function standIn(project: FilmProject, clip: AssemblyShot, found: ReturnType<typeof shotOfClip>): string | undefined {
   if (playsTake(project, clip)) return undefined;

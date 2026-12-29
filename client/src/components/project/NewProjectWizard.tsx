@@ -1,4 +1,5 @@
 import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
+import { titleFromIdea } from './ideaTitle';
 import { cachedPreflight, invalidatePreflight } from '../../services/preflightCache';
 import { ProjectIdeaInput, type ProjectIdeaInputVariant } from '../ui/project-idea-input';
 import { EmptyProjectAction } from '../ui/empty-project-action';
@@ -1009,7 +1010,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     const allUrls = [...new Set([...Object.values(stepUrls).flat(), ...extractUrls(ideaText)])];
     const derivedTitle =
       projectTitle.trim() ||
-      (ideaText ? ideaText.split(/[\n.!?]/)[0].trim().slice(0, 48) : '') ||
+      titleFromIdea(ideaText) ||
       'Untitled Video Project';
 
     try {
@@ -1473,9 +1474,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                                 setTitle(e.target.value);
                               }}
                               placeholder={
-                                prompt.trim()
-                                  ? prompt.trim().split(/[\n.!?]/)[0].trim().slice(0, 40) || 'Untitled Video Project'
-                                  : 'Untitled Video Project'
+                                titleFromIdea(prompt) || 'Untitled Video Project'
                               }
                             />
                           </div>

@@ -19,7 +19,7 @@ import { mediaUrl, removeAssemblyShot, splitAssembly, type AssemblyDocument } fr
 import { frameClock } from './cutGeometry';
 import { EditTracks, type TrimmedEdge } from './EditTracks';
 import { PanelHeading, ShotLevels, Still } from './ShotLevels';
-import { levelPicture, openingLevel, playsTake, shotOfClip, standIn, type ShotLevel } from './levels';
+import { holdsScene, levelPicture, openingLevel, playsTake, shotOfClip, standIn, type ShotLevel } from './levels';
 
 /** What the page around the editor gives it. */
 export interface EditStepHost {
@@ -157,8 +157,7 @@ export function EditStep({
     choose(id);
   };
 
-  // A scene without shots holds one place in the cut, which is not a shot to make a take for.
-  const waiting = shots.filter((shot) => !shot.placeholder && !playsTake(project, shot));
+  const waiting = shots.filter((shot) => !holdsScene(project, shot) && !playsTake(project, shot));
   const nextWaiting = waiting.find((shot) => shots.indexOf(shot) > index) ?? waiting[0];
 
   const shortcuts = (event: KeyboardEvent) => {
@@ -296,12 +295,12 @@ export function EditStep({
               onOpenRoom={(step) => { setPlaying(false); onOpenRoom({ sceneIndex: found.scene.index, planId: found.shot.plan?.id ?? null, step }); }}
               onOpenScript={() => { setPlaying(false); onOpenScript(found.scene.index); }} />
           ) : current && (
-            <p className="pt-2 text-sm text-text-muted">{current.placeholder ? 'This scene has no shots yet.' : 'This clip was added by hand, so it has no shot behind it.'}</p>
+            <p className="pt-2 text-sm text-text-muted">{holdsScene(project, current) ? 'This scene has no shots yet.' : 'This clip was added by hand, so it has no shot behind it.'}</p>
           )}
         </section>
       </div>
 
-      <div data-arrive="rest" role="toolbar" aria-label="Edit the shot and play the film" className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 py-2 text-sm">
+      <div data-arrive="rest" role="toolbar" aria-label="Edit the shot and play the film" className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 py-2 text-sm max-lg:grid-cols-[1fr_auto] max-lg:gap-y-2">
         <div className="flex min-w-0 items-center gap-3">
           {current && <>
             <h3 className="min-w-0 truncate font-semibold" title={current.name}><span className="mr-0.5 tabular-nums">{index + 1}</span> {current.name}</h3>
@@ -310,14 +309,14 @@ export function EditStep({
               <span className="w-14 text-center tabular-nums">{current.duration.toFixed(2)} s</span>
               <IconButton size="icon-sm" variant="quiet" label="Longer" disabled={!canEdit || current.placeholder} onClick={() => trim('end', LENGTH_STEP)}><Plus /></IconButton>
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-text-muted">Sound
+            <label className="flex shrink-0 items-center gap-2 text-text-muted max-md:hidden">Sound
               <input type="range" min={0} max={100} value={Math.min(100, current.volume ?? 100)} disabled={!canEdit} aria-label="Sound of the shot" className="w-16 accent-text-primary"
                 onPointerDown={beginGesture} onPointerUp={endGesture} onPointerCancel={cancelGesture}
                 onChange={(event) => { const volume = event.currentTarget.valueAsNumber; setCurrent((shot) => ({ ...shot, volume })); }} />
             </label>
           </>}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 max-lg:order-first max-lg:col-span-2 max-lg:justify-center">
           <IconButton size="icon-sm" label="Previous shot" disabled={index < 0} onClick={() => current && goTo(local > 0.5 / fps ? shotStart(shots, current.id) : shotStart(shots, shots[Math.max(0, index - 1)].id))}><SkipBack /></IconButton>
           <IconButton size="icon-sm" label="Previous frame" onClick={() => goTo(time - 1 / fps)}><StepBack /></IconButton>
           <IconButton variant="primary" label={playing ? 'Pause' : 'Play'} disabled={!playbackReady || !total} className="mx-1 size-9 rounded-full" onClick={toggle}>{playing ? <Pause /> : <Play />}</IconButton>
@@ -328,7 +327,7 @@ export function EditStep({
           <span role="group" className="shrink-0 tabular-nums" aria-label="Time">{frameClock(time, fps)}<span className="text-text-muted"> / {frameClock(total, fps)}</span></span>
           <Button variant="ghost" size="sm" className="text-sm" disabled={!canEdit || split === doc} title={split === doc ? 'Move inside the shot to split it' : undefined}
             onClick={() => { setPlaying(false); held.current = undefined; setDoc(() => split); }}>Split</Button>
-          <label className="flex items-center gap-2 text-text-muted">Zoom
+          <label className="flex items-center gap-2 text-text-muted max-sm:hidden">Zoom
             <input type="range" min={0} max={3} step={0.1} value={Math.log2(zoom)} aria-label="Zoom" className="w-20 accent-text-primary" onChange={(event) => setZoom(2 ** event.currentTarget.valueAsNumber)} />
           </label>
         </div>

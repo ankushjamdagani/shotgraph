@@ -58,8 +58,9 @@ export function castChanged(project: FilmProject, shot: VersionNode): boolean {
   return approved !== undefined && approved !== shotCastSignature(project, shot);
 }
 
+/** Whether the approved frame still fits the plan, camera and cast. */
 // Pure callers can check stored visual inputs. Server callers supply the full evaluation including the prompt hash.
-function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: ShotPlan) {
+export function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: ShotPlan) {
   const frames = approvedKeyframes(shot);
   const approval = shot.keyframes?.approval;
   if (!frames || !approval || (!frames.end && (shot.keyframes?.endFrame === 'wanted' || approval.endFrameId))) return false;

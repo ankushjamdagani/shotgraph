@@ -38,7 +38,6 @@ export interface ProjectReadinessReport {
   limits: {
     maxTimelinePlacements: number;
     maxMotionDurationSec: number;
-    scope: string;
   };
 }
 
@@ -87,8 +86,9 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
   const activeCut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   const placedShotIds = new Set((activeCut?.sequence ?? []).map((c) => c.shotId).filter(Boolean));
   for (const scene of project.scenes ?? []) {
-    const sceneShots = shots.filter((s) => s.sceneId === scene.id);
-    if (sceneShots.length === 0) {
+    // A planned shot has no Shot node until its camera is approved.
+    const planned = nodes.some((n) => (n.stage === 'shot' || (n.stage === 'scene' && n.shotList?.length)) && n.sceneId === scene.id);
+    if (!planned) {
       items.push({
         id: `scene-no-shots:${scene.id}`,
         severity: 'warning',
@@ -284,7 +284,6 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     limits: {
       maxTimelinePlacements: 1000,
       maxMotionDurationSec: 3600,
-      scope: 'Local single-user studio; H.264 8-bit MP4 / ProRes 422 HQ 10-bit MOV & FCPXML v1.10 NDF handoff.',
     },
   };
 }

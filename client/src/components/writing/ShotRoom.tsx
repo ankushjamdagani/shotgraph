@@ -1,4 +1,3 @@
-import { plansWithShots } from '../../../../server/src/domain/activeChoices';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -12,7 +11,7 @@ import {
 import type { ScreenplayScene } from "../../../../server/src/domain/screenplay";
 import { inCut, type ShotPlan } from "../../../../server/src/domain/storyboard";
 import type { FilmProject, VersionNode } from "../../types";
-import { apiFetch, apiJson, projectRevision } from "../../services/api";
+import { apiFetch, apiJson, latestProject, projectRevision } from "../../services/api";
 
 import { useProjectEditor } from "../../services/projectEditing";
 import { toast } from "../../services/toastService";
@@ -25,7 +24,7 @@ import { ROOM_MORPH_NAME } from "./roomMorph";
 import { useHudDraft } from "../canvas/graph/HudDraftContext";
 import { mergePlans } from "../canvas/hud/shotList/mergePlans";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
-import { filmStops, shotAngles, stepDot } from "./shotRoomModel";
+import { filmStops, shotAngles, stepDot, takesOfPlan } from "./shotRoomModel";
 import { RoomPlan } from "./room/RoomPlan";
 import { RoomPrevis } from "./room/RoomPrevis";
 import { RoomShoot } from "./room/RoomShoot";
@@ -219,6 +218,31 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           editor?.clearFailure();
         void commit(plans, next, from);
       });
+    }
+  };
+
+  /** Its camera, frames and takes go with it, in one step that can be undone. */
+  const deletePlan = async (id: string, next: string) => {
+    if (!(await onFlushSave())) return;
+    setChanging(true);
+    try {
+      const result = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/nodes/${sceneNode.id}/shots/${id}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          prepare: () => {
+            const revision = latestProject(project.id)?.revision ?? project.revision ?? 0;
+            return { revision, body: JSON.stringify({ revision }) };
+          },
+        },
+      );
+      onUpdateProject(result.project);
+      onTargetChange({ sceneIndex, step, planId: next });
+    } catch {
+      // The request already said why.
+    } finally {
+      setChanging(false);
     }
   };
 
@@ -485,7 +509,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               key={selectedPlan.id}
               plan={selectedPlan}
               plans={scenePlans}
-              hasShot={plansWithShots(project, activeScene?.sceneNode?.id ?? "").has(selectedPlan.id)}
+              takes={takesOfPlan(project, sceneNode.id, selectedPlan.id)}
+              onDelete={(next) => void deletePlan(selectedPlan.id, next)}
               disabled={changing}
               rename={(label) => draft.patchPlan(selectedPlan.id, { label })}
               select={(id) => void go({ planId: id })}

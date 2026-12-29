@@ -23,7 +23,6 @@ const emptyReport: ProjectReadinessReport = {
   limits: {
     maxTimelinePlacements: 1000,
     maxMotionDurationSec: 3600,
-    scope: 'Local single-user studio.',
   },
 };
 

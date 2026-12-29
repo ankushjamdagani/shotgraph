@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countWords, firstClosed, nextUp, openSteps, premiseReady, storyGap, type StepFacts } from './stepChecks';
+import { countWords, firstClosed, nextUp, openSteps, premiseReady, storyGap, toMakeItems, type StepFacts } from './stepChecks';
 
 const nothing: StepFacts = {
   hasStory: false, hasTreatment: false, hasScript: false,
@@ -62,6 +62,10 @@ describe('step checks', () => {
     expect(nextUp(openSteps({ ...nothing, hasStory: true }), film())).toMatchObject({ step: 'script' });
     expect(nextUp(openSteps({ ...nothing, hasStory: true, hasScript: true }), film([]))).toEqual({ step: 'scene', label: 'Plan the shots' });
     expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', label: 'Plan 1 scene', scene: { index: 1 } });
+    // Worded like the scene's own button: a scene that has shots is not one to plan.
+    const uncovered = film([shot('a')], []);
+    uncovered.scenes[0].uncoveredBeats = [{ id: 'line' }] as never;
+    expect(toMakeItems(all, uncovered).map((item) => item.label)).toEqual(['Cover 1 script line', 'Plan 1 scene', '1 camera to finish', '1 take to make']);
     const settled = { rehearsalState: 'approved' };
     expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'scene', label: '2 cameras to finish', planId: 'b' });
     expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' }), shot('b', settled)]))).toMatchObject({ step: 'scene', label: '1 take to make', planId: 'b' });

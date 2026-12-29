@@ -34,6 +34,7 @@ describe('shotStatus', () => {
     ['Done', 'shots', { bestLayer: 'take', dots: { take: true } }],
     ['Needs a look', 'previs', { rehearsalState: 'stale', bestLayer: 'take', dots: { take: true } }],
     ['Needs a look', 'shots', { status: { state: 'stale' }, shotNode: { sourceRehearsal: { id: 'r' } } }],
+    ['Needs a look', 'shots', { bestLayer: 'take', dots: { keyframe: true, take: true }, behind: 'frame' }],
     ['Working', 'shots', { status: { state: 'running' } }],
     ['Failed', 'shots', { status: { state: 'failed' } }],
   ])('%s, on the %s step', (label, step, over) => {

@@ -1,16 +1,17 @@
 import type { PrevisLayout } from '../../../../../../server/src/services/previsLayout';
+import type { ShotType } from '../../../../../../server/src/domain/creativePlan';
 import type { RehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
 import { cn } from '../../../ui/cn';
 
 type Angle = NonNullable<PrevisLayout['camera']>['angle'];
 
 const SIZES = [
-  ['WS', 'Wide'],
-  ['MS', 'Medium'],
-  ['MCU', 'Medium close-up'],
-  ['CU', 'Close-up'],
-  ['ECU', 'Extreme close-up'],
-] as const;
+  ['wide_establishing', 'Wide'],
+  ['medium_shot', 'Medium'],
+  ['medium_close_up', 'Medium close-up'],
+  ['close_up', 'Close-up'],
+  ['extreme_close_up', 'Extreme close-up'],
+] as const satisfies ReadonlyArray<readonly [ShotType, string]>;
 const LENSES = [
   ['24mm', '24 mm'],
   ['35mm Prime', '35 mm'],

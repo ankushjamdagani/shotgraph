@@ -24,7 +24,7 @@ export interface ShotStatus {
 
 /** An approved camera, frame or take that something upstream has changed since. */
 export function needsLook(shot: SceneShotEntry): boolean {
-  if (shot.rehearsalState === 'stale') return true;
+  if (shot.rehearsalState === 'stale' || shot.behind) return true;
   // An unfinished shot also reads as stale, but only something already made can be out of date.
   const made = Boolean(shot.shotNode?.sourceRehearsal) || (Boolean(shot.shotNode?.isStale) && (shot.hasFrames || shot.dots.take));
   return shot.status.state === 'stale' && made;

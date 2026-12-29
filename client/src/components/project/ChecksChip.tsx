@@ -98,7 +98,6 @@ export function ChecksView({ project, report, onOpenNode, defaultOpen = false }:
             );
           })}
         </div>
-        <p className="shrink-0 border-t border-subtle px-3 py-2 text-[11px] leading-4 text-text-muted">{report.limits.scope}</p>
       </PopoverContent>
     </Popover>
   );

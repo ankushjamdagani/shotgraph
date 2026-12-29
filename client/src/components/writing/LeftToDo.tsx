@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ListChecks, X } from 'lucide-react';
-import type { ProjectReadinessReport, ReadinessItem } from '../../../../server/src/domain/readiness';
+import type { ReadinessItem } from '../../../../server/src/domain/readiness';
 import type { FilmProject } from '../../types';
 import { GROUPS } from '../project/ChecksChip';
 import { Button, IconButton } from '../ui/button';
@@ -48,13 +48,11 @@ function foldExportRows(rows: LeftToDoRow[], expanded: ReadonlySet<string>): Dis
 export function LeftToDo({
   project,
   groups,
-  report,
   inline = false,
   onAction,
 }: {
   project: FilmProject;
   groups: LeftToDoGroup[];
-  report: ProjectReadinessReport;
   inline?: boolean;
   onAction: (action: LeftToDoAction) => void;
 }) {
@@ -84,8 +82,6 @@ export function LeftToDo({
       return next;
     });
   };
-
-  const hasExportGroup = groups.some((group) => group.id === 'export');
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -214,11 +210,6 @@ export function LeftToDo({
           )}
         </div>
 
-        {hasExportGroup && (
-          <p className="shrink-0 border-t border-subtle px-3 py-2 text-xs leading-4 text-text-muted">
-            {report.limits.scope}
-          </p>
-        )}
       </PopoverContent>
     </Popover>
   );

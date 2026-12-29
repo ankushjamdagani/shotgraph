@@ -1,5 +1,6 @@
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
+import type { FilmProject } from '../../types';
 import { needsLook } from './shotStatus';
 import type { SceneFlowEntry, SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 
@@ -74,4 +75,12 @@ export function coveredLines(
         ? { id: beat.id, speaker: beat.speaker, text: beat.line }
         : { id: beat.id, text: beat.kind === 'silence' ? beat.beatNote : beat.description },
     );
+}
+
+/** Takes that hang on a shot plan, in every version of its scene's camera work. */
+export function takesOfPlan(project: FilmProject, sceneNodeId: string, planId: string): number {
+  const nodes = Object.values(project.nodes);
+  const shots = new Set(nodes.filter((node) => node.stage === 'shot' && node.artifacts?.metadata?.planId === planId
+    && project.nodes[node.parentId ?? '']?.parentId === sceneNodeId).map((node) => node.id));
+  return nodes.filter((node) => node.stage === 'footage' && shots.has(node.parentId ?? '')).length;
 }

@@ -81,7 +81,7 @@ test('keyboard filtering and Next to a folded scene', async ({ page, request, pr
   await expect(camera).toBeChecked();
   const first = page.locator('[data-lane-index="0"] [data-scene-card]');
   await expect(first).toBeHidden();
-  await page.getByRole('button', { name: 'Next: Plan 1 scene' }).click();
+  await page.getByRole('button', { name: 'Next: Describe 1 shot' }).click();
   await expect(all).toBeChecked();
   await expect(first).toBeVisible();
 });

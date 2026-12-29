@@ -2097,7 +2097,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <FloatingTools
           inline
           history={undo.history}
-          leftToDo={<LeftToDo inline project={project} groups={leftToDoGroups} report={readinessReport} onAction={handleLeftToDoAction} />}
+          leftToDo={<LeftToDo inline project={project} groups={leftToDoGroups} onAction={handleLeftToDoAction} />}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
         />,
@@ -2107,7 +2107,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <FloatingTools
           history={undo.history}
           play={play}
-          leftToDo={<LeftToDo project={project} groups={leftToDoGroups} report={readinessReport} onAction={handleLeftToDoAction} />}
+          leftToDo={<LeftToDo project={project} groups={leftToDoGroups} onAction={handleLeftToDoAction} />}
           next={upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
