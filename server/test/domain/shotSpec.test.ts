@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderSchematicSvg, shotSpecFromPanel,
+  needsNoCamera, canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderSchematicSvg, shotSpecFromPanel,
   sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
 import type { ShotType } from '../../src/domain/storyboard.js';
@@ -8,6 +8,14 @@ import type { ShotType } from '../../src/domain/storyboard.js';
 const panel = { action: 'She turns.', notes: '', shotType: 'MCU' as const, lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
 
 describe('panel spec', () => {
+  it('lets an explicit camera choice override the shot spec', () => {
+    const insert = { ...panel, id: 'a', shotType: 'Insert' as const, movement: 'Static' };
+    expect(needsNoCamera(insert)).toBe(true);
+    expect(needsNoCamera({ ...insert, noCamera: false })).toBe(false);
+    expect(needsNoCamera({ ...insert, movement: 'Push-In' })).toBe(false);
+    expect(needsNoCamera({ ...insert, shotType: 'WS', noCamera: true })).toBe(true);
+  });
+
   it('normalises free text into the typed spec', () => {
     const spec = shotSpecFromPanel(panel);
     expect(shotSpecSchema.parse(spec)).toEqual(spec);

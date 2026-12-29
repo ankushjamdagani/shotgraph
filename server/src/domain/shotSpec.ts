@@ -209,6 +209,9 @@ export function canSkipPrevis(spec: Pick<ShotSpec, 'shotSize' | 'movement'>): bo
   return singleSubjectSize(spec.shotSize) && spec.movement === 'static';
 }
 
+/** Follow the shot spec until someone explicitly requests or skips the camera. */
+export const needsNoCamera = (plan: ShotPlan) => plan.noCamera ?? canSkipPrevis(shotSpecFromPanel(plan));
+
 // ---- Camera side / look convention --------------------------------------------------------------------------
 //
 // The previs camera orbits its first subject at `side`, measured from the subject's own facing (facingDeg 0 faces +Z,

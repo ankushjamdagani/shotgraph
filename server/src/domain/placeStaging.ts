@@ -229,9 +229,13 @@ export interface StageShotInPlaceInput {
   previs: StagingPrevisLike;
   plan: ShotPlan;
   placeId: string;
-  placePlan: PlacePlan;
+  placePlan?: PlacePlan;
   replace?: boolean;
 }
+
+export type PlaceShotReason =
+  | 'already.has_changes' | 'set.no_plan' | 'set.shot_missing' | 'set.no_camera_keys'
+  | 'camera.approved' | 'camera.custom' | 'camera.placed';
 
 export type StageShotInPlaceResult =
   | {
@@ -243,7 +247,7 @@ export type StageShotInPlaceResult =
     }
   | {
       status: 'skipped';
-      reason: string;
+      reason: PlaceShotReason;
     };
 
 export function stageShotInPlace({
@@ -257,13 +261,15 @@ export function stageShotInPlace({
 }: StageShotInPlaceInput): StageShotInPlaceResult {
   const existingShot = previs.previsShots?.[plan.id];
   if (!replace) {
-    if (existingShot?.stagedIn) return { status: 'skipped', reason: 'Already staged in a 3D place.' };
-    if (existingShot?.camera?.path) return { status: 'skipped', reason: 'Already has a custom camera path.' };
-    if (existingShot?.approvedRehearsal) return { status: 'skipped', reason: 'Already has an approved rehearsal.' };
+    if (existingShot?.approvedRehearsal) return { status: 'skipped', reason: 'camera.approved' };
+    if (existingShot?.stagedIn) return { status: 'skipped', reason: 'camera.placed' };
+    if (existingShot?.changes) return { status: 'skipped', reason: 'already.has_changes' };
+    if (existingShot?.camera?.path) return { status: 'skipped', reason: 'camera.custom' };
   }
 
+  if (!placePlan) return { status: 'skipped', reason: 'set.no_plan' };
   const plannedShot = placePlan.shots.find((s) => s.id === plan.id);
-  if (!plannedShot) return { status: 'skipped', reason: 'Shot is not in the 3D place plan.' };
+  if (!plannedShot) return { status: 'skipped', reason: 'set.shot_missing' };
 
   const aspectRatio = rehearsalPanelAspectRatio(
     plan,
@@ -271,7 +277,7 @@ export function stageShotInPlace({
     project.aspectRatio,
   );
   const path = buildCameraPath(plannedShot, aspectRatio);
-  if (!path) return { status: 'skipped', reason: 'Planned shot has no camera keys.' };
+  if (!path) return { status: 'skipped', reason: 'set.no_camera_keys' };
 
   const plans = scene.shotList ?? [];
   const inherited = inheritedLayout(previs, plans, plan.id);

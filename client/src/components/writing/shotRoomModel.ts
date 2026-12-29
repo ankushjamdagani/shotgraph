@@ -1,3 +1,4 @@
+import { needsNoCamera } from '../../../../server/src/domain/shotSpec';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { FilmProject } from '../../types';
@@ -24,10 +25,10 @@ export const roomTab = (step: SceneRailStation, view: 'frame' | 'take' | undefin
 export function closedTab(tab: RoomTab, shot: SceneShotEntry | undefined, plan = shot?.plan): string | undefined {
   if (tab === 'plan') return undefined;
   if (tab === 'camera') {
-    if (plan?.noCamera) return 'This shot needs no camera';
+    if (plan && needsNoCamera(plan)) return 'This shot needs no camera';
     return shot && shot.rehearsalState !== 'none' ? undefined : 'Set up the camera from the plan first';
   }
-  return shot?.shotNode || plan?.noCamera || shot?.dots.take ? undefined : 'Approve the camera first';
+  return shot?.shotNode || (plan && needsNoCamera(plan)) || shot?.dots.take ? undefined : 'Approve the camera first';
 }
 
 export function filmStops(scenes: SceneFlowEntry[]) {

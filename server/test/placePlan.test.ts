@@ -385,6 +385,19 @@ function makeFakeSavePlace() {
 }
 
 describe('placePlan ported rules and input', () => {
+  it('uses only the active scene and leaves out shots that need no camera', () => {
+    const project = makePlannableProject('/tmp/unused');
+    const scene = project.nodes.scene_1;
+    project.nodes.other = { ...scene, id: 'other', versionOfId: scene.id, shotList: [] };
+    const insert = scene.shotList![0];
+    insert.shotType = 'Insert';
+    insert.movement = 'Static';
+    const ids = () => extractPlaceInput(project, ['loc_courtyard']).scenes[0].shots?.map(shot => shot.id);
+    expect(ids()).toEqual(['sh-2']);
+    insert.noCamera = false;
+    expect(ids()).toEqual(['sh-1', 'sh-2']);
+  });
+
   it('extractPlaceInput handles active script, shot placed elsewhere, scene without shots, and errors', () => {
     const project = {
       name: 'Secret Project Name',

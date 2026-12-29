@@ -165,8 +165,8 @@ export const shotPlanSchema = z
     frameTakes: z.array(sketchSchema).optional(),
     frameError: z.string().max(2000).optional(),
     endFrame: z.enum(['none', 'wanted']).optional(),
-    /** Shot straight from the plan: nobody has to set up or approve a camera. Setting one up clears it. */
-    noCamera: z.literal(true).optional(),
+    /** True shoots straight from the plan, false requests a camera. Omit to follow the shot spec. */
+    noCamera: z.boolean().optional(),
   })
   .strict();
 

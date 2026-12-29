@@ -1,3 +1,4 @@
+import { needsNoCamera } from "../../../../../server/src/domain/shotSpec";
 import { useEffect, useState } from "react";
 import { dialogueFit } from "../../../../../server/src/domain/dialogueFit";
 import {
@@ -369,7 +370,7 @@ export function RoomPlan({
           <Button className="w-full" disabled={building} onClick={camera}>
             {building ? "Building the set…" : hasCamera ? "Go to the camera" : "Set up the camera"}
           </Button>
-          {plan.noCamera ? (
+          {needsNoCamera(plan) ? (
             <p className="text-center text-xs text-text-muted">This shot is made without a camera.</p>
           ) : noCamera && (
             <Button className="w-full" variant="ghost" disabled={busy || building} onClick={noCamera}>

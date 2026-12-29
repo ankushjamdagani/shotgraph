@@ -1,3 +1,4 @@
+import { needsNoCamera } from '../../../../../../server/src/domain/shotSpec';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
 import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src/domain/shotPlannerInput';
@@ -340,7 +341,7 @@ export function useShotListController({
   const handleCreatePrevis = async (plan: ShotPlan, onError?: (message: string) => void) => {
     const report = onError ?? ((message: string) => showPanelIssue(plan.id, message));
     const existing = previsFor(plan);
-    if (existing) {
+    if (existing && !needsNoCamera(plan)) {
       onFocusNode?.(existing.id, undefined, plan.id);
       return;
     }

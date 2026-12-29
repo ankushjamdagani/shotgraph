@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { nanoid } from 'nanoid';
-import { PLACE_BUDGET, placeFiles, type BuiltPlaceCost } from '../../domain/builtPlace.js';
-import type { PlacePlanStoredData } from '../../domain/placePlan.js';
+import { PLACE_BUDGET, type BuiltPlaceCost } from '../../domain/builtPlace.js';
+import { readPlacePlan } from '../placePlan/store.js';
 import { ATTR, withSpan } from '../../observability/trace.js';
 import { runCodexFolder } from '../../runners/codexRunner.js';
 import {
@@ -17,7 +16,6 @@ import {
   type SaveBuiltPlaceOptions,
   type SaveBuiltPlaceResult,
 } from '../builtPlaces.js';
-import { containedPath } from '../fileSafety.js';
 import { buildSiteArtifacts } from '../placePlan/site.js';
 import type { FilmProject } from '../projectService.js';
 import {
@@ -152,16 +150,8 @@ export async function buildPlaceDetail(
     throw Object.assign(new Error(`Built place "${options.placeId}" not found`), { statusCode: 404 });
   }
 
-  const planRel = placeFiles(options.placeId, place.versionId).plan;
-  const planAbs = containedPath(project.projectRoot, planRel);
-  let planData: PlacePlanStoredData;
-  try {
-    const gz = await fs.readFile(planAbs);
-    planData = JSON.parse(gunzipSync(gz).toString('utf8')) as PlacePlanStoredData;
-    if (!planData?.plan || !planData?.input) {
-      throw new Error('missing plan');
-    }
-  } catch {
+  const planData = await readPlacePlan(project.projectRoot, options.placeId, place.versionId);
+  if (!planData?.input) {
     throw Object.assign(new Error('This 3D place has no plan to build from.'), { statusCode: 400 });
   }
 

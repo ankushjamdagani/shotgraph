@@ -1,3 +1,5 @@
+import { cameraSettled } from '../../writing/sceneSteps';
+import { needsNoCamera } from '../../../../../server/src/domain/shotSpec';
 import { takeFlag } from '../../../../../server/src/domain/takeFreshness';
 import { layerPicture } from '../../../../../server/src/domain/planPicture';
 import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
@@ -88,14 +90,14 @@ export function levelNotes(project: FilmProject, found: { scene: SceneFlowEntry;
   const takes = usableShotTakes(project, shot.shotNode?.id ?? '').length;
   return {
     script: { note: lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : 'No lines' },
-    camera: shot.plan?.noCamera ? { note: 'Not needed' }
+    camera: shot.plan && needsNoCamera(shot.plan) ? { note: 'Not needed' }
       : stale || behind === 'camera' ? { note: 'Changed since', warn: true }
       : shot.rehearsalState === 'approved' ? { note: facts || 'Approved' }
       : shot.rehearsalState === 'draft' ? { note: 'Not approved', warn: true }
       : { note: 'Not set up', warn: true },
     frame: shot.dots.keyframe ? (stale ? { note: 'Old camera', warn: true } : { note: 'Approved' })
       : shot.hasFrames ? { note: 'Not approved', warn: true }
-      : shot.rehearsalState === 'approved' || shot.plan?.noCamera ? { note: 'Not made yet', warn: true }
+      : cameraSettled(shot) ? { note: 'Not made yet', warn: true }
       : { note: 'Needs a camera' },
     take: shot.takeJob?.state === 'working' ? { note: 'Making one' }
       : behind ? { note: behind === 'camera' ? 'Old camera' : 'Old frame', warn: true }
@@ -108,5 +110,5 @@ export function levelNotes(project: FilmProject, found: { scene: SceneFlowEntry;
 /** The level a shot opens on: the furthest one with something in it or ready to be made. */
 export function openingLevel(shot: SceneShotEntry): ShotLevel {
   if (shot.dots.take || shot.dots.keyframe || shot.takeJob) return 'take';
-  return shot.hasFrames || shot.rehearsalState === 'approved' || shot.plan?.noCamera ? 'frame' : 'camera';
+  return shot.hasFrames || cameraSettled(shot) ? 'frame' : 'camera';
 }

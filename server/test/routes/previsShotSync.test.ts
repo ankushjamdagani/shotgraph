@@ -56,6 +56,11 @@ async function setup(name = 'sync', framing: { lens?: string; movement?: string 
 const plan = (project: FilmProject, sceneId: string, id: string) => project.nodes[sceneId]!.shotList!.find(item => item.id === id)!;
 
 describe('Previs shot record ↔ shot plan', () => {
+  it('records a manual camera request on the plan', async () => {
+    const { sceneId, load } = await setup();
+    expect(plan(await load(), sceneId, 'wide').noCamera).toBe(false);
+  });
+
   it('approves this camera without changing the set or masking later plan edits', async () => {
     const { request, sceneId, previsId, load } = await setup('camera-choice', { lens: '24mm', movement: 'Static' });
     const url = '/nodes/' + previsId;

@@ -1,10 +1,11 @@
+import { needsNoCamera } from '../../../../server/src/domain/shotSpec';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
 
 /** The kinds of work a scene can still need. */
 export type SceneStep = 'shots' | 'previs' | 'takes';
 
 /** Its camera is approved, or it was decided that it needs none. */
-export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === 'approved' || Boolean(shot.plan?.noCamera);
+export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === 'approved' || Boolean(shot.plan && needsNoCamera(shot.plan));
 
 export const needsTake = (shot: SceneShotEntry) => shot.bestLayer !== 'take';
 /** A shot that already plays a take, such as an imported one, needs no camera any more. */

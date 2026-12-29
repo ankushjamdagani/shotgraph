@@ -8,6 +8,7 @@ import {
   startPrevisBatchJob,
   waitForPrevisBatchJob,
 } from '../src/services/previsBatch.js';
+import { ensurePrevisShot, ensureScenePrevis } from '../src/services/scenePrevisNode.js';
 import type { PrevisLayout } from '../src/services/previsLayout.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 
@@ -299,6 +300,19 @@ describe('previsBatch', () => {
       previsId: pnl2PrevisId,
     });
   });
+  it('keeps all three camera choices through record creation and reload', async () => {
+    const project = await createSceneProject(3);
+    const scene = project.nodes.node_scene!;
+    const { node } = ensureScenePrevis(project, scene);
+    const panels = scene.shotList!;
+    panels[0].noCamera = true;
+    panels[1].noCamera = false;
+    for (const panel of panels) ensurePrevisShot(project, node, scene, panel);
+    await ProjectService.saveProject(project);
+    const saved = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
+    expect(saved.nodes.node_scene.shotList!.map(panel => panel.noCamera)).toEqual([true, false, undefined]);
+  });
+
   it('skips a static Insert or ECU panel (its keyframe needs no rehearsal) and constrains the others to their spec', async () => {
     const project = await createSceneProject(3);
     const panels = project.nodes.node_scene!.shotList!;
@@ -309,6 +323,8 @@ describe('previsBatch', () => {
     panels[2]!.shotType = 'ECU';
     panels[2]!.movement = 'Static';
     panels[2]!.action = 'Hero_pnl-3 blinks';
+    const { node } = ensureScenePrevis(project, project.nodes.node_scene!);
+    node.previsShots = { [panels[0].id]: {} };
     await ProjectService.saveProject(project);
     const generateLayout = vi.fn(async ({ planId }) => {
       return { layout: sampleLayout(`Hero_${planId}`) };
@@ -323,7 +339,7 @@ describe('previsBatch', () => {
     expect(finalJob?.panels.map(panel => panel.status)).toEqual(['skipped', 'done', 'skipped']);
     expect(finalJob?.panels[0]?.reason).toBe('spec.skips_previs');
     const saved = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-    expect(saved.nodes.node_scene!.shotList!.map(panel => Boolean(panel.noCamera))).toEqual([true, false, true]);
+    expect(saved.nodes.node_scene!.shotList).toEqual(panels);
     expect(generateLayout).toHaveBeenCalledTimes(1);
   });
 });

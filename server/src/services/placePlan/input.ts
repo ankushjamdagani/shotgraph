@@ -1,3 +1,7 @@
+import { activeScenes } from '../../domain/activeChoices.js';
+import { shotPlaceId } from '../../domain/assets.js';
+import { needsNoCamera } from '../../domain/shotSpec.js';
+import type { FilmProject, VersionNode } from '../projectService.js';
 import { PLACE_SENSOR_WIDTH_MM } from '../../domain/builtPlace.js';
 import type { CameraPackage } from '../../domain/cameraPackage.js';
 import { effectiveOptics } from '../../domain/previs/camera.js';
@@ -114,7 +118,7 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
     throw new Error('At least one place asset id is required');
   }
 
-  const proj = project as Record<string, unknown>;
+  const proj = project as FilmProject;
   const assets = (proj.assets ?? {}) as Record<string, Record<string, unknown>>;
   for (const id of placeIds) {
     if (!assets[id]) {
@@ -123,10 +127,9 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
   }
   const placeSet = new Set(placeIds);
 
-  const activeScriptId = typeof proj.activeScriptId === 'string' ? proj.activeScriptId : undefined;
-  const nodes = (proj.nodes ?? {}) as Record<string, Record<string, unknown>>;
-  const scriptNode = activeScriptId ? nodes[activeScriptId] : undefined;
-  if (!scriptNode || scriptNode.stage !== 'script') {
+  const { activeScriptId } = proj;
+  const scriptNode = activeScriptId ? proj.nodes?.[activeScriptId] : undefined;
+  if (!activeScriptId || !scriptNode || scriptNode.stage !== 'script') {
     throw new Error(`Active script node "${activeScriptId ?? ''}" not found`);
   }
 
@@ -134,16 +137,10 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
   const scriptScenes = Array.isArray(scriptArtifacts.scenes)
     ? (scriptArtifacts.scenes as Array<Record<string, unknown>>)
     : [];
-  const sceneNodeByScriptId = new Map<string, Record<string, unknown>>();
-  for (const node of Object.values(nodes)) {
-    if (!node || node.stage !== 'scene' || node.orphaned) continue;
-    const artifacts = (node.artifacts ?? {}) as Record<string, unknown>;
-    const ssid = typeof artifacts.scriptSceneId === 'string' ? artifacts.scriptSceneId : undefined;
-    if (!ssid) continue;
-    const existing = sceneNodeByScriptId.get(ssid);
-    if (!existing || node.parentId === activeScriptId) {
-      sceneNodeByScriptId.set(ssid, node);
-    }
+  const sceneNodeByScriptId = new Map<string, VersionNode>();
+  for (const node of activeScenes(proj, activeScriptId)) {
+    const id = node.artifacts?.scriptSceneId;
+    if (id && !node.orphaned) sceneNodeByScriptId.set(id, node);
   }
 
   const placesWithScenes = new Set<string>();
@@ -155,12 +152,11 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
     const sceneId = typeof sc.id === 'string' ? sc.id : '';
     const sceneLocationId = typeof sc.locationId === 'string' ? sc.locationId : '';
     const sceneNode = sceneNodeByScriptId.get(sceneId);
-    const shotList = Array.isArray(sceneNode?.shotList)
-      ? (sceneNode.shotList as Array<Record<string, unknown>>)
-      : [];
-    const matchingShots = shotList.filter((sh) => {
-      const effectivePlace = (typeof sh.locationId === 'string' && sh.locationId) || sceneLocationId;
-      return placeSet.has(effectivePlace);
+    const matchingShots = (sceneNode?.shotList ?? []).filter(shot => {
+      const id = shotPlaceId(proj, sceneNode, shot);
+      if (!id || !placeSet.has(id) || needsNoCamera(shot)) return false;
+      placesWithScenes.add(id);
+      return true;
     });
 
     const sceneAtRequestedPlace = placeSet.has(sceneLocationId);
@@ -172,8 +168,6 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
       placesWithScenes.add(sceneLocationId);
     }
     for (const sh of matchingShots) {
-      const effectivePlace = (typeof sh.locationId === 'string' && sh.locationId) || sceneLocationId;
-      placesWithScenes.add(effectivePlace);
       if (Array.isArray(sh.subjectAssetIds)) {
         for (const aid of sh.subjectAssetIds) {
           if (typeof aid === 'string' && assets[aid]?.category === 'character') {
@@ -203,7 +197,7 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
       weather: env?.weather as string | undefined,
       practicals: env?.practicals as string[] | undefined,
       elements,
-      shots: matchingShots.map((shot) => pickShotFields(shot, proj.camera as CameraPackage | undefined, (proj.aspectRatio as string | undefined) ?? '16:9')),
+      shots: matchingShots.map((shot) => pickShotFields(shot, proj.camera, proj.aspectRatio ?? '16:9')),
     });
   }
 

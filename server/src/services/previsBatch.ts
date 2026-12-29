@@ -13,7 +13,7 @@ import { assetsAtPlace, castSignature, planCast, resolveNodeAssets } from '../do
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
 import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
-import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
+import { needsNoCamera, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
   applyNodeSaveAttribution,
@@ -625,19 +625,16 @@ async function runPrevisBatchJob(
                     skipReason = 'panel.removed';
                     return false;
                   }
+                  if (needsNoCamera(freshPanel)) {
+                    skipReason = 'spec.skips_previs';
+                    return false;
+                  }
                   const existing = pinned ? fresh.nodes[pinned] : activePrevis(fresh, freshBoard.id);
                   const record = existing?.previsShots?.[freshPanel.id];
                   if (existing && record) {
                     previsId = existing.id;
                     if (record.changes && !options.overwrite) skipReason = 'already.has_changes';
                     return false;
-                  }
-                  // A static Insert or ECU needs no rehearsal: its keyframe comes straight from the spec and assets.
-                  if (freshPanel.noCamera || canSkipPrevis(shotSpecFromPanel(freshPanel))) {
-                    skipReason = 'spec.skips_previs';
-                    if (freshPanel.noCamera) return false;
-                    freshPanel.noCamera = true;
-                    return;
                   }
                   const previs = existing ?? ensureScenePrevis(fresh, freshBoard).node;
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });

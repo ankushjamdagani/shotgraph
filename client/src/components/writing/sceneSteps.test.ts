@@ -9,6 +9,12 @@ const scene = (shots: SceneShotEntry[], over: Partial<SceneFlowEntry> = {}) =>
   ({ index: 0, shots, uncoveredBeats: [], ...over }) as unknown as SceneFlowEntry;
 const line = { id: 'b', kind: 'dialogue' } as unknown as SceneFlowEntry['uncoveredBeats'][number];
 
+it('a static Insert needs a camera only when requested', () => {
+  const plan = { id: 'a', action: 'Ring', shotType: 'Insert', movement: 'Static' };
+  expect(needsCamera(shot('a', { plan }))).toBe(false);
+  expect(needsCamera(shot('a', { plan: { ...plan, noCamera: false } }))).toBe(true);
+});
+
 describe('hasShots', () => {
   it('includes planning while it runs and any scene with shots', () => {
     expect(hasShots(scene([]))).toBe(false);

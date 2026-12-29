@@ -7,6 +7,12 @@ const ids = (plans: ShotPlan[]) => plans.map((item) => item.id).join('');
 const [a, b, c] = [plan('a'), plan('b'), plan('c')];
 
 describe('mergePlans', () => {
+  it.each([undefined, true, false])('keeps noCamera %s through an edit and merge', (noCamera) => {
+    const before = { ...a, noCamera: noCamera === undefined ? true : undefined };
+    const { plans } = mergePlans([before], [{ ...before, noCamera, action: 'Snow.' }], [{ ...before, duration: 3 }]);
+    expect(plans[0].noCamera).toBe(noCamera);
+  });
+
   it('gives each field to whoever changed it', () => {
     const { plans, conflicts } = mergePlans([a], [{ ...a, action: 'Snow.' }], [{ ...a, subjectAssetIds: ['tom'], duration: 3 }]);
     expect(plans[0]).toMatchObject({ action: 'Snow.', subjectAssetIds: ['tom'], duration: 3 });

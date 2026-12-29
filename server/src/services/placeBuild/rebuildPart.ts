@@ -3,7 +3,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { nanoid } from 'nanoid';
 import { placeFiles } from '../../domain/builtPlace.js';
-import type { PlacePlanStoredData } from '../../domain/placePlan.js';
+import { readPlacePlan } from '../placePlan/store.js';
 import { ATTR, withSpan } from '../../observability/trace.js';
 import { runCodexFolder } from '../../runners/codexRunner.js';
 import {
@@ -125,17 +125,11 @@ export async function rebuildPlacePart(
   const sourceGz = await fs.readFile(containedPath(project.projectRoot, files.source));
   const currentSource = validatePlaceSource(JSON.parse(gunzipSync(sourceGz).toString('utf8')));
 
-  let planData: PlacePlanStoredData | undefined;
-  try {
-    const planGz = await fs.readFile(containedPath(project.projectRoot, files.plan));
-    planData = JSON.parse(gunzipSync(planGz).toString('utf8')) as PlacePlanStoredData;
-  } catch {
-    planData = undefined;
-  }
+  const planData = await readPlacePlan(project.projectRoot, options.placeId, place.versionId);
 
   let brief = `# Place: ${place.name}\n`;
   let fullViews = oldManifest.views;
-  if (planData?.plan && planData?.input) {
+  if (planData?.input) {
     const artifacts = buildSiteArtifacts(planData.input, planData.plan);
     brief = artifacts.brief;
     fullViews = artifacts.site as unknown as Record<string, unknown>;

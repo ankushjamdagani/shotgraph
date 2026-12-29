@@ -1,3 +1,4 @@
+import { needsNoCamera } from "../../../../server/src/domain/shotSpec";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -364,8 +365,9 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     }
   };
 
+  const skipsCamera = selectedPlan && needsNoCamera(selectedPlan);
   const hasCamera = Boolean(
-    previsNode && selectedShot && selectedShot.rehearsalState !== "none" && !selectedPlan?.noCamera,
+    previsNode && selectedShot && selectedShot.rehearsalState !== "none" && !skipsCamera,
   );
   const handleInitializePrevis = async () => {
     if (!selectedPlan) return;
@@ -378,8 +380,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       );
       return;
     }
-    // Asking for a camera after all.
-    if (selectedPlan.noCamera && !(await setNoCamera(false))) return;
     if (!(await onFlushSave())) return;
     setFailure(undefined);
     // Read the controller after React has applied the flushed project.
@@ -398,17 +398,15 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       );
   };
 
-  const setNoCamera = (noCamera: boolean) =>
-    draft.saveShotList({
-      shotList: scenePlans.map(({ noCamera: _, ...plan }) =>
-        plan.id === planId && noCamera ? { ...plan, noCamera } : plan.id === planId || !_ ? plan : { ...plan, noCamera: _ },
-      ),
-    });
   /** Shoots from the plan alone. Setting up a camera later undoes it. */
   const handleNoCamera = async () => {
     if (!selectedPlan) return;
     if (!selectedPlan.action.trim()) return handleInitializePrevis();
-    if (!(await onFlushSave()) || !(await setNoCamera(true))) return;
+    if (!(await onFlushSave())) return;
+    const saved = await draft.saveShotList({
+      shotList: scenePlans.map(plan => plan.id === planId ? { ...plan, noCamera: true } : plan),
+    });
+    if (!saved) return;
     await handleCreateShotDirectly(selectedPlan.id);
     onTargetChange({ sceneIndex, planId, step: "shots" });
   };
@@ -741,12 +739,12 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               <>
                 <p className="max-w-md text-sm leading-relaxed text-text-secondary">
                   {buildError ||
-                    (selectedPlan.noCamera
+                    (skipsCamera
                       ? "This shot needs no camera. Its frame comes straight from the plan."
                       : "Set up this shot’s camera first. That decides its framing for the takes.")}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  {selectedPlan.noCamera && step === "shots" && (
+                  {skipsCamera && step === "shots" && (
                     <button
                       type="button"
                       disabled={busy}
@@ -761,7 +759,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                     type="button"
                     disabled={creatingPrevis}
                     onClick={() => void handleInitializePrevis()}
-                    className={selectedPlan.noCamera ? quietButton : primaryButton}
+                    className={skipsCamera ? quietButton : primaryButton}
                   >
                     {creatingPrevis ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
                     {creatingPrevis ? "Building the set…" : "Set up the camera"}
