@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProjectAsset } from '../src/domain/assets.js';
 import {
@@ -9,8 +10,11 @@ import {
   waitForPrevisBatchJob,
 } from '../src/services/previsBatch.js';
 import { ensurePrevisShot, ensureScenePrevis } from '../src/services/scenePrevisNode.js';
+import { placeFiles } from '../src/domain/builtPlace.js';
 import type { PrevisLayout } from '../src/services/previsLayout.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
+import { listProjectJobs } from '../src/services/projectJobs.js';
+import { makePlacePlan } from './helpers/placeProject.js';
 
 const tempRoots: string[] = [];
 
@@ -341,5 +345,94 @@ describe('previsBatch', () => {
     const saved = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     expect(saved.nodes.node_scene!.shotList).toEqual(panels);
     expect(generateLayout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('previsBatch in a location with a 3D set', () => {
+  /** Shots 1 and 2 play in a set that was planned for shot 1 only; shot 3 plays somewhere without a set. */
+  async function setProject(withPlan = true): Promise<FilmProject> {
+    const project = await createSceneProject(3);
+    const at = '2026-01-01T00:00:00.000Z';
+    project.assets!.yard = { ...buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }), builtPlaceId: 'place-1' };
+    project.assets!.road = buildProjectAsset({ id: 'road', name: 'Road', category: 'environment' });
+    project.builtPlaces = {
+      'place-1': {
+        id: 'place-1', name: 'Yard', versionId: 'v1', createdAt: at, updatedAt: at,
+        versions: [{ id: 'v1', kind: 'plan', createdAt: at, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }],
+      },
+    };
+    const panels = project.nodes.node_scene.shotList!;
+    panels[0].locationId = panels[1].locationId = 'yard';
+    panels[2].locationId = 'road';
+    await ProjectService.saveProject(project);
+    if (withPlan) {
+      const plan = makePlacePlan();
+      plan.shots[0].id = 'pnl-1';
+      const file = path.join(project.projectRoot, placeFiles('place-1', 'v1').plan);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, gzipSync(JSON.stringify({ input: {}, plan })));
+    }
+    return ProjectService.loadProject(project.projectRoot, { trackOpened: false });
+  }
+  const load = (project: FilmProject) => ProjectService.loadProject(project.projectRoot, { trackOpened: false });
+  async function run(project: FilmProject, options: { planIds?: string[]; overwrite?: boolean } = {}, generateLayout = vi.fn(async () => ({ layout: sampleLayout('Hero') }))) {
+    const job = startPrevisBatchJob({ project, projectRoot: project.projectRoot, nodeId: 'node_scene', generateLayout, ...options });
+    return { job: (await waitForPrevisBatchJob(job.id))!, generateLayout };
+  }
+
+  it('places shots in the set without a model, says which the set has no plan for, and suggests a layout elsewhere', async () => {
+    const project = await setProject();
+    const { job, generateLayout } = await run(project);
+
+    expect(job.panels).toEqual([
+      expect.objectContaining({ planId: 'pnl-1', status: 'done' }),
+      expect.objectContaining({ planId: 'pnl-2', status: 'skipped', reason: 'set.shot_missing' }),
+      expect.objectContaining({ planId: 'pnl-3', status: 'done' }),
+    ]);
+    expect(generateLayout).toHaveBeenCalledTimes(1);
+    expect(generateLayout).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-3' }));
+
+    const shots = (await load(project)).nodes[job.panels[0].previsId!].previsShots!;
+    expect(shots['pnl-1'].stagedIn).toBe('place-1');
+    expect(shots['pnl-1'].camera?.path?.keys.length).toBeGreaterThan(1);
+    expect(shots['pnl-2']).toBeUndefined();
+    expect(shots['pnl-3'].stagedIn).toBeUndefined();
+  });
+
+  it('tells the page why a shot was skipped, and in which Previs', async () => {
+    const project = await setProject();
+    const { job } = await run(project);
+    const listed = (await listProjectJobs(await load(project))).find((item) => item.id === job.id)!;
+    expect(listed.items?.[1]).toMatchObject({ planId: 'pnl-2', status: 'skipped', reason: 'set.shot_missing', previsId: job.panels[0].previsId });
+  });
+
+  it('never invents scenery where the set has no readable plan', async () => {
+    const project = await setProject(false);
+    const { job, generateLayout } = await run(project, { planIds: ['pnl-1'] });
+    expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'set.no_plan' });
+    expect(generateLayout).not.toHaveBeenCalled();
+  });
+
+  it.each(['pnl-1', 'pnl-3'])('leaves the approved camera of %s alone, even when it overwrites', async (planId) => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: [planId] });
+    const previsId = job.panels[0].previsId!;
+    await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+      fresh.nodes[previsId].previsShots![planId].approvedRehearsal = { id: 'approved' } as never;
+    });
+    const before = (await load(project)).nodes[previsId].previsShots![planId];
+    const again = await run(await load(project), { planIds: [planId], overwrite: true });
+    expect(again.job.panels[0]).toMatchObject({ status: 'skipped', reason: 'camera.approved' });
+    expect(again.generateLayout).not.toHaveBeenCalled();
+    expect((await load(project)).nodes[previsId].previsShots![planId]).toEqual(before);
+  });
+
+  it('drops a suggested layout when its location gets a set meanwhile', async () => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: ['pnl-3'] }, vi.fn(async () => {
+      await ProjectService.mutateProject(project.projectRoot, (fresh) => { fresh.assets!.road.builtPlaceId = 'place-1'; });
+      return { layout: sampleLayout('Hero') };
+    }));
+    expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
   });
 });

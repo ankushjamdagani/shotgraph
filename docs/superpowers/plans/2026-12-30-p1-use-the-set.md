@@ -40,7 +40,7 @@ export function placeShotInSet(project: FilmProject, previs: VersionNode, scene:
   set: SetOfShot, options?: { replace?: boolean; aspectRatio?: string }): { placed: true } | { placed: false; reason: PlaceShotReason };
 ```
 
-- [ ] **Step 1: Failing tests,** with the project of `server/test/placeStaging.test.ts` (move its `makeProject` and `makePlacePlan` to `server/test/helpers/placeProject.ts`):
+- [x] **Step 1: Failing tests,** with the project of `server/test/placeStaging.test.ts` (move its `makeProject` and `makePlacePlan` to `server/test/helpers/placeProject.ts`):
 
 ```ts
 it('places a shot and records its set', () => {
@@ -71,8 +71,8 @@ it('leaves a layout someone made by hand alone', () => {
 });
 ```
 
-- [ ] **Step 2:** `npm --workspace=server test -- placeShot` fails.
-- [ ] **Step 3:** `stageShotInPlace` returns the codes above in place of sentences. Then:
+- [x] **Step 2:** `npm --workspace=server test -- placeShot` fails.
+- [x] **Step 3:** `stageShotInPlace` returns the codes above in place of sentences. Then:
 
 ```ts
 export const placeShotInSet: PlaceShotInSet = (project, previs, scene, plan, set, { replace, aspectRatio } = {}) => {
@@ -96,8 +96,8 @@ export const placeShotInSet: PlaceShotInSet = (project, previs, scene, plan, set
 
 `PlaceShotInSet` is the signature above as a type.
 
-- [ ] **Step 4:** The route keeps its request and answer, loops over `setOfShot` and `placeShotInSet` with one cached read per set, and puts `skippedShotWords(reason, setName)` (Task 3) in `skipped`. Its existing tests pass with only the wording changed.
-- [ ] **Step 5:** Commit "Move placing a shot in its set out of the route".
+- [x] **Step 4:** The route keeps its request and answer, loops over `setOfShot` and `placeShotInSet` with one cached read per set, and puts `skippedShotWords(reason, setName)` (Task 3) in `skipped`. Its existing tests pass with only the wording changed.
+- [x] **Step 5:** Commit "Move placing a shot in its set out of the route".
 
 ## Task 2: One rule for shots without a camera
 
@@ -110,11 +110,11 @@ export const placeShotInSet: PlaceShotInSet = (project, previs, scene, plan, set
 export const needsNoCamera = (plan: ShotPlan) => plan.noCamera ?? canSkipPrevis(shotSpecFromPanel(plan));
 ```
 
-- [ ] **Step 1: Failing tests:** static Insert → true; the same with `noCamera: false` → false; moving Insert → false; WS with `noCamera: true` → true.
-- [ ] **Step 2:** Every reader uses the function. Writers: "no camera" writes `true`; setting one up by hand writes `false`; `ensurePrevisShot` no longer touches it, since records are also made by jobs. All three states survive an edit, a merge and a reload: test it. The batch stops writing `noCamera: true` into plans.
-- [ ] **Step 3:** `extractPlaceInput` (`placePlan/input.ts:126-217`) picks its shots by the same rules as everything else: scenes from `activeScenes`, place from `shotPlaceId`, `needsNoCamera` shots left out. Tests in `placePlan.test.ts`: an inactive scene variant is left out; a static Insert is left out, and is in with `noCamera: false`.
-- [ ] **Step 4:** The batch test "skips a static Insert or ECU panel" now expects the plans unchanged, and also skips such a shot when it already has an empty record.
-- [ ] **Step 5:** Commit "Decide in one place which shots need no camera".
+- [x] **Step 1: Failing tests:** static Insert → true; the same with `noCamera: false` → false; moving Insert → false; WS with `noCamera: true` → true.
+- [x] **Step 2:** Every reader uses the function. Writers: "no camera" writes `true`; setting one up by hand writes `false`; `ensurePrevisShot` no longer touches it, since records are also made by jobs. All three states survive an edit, a merge and a reload: test it. The batch stops writing `noCamera: true` into plans.
+- [x] **Step 3:** `extractPlaceInput` (`placePlan/input.ts:126-217`) picks its shots by the same rules as everything else: scenes from `activeScenes`, place from `shotPlaceId`, `needsNoCamera` shots left out. Tests in `placePlan.test.ts`: an inactive scene variant is left out; a static Insert is left out, and is in with `noCamera: false`.
+- [x] **Step 4:** The batch test "skips a static Insert or ECU panel" now expects the plans unchanged, and also skips such a shot when it already has an empty record.
+- [x] **Step 5:** Commit "Decide in one place which shots need no camera".
 
 ## Task 3: The batch uses the set, and says what it skipped
 
@@ -142,7 +142,7 @@ status: … | 'skipped';      // PrevisBatchProgress
 | `panel.changed` | "The shot changed while its camera was being set up. Try again." |
 | the rest | none |
 
-- [ ] **Step 1: Failing test**
+- [x] **Step 1: Failing test**
 
 ```ts
 it('places shots in their set without asking a model, and says which it could not place', async () => {
@@ -160,19 +160,19 @@ it('places shots in their set without asking a model, and says which it could no
 });
 ```
 
-- [ ] **Step 2:** In `runPrevisBatchJob`, before the first `mutateProject` of a panel, load the project and call `setOfShot`. With a set, make one write: check that the shot, its `locationId` and the set's version are still those that were read (else `panel.changed`), ensure the Previs, call `placeShotInSet`. Without one, the old path runs, but its `previsPanelBasis` also holds the shot's place (`shotPlaceId`), the set's id and version, or that there is none: a set that appears, goes or changes while the model works ends in `panel.changed`, never in invented scenery.
-- [ ] **Step 3:** `overwrite` leaves out approved cameras and says so: `camera.approved`.
-- [ ] **Step 4:** `normalizePrevisBatch` passes `reason` on `skipped`; `mapPanelProgress` maps `skipped` to itself with `reason`. In `partWork`, a skipped item with words counts as `failed` with these words as `error`; without words it is no work. The board then shows "No camera" with the sentence, as it does for a failure.
-- [ ] **Step 5:** `ProjectJobItem` also carries `previsId`, and `partWork` only shows an item of the active Previs. A record that is only its seed (no approval, no `changes`, no path, no action marks, camera and length equal to `seedPrevisShot`) counts as `none` in `pipelineFlowModel.ts`, so "Set up cameras" offers the shot and its reason is seen. Tests: a seeded shot, a later success, a variant switch.
-- [ ] **Step 6:** A shot that had an earlier skip and is now placed shows no old reason: `partWork` already reads the newest job, assert it.
-- [ ] **Step 7:** Commit "Set up cameras inside the location's 3D set, and say which shots it could not place".
+- [x] **Step 2:** In `runPrevisBatchJob`, before the first `mutateProject` of a panel, load the project and call `setOfShot`. With a set, make one write: check that the shot, its `locationId` and the set's version are still those that were read (else `panel.changed`), ensure the Previs, call `placeShotInSet`. Without one, the old path runs, but its `previsPanelBasis` also holds the shot's place (`shotPlaceId`), the set's id and version, or that there is none: a set that appears, goes or changes while the model works ends in `panel.changed`, never in invented scenery.
+- [x] **Step 3:** `overwrite` leaves out approved cameras and says so: `camera.approved`.
+- [x] **Step 4:** `normalizePrevisBatch` passes `reason` on `skipped`; `mapPanelProgress` maps `skipped` to itself with `reason`. In `partWork`, a skipped item with words counts as `failed` with these words as `error`; without words it is no work. The board then shows "No camera" with the sentence, as it does for a failure.
+- [x] **Step 5:** `ProjectJobItem` also carries `previsId`, and `partWork` only shows an item of the active Previs. A record that is only its seed (no approval, no `changes`, no path, no action marks, camera and length equal to `seedPrevisShot`) counts as `none` in `pipelineFlowModel.ts`, so "Set up cameras" offers the shot and its reason is seen. Tests: a seeded shot, a later success, a variant switch.
+- [x] **Step 6:** A shot that had an earlier skip and is now placed shows no old reason: `partWork` already reads the newest job, assert it.
+- [x] **Step 7:** Commit "Set up cameras inside the location's 3D set, and say which shots it could not place".
 
 ## Task 4: Browser test and words
 
-- [ ] In `e2e/places.spec.ts`, using `setupStagedShot`'s film, with an option that leaves out its first Previs request (it seeds the camera this test wants to make): "Set up cameras puts a scene's shots in its 3D set": press the scene's button, expect "In Yard" in the shot room for shot 1 and the `set.shot_missing` sentence on the board for a shot added after the set; the fake model got no request.
-- [ ] In what this phase touches in Linear, "3D place" becomes "3D set": the camera panel, reasons, board. `PlaceSection.tsx` and `PlaceViewer.tsx` follow in phase 4. Update the specs that look for the old words.
-- [ ] AGENTS.md: a shot that could not be placed has no record; `needsNoCamera`; `readPlacePlan`.
-- [ ] Commit "Test cameras placed in a set from the board".
+- [x] In `e2e/places.spec.ts`, using `setupStagedShot`'s film, with an option that leaves out its first Previs request (it seeds the camera this test wants to make): "Set up cameras puts a scene's shots in its 3D set": press the scene's button, expect "In Yard" in the shot room for shot 1 and the `set.shot_missing` sentence on the board for a shot added after the set; the fake model got no request.
+- [x] In what this phase touches in Linear, "3D place" becomes "3D set": the camera panel, reasons, board. `PlaceSection.tsx` and `PlaceViewer.tsx` follow in phase 4. Update the specs that look for the old words.
+- [x] AGENTS.md: a shot that could not be placed has no record; `needsNoCamera`; `readPlacePlan`.
+- [x] Commit "Test cameras placed in a set from the board".
 
 ## Phase check
 

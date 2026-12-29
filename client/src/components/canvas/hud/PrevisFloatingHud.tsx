@@ -137,7 +137,7 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
       </div>
     );
   }
-  // Staging a shot in a 3D place, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
+  // Staging a shot in a 3D set, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
   const stagedIn = props.node.previsShots?.[activePlanId]?.stagedIn ?? '';
   return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
@@ -588,16 +588,16 @@ function PrevisShotWorkspace({
         skipped?: Array<{ planId: string; reason: string }>;
         error?: string;
       };
-      if (!response.ok) throw new Error(result.error || 'Could not stage in 3D place.');
+      if (!response.ok) throw new Error(result.error || 'Could not stage in 3D set.');
       if (result.project) onUpdateProject(result.project);
       if (result.skipped?.length) {
         const reasons = [...new Set(result.skipped.map((item) => item.reason))];
         toast.info(reasons.join(' '));
       } else if (result.staged?.length) {
-        toast.success(result.staged.length === 1 ? `Staged in ${panelBuiltPlace?.name ?? '3D place'}` : `Staged ${result.staged.length} shots`);
+        toast.success(result.staged.length === 1 ? `Staged in ${panelBuiltPlace?.name ?? '3D set'}` : `Staged ${result.staged.length} shots`);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not stage in 3D place.');
+      toast.error(error instanceof Error ? error.message : 'Could not stage in 3D set.');
     } finally {
       setStagingBusy(false);
     }
@@ -624,10 +624,10 @@ function PrevisShotWorkspace({
         body: JSON.stringify({ revision: project.revision ?? 0, stagedIn: null }),
       });
       const result = (await response.json()) as { project?: FilmProject; error?: string };
-      if (!response.ok) throw new Error(result.error || 'Could not leave the 3D place.');
+      if (!response.ok) throw new Error(result.error || 'Could not leave the 3D set.');
       if (result.project) onUpdateProject(result.project);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not leave the 3D place.');
+      toast.error(error instanceof Error ? error.message : 'Could not leave the 3D set.');
     } finally {
       setStagingBusy(false);
     }
@@ -643,7 +643,7 @@ function PrevisShotWorkspace({
               Look around
             </Button>
             <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => void leaveBuiltPlace()}>
-              Leave the 3D place
+              Leave the 3D set
             </Button>
           </div>
         </div>

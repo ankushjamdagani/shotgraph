@@ -280,7 +280,7 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   await room.getByRole('tab', { name: 'Plan', exact: true }).click();
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
-  expect((await read()).nodes[alley.id].shotList[1].noCamera).toBeUndefined();
+  expect((await read()).nodes[alley.id].shotList[1].noCamera).toBe(false);
   await page.keyboard.press('Escape');
 
   await clickOnStage(card.getByRole('button', { name: 'Approve 1 camera of scene 5' }));

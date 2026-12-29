@@ -95,6 +95,22 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   await expect(describe).toHaveCount(0);
 
   // The three cards keep their own next jobs as the first scene advances.
+  // Suggesting a layout asks a real model, so the cameras are set up here in its place.
+  await page.route('**/previs-batch', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const scene = film.nodes.sc_lamp.id;
+    for (const [i, planId] of ['lamp-1', 'lamp-2'].entries()) {
+      const made = await request.post(`${film.base}/nodes`, { data: { stage: 'previs', parentId: scene, planId } });
+      expect(made.ok(), await made.text()).toBeTruthy();
+      const { node } = await made.json();
+      const { revision } = await (await request.get(film.base)).json();
+      const saved = await request.put(`${film.base}/nodes/${node.id}/previs-blocking`, {
+        data: { planId, revision, blocking: { objects: [{ name: `Keeper ${i + 1}`, shape: 'cylinder', kind: 'actor', color: '#3366ff', position: [i, 0.9, 0], size: [0.5, 1.8, 0.35] }] } },
+      });
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+    }
+    await route.fulfill({ json: { job: { id: 'batch', status: 'complete', panels: [] } } });
+  });
   await card(1).getByRole('button', { name: 'Set up 2 cameras for scene 1' }).click();
   await expect(card(1).getByRole('button', { name: 'Approve 2 cameras of scene 1' })).toBeVisible({ timeout: 30_000 });
   await expect(card(2).getByRole('button', { name: 'Set up 1 camera for scene 2' })).toBeVisible();

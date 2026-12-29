@@ -1,4 +1,4 @@
-import { cameraSettled } from './sceneSteps';
+import { cameraSettled, cameraToApprove } from './sceneSteps';
 import type { SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 
 export type ShotStatusKind =
@@ -49,7 +49,7 @@ export function shotStatus(shot: SceneShotEntry): ShotStatus {
   if (shot.cameraJob?.state === 'working') return { kind: 'working', label: 'Setting up the camera', step: 'previs', tone: 'active' };
   if (!shot.plan?.action?.trim()) return { kind: 'describe', label: 'Describe', step: 'plan', tone: 'idle' };
   if (cameraSettled(shot)) return { kind: 'make_frame', label: 'Make a frame', step: 'shots', tone: 'active' };
-  if (shot.rehearsalState === 'draft') return { kind: 'check_camera', label: 'Check camera', step: 'previs', tone: 'active' };
+  if (cameraToApprove(shot)) return { kind: 'check_camera', label: 'Check camera', step: 'previs', tone: 'active' };
   if (shot.cameraJob) return { kind: 'failed', label: 'No camera', step: 'plan', tone: 'warning' };
   return { kind: 'set_camera', label: 'Set up camera', step: 'plan', tone: 'idle' };
 }
@@ -62,6 +62,6 @@ export function shotBadge(shot: SceneShotEntry, hasDraftStill: boolean): string 
   if (shot.bestLayer === 'keyframe' || shot.dots.keyframe) return 'Frame';
   if (shot.hasFrames) return 'Not approved';
   if (shot.bestLayer === 'previs' || shot.rehearsalState === 'approved') return 'Camera';
-  if (hasDraftStill || shot.rehearsalState === 'draft') return 'Check camera';
+  if (hasDraftStill || cameraToApprove(shot)) return 'Check camera';
   return 'Sketch';
 }

@@ -40,6 +40,9 @@ export interface ProjectJobItem {
   planId?: string;
   status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** Why it was skipped: a `CameraReason`. */
+  reason?: string;
+  previsId?: string;
 }
 
 export const TERMINAL_JOB_LIMIT = 50;
@@ -98,8 +101,8 @@ function normalizePrevisBatch(job: PrevisBatchJob, now: number): NormalizedProje
     ...(job.error ? { error: job.error } : {}),
     ...(job.traceId ? { traceId: job.traceId } : {}),
     title: `Previs batch (${job.panels.length})`,
-    items: job.panels.map(({ planId, status, reason }) => ({
-      nodeId: job.nodeId, planId, status, ...(status === 'failed' ? { error: reason } : {}),
+    items: job.panels.map(({ planId, previsId, status, reason }) => ({
+      nodeId: job.nodeId, planId, previsId, status, ...(status === 'failed' ? { error: reason } : status === 'skipped' ? { reason } : {}),
     })),
   };
 }

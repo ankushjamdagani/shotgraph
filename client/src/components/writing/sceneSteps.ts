@@ -7,6 +7,11 @@ export type SceneStep = 'shots' | 'previs' | 'takes';
 /** Its camera is approved, or it was decided that it needs none. */
 export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === 'approved' || Boolean(shot.plan && needsNoCamera(shot.plan));
 
+/** Nobody has set its camera up yet. */
+export const cameraToSetUp = (shot: SceneShotEntry) => shot.rehearsalState === 'none' || Boolean(shot.emptyCamera);
+/** There is a camera to look at and approve. */
+export const cameraToApprove = (shot: SceneShotEntry) => shot.rehearsalState === 'draft' && !shot.emptyCamera;
+
 export const needsTake = (shot: SceneShotEntry) => shot.bestLayer !== 'take';
 /** A shot that already plays a take, such as an imported one, needs no camera any more. */
 export const needsCamera = (shot: SceneShotEntry) => needsTake(shot) && !cameraSettled(shot);
@@ -19,7 +24,7 @@ const described = (shot: SceneShotEntry) => Boolean(shot.plan?.action?.trim());
 export function shotNow(shot: SceneShotEntry): SceneStep {
   if (!described(shot)) return 'shots';
   if (!needsCamera(shot)) return 'takes';
-  if (shot.rehearsalState === 'none' && (shot.hasFrames || shot.dots.keyframe || shot.dots.take)) return 'takes';
+  if (cameraToSetUp(shot) && (shot.hasFrames || shot.dots.keyframe || shot.dots.take)) return 'takes';
   return 'previs';
 }
 

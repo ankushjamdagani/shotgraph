@@ -3,8 +3,10 @@ import { apiJson, projectRevision } from './api';
 
 export type PrevisBatchProgress = {
   planId: string;
-  status: 'creating' | 'blocking' | 'saving' | 'done' | 'failed';
+  status: 'creating' | 'blocking' | 'saving' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** Why it was skipped: a `CameraReason`. */
+  reason?: string;
 };
 
 interface ServerPrevisBatchPanel {
@@ -52,6 +54,7 @@ function mapPanelProgress(panel: ServerPrevisBatchPanel): PrevisBatchProgress {
       error: panel.reason || 'Could not suggest blocking.',
     };
   }
+  if (panel.status === 'skipped') return { planId: panel.planId, status: 'skipped', reason: panel.reason };
   return { planId: panel.planId, status: 'done' };
 }
 

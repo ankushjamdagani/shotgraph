@@ -45,7 +45,7 @@ async function defaultLoadPlace(
   const manifestUrl = mediaUrl(projectId, placeFiles(placeId, versionId).manifest);
   const res = await fetch(manifestUrl, { signal });
   if (signal.aborted) throw makeAbortError(signal.reason);
-  if (!res.ok) throw new Error(`Could not load 3D place (${res.status}).`);
+  if (!res.ok) throw new Error(`Could not load 3D set (${res.status}).`);
   const manifest = (await res.json()) as PlaceManifest;
   if (signal.aborted) throw makeAbortError(signal.reason);
 

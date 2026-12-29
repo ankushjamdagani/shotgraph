@@ -18,8 +18,8 @@ export function useDraftStills(project: FilmProject, model: PipelineFlowModel, a
   const jobs = useMemo(() => {
     const transform = projectShowTransform(project);
     return model.scenes.flatMap(({ sceneNode, previsNode, shots }) =>
-      shots.flatMap(({ plan, rehearsalState }) => {
-        if (!sceneNode || !previsNode || !plan || rehearsalState !== 'draft') return [];
+      shots.flatMap(({ plan, rehearsalState, emptyCamera }) => {
+        if (!sceneNode || !previsNode || !plan || rehearsalState !== 'draft' || emptyCamera) return [];
         const rehearsal = draftRehearsal(project, sceneNode, previsNode, plan);
         return rehearsal
           ? [{ planId: plan.id, projectId: project.id, key: JSON.stringify([rehearsal, transform, project.id]), rehearsal, transform }]

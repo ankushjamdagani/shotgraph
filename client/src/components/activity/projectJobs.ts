@@ -28,6 +28,9 @@ export interface ProjectJobItem {
   planId?: string;
   status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** Why it was skipped: a `CameraReason`. */
+  reason?: string;
+  previsId?: string;
 }
 
 export function isActiveProjectJob(job: Pick<ProjectJob, 'status'>): boolean {

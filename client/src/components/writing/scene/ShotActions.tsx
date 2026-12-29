@@ -4,7 +4,7 @@ import { Check, Image } from 'lucide-react';
 import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
 import { Button } from '../../ui/button';
 import type { SceneFlowEntry, SceneShotEntry } from '../pipelineFlowModel';
-import { shotNow } from '../sceneSteps';
+import { cameraToApprove, shotNow } from '../sceneSteps';
 import type { StageActions } from '../useStageActions';
 import { PickMenu } from './PickMenu';
 
@@ -29,7 +29,7 @@ export function shotTools({ scene, shot, order, actions, onOpen }: {
           name: `Try ${name} again`,
           onClick: () => void (error ? actions.approveCameras(scene, [plan.id]) : actions.setUpCameras(scene, [plan.id])),
         }}
-        open={error ? { label: 'Adjust', name: `Adjust the camera of ${name}`, onClick: onOpen } : undefined}
+        open={error ? { label: 'Adjust', name: `Adjust the camera of ${name}`, onClick: onOpen } : { label: 'Open', name: `Open ${name}`, onClick: onOpen }}
       />
     );
   }
@@ -43,7 +43,7 @@ export function shotTools({ scene, shot, order, actions, onOpen }: {
   // The frame has a field for this.
   if (step === 'shots') return null;
   if (step === 'takes') return takeTools({ scene, shot, name, actions, onOpen });
-  if (shot.rehearsalState !== 'draft') return null;
+  if (!cameraToApprove(shot)) return null;
   const working = actions.approving?.planId === plan.id && actions.approving.scene === scene.index;
   return (
     <Button
@@ -118,7 +118,7 @@ type Way = { label?: string; name: string; onClick: () => void };
 function ShotProblem({ reason, again, open }: { reason: string; again: Way | ReactElement; open?: Way }) {
   return (
     <div role="alert" className="flex w-full flex-col gap-1.5 rounded-md bg-surface/95 p-2 text-xs">
-      <p className="line-clamp-3 text-warning" title={reason}>{reason}</p>
+      <p className="line-clamp-5 text-warning" title={reason}>{reason}</p>
       <div className="flex flex-wrap gap-1.5">
         {isValidElement(again) ? again : (
           <Button size="sm" variant="secondary" aria-label={(again as Way).name} onClick={(again as Way).onClick}>

@@ -1,3 +1,4 @@
+import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
 import { emptyTimeline } from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
@@ -201,5 +202,54 @@ describe('buildPipelineFlowModel', () => {
     expect(entry.uncoveredBeats.map((beat) => beat.id)).toEqual(['b2']);
     expect(entry.shots[0].schematicUrl).toMatch(/^data:image\/svg/);
     expect(shotStatus(entry.shots[0])).toMatchObject({ label: 'Set up camera', step: 'plan' });
+  });
+});
+
+describe('a camera that was not set up', () => {
+  const plan = { id: 'plan-1', label: 'Wide', shotType: 'WS', action: 'She waits.', notes: '', duration: 4, locationId: 'yard' };
+  const film = (previsShots: Record<string, unknown> | undefined, previsBlocking?: unknown) => {
+    const script = makeNode({ id: 'script-1', stage: 'script', title: 'Script', artifacts: { scenes: [{ id: 'ss-1', setting: 'EXT', locationId: '', timeOfDay: 'DAY', slugline: 'EXT. YARD - DAY', objective: '', elements: [] }] } });
+    const scene = makeNode({ id: 'scene-1', stage: 'scene', parentId: 'script-1', title: 'Yard', artifacts: { scriptSceneId: 'ss-1' }, shotList: [plan] as never });
+    const previs = previsShots && makeNode({ id: 'previs-1', stage: 'previs', parentId: 'scene-1', title: 'Previs', previsShots, previsBlocking } as never);
+    const project = {
+      id: 'p', name: 'Film', aspectRatio: '16:9', fps: 24, scenes: [], styleTokens: {}, timeline: emptyTimeline(),
+      assets: { yard: { id: 'yard', name: 'Yard', category: 'environment', builtPlaceId: 'set-1', variants: [] } },
+      builtPlaces: { 'set-1': { id: 'set-1', name: 'Old yard', versionId: 'v1', versions: [] } },
+      nodes: { 'script-1': script, 'scene-1': scene, ...(previs ? { 'previs-1': previs } : {}) },
+    } as unknown as FilmProject;
+    return { project, script };
+  };
+  const job = (item: Record<string, unknown>) => [{
+    id: 'j', jobId: 'j', registry: 'previs-batch', nodeId: 'scene-1', status: 'complete', startedAt: 1, canCancel: false,
+    items: [{ nodeId: 'scene-1', planId: 'plan-1', ...item }],
+  }] as never;
+  const first = ({ project, script }: ReturnType<typeof film>, jobs?: never) => buildPipelineFlowModel(project, script, jobs).scenes[0].shots[0];
+  const seeded = () => ({ 'plan-1': seedPrevisShot(plan as never, undefined, '16:9') });
+
+  it('says why its set could not take it', () => {
+    const shot = first(film(undefined), job({ status: 'skipped', reason: 'set.shot_missing' }));
+    expect(shot.cameraJob).toMatchObject({ state: 'failed', error: expect.stringContaining('The 3D set of Old yard was made before this shot') });
+    expect(shotStatus(shot).label).toBe('No camera');
+  });
+
+  it('says nothing about a shot that was skipped because it is done', () => {
+    expect(first(film(undefined), job({ status: 'skipped', reason: 'already.has_changes' })).cameraJob).toBeUndefined();
+  });
+
+  it('leaves out a batch that worked on another Previs', () => {
+    const jobs = job({ status: 'skipped', reason: 'set.shot_missing', previsId: 'previs-2' });
+    expect(first(film(seeded()), jobs).cameraJob).toBeUndefined();
+  });
+
+  it('is still to be set up after it was only opened', () => {
+    const shot = first(film(seeded()), job({ status: 'skipped', reason: 'set.shot_missing', previsId: 'previs-1' }));
+    expect(shot).toMatchObject({ emptyCamera: true, cameraJob: { state: 'failed' } });
+    expect(shotStatus(shot).label).toBe('No camera');
+  });
+
+  it('is there to check once it was moved or placed', () => {
+    const { 'plan-1': seed } = seeded();
+    expect(shotStatus(first(film({ 'plan-1': { ...seed, camera: { ...seed.camera, focalLengthMm: 85 } } }))).label).toBe('Check camera');
+    expect(shotStatus(first(film({ 'plan-1': { ...seed, stagedIn: 'set-1' } }))).label).toBe('Check camera');
   });
 });

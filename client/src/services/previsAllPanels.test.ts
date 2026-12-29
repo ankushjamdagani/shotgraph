@@ -51,7 +51,7 @@ describe('previsAllPanels', () => {
     ]);
     expect(onProgress.mock.calls.flat()).toEqual([
       { planId: 'a', status: 'creating' }, { planId: 'b', status: 'creating' },
-      { planId: 'a', status: 'blocking' }, { planId: 'a', status: 'done' }, { planId: 'b', status: 'done' },
+      { planId: 'a', status: 'blocking' }, { planId: 'a', status: 'done' }, { planId: 'b', status: 'skipped', reason: 'already.has_changes' },
     ]);
     expect(onProject).toHaveBeenCalledExactlyOnceWith(updated);
   });

@@ -53,9 +53,9 @@ export interface PrevisViewport3DProps {
   onDrawPath?: (points: THREE.Vector3[]) => void;
   onBlockingChange?: (layout: PrevisLayout) => void;
   onProgress?: (progress0to1: number, currentSec: number) => void;
-  /** Built 3D place to load and render around the shot's performers. */
+  /** Built 3D set to load and render around the shot's performers. */
   place?: { projectId: string; placeId: string; versionId: string };
-  /** Light rig applied when staging in a 3D place. */
+  /** Light rig applied when staging in a 3D set. */
   placeLight?: LightRig;
   /** Fill the parent at the frame's aspect ratio instead of a small fixed-width frame. */
   fill?: boolean;
@@ -659,12 +659,12 @@ export function PrevisViewport3D({
         {unavailable && <p role="status" className="absolute inset-0 grid place-items-center p-3 text-center text-xs text-zinc-300">3D viewport unavailable. Enable WebGL to view the rehearsal.</p>}
         {placeState === 'loading' && (
           <p role="status" className="pointer-events-none absolute left-2 top-2 rounded bg-black/75 px-2 py-1 text-xs text-white">
-            Loading 3D place…
+            Loading 3D set…
           </p>
         )}
         {placeState === 'error' && (
           <div role="alert" className="absolute left-2 top-2 flex items-center gap-2 rounded bg-black/80 px-2.5 py-1.5 text-xs text-white">
-            <span>The 3D place could not be loaded.</span>
+            <span>The 3D set could not be loaded.</span>
             <button type="button" className="underline" onClick={() => setPlaceAttempt((n) => n + 1)}>
               Try again
             </button>

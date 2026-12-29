@@ -92,11 +92,11 @@ async function withRehearsalRenderer<T>(
   const builtPlace = rehearsal.context?.builtPlace;
   let acquiredPlace: AcquiredPlace | undefined;
   if (builtPlace) {
-    if (!projectId) throw new Error('The 3D place could not be loaded.');
+    if (!projectId) throw new Error('The 3D set could not be loaded.');
     try {
       acquiredPlace = await acquirePlace({ projectId, ...builtPlace });
     } catch {
-      throw new Error('The 3D place could not be loaded.');
+      throw new Error('The 3D set could not be loaded.');
     }
   }
   const scene = new THREE.Scene();

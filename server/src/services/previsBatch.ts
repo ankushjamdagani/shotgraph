@@ -4,12 +4,13 @@ import { planById } from '../domain/shotPlan.js';
 import { effectivePlan } from '../domain/reframe.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
-import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
+import { inCut, shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
+import type { CameraReason } from '../domain/cameraReasons.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { assetsAtPlace, castSignature, planCast, resolveNodeAssets } from '../domain/assets.js';
+import { assetsAtPlace, castSignature, planCast, resolveNodeAssets, shotPlaceId } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
 import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
@@ -43,6 +44,7 @@ import {
   type PrevisLayout,
 } from './previsLayout.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
+import { placeShotInSet, setOfShot } from './placeShot.js';
 import { ensurePrevisShot, ensureScenePrevis } from './scenePrevisNode.js';
 export { ensurePrevisShot, ensureScenePrevis };
 import { resolveRehearsalContext } from './rehearsalContext.js';
@@ -508,6 +510,13 @@ export async function generatePrevisLayout(options: {
   }
 }
 
+/** Where a shot plays and which version of a 3D set stands there now, if any. */
+function locatedSet(project: FilmProject, board: VersionNode, panel: ShotPlan) {
+  const locationId = shotPlaceId(project, board, panel);
+  const placeId = locationId && project.assets?.[locationId]?.builtPlaceId;
+  return { locationId, placeId, versionId: placeId ? project.builtPlaces?.[placeId]?.versionId : undefined };
+}
+
 function previsPanelBasis(
   project: FilmProject,
   sceneNodeId: string,
@@ -554,6 +563,7 @@ function previsPanelBasis(
       plannedDurationSec: shot?.plannedDurationSec,
       previsBlocking: shotLayout(previs, board.shotList, planId),
     },
+    set: locatedSet(project, board, panel),
     owner: {
       id: board.id,
       aspectRatio: board.artifacts?.metadata?.aspectRatio,
@@ -589,8 +599,8 @@ async function runPrevisBatchJob(
       emitJobChange(job.projectId);
       const signal = jobControllers.get(job.id)?.signal;
 
-      // The Previs chosen when the batch started: choosing another one meanwhile does not redirect it.
-      const { pinned } = options;
+      // The Previs chosen when the batch started, or the one it made: choosing another one meanwhile does not redirect it.
+      let { pinned } = options;
 
       for (const panelState of job.panels) {
         if (signal?.aborted) {
@@ -608,7 +618,15 @@ async function runPrevisBatchJob(
 
             try {
               let previsId: string | undefined;
-              let skipReason: string | undefined;
+              let skipReason: CameraReason | undefined;
+              let placed = false;
+
+              // A location with a 3D set never gets invented scenery: its shots are placed in the set or left alone.
+              const before = await ProjectService.loadProject(options.projectRoot, { trackOpened: false });
+              const boardBefore = before.nodes[job.nodeId];
+              const panelBefore = boardBefore?.shotList?.find((p) => p.id === panelState.planId);
+              const located = boardBefore && panelBefore && locatedSet(before, boardBefore, panelBefore);
+              const set = located && (await setOfShot(before, boardBefore, panelBefore));
 
               const linkedProject = await ProjectService.mutateProject(
                 options.projectRoot,
@@ -629,8 +647,29 @@ async function runPrevisBatchJob(
                     skipReason = 'spec.skips_previs';
                     return false;
                   }
+                  if (!isDeepStrictEqual(located, locatedSet(fresh, freshBoard, freshPanel))) {
+                    skipReason = 'panel.changed';
+                    return false;
+                  }
                   const existing = pinned ? fresh.nodes[pinned] : activePrevis(fresh, freshBoard.id);
                   const record = existing?.previsShots?.[freshPanel.id];
+                  if (existing) previsId = existing.id;
+                  if (record?.approvedRehearsal) {
+                    skipReason = 'camera.approved';
+                    return false;
+                  }
+                  if (set) {
+                    const previs = existing ?? ensureScenePrevis(fresh, freshBoard).node;
+                    const result = placeShotInSet(fresh, previs, freshBoard, freshPanel, set,
+                      { replace: options.overwrite, aspectRatio: options.aspectRatio });
+                    if (!result.placed) {
+                      skipReason = result.reason;
+                      return false;
+                    }
+                    previsId = previs.id;
+                    placed = true;
+                    return;
+                  }
                   if (existing && record) {
                     previsId = existing.id;
                     if (record.changes && !options.overwrite) skipReason = 'already.has_changes';
@@ -640,10 +679,17 @@ async function runPrevisBatchJob(
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });
                   previsId = previs.id;
                 },
-                { historyLabel: 'Added shot to Previs' },
+                { historyLabel: set ? 'Placed a camera in its 3D set' : 'Added shot to Previs' },
               );
 
-              if (previsId) panelState.previsId = previsId;
+              if (previsId) {
+                panelState.previsId = previsId;
+                pinned = previsId;
+              }
+              if (placed) {
+                panelState.status = 'done';
+                return;
+              }
               if (skipReason) {
                 panelState.status = 'skipped';
                 panelState.reason = skipReason;
@@ -681,6 +727,7 @@ async function runPrevisBatchJob(
                 | 'committed'
                 | 'panel.removed'
                 | 'panel.changed'
+                | 'camera.approved'
                 | 'already.has_changes' = 'committed';
 
               await ProjectService.mutateProject(
@@ -713,6 +760,10 @@ async function runPrevisBatchJob(
                   );
                   if (!latestBasis || !isDeepStrictEqual(basis, latestBasis)) {
                     commitOutcome = 'panel.changed';
+                    return false;
+                  }
+                  if (freshRecord.approvedRehearsal) {
+                    commitOutcome = 'camera.approved';
                     return false;
                   }
                   if (freshRecord.changes && !options.overwrite) {
@@ -793,7 +844,7 @@ export function startPrevisBatchJob(options: {
       return {
         planId,
         status: 'queued',
-        ...(previs?.previsShots?.[planId] ? { previsId: previs.id } : {}),
+        ...(previs ? { previsId: previs.id } : {}),
       };
     }),
     traceId: currentTraceId(),

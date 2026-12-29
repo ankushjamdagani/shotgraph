@@ -5,6 +5,8 @@ import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
 import { activePrevis, activeShot } from '../../../../../../server/src/domain/activeChoices';
+import { shotPlaceId } from '../../../../../../server/src/domain/assets';
+import { cameraReasonWords } from '../../../../../../server/src/domain/cameraReasons';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../../types';
 import { apiFetch } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
@@ -157,6 +159,14 @@ export function useShotListController({
       [planId]: { jobId: previous[planId]?.jobId ?? '', status: 'failed', error },
     }));
 
+  const showCameraIssue = (progress: PrevisBatchProgress) => {
+    const plan = scene.shotList?.find((item) => item.id === progress.planId);
+    const placeId = plan && project.assets?.[shotPlaceId(project, scene, plan) ?? '']?.builtPlaceId;
+    const words = progress.status === 'failed' ? progress.error ?? 'Could not prepare Previs.'
+      : progress.status === 'skipped' ? cameraReasonWords(progress.reason, placeId ? project.builtPlaces?.[placeId]?.name : undefined) : undefined;
+    if (words) showPanelIssue(progress.planId, words);
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     void resumePrevisBatch(project.id, scene.id, {
@@ -164,7 +174,7 @@ export function useShotListController({
       onProject: onUpdateProject,
       onProgress: (progress) => {
         setPrevisBatch((previous) => ({ ...(previous ?? {}), [progress.planId]: progress }));
-        if (progress.status === 'failed') showPanelIssue(progress.planId, progress.error ?? 'Could not prepare Previs.');
+        showCameraIssue(progress);
       },
     }).catch(() => {});
     return () => controller.abort();
@@ -420,7 +430,7 @@ export function useShotListController({
         onProject: onUpdateProject,
         onProgress: (progress) => {
           setPrevisBatch((previous) => ({ ...previous, [progress.planId]: progress }));
-          if (progress.status === 'failed') showPanelIssue(progress.planId, progress.error ?? 'Could not prepare Previs.');
+          showCameraIssue(progress);
         },
       });
     } finally {

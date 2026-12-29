@@ -2,6 +2,11 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
+import { shotPlaceId } from '../../../../server/src/domain/assets';
+import { cameraReasonWords } from '../../../../server/src/domain/cameraReasons';
+import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
+import { stableStringify } from '../../../../server/src/domain/shotBundle';
+import { shotLayout } from '../../../../server/src/domain/shotSet';
 import { activePrevis, activeTake, shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
@@ -32,16 +37,20 @@ export interface PartWork {
 }
 
 /** Reads the newest batch that holds this scene or shot. */
-function partWork(jobs: readonly ProjectJob[], registry: ProjectJob['registry'], nodeId: string, planId?: string): PartWork | undefined {
+function partWork(jobs: readonly ProjectJob[], registry: ProjectJob['registry'], nodeId: string, planId?: string,
+  /** The Previs in use and its shot's 3D set, for a batch of cameras. */
+  camera?: { previsId?: string; setName?: string }): PartWork | undefined {
   let newest: { startedAt: number; work?: PartWork } | undefined;
   for (const job of jobs) {
     if (job.registry !== registry || (newest && newest.startedAt >= job.startedAt)) continue;
-    const item = job.items?.find((part) => part.nodeId === nodeId && part.planId === planId);
+    const item = job.items?.find((part) => part.nodeId === nodeId && part.planId === planId
+      && (!camera || !part.previsId || part.previsId === camera.previsId));
     if (!item) continue;
     const working = isActiveProjectJob(job) && (item.status === 'queued' || item.status === 'running');
+    const error = item.status === 'failed' ? item.error : item.status === 'skipped' ? cameraReasonWords(item.reason, camera?.setName) : undefined;
     newest = {
       startedAt: job.startedAt,
-      work: working ? { state: 'working', jobId: job.id } : item.status === 'failed' ? { state: 'failed', error: item.error } : undefined,
+      work: working ? { state: 'working', jobId: job.id } : item.status === 'failed' || error ? { state: 'failed', error } : undefined,
     };
   }
   return newest?.work;
@@ -69,6 +78,8 @@ export interface SceneShotEntry {
   status: NodeStatus;
   durationSec: number;
   rehearsalState: 'approved' | 'stale' | 'draft' | 'none';
+  /** Its camera was opened but never touched, and shows nothing of its own: it is still to be set up. */
+  emptyCamera?: boolean;
   bestLayer: BestCutLayer;
   previewPath?: string;
   /** Drawn from the shot plan when no picture has been made yet. */
@@ -186,6 +197,17 @@ function resolveRehearsalState(
   return record?.changes || record?.camera ? 'draft' : 'none';
 }
 
+/** A camera as it was seeded, with nobody in front of it or not yet in the 3D set of its location. */
+function isEmptyCamera(project: FilmProject, scene: VersionNode, previs: VersionNode | undefined, plan: ShotPlan, setName: string | undefined): boolean {
+  const record = previs?.previsShots?.[plan.id];
+  if (!previs || !record || record.approvedRehearsal || record.changes || record.stagedIn || record.actionMarks?.length) return false;
+  const seed = seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  // A batch may have seeded it with an aspect ratio of its own.
+  const same = stableStringify({ ...record.camera, aspectRatio: undefined }) === stableStringify({ ...seed.camera, aspectRatio: undefined });
+  if (!same || (record.plannedDurationSec ?? seed.plannedDurationSec) !== seed.plannedDurationSec) return false;
+  return Boolean(setName) || !shotLayout(previs, scene.shotList, plan.id)?.objects.length;
+}
+
 /**
  * Builds the end-to-end production state for the active Script across
  * Script scenes -> Scene/Shot plans -> Previs -> Shots -> Combined Edit cut.
@@ -229,6 +251,9 @@ export function buildPipelineFlowModel(
 
           const hasSketch = Boolean(layerPicture(project, sceneNode, plan, 'sketch'));
           const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
+          const placeId = project.assets?.[shotPlaceId(project, sceneNode, plan) ?? '']?.builtPlaceId;
+          const setName = placeId ? project.builtPlaces?.[placeId]?.name : undefined;
+          const emptyCamera = isEmptyCamera(project, sceneNode, previsNode, plan, setName);
           const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
           const hasKeyframe = Boolean(layerPicture(project, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
@@ -256,7 +281,9 @@ export function buildPipelineFlowModel(
             status,
             durationSec,
             rehearsalState,
-            cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
+            ...(emptyCamera ? { emptyCamera } : {}),
+            cameraJob: rehearsalState === 'none' || emptyCamera
+              ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id, { previsId: previsNode?.id, setName }) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
             takeJob: partWork(jobs, 'take-batch', sceneNode.id, plan.id),
             behind: madeFromOld(project, sceneNode, plan, shotNode, rehearsalState === 'approved' ? previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.id : undefined),
