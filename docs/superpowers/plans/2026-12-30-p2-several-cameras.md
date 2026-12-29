@@ -169,13 +169,13 @@ it('names what changed in the plan', () => {
 
 The canvas's Camera screens come in phase 3. Until then, in `PrevisFloatingHud.tsx` (both workspaces):
 
-- [ ] Above the picture: "Camera 2 of 3", previous and next, "Try another". Cameras of another place stand in the list, greyed, with the place's name.
-- [ ] When `planChanges` is not empty: "The action changed after camera 2 was made", with Update the camera and Keep camera 2.
-- [ ] The editor's key gains the camera id: `PrevisShotWorkspace` is keyed on shot, camera, `stagedIn.placeId` and `stagedIn.versionId` (the object itself would read `[object Object]`). Saving goes to the camera the draft was opened from, never "the one in use now". Both drafts, camera (`useHudDraft`) and people (`useShotSet`), are saved before switching.
-- [ ] A frame or take made from another camera says "Made from camera 1". Frame and Take keep today's Make again and Keep.
-- [ ] e2e in `shoot-and-previs.spec.ts`: two cameras, approve the second, the frame of the first is marked and still there, approve the first again and it is current; switch cameras within a second of an edit and neither is overwritten.
-- [ ] AGENTS.md: which function to ask; a snapshot is not an approval; cameras never write the plan; the editor key.
-- [ ] Commit "Choose between a shot's cameras".
+- [x] Above the picture: "Camera 2 of 3", previous and next, "Try another". Cameras of another place stand in the list, greyed, with the place's name.
+- [x] When `planChanges` is not empty: "The action changed after camera 2 was made", with Update the camera and Keep camera 2.
+- [x] The editor's key gains the camera id: `PrevisShotWorkspace` is keyed on shot, camera, `stagedIn.placeId` and `stagedIn.versionId` (the object itself would read `[object Object]`). Saving goes to the camera the draft was opened from, never "the one in use now". Both drafts, camera (`useHudDraft`) and people (`useShotSet`), are saved before switching.
+- [x] A frame or take made from another camera says "Made from camera 1". Frame and Take keep today's Make again and Keep.
+- [x] e2e in `shoot-and-previs.spec.ts`: two cameras, approve the second, the frame of the first is marked and still there, approve the first again and it is current; switch cameras within a second of an edit and neither is overwritten.
+- [x] AGENTS.md: which function to ask; a snapshot is not an approval; cameras never write the plan; the editor key.
+- [x] Commit "Choose between a shot's cameras".
 
 ## Phase check
 

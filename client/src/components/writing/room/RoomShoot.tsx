@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { usePhone } from '../../ui/usePhone';
@@ -311,6 +312,7 @@ export function RoomShoot({
       .map((v) => ({ assetId: asset.id, variantId: v.id, name: `${asset.name} · ${v.label}`, url: v.media!.mediaUrl })),
   );
 
+  const approvedCameraId = approvedCameraOf(project, project.nodes[node.parentId ?? ''], plan.id)?.id;
   const takeTraceId = selectedTake?.artifacts.metadata?.lastTraceId;
   const takeSettled = !step.flag && takes.pickedTakeId === selectedTake?.id;
   const showsTake = Boolean(selectedTake?.artifacts.mediaUrl);
@@ -386,6 +388,7 @@ export function RoomShoot({
           {view === 'frame' ? (
             <FrameList
               projectId={project.id}
+              approvedCameraId={approvedCameraId}
               frames={[
                 { which: 'start', frame: frames.startWorkingTake, versions: frames.startTakes, approved: startApproved, flagged: frameFlagged && Boolean(frames.startWorkingTake) },
                 ...(frames.endWanted
@@ -406,6 +409,7 @@ export function RoomShoot({
           ) : takes.visibleTakes.length > 0 || takes.archivedCount > 0 ? (
             <TakeList
               projectId={project.id}
+              approvedCameraId={approvedCameraId}
               node={node}
               takes={takes.visibleTakes}
               nameOf={nameOf}

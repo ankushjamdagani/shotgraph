@@ -1,6 +1,7 @@
-import { approvedCameraOf, cameraInUseOf, planChanges, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, cameraInUseOf, isUntouched, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './previs/useShotSet';
+import { CameraBar, planChangeWords, useCameraActions } from './previs/CameraBar';
 import { PrevisTabs } from './previs/PrevisTabs';
 import { SimpleCamera } from './previs/SimpleCamera';
 import { RoomLayout } from '../../writing/room/RoomLayout';
@@ -509,7 +510,8 @@ function PrevisShotWorkspace({
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
   const status = useMemo(()=>rehearsalChange(project,node,planId,record.id),[project,node,planId,record.id]);
   const isCurrent = status === 'current' && !shotDirty;
-  const planChanged = Boolean(inUse && planChanges(inUse, panel).length);
+  const planChanged = inUse && planChangeWords(inUse, panel);
+  const cameraAction = useCameraActions({ project, previsId: node.id, planId, onUpdateProject, onBusy: setPosting });
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
   const resetCameraFromPanel = () => {
     const camera = storyboardRehearsalCamera(panel);
@@ -614,7 +616,8 @@ function PrevisShotWorkspace({
   const requestStageInPlace = (planIds: string[]) => {
     const replaceCount = planIds.filter((id) => {
       const shotRecord = cameraInUseOf(project, node, id);
-      return Boolean(approvedCameraOf(project, node, id) || shotRecord?.camera?.path || shotRecord?.stagedIn);
+      const plan = plans.find((item) => item.id === id);
+      return Boolean(shotRecord && plan && !isUntouched(shotRecord, plan));
     }).length;
     if (replaceCount > 0) {
       setPendingStageConfirm({ planIds, replaceCount });
@@ -670,15 +673,14 @@ function PrevisShotWorkspace({
       {pendingStageConfirm && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
           <span className="text-text-secondary">
-            This replaces the camera and stand-in positions of {pendingStageConfirm.replaceCount}{' '}
-            {pendingStageConfirm.replaceCount === 1 ? 'shot' : 'shots'}.
+            {pendingStageConfirm.replaceCount === 1 ? 'One shot already has' : `${pendingStageConfirm.replaceCount} shots already have`} a camera. This adds another one in the 3D set and uses it.
           </span>
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => setPendingStageConfirm(null)}>
               Cancel
             </Button>
             <Button type="button" size="sm" disabled={stagingBusy} onClick={() => void executeStageInPlace(pendingStageConfirm.planIds, true)}>
-              Replace
+              Add camera
             </Button>
           </div>
         </div>
@@ -689,6 +691,7 @@ function PrevisShotWorkspace({
   const shotState = previsShotState(project, node, planId);
   const complete = !captureError && isCurrent && Boolean(approvedRehearsal?.frames?.startUrl);
   const sharedSet = !!stage.draft?.set;
+  const beingMade = Boolean(node.previsShots?.[planId]?.cameras.some(({making})=>making));
   const pending = recording || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
 
   const seekTo = (sec: number) => {
@@ -763,7 +766,15 @@ function PrevisShotWorkspace({
       {saveError && <p role="alert" className="p-2 text-xs text-danger">{saveError} <button className="underline" onClick={() => void savePlan()}>Retry</button></p>}
       {blockingError && <p role="alert" className="text-danger">{blockingError} <button className="underline" onClick={()=>void stage.save()}>Retry</button> <button className="underline" onClick={stage.discard}>Discard</button></p>}
       {failure && <p role="alert" className="text-danger">{failure.message} <button className="underline" onClick={failure.retry}>Retry</button></p>}
-      {status==='scene' && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
+      {inUse && planChanged && <div role="status" className="space-y-2 rounded border border-warning/40 bg-card p-2 text-xs">
+        <p>{planChanged}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" disabled={pending || beingMade} title="Makes a new camera from the plan. This one stays in the list."
+            onClick={()=>void cameraAction('',{fromPlan:true})}>Update the camera</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={()=>void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>
+        </div>
+      </div>}
+      {status==='scene' && !planChanged && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
         <span>The scene changed since you approved this camera.</span>
         <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep')}>Keep camera</Button>
       </div>}
@@ -941,7 +952,6 @@ function PrevisShotWorkspace({
               </div>
             )}
             {intent?.staleFrame && <p className="text-text-secondary">The generated scene frame is out of date. Refresh it in Shots to use it for this rehearsal.</p>}
-            {planChanged && <p className="text-text-secondary">The plan changed after this camera was made.</p>}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {panelFields.filter(([label])=>!wide || label==="Composition").map(([label, value]) => value && <div key={label} className="contents">
                 <dt className="text-text-muted">{label}</dt><dd className="whitespace-pre-wrap">{value}</dd>
@@ -1173,6 +1183,7 @@ function PrevisShotWorkspace({
 );
   const picture = (
     <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
+            {!clean && !recording && <CameraBar project={project} node={node} planId={planId} disabled={posting || approving || isGeneratingLayout} act={cameraAction}/>}
             {fine && !clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
               <span>{tab==='stage' ? 'Double-click to focus' : tab==='lighting'? (place ? `${place.name} lighting` : 'Scene lighting') : 'Shot camera'}</span>
               <label>Names <select aria-label="Names" className="rounded bg-card px-1 py-0.5" value={names} onChange={e=>setNames(e.target.value as typeof names)}>

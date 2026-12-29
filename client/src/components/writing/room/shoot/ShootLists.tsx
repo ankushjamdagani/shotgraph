@@ -14,9 +14,16 @@ const Thumb = ({ src }: { src?: string }) => (
   </span>
 );
 
+/** Says which camera a frame or take shows, once another one is approved. */
+function MadeFrom({ approvedCameraId, made }: { approvedCameraId?: string; made?: { cameraId?: string; cameraNumber?: number } }) {
+  if (!made?.cameraId || !made.cameraNumber || !approvedCameraId || made.cameraId === approvedCameraId) return null;
+  return <span className="block text-xs text-text-muted">Made from camera {made.cameraNumber}</span>;
+}
+
 /** The takes of a shot, the one on screen marked. */
-export function TakeList({ projectId, node, takes, nameOf, shownId, chosenId, heading, onShow, archivedCount, showArchived, onToggleArchived }: {
+export function TakeList({ projectId, approvedCameraId, node, takes, nameOf, shownId, chosenId, heading, onShow, archivedCount, showArchived, onToggleArchived }: {
   projectId: string;
+  approvedCameraId?: string;
   node: VersionNode;
   takes: VersionNode[];
   nameOf: (take: VersionNode) => string;
@@ -45,6 +52,7 @@ export function TakeList({ projectId, node, takes, nameOf, shownId, chosenId, he
               <span className="block truncate font-medium">{nameOf(take)}</span>
               <span className="block text-xs text-text-muted">{facts}</span>
               {old && <span className="block text-xs text-warning">Needs a look</span>}
+              <MadeFrom approvedCameraId={approvedCameraId} made={take.generatedAgainst} />
             </span>
           </button>
         );
@@ -61,8 +69,9 @@ export function TakeList({ projectId, node, takes, nameOf, shownId, chosenId, he
 export interface FrameEntry { which: 'start' | 'end'; frame?: StoryboardFrame; versions: StoryboardFrame[]; approved: boolean; flagged: boolean }
 
 /** The frames a take starts and ends on, with the versions made of each. */
-export function FrameList({ projectId, frames, shown, onShow, onAddEnd, onPickVersion }: {
+export function FrameList({ projectId, approvedCameraId, frames, shown, onShow, onAddEnd, onPickVersion }: {
   projectId: string;
+  approvedCameraId?: string;
   frames: FrameEntry[];
   shown?: 'start' | 'end';
   onShow: (which: 'start' | 'end') => void;
@@ -81,6 +90,7 @@ export function FrameList({ projectId, frames, shown, onShow, onAddEnd, onPickVe
             <span className="block font-medium">{which === 'start' ? 'Start frame' : 'End frame'}</span>
             <span className="block text-xs text-text-muted">{!frame ? 'Not made yet' : approved ? 'Approved' : 'Not approved'}</span>
             {flagged && <span className="block text-xs text-warning">Needs a look</span>}
+            <MadeFrom approvedCameraId={approvedCameraId} made={frame?.compositionSource} />
           </span>
         </button>
       ))}

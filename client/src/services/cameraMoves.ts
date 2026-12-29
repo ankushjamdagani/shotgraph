@@ -26,21 +26,21 @@ export async function withCameraMoves<T>(send: (moveCameras: boolean) => Promise
   }
 }
 
-const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+export const listWords = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 /** One sentence for each place that is left. With several shots or Previs, each is named in a list instead. */
 export function cameraMoveWords(left: CamerasLeftBehind[]): { title: string; text: string; shots: string[] } {
   const numbers = left.flatMap(({ cameras }) => cameras);
   const one = numbers.length === 1;
-  const from = list([...new Set(left.map((item) => item.from))]), to = list([...new Set(left.map((item) => item.to))]);
+  const from = listWords([...new Set(left.map((item) => item.from))]), to = listWords([...new Set(left.map((item) => item.to))]);
   const single = left.length === 1;
-  const which = single ? `${one ? 'Camera' : 'Cameras'} ${list(numbers.map(String))}` : 'These cameras';
+  const which = single ? `${one ? 'Camera' : 'Cameras'} ${listWords(numbers.map(String))}` : 'These cameras';
   const many = !single || !one;
   const severalPrevis = new Set(left.map((item) => item.previs)).size > 1;
   return {
     title: `Move ${new Set(left.map((item) => item.planId)).size === 1 ? 'the shot' : 'the shots'} to ${to}?`,
     text: `${which} ${many ? 'were' : 'was'} made for ${from}. ${many ? 'They stay' : 'It stays'} in the list, but cannot be used in ${to}.`,
     shots: single ? [] : left.map((item) =>
-      `${item.shot}${severalPrevis ? `, ${item.previs}` : ''}: camera${item.cameras.length > 1 ? 's' : ''} ${list(item.cameras.map(String))}`),
+      `${item.shot}${severalPrevis ? `, ${item.previs}` : ''}: camera${item.cameras.length > 1 ? 's' : ''} ${listWords(item.cameras.map(String))}`),
   };
 }

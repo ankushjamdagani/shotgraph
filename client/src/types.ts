@@ -212,6 +212,8 @@ export type IdeaScale = 'contained' | 'multi_location' | 'expansive';
 export type { TreatmentImage } from '../../server/src/domain/treatment';
 
 export interface VersionNode extends UniversalGraphNode {
+  /** What a take was made from. */
+  generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string; cameraId?: string; cameraNumber?: number };
   id: string;
   variantFamilyId?: string;
   variantLabel?: string;
