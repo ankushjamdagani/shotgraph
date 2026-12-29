@@ -53,3 +53,6 @@ audits/
 
 # graphify knowledge graph (local, regenerated)
 graphify-out/
+
+# Screens exported from the design canvas
+.design/
