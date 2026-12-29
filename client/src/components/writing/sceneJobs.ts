@@ -39,3 +39,28 @@ export function runningWork(scene: SceneFlowEntry): { kind: 'cameras' | 'frames'
     if (job) return { kind, jobId: job.jobId };
   }
 }
+
+export function cardJobs(scene: SceneFlowEntry) {
+  const jobs = sceneJobs(scene);
+  return jobs.filter(({ kind }) => kind !== 'set-up-cameras' || !['describe', 'cover'].includes(jobs[0].kind));
+}
+
+export function jobLabel(job: SceneJob, scene: SceneFlowEntry) {
+  if (job.kind === 'plan') {
+    const label = scene.planning?.state === 'failed' ? 'Try again' : 'Plan the shots';
+    return { label, name: label };
+  }
+  const count = job.kind === 'cover' ? job.lines : job.planIds.length;
+  const [verb, noun, preposition] = {
+    describe: ['Describe', 'shot', 'of'],
+    cover: ['Cover', 'script line', 'of'],
+    'set-up-cameras': ['Set up', 'camera', 'for'],
+    'approve-cameras': ['Approve', 'camera', 'of'],
+    'make-frames': ['Make', 'frame', 'for'],
+    'approve-frames': ['Approve', 'frame', 'of'],
+    'make-takes': ['Make', 'take', 'for'],
+    'pick-takes': ['Pick', 'take', 'for'],
+  }[job.kind];
+  const label = `${verb} ${count} ${noun}${count === 1 ? '' : 's'}`;
+  return { label, name: `${label} ${preposition} scene ${scene.index + 1}` };
+}

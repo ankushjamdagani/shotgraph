@@ -96,3 +96,9 @@ describe('shotMarks', () => {
     expect(needsTake(entry)).toBe(false);
   });
 });
+
+it('goes to the requested card job even when an earlier shot has other gaps', () => {
+  const entry = scene([shot('a', { plan: { id: 'a', action: '' } }), shot('b', { dots: { take: true } })], { uncoveredBeats: [line] });
+  expect(sceneGap(entry, 'shots', 'cover')).toEqual({ todo: 'Scene 1: 1 script line has no shot.' });
+  expect(sceneGap(entry, 'takes', 'pick-takes')).toEqual({ planId: 'b', todo: 'Pick a take for shot 2 of scene 1.' });
+});

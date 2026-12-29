@@ -46,7 +46,7 @@ export interface SceneGap {
   todo: string;
 }
 
-export function sceneGap(scene: SceneFlowEntry, step: SceneStep): SceneGap | undefined {
+export function sceneGap(scene: SceneFlowEntry, step: SceneStep, target?: 'cover' | 'pick-takes'): SceneGap | undefined {
   const { shots, uncoveredBeats } = scene;
   const name = `Scene ${scene.index + 1}`;
   if (shots.length === 0) return { todo: `${name} has no shots yet.` };
@@ -57,13 +57,13 @@ export function sceneGap(scene: SceneFlowEntry, step: SceneStep): SceneGap | und
   if (step === 'shots') {
     const lines = uncoveredBeats.length;
     return (
-      first((shot) => !described(shot), (shot) => `Describe ${shot}.`) ??
+      first((shot) => target !== 'cover' && !described(shot), (shot) => `Describe ${shot}.`) ??
       (lines > 0 ? { todo: `${name}: ${lines} script ${lines === 1 ? 'line has' : 'lines have'} no shot.` } : undefined)
     );
   }
   if (step === 'previs') return first(needsCamera, (shot) => `Approve the camera of ${shot}.`);
   const missing = (shot: (typeof shots)[number]) =>
     shot.dots.take ? 'Pick a take for' : shot.dots.keyframe ? 'Make a take for' : shot.hasFrames ? 'Approve the frame of' : 'Make a frame for';
-  const at = shots.findIndex(needsTake);
+  const at = shots.findIndex((shot) => needsTake(shot) && (target !== 'pick-takes' || shot.dots.take));
   return at < 0 ? undefined : first((shot) => shot === shots[at], (shot) => `${missing(shots[at])} ${shot}.`);
 }

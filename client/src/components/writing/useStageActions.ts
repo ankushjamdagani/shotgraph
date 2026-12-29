@@ -15,8 +15,10 @@ import { workingFrame, type PipelineFlowModel, type SceneFlowEntry, type SceneSh
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/rehearsalApproval';
 import { captureMoveClips } from '../../services/moveClips';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
-import { needsFrame } from './sceneJobs';
+import { sceneJobs } from './sceneJobs';
 import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
+
+type Batch = 'plan' | 'cameras' | 'frames' | 'takes';
 
 const post = (body: unknown): RequestInit => ({
   method: 'POST',
@@ -43,7 +45,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   const videos = useAiAction(project, 'take.generate', onUpdateProject);
   const planning = useAiAction(project, 'shotList.breakdown', onUpdateProject);
   /** Scenes whose work was asked for, until the page hears about it. */
-  const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+  const [busy, setBusy] = useState<ReadonlyMap<number, Batch>>(new Map());
   const [planError, setPlanError] = useState<string>();
   /** Where to go as soon as the page has it. */
   const next = useRef<{ scene: string; step: SceneStep; planId?: string } | null>(null);
@@ -62,13 +64,13 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     requestAnimationFrame(() => requestAnimationFrame(() => stage.current?.showShot(scene.index, target.step, target.planId)));
   });
 
-  const during = async (scenes: readonly SceneFlowEntry[], work: () => Promise<void>) => {
+  const during = async (kind: Batch, scenes: readonly SceneFlowEntry[], work: () => Promise<void>) => {
     const ids = scenes.map((scene) => scene.index);
-    setBusy((prev) => new Set([...prev, ...ids]));
+    setBusy((prev) => new Map([...prev, ...ids.map((id) => [id, kind] as const)]));
     try {
       await work();
     } finally {
-      setBusy((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      setBusy((prev) => new Map([...prev].filter(([id]) => !ids.includes(id))));
     }
   };
 
@@ -162,7 +164,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
       if (flowModel.scenes.some(sceneReach)) toast.error(reason);
       return;
     }
-    await during(empty, async () => {
+    await during('plan', empty, async () => {
       try {
         await apiJson(`/api/projects/${project.id}/shot-plan-batch`, {
           ...post({ nodeIds: empty.map((scene) => scene.sceneNode!.id), modelEngine: engine, modelName: planning.model?.modelName }),
@@ -180,9 +182,9 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   /** Sets up a camera for each of the scene's shots that has none, and brings the scene into Previs. */
   const setUpCameras = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
     if (!scene.sceneNode || !(await onFlush())) return;
-    const wanted = planIds ?? scene.shots.flatMap((shot) => (shot.rehearsalState === 'none' && shot.plan && !shot.plan.noCamera ? [shot.plan.id] : []));
+    const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'set-up-cameras')?.planIds ?? [];
     if (!wanted.length) return;
-    await during([scene], async () => {
+    await during('cameras', [scene], async () => {
       try {
         await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/previs-batch`, {
           ...post({ revision: projectRevision(project.id), planIds: wanted }),
@@ -216,9 +218,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   const approveCameras = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
     const { previsNode, sceneNode } = scene;
     if (!previsNode || !sceneNode || approving || !(await onFlush())) return;
-    const wanted =
-      planIds ??
-      scene.shots.flatMap((shot) => (shot.rehearsalState === 'draft' && shot.plan?.action.trim() && !shot.plan.noCamera ? [shot.plan.id] : []));
+    const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'approve-cameras')?.planIds ?? [];
     stopped.current = false;
     let refused = 0;
     for (const [done, planId] of wanted.entries()) {
@@ -276,20 +276,18 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     if (refused && wanted.length > 1) toast.info(`${refused} of ${wanted.length} cameras still need a look.`);
   };
 
-  const frameless = (scene: SceneFlowEntry) => scene.shots.filter(needsFrame);
-
   /** Without a model there is still a way on: a picture or video of one's own. */
   const offerImport = (scene: SceneFlowEntry, planId: string, reason: string) =>
     toast.show(reason, 'error', undefined, 8000, { label: 'Import instead', onClick: () => onOpenShot(scene, planId) });
 
   /** Draws a frame for each given shot, or for every one that has none, and brings the scene into Takes. */
   const makeFrames = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
-    const wanted = planIds ?? frameless(scene).map((shot) => shot.plan!.id);
+    const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'make-frames')?.planIds ?? [];
     if (!scene.sceneNode || !wanted.length) return;
     const model = parseImageModelId(pictures.model?.id);
     if (!pictures.ready || !model) return void offerImport(scene, wanted[0], pictures.unavailableReason || 'Choose a model for the frames.');
     if (!(await onFlush())) return;
-    await during([scene], async () => {
+    await during('frames', [scene], async () => {
       try {
         await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/keyframes/batch`, {
           ...post({ scope: 'selected', planIds: wanted, onlyMissing: true, ...model }),
@@ -358,7 +356,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     if (!scene.sceneNode || !first) return;
     if (!videos.ready || !modelId) return void offerImport(scene, first, videos.unavailableReason || 'Choose a model for the takes.');
     if (!(await onFlush())) return;
-    await during([scene], async () => {
+    await during('takes', [scene], async () => {
       try {
         await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/take-batch`, {
           ...post({ modelId, ...(planIds ? { planIds } : {}), ...(another ? { another } : {}) }),
@@ -411,11 +409,11 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   };
 
   /** Says what a scene still needs in a step, and goes to it. */
-  const showGap = (scene: SceneFlowEntry, step: SceneStep) => {
-    const gap = sceneGap(scene, step);
+  const showGap = (scene: SceneFlowEntry, step: SceneStep, target?: 'cover' | 'pick-takes') => {
+    const gap = sceneGap(scene, step, target);
     if (!gap) return;
     toast.info(gap.todo);
-    stage.current?.showShot(scene.index, step, gap.planId);
+    stage.current?.showShot(scene.index, step, gap.planId, step === 'shots' && !gap.planId && scene.shots.length > 0);
   };
 
   return {
@@ -433,7 +431,6 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     },
     pictures,
     videos,
-    frameless,
     makeFrames,
     approvingFrames,
     frameError,
@@ -443,7 +440,6 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     keepTake,
     stopJob,
     reviewCut,
-    filmFinished: flowModel.scenes.length > 0 && !flowModel.scenes.some((scene) => sceneGap(scene, 'takes')),
     project,
     showGap,
     showScene: (scene: SceneFlowEntry, step: SceneStep) => stage.current?.showShot(scene.index, step),

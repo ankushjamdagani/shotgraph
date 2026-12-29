@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { runningWork, sceneJobs } from './sceneJobs';
+import { cardJobs, jobLabel, runningWork, sceneJobs, type SceneJob } from './sceneJobs';
 
 type Options = Partial<Omit<SceneShotEntry, 'plan' | 'dots'>> & {
   action?: string;
@@ -79,5 +79,39 @@ describe('runningWork', () => {
     [[shot('a', { cameraJob: { state: 'failed' } })], undefined],
   ])('prioritizes cameras, then frames, then takes in case %#', (shots, expected) => {
     expect(runningWork(scene(shots))).toEqual(expected);
+  });
+});
+
+describe('cardJobs', () => {
+  it('waits for descriptions and coverage before setup but keeps later jobs', () => {
+    const shots = [shot('a', { action: '' }), shot('b'), shot('c', { rehearsalState: 'draft' }), shot('d', approved), ready('e')];
+    const kinds = (entry: SceneFlowEntry) => cardJobs(entry).map((job) => job.kind);
+    const later = ['approve-cameras', 'make-frames', 'make-takes'];
+    expect(kinds(scene(shots, 2))).toEqual(['describe', 'cover', ...later]);
+    expect(kinds(scene(shots))).toEqual(['describe', ...later]);
+    expect(kinds(scene(shots.slice(1), 2))).toEqual(['cover', ...later]);
+    expect(kinds(scene(shots.slice(1)))).toEqual(['set-up-cameras', ...later]);
+  });
+});
+
+describe('jobLabel', () => {
+  const entry = { ...scene([]), index: 2 };
+  it('only offers to retry a failed plan', () => {
+    const plan = sceneJobs(entry)[0];
+    expect(jobLabel(plan, entry)).toEqual({ label: 'Plan the shots', name: 'Plan the shots' });
+    expect(jobLabel(plan, { ...entry, planning: { state: 'failed' } })).toEqual({ label: 'Try again', name: 'Try again' });
+  });
+
+  it.each<[SceneJob, string, string]>([
+    [{ kind: 'describe', planIds: ['a'] }, 'Describe 1 shot', 'of'],
+    [{ kind: 'cover', lines: 2, planIds: [] }, 'Cover 2 script lines', 'of'],
+    [{ kind: 'set-up-cameras', planIds: ['a'] }, 'Set up 1 camera', 'for'],
+    [{ kind: 'approve-cameras', planIds: Array(12).fill('a') }, 'Approve 12 cameras', 'of'],
+    [{ kind: 'make-frames', planIds: ['a', 'b'] }, 'Make 2 frames', 'for'],
+    [{ kind: 'approve-frames', planIds: ['a'] }, 'Approve 1 frame', 'of'],
+    [{ kind: 'make-takes', planIds: ['a'] }, 'Make 1 take', 'for'],
+    [{ kind: 'pick-takes', planIds: ['a', 'b'] }, 'Pick 2 takes', 'for'],
+  ])('names %s', (job, label, prep) => {
+    expect(jobLabel(job, entry)).toEqual({ label, name: `${label} ${prep} scene 3` });
   });
 });

@@ -71,7 +71,7 @@ export interface FilmStageHandle {
   showScene: (index: number, behavior?: ScrollBehavior) => void;
   openScene: (index: number, options?: OpenScene) => void;
   /** Brings one shot into view in a step, ready to work on. Without a shot, the scene. */
-  showShot: (index: number, step: SceneStep, planId?: string) => void;
+  showShot: (index: number, step: SceneStep, planId?: string, cover?: boolean) => void;
   goTo: (step: StageStep, behavior?: ScrollBehavior) => void;
 }
 
@@ -81,6 +81,7 @@ interface FilmStageProps {
   /** The timeline is open, so the frames close up into it at the end. */
   withEdit: boolean;
   actions: StageActions;
+  nextScene?: number;
   /** The stage is what is being looked at, so it may draw cameras that are still drafts. */
   active?: boolean;
   scrollRef: React.RefObject<HTMLElement | null>;
@@ -107,13 +108,6 @@ const WAITING_LINE = 28;
 
 /** Page left under the stage. */
 const FOOT = 20;
-
-const ROOM_STEP: Record<StageStep, SceneRailStation> = {
-  shots: 'plan',
-  previs: 'previs',
-  takes: 'shots',
-  cut: 'shots',
-};
 
 const TITLE: Record<Exclude<StageStep, 'cut'>, string> = { shots: 'Scenes', previs: 'Previs', takes: 'Takes' };
 
@@ -208,11 +202,11 @@ function SceneCard({
   scene: SceneFlowEntry;
   expanded: boolean;
   settingsOpen: boolean;
-  /** The version of the scene, or of its previs, that the film plays. */
+  /** Named scene and Previs variants share one row. */
   pill?: React.ReactNode;
-  /** What can be done with the scene in this step. */
+  /** What the scene needs now. */
   actions?: CardParts;
-  /** The variants of a scene that has only one, which needs no name. */
+  /** Switchers for variants with no name to show. */
   variants?: React.ReactNode;
   /** Absent where a card is too narrow to read in; it then leads to the script. */
   onToggle?: () => void;
@@ -261,7 +255,7 @@ function SceneCard({
       </button>
       {/* Over the button that covers the card, as the faces are. */}
       {pill && (
-        <div data-card-pill className={cn('relative z-[1] flex min-w-0 shrink-0 px-3 font-sans', expanded ? 'pb-3' : 'mt-1.5 group-data-[pilless]/card:hidden')}>
+        <div data-card-pill className={cn('relative z-[1] flex min-w-0 shrink-0 gap-1 px-3 font-sans', expanded ? 'pb-3' : 'mt-1.5 group-data-[pilless]/card:hidden')}>
           {pill}
         </div>
       )}
@@ -357,6 +351,7 @@ interface FrameParts {
   caption?: HTMLElement | null;
   describe?: HTMLElement | null;
   tools?: HTMLElement | null;
+  problem?: boolean;
 }
 
 /**
@@ -369,6 +364,7 @@ export function FilmStage({
   flowModel,
   withEdit,
   actions,
+  nextScene,
   active = true,
   scrollRef,
   railHost,
@@ -680,11 +676,16 @@ export function FilmStage({
         show(parts.frame, covered ? 0 : shown * presence[i] * (target ? 1 : 1 - away));
         // A portrait frame is narrow, so its field is taller.
         const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
-        place(parts.describe, { x: rect.x + 6, y: rect.y + rect.h - field - 6, w: rect.w - 12, h: field });
-        place(parts.tools, { x: rect.x + 6, y: rect.y + rect.h - 6, w: rect.w - 12, h: 0 });
-        parts.tools?.toggleAttribute('data-narrow', rect.w < 96);
+        // Leave the retry icon beside an undescribed shot's field.
+        const besideField = parts.describe && parts.problem && rect.w >= 96 && rect.h >= 90;
+        place(parts.describe, { x: rect.x + 6, y: rect.y + rect.h - field - 6, w: rect.w - (besideField ? 44 : 12), h: field });
+        place(parts.tools, {
+          x: besideField ? rect.x + rect.w - 34 : rect.x + 6, y: rect.y + rect.h - 6,
+          w: besideField ? 28 : rect.w - 12, h: 0,
+        });
+        parts.tools?.toggleAttribute('data-narrow', besideField || rect.w < 96 || rect.h < 90);
         show(parts.tools, rect.w < 40 || rect.h < 70 || leaving > 0 ? 0 : shown * presence[i]);
-        show(parts.describe, rect.w < 96 || rect.h < 90 || progress.previs > 0 || leaving > 0 ? 0 : shown);
+        show(parts.describe, rect.w < 96 || rect.h < 90 || leaving > 0 ? 0 : shown * presence[i]);
         const wipe = (el: HTMLElement | null | undefined, t: number) => {
           if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
         };
@@ -793,24 +794,31 @@ export function FilmStage({
   );
 
   const showShot = useCallback(
-    (index: number, target: SceneStep, planId?: string) => {
+    (index: number, target: SceneStep, planId?: string, cover = false) => {
       const { to } = plan.spans[target];
       const present = target === 'shots' || plan.scenes[target].includes(index);
       const at = present ? to + STAGE.hold / 2 : plan.spans.shots.to + STAGE.hold / 2;
       magnified.current = { scene: index, at: scrollToStage(at, still ? 'instant' : 'smooth'), arrived: false };
       drawRef.current();
-      if (!planId) return;
+      if (!planId && !cover) return;
       const lane = shelves.current[index];
-      const frame = lane?.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(planId)}"]`)?.closest<HTMLElement>('button');
-      if (!lane || !frame) return;
-      const seen = lane.getBoundingClientRect();
-      const box = frame.getBoundingClientRect();
-      lane.scrollLeft += Math.min(0, box.left - seen.left - GUTTER) + Math.max(0, box.right - seen.right + BLEED);
+      if (!lane) return;
+      const frame = planId && lane.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(planId)}"]`)?.closest<HTMLElement>('button');
+      if (frame) {
+        const seen = lane.getBoundingClientRect();
+        const box = frame.getBoundingClientRect();
+        lane.scrollLeft += Math.min(0, box.left - seen.left - GUTTER) + Math.max(0, box.right - seen.right + BLEED);
+      }
       // A hidden field cannot take focus, so wait until its step has arrived.
       const until = performance.now() + 1500;
       const settle = () => {
-        const field = lane.querySelector<HTMLElement>(`[data-describe="${CSS.escape(planId)}"] textarea`);
-        const wanted = field && target === 'shots' ? field : frame;
+        const field = planId && lane.querySelector<HTMLElement>(`[data-describe="${CSS.escape(planId)}"] textarea`);
+        const wanted = cover ? ends.current[index]?.querySelector('button')
+          : field && target === 'shots' && getComputedStyle(field).visibility === 'visible' ? field : frame;
+        if (!wanted) {
+          if (performance.now() < until) requestAnimationFrame(settle);
+          return;
+        }
         const arrived = getComputedStyle(wanted).visibility === 'visible' && magnified.current?.arrived !== false;
         if (arrived || performance.now() > until) wanted.focus({ preventScroll: true });
         else requestAnimationFrame(settle);
@@ -885,23 +893,28 @@ export function FilmStage({
       void actions.planShots([clip.scene]);
       return;
     }
-    // A frame opens on the step it shows. With nothing made there yet, it opens where the next work is.
-    const { layers, rehearsalState } = clip.shot;
-    const empty = (step === 'previs' && !layers.previs && rehearsalState === 'none') || (step === 'takes' && !layers.take);
     onOpenRoom(
       {
         sceneIndex: clip.scene.index,
         planId: clip.shot.plan?.id ?? null,
-        step: empty ? shotStatus(clip.shot).step : ROOM_STEP[step],
+        step: shotStatus(clip.shot).step,
       },
       from,
     );
   };
 
   const card = (i: number) => {
-    const versioned = step === 'shots' ? scenes[i].sceneNode : step === 'previs' ? scenes[i].previsNode : undefined;
     const readable = boxWidth >= 190 && step !== 'cut';
-    const showPillName = Boolean(versioned && (variantsOf(project, versioned).length > 1 || customLabel(versioned)));
+    const pills: React.ReactNode[] = [];
+    const icons: React.ReactNode[] = [];
+    for (const node of [scenes[i].sceneNode, scenes[i].previsNode]) {
+      if (!readable || !node) continue;
+      const named = variantsOf(project, node).length > 1 || Boolean(customLabel(node));
+      const slot = named ? pills : icons;
+      slot.push(
+        <BranchPill key={node.stage} iconOnly={!named} project={project} node={node} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />,
+      );
+    }
     return (
       <div
         ref={(el) => {
@@ -919,13 +932,9 @@ export function FilmStage({
           scene={scenes[i]}
           expanded={expanded === i && readable}
           settingsOpen={openSceneState?.index === i && openSceneState.panel === 'settings'}
-          actions={step === 'cut' ? undefined : sceneActions({ scene: scenes[i], step, actions })}
-          variants={readable && versioned && !showPillName && (
-            <BranchPill key={versioned.stage} iconOnly project={project} node={versioned} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />
-          )}
-          pill={readable && versioned && showPillName && (
-            <BranchPill key={versioned.stage} project={project} node={versioned} of={`scene ${i + 1}`} onUpdateProject={onUpdateProject} />
-          )}
+          actions={step === 'cut' ? undefined : sceneActions({ scene: scenes[i], primary: i === nextScene, actions })}
+          variants={icons}
+          pill={pills.length > 0 && pills}
           onToggle={readable ? () => setExpanded(expanded === i ? null : i) : undefined}
           onToggleSettings={() => {
             if (openSceneState?.index === i && openSceneState.panel === 'settings') {
@@ -1000,14 +1009,14 @@ export function FilmStage({
                         stacked={step === 'previs' && versions.length > 1}
                         dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
                         parts={(frames.current[k] ??= {})}
-                        take={step === 'takes' && clip.shot?.shotNode && (
+                        take={step !== 'cut' && clip.shot?.shotNode && (
                           <TakePill project={project} shot={clip.shot.shotNode} of={`shot ${clip.order + 1} of scene ${i + 1}`}
                             onUpdateProject={onUpdateProject} onMakeTake={() => open(clip, null)} className="pointer-events-auto h-[18px]" />
                         )}
-                        describing={step === 'shots'}
+                        describing={step !== 'cut'}
                         tools={
-                          clip.shot && step !== 'cut' && (step === 'shots' || plan.scenes[step].includes(i))
-                            ? shotTools({ scene, shot: clip.shot, order: clip.order, step, actions, onOpen: () => open(clip, null) })
+                          clip.shot && step !== 'cut'
+                            ? shotTools({ scene, shot: clip.shot, order: clip.order, actions, onOpen: () => open(clip, null) })
                             : null
                         }
                         onDescribe={(planId, text) => actions.describe(scene, planId, text)}
@@ -1050,7 +1059,7 @@ export function FilmStage({
                   }}
                   className="pointer-events-auto absolute left-0 top-0 flex flex-col items-start justify-center gap-1.5 text-xs text-text-muted"
                 >
-                  {step === 'shots' && scene.shots.length > 0 && unheard.length > 0 && (
+                  {step !== 'cut' && scene.shots.length > 0 && unheard.length > 0 && (
                     <>
                       <span title={`Dialogue and sound no shot covers yet:\n${unheard.map(beatText).join('\n')}`}>
                         {unheard.length} script {unheard.length === 1 ? 'line has' : 'lines have'} no shot
@@ -1285,6 +1294,7 @@ function ClipFrame({
         <div
           ref={(el) => {
             parts.tools = el;
+            parts.problem = Boolean(el?.querySelector('[role="alert"]'));
           }}
           className="group/tools pointer-events-auto absolute left-0 top-0"
         >

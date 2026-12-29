@@ -5,38 +5,27 @@ import { usableShotTakes } from '../../../../../server/src/domain/shotTakes';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import type { SceneFlowEntry, SceneShotEntry } from '../pipelineFlowModel';
-import { cameraSettled, type SceneStep } from '../sceneSteps';
+import { shotNow } from '../sceneSteps';
 import type { StageActions } from '../useStageActions';
 import { PickMenu } from './PickMenu';
 
 /** In a frame too narrow for words, a button is only its icon. */
 const NARROW = 'group-data-[narrow]/tools:w-7 group-data-[narrow]/tools:px-0';
 
-/** What can be done to a shot from its frame in this step, and what went wrong there. Null when it is only opened. */
-export function shotTools({ scene, shot, order, step, actions, onOpen }: {
+/** What can be done to a shot from its frame, and what went wrong there. Null when it is only opened. */
+export function shotTools({ scene, shot, order, actions, onOpen }: {
   scene: SceneFlowEntry;
   shot: SceneShotEntry;
   order: number;
-  step: SceneStep;
   actions: StageActions;
   onOpen: () => void;
 }) {
   const name = `shot ${order + 1} of scene ${scene.index + 1}`;
   if (!shot.plan) return null;
-  if (step === 'shots') {
-    // A wide frame has a field for this.
-    return shot.plan.action.trim() ? null : (
-      <Button size="sm" variant="secondary" className={cn(NARROW, 'hidden group-data-[narrow]/tools:inline-flex')}
-        aria-label={`Describe ${name}`} title={`Describe ${name}`} onClick={onOpen}>
-        <PenLine aria-hidden="true" />
-      </Button>
-    );
-  }
-  if (step === 'takes') return takeTools({ scene, shot, name, actions, onOpen });
   const { plan } = shot;
   const error = actions.approvalError(scene, shot);
   const failed = shot.cameraJob?.state === 'failed' ? shot.cameraJob.error || 'The camera could not be set up.' : undefined;
-  if (error || failed) {
+  if (shot.bestLayer !== 'take' && (error || failed)) {
     return (
       <ShotProblem
         reason={(error ?? failed)!}
@@ -48,7 +37,24 @@ export function shotTools({ scene, shot, order, step, actions, onOpen }: {
       />
     );
   }
-  if (shot.rehearsalState !== 'draft' || plan.noCamera || !plan.action.trim()) return null;
+  const refused = actions.frameError(shot);
+  if (shot.bestLayer !== 'take' && refused) {
+    return <ShotProblem reason={refused.reason} open={{ label: 'Open', name: `Open ${name}`, onClick: onOpen }}
+      again={{ name: `Approve the frame of ${name} ${refused.style ? 'anyway' : 'again'}`, label: refused.style ? 'Approve anyway' : undefined,
+        onClick: () => void actions.approveFrames(scene, [plan.id], { anyway: refused.style }) }} />;
+  }
+  const step = shotNow(shot);
+  if (step === 'shots') {
+    // A wide frame has a field for this.
+    return (
+      <Button size="sm" variant="secondary" className={cn(NARROW, 'hidden group-data-[narrow]/tools:inline-flex')}
+        aria-label={`Describe ${name}`} title={`Describe ${name}`} onClick={onOpen}>
+        <PenLine aria-hidden="true" />
+      </Button>
+    );
+  }
+  if (step === 'takes') return takeTools({ scene, shot, name, actions, onOpen });
+  if (shot.rehearsalState !== 'draft') return null;
   const working = actions.approving?.planId === plan.id && actions.approving.scene === scene.index;
   return (
     <Button
@@ -88,12 +94,6 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
       </MakeTakes>} />;
   }
   if (shot.dots.keyframe) return null;
-  const refused = actions.frameError(shot);
-  if (refused) {
-    return <ShotProblem reason={refused.reason} open={adjust}
-      again={{ name: `Approve the frame of ${name} ${refused.style ? 'anyway' : 'again'}`, label: refused.style ? 'Approve anyway' : undefined,
-        onClick: () => void actions.approveFrames(scene, [planId], { anyway: refused.style }) }} />;
-  }
   if (shot.frameJob) {
     return <ShotProblem reason={shot.frameJob.error || 'The frame could not be made.'} open={adjust}
       again={{ name: `Make the frame of ${name} again`, onClick: () => void actions.makeFrames(scene, [planId]) }} />;
@@ -116,7 +116,6 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
       </Button>
     );
   }
-  if (!cameraSettled(shot)) return null;
   return (
     <Button size="sm" variant="secondary" className={NARROW} aria-label={`Make a frame for ${name}`}
       onClick={() => void actions.makeFrames(scene, [planId])}>

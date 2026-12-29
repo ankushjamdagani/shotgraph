@@ -1,10 +1,10 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { apiJson } from '../../../services/api';
 import { AiModelMenu } from '../../ai/AiActionButton';
 import { parseVideoWorkflowId } from '../../ai/useAiAction';
 import { Button } from '../../ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
 import type { StageActions } from '../useStageActions';
 
@@ -49,10 +49,11 @@ export function MakeTakes({ scene, planId, actions, children }: {
   scene: SceneFlowEntry;
   planId?: string;
   actions: StageActions;
-  /** The button that opens it. */
-  children: ReactElement;
+  /** A button, or a menu that opens the review from one of its items. */
+  children: ReactElement | ((review: () => void) => ReactElement);
 }) {
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
   const [choosing, setChoosing] = useState(false);
   const { videos } = actions;
   const { model } = videos;
@@ -65,8 +66,16 @@ export function MakeTakes({ scene, planId, actions, children }: {
   ];
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="start" className="w-72 space-y-3 p-4 text-sm" aria-label={`Takes for scene ${scene.index + 1}`}>
+      {typeof children === 'function' ? (
+        <PopoverAnchor asChild>
+          <span ref={anchor} className="inline-flex shrink-0">{children(() => setOpen(true))}</span>
+        </PopoverAnchor>
+      ) : <PopoverTrigger asChild>{children}</PopoverTrigger>}
+      <PopoverContent onCloseAutoFocus={(event) => {
+        if (!anchor.current || event.defaultPrevented) return;
+        event.preventDefault();
+        anchor.current.querySelector('button')?.focus({ preventScroll: true });
+      }} align="start" className="w-72 space-y-3 p-4 text-sm" aria-label={`Takes for scene ${scene.index + 1}`}>
         <div className="flex items-center justify-between gap-3">
           <span className="text-text-muted">Model</span>
           <AiModelMenu action={videos} open={choosing} onOpenChange={setChoosing}>

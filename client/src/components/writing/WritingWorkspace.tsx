@@ -1972,6 +1972,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   project={project}
                   withEdit={steps.edit}
                   actions={stageActions}
+                  nextScene={upNext?.scene?.index}
                   active={!room}
                   flowModel={flowModel}
                   scrollRef={scroll}
