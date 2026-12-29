@@ -61,11 +61,16 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await openShot(page, 5, 2);
   await step('Plan');
   await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene');
-  await expect(room.getByText('Changing this clears the approved camera.')).toBeVisible();
   await where('Diner');
+  const question = page.getByRole('alertdialog', { name: 'Move the shot to Diner?' });
+  await expect(question).toContainText(/Camera 1 was made for .+\. It stays in the list, but cannot be used in Diner\./);
+  await question.getByRole('button', { name: 'Leave it' }).click();
+  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene');
+  expect((await callPlan()).locationId).toBeUndefined();
+  await where('Diner');
+  await question.getByRole('button', { name: 'Move the shot' }).click();
   await expect.poll(async () => (await callPlan()).locationId).toBe(diner.id);
   await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Diner');
-  await expect(room.getByText('Changing this clears the approved camera.')).toHaveCount(0);
   // The camera made for the first place stays with its approval, but it does not count here.
   expect(cameraOf((await stored()).previsShots['p-call'])).toMatchObject({ number: 1, approvedRehearsal: {} });
   expect(cameraOf((await stored()).previsShots['p-call']).locationId).not.toBe(diner.id);
@@ -101,4 +106,27 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();
   await room.getByRole('tab', { name: 'Light', exact: true }).click();
   await expect(room.getByText('Scene lighting · 2 shots')).toBeVisible();
+});
+
+test('writing another place in a scene heading asks about the cameras of its shots', async ({ page, request, project }) => {
+  const { base, previs, script, diner, read, ok } = await setUp(page, request, project);
+  const scenes = async () => (await read()).nodes[script.id].artifacts.scenes;
+  const index = (await scenes()).findIndex((scene: any) => scene.id === 'sc_alley');
+  const before = (await scenes())[index];
+  await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/cameras/in-use/approve`));
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  const heading = page.locator('#slugline-sc_alley');
+  await expect(heading).toHaveValue(before.slugline);
+  await heading.fill('EXT. DINER - DAWN');
+  const question = page.getByRole('alertdialog', { name: 'Move the shot to Diner?' });
+  await question.getByRole('button', { name: 'Leave it' }).click();
+  // The place comes back; the other words of the heading are kept and saved.
+  await expect(heading).toHaveValue(/^EXT\. (?!DINER).+ - DAWN$/);
+  await expect.poll(async () => (await scenes())[index].timeOfDay).toBe('DAWN');
+  expect((await scenes())[index].locationId).toBe(before.locationId);
+
+  await heading.fill('EXT. DINER - DAWN');
+  await question.getByRole('button', { name: 'Move the shot' }).click();
+  await expect.poll(async () => (await scenes())[index].locationId).toBe(diner.id);
+  expect((await read()).nodes[previs.id].previsShots['p-call'].cameras).toHaveLength(1);
 });

@@ -157,11 +157,13 @@ it('names what changed in the plan', () => {
 
 **Files:** `server/src/services/shotPlace.ts`, the shot list `PATCH` route, `client/src/components/writing/room/WhereField.tsx`, `useShotListController.ts`. Test `server/test/routes/where.test.ts`, `e2e/where.spec.ts`.
 
-- [ ] **Step 1: Failing tests:** moving a shot with cameras without `moveCameras: true` answers 409 with `needsDecision` and the numbers of its cameras; with it, cameras keep their old `locationId` and approval, none counts, takes are flagged as today; moving back makes camera 1 count again, `current` when nothing else changed.
-- [ ] **Step 2:** `moveShotPlaces` only flags takes. Delete `elsewhere` everywhere.
-- [ ] **Step 3:** The client reads the answer with `decisionRequired` and asks: "Camera 1 was made for Ferry cabin. It stays in the list, but cannot be used in Harbour." Buttons: Move the shot, Leave it. All angles of a shot go in one save.
-- [ ] **Step 4:** A scene's own location comes from the script (`sceneLocationId`), so changing it saves through the script, not the shot list. Compare `shotPlaceId` before and after in that save too (`index.ts:2906`) and answer with a decision of its own type, `cameras_change_place`, naming every shot and Previs affected. `ScriptEditor.tsx:416,514,612` treats every decision as a removed scene today: tell them apart.
-- [ ] **Step 5:** Commit "Keep a shot's cameras when it moves to another place".
+- [x] **Step 1: Failing tests:** moving a shot with cameras without `moveCameras: true` answers 409 with `needsDecision` and the numbers of its cameras; with it, cameras keep their old `locationId` and approval, none counts, takes are flagged as today; moving back makes camera 1 count again, `current` when nothing else changed.
+- [x] **Step 2:** `moveShotPlaces` only flags takes. Delete `elsewhere` everywhere.
+- [x] **Step 3:** The client reads the answer with `decisionRequired` and asks: "Camera 1 was made for Ferry cabin. It stays in the list, but cannot be used in Harbour." Buttons: Move the shot, Leave it. All angles of a shot go in one save.
+- [x] **Step 4:** A scene's own location comes from the script (`sceneLocationId`), so changing it saves through the script, not the shot list. Compare `shotPlaceId` before and after in that save too (`index.ts:2906`) and answer with a decision of its own type, `cameras_change_place`, naming every shot and Previs affected. `ScriptEditor.tsx:416,514,612` treats every decision as a removed scene today: tell them apart.
+- [x] **Step 5:** Commit "Keep a shot's cameras when it moves to another place".
+
+> **As built.** `domain/cameraMoves.ts` (`camerasLeftBehind`) compares the project before and after a save. The node route answers 409 `cameras_change_place` for a shot list and for a script alike. On the client every editor sends such a save through `withCameraMoves`, which asks in one dialog (`CameraMoveDialog`, mounted once) and throws `CamerasStay` when the user leaves the shots where they are; the editor then puts the old place back. Untouched cameras never ask.
 
 ## Task 6: The smallest screens that make it usable
 

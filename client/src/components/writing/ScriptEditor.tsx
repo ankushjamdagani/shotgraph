@@ -35,6 +35,7 @@ import type {
 import type { FilmProject, ProjectAsset, VersionNode } from '../../types';
 import { formatSlugline } from '../../../../server/src/domain/assetReferences';
 import { likelyAsset, suggestNames } from '../../../../server/src/domain/nameSuggestions';
+import { CamerasStay, withCameraMoves } from '../../services/cameraMoves';
 import { ApiError, apiJson, decisionRequired, latestProject, projectRevision } from '../../services/api';
 import { useProjectEditor } from '../../services/projectEditing';
 import { rebasedWrite } from '../../services/rebasedWrite';
@@ -59,6 +60,7 @@ import {
   collectUnresolvedAssets,
   findAssetByName,
   parseSluglineParts,
+  withSavedPlaces,
   reconcileConcurrentDraft,
   restoreRemovedScenes,
   validateScriptDraft,
@@ -529,7 +531,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         const own = ownSaveRef.current;
         return Boolean(script) && (words === base || (own?.scriptId === script?.id && words === own?.words));
       };
-      const data = await rebasedWrite(
+      const data = await withCameraMoves((moveCameras) => rebasedWrite(
         currentProject.id,
         (_revision, rebases) => apiJson<{ success?: boolean; error?: string; project?: FilmProject }>(
           `/api/projects/${currentProject.id}/nodes/${node.id}`,
@@ -552,6 +554,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 body: JSON.stringify({
                   artifacts: { ...(known.nodes[node.id] ?? node).artifacts, scenes: resolvedScenes },
                   ...(decided ? { removedScenes } : {}),
+                  ...(moveCameras ? { moveCameras } : {}),
                 }),
               };
             },
@@ -569,7 +572,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           node = newest;
           return true;
         },
-      );
+      ));
       if (data.project) {
         const savedNode = data.project.nodes[targetNode.id];
         const normalized = withoutVoices(
@@ -609,6 +612,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       toast.error(data.error || 'Could not save script');
       return false;
     } catch (err) {
+      if (err instanceof CamerasStay) {
+        const restored = withSavedPlaces(scenesRef.current, scriptNodeRef.current?.artifacts?.scenes, err.left);
+        scenesRef.current = restored;
+        setScenes(restored);
+        return false;
+      }
       const needsDecision = decisionRequired<SceneRemovalCandidate>(err);
       if (needsDecision) {
         decisionRevision.current = sentRevision;

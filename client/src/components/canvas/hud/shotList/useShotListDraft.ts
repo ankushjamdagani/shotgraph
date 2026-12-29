@@ -3,6 +3,7 @@ import { canonicalAspectRatio } from '../../../../../../server/src/domain/aspect
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { ApiError, apiFetch, latestProject } from '../../../../services/api';
+import { CamerasStay, withCameraMoves } from '../../../../services/cameraMoves';
 import { projectSaveState } from '../../../../services/projectSaveState';
 import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
 import { storyboardAspectRatio } from '../../../../utils/storyboardPreview';
@@ -109,7 +110,7 @@ export function useShotListDraft({
       const appliedDrafts = override?.appliedDrafts ?? drafts.list();
       const nextShotList = (override?.shotList ?? plans).map(normalizePlanPayload);
       const ratioChanged = aspectRatio !== initialAspectRatio;
-      const response = await apiFetch(`/api/projects/${encodeURIComponent(project.id)}/nodes/${encodeURIComponent(scene.id)}`, {
+      const response = await withCameraMoves((moveCameras) => apiFetch(`/api/projects/${encodeURIComponent(project.id)}/nodes/${encodeURIComponent(scene.id)}`, {
         method: 'PATCH',
         errorToast: false,
         headers: { 'Content-Type': 'application/json' },
@@ -138,10 +139,11 @@ export function useShotListDraft({
                   }
                 : {}),
               ...(appliedDrafts.length ? { appliedDrafts } : {}),
+              ...(moveCameras ? { moveCameras } : {}),
             }),
           };
         },
-      });
+      }));
       const result = await response.json();
       if (!response.ok || !result.project) {
         setSaveIssue({ message: result.error || 'The service did not confirm the save.' });
@@ -159,6 +161,12 @@ export function useShotListDraft({
       setTimeout(() => setJustApplied(false), 2000);
       return true;
     } catch (err) {
+      if (err instanceof CamerasStay) {
+        // Every angle of a shot is at the same place, also one without a camera.
+        const places = new Map(base.plans.map((plan) => [plan.id, plan.locationId]));
+        setPlans((items) => items.map((plan) => places.has(plan.id) ? { ...plan, locationId: places.get(plan.id) } : plan));
+        return false;
+      }
       const outdated = err instanceof ApiError && err.status === 409;
       if (outdated) {
         try {

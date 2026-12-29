@@ -56,6 +56,7 @@ import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourc
 import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
 import { resolveNodeAssets } from './domain/assets.js';
+import { CAMERAS_CHANGE_PLACE, camerasLeftBehind } from './domain/cameraMoves.js';
 import { skippedShotWords } from './domain/cameraReasons.js';
 import { readPlacePlan } from './services/placePlan/store.js';
 import { placeShotInSet, setOfShot } from './services/placeShot.js';
@@ -2635,13 +2636,13 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional(), moveCameras:z.boolean().optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
-  const { appliedDrafts, removedScenes, staleReason: rawStaleReason, locationId, ...restPatch } = patch;
+  const { appliedDrafts, removedScenes, moveCameras, staleReason: rawStaleReason, locationId, ...restPatch } = patch;
   const nodePatch: typeof restPatch & Pick<import('./services/projectService.js').VersionNode, 'places'> = {
     ...restPatch,
     ...(rawStaleReason !== undefined ? { staleReason: rawStaleReason ?? undefined } : {}),
@@ -2823,6 +2824,14 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       });
     }
     nodePatch.artifacts = { ...nodePatch.artifacts, scenes: ensureUniqueScreenplayElementIds(normalizedScenes) };
+  }
+  // Nothing is saved before this: a shot that leaves the place its cameras were made for asks first.
+  if (existing && !moveCameras && (nodePatch.shotList || nodePatch.artifacts?.scenes)) {
+    const after = { ...project, nodes: { ...project.nodes, [nodeId]: { ...existing, ...nodePatch, artifacts: { ...existing.artifacts, ...nodePatch.artifacts } } as typeof existing } };
+    const left = camerasLeftBehind(project, after);
+    if (left.length) {
+      return reply.code(409).send({ success: false, code: CAMERAS_CHANGE_PLACE, error: 'Cameras were made for the place this leaves.', needsDecision: left });
+    }
   }
   try {
     const scenes = existing?.stage === 'script' ? nodePatch.artifacts?.scenes : undefined;

@@ -432,3 +432,23 @@ export function reconcileConcurrentDraft(
     return { ...scene, locationId, elements };
   });
 }
+
+/** Puts the saved place back in the scenes whose cameras stay, and keeps everything else in the draft. */
+export function withSavedPlaces(
+  draft: ScreenplayScene[],
+  saved: ScreenplayScene[] | undefined,
+  left: ReadonlyArray<{ scriptSceneId?: string }>,
+): ScreenplayScene[] {
+  const stay = new Set(left.map(({ scriptSceneId }) => scriptSceneId));
+  return draft.map((scene) => {
+    const before = stay.has(scene.id) ? saved?.find(({ id }) => id === scene.id) : undefined;
+    if (!before) return scene;
+    const { setting, timeOfDay } = parseSluglineParts(scene.slugline);
+    const { locationName } = parseSluglineParts(before.slugline);
+    return {
+      ...scene,
+      locationId: before.locationId,
+      slugline: `${setting}. ${locationName.toUpperCase()}${timeOfDay ? ` - ${timeOfDay}` : ''}`,
+    };
+  });
+}

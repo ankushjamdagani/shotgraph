@@ -71,10 +71,11 @@ async function setup(name: string) {
   const previs = Object.values(saved.nodes).find(node => node.stage === 'previs' && node.parentId === scene.id)!;
   const setBlocking = async (locationId?: string, blocking: unknown = hallSet, status = 200) =>
     request('PUT', `/nodes/${previs.id}/previs-blocking`, { blocking, locationId, revision: (await load()).revision ?? 0 }, status);
-  const move = async (ids: string[], locationId: string | undefined, status = 200) => {
+  const move = async (ids: string[], locationId: string | undefined, status = 200, moveCameras?: boolean) => {
     const list = (await load()).nodes[scene.id].shotList!;
     return request('PATCH', `/nodes/${scene.id}`, {
       shotList: list.map(item => ids.includes(item.id) ? { ...item, locationId } : item),
+      ...(moveCameras ? { moveCameras } : {}),
     }, status);
   };
   return { request, load, plans, sceneId: scene.id, previsId: previs.id, scriptId: script.id, car: car.id, badge: badge.id, setBlocking, move, project };
@@ -141,7 +142,11 @@ it('changing Where leaves the camera at its place, flags the take and brings the
   project.nodes.take_b = take;
   await ProjectService.saveProject(project);
 
-  await move(['b'], car);
+  const { code, needsDecision } = await move(['b'], car, 409);
+  expect(code).toBe('cameras_change_place');
+  expect(needsDecision).toEqual([expect.objectContaining({ planId: 'b', shot: 'b', cameras: [1], from: 'HALL', to: 'Car' })]);
+  expect((await load()).nodes[sceneId].shotList![1].locationId).toBeUndefined();
+  await move(['b'], car, 200, true);
   project = await load();
   expect(rehearsalChange(project, project.nodes[previsId], 'b')).toBe('none');
   expect(rehearsalChange(project, project.nodes[previsId], 'a')).toBe('current');
@@ -160,6 +165,32 @@ it('changing Where leaves the camera at its place, flags the take and brings the
   project = await load();
   expect(shotCameraOf(project, project.nodes[previsId], 'b')?.changes).toEqual(changes);
   expect(rehearsalChange(project, project.nodes[previsId], 'b')).toBe('current');
+});
+
+it('asks before the script moves a scene away from its cameras, and names the shots that follow the scene', async () => {
+  const { load, move, setBlocking, request, sceneId, previsId, scriptId, car } = await setup('scene moves');
+  await setBlocking();
+  await move(['d'], car);
+  for (const id of ['a', 'b', 'd']) await request('POST', `/nodes/${previsId}/shots/${id}/cameras/in-use/approve`);
+  const inCar = async (more = {}) => {
+    const { artifacts } = (await load()).nodes[scriptId];
+    return { artifacts: { scenes: artifacts.scenes!.map(scene => scene.id === 'hall' ? { ...scene, locationId: car } : scene) }, ...more };
+  };
+  const { code, needsDecision } = await request('PATCH', `/nodes/${scriptId}`, await inCar(), 409);
+  expect(code).toBe('cameras_change_place');
+  expect(needsDecision.map((item: { planId: string; scriptSceneId: string; cameras: number[] }) => [item.planId, item.scriptSceneId, item.cameras]))
+    .toEqual([['a', 'hall', [1]], ['b', 'hall', [1]]]);
+  expect(shotCameraOf(await load(), (await load()).nodes[previsId], 'a')).toBeDefined();
+
+  await request('PATCH', `/nodes/${scriptId}`, await inCar({ moveCameras: true }));
+  const project = await load();
+  expect(shotCameraOf(project, project.nodes[previsId], 'a')).toBeUndefined();
+  expect(shotCameraOf(project, project.nodes[previsId], 'd')).toBeDefined();
+  expect(project.nodes[previsId].previsShots!.a.cameras).toHaveLength(1);
+  expect(project.nodes[sceneId].shotList).toHaveLength(4);
+  // Words that change nothing about the place never ask.
+  const { artifacts } = project.nodes[scriptId];
+  await request('PATCH', `/nodes/${scriptId}`, { artifacts: { scenes: artifacts.scenes!.map(scene => ({ ...scene, objective: 'Leave.' })) } });
 });
 
 it('stores the scene’s own place as none, refuses other assets and protects a place in use', async () => {

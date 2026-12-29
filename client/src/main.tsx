@@ -4,6 +4,7 @@ import { initMonitoring } from './monitoring';
 import App from './App.js';
 import { watchMediaSound } from './services/soleSound';
 import { sessionToken } from './services/api';
+import { CameraMoveDialog } from './components/writing/CameraMoveDialog';
 import { Toaster } from './components/ui/toaster';
 import { TooltipProvider } from './components/ui';
 import './index.css';
@@ -14,6 +15,7 @@ watchMediaSound(document);
 const render = () => ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <TooltipProvider delayDuration={400}><App /></TooltipProvider>
+    <CameraMoveDialog />
     <Toaster />
   </React.StrictMode>
 );

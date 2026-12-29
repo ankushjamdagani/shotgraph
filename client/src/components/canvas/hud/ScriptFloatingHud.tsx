@@ -20,6 +20,8 @@ import {
   type ScriptBeat,
 } from '../../../../../server/src/domain/screenplay';
 import type { StoryCastMatch } from '../../../../../server/src/domain/assetReferences';
+import { CamerasStay, withCameraMoves } from '../../../services/cameraMoves';
+import { withSavedPlaces } from '../../writing/scriptDraftValidation';
 import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../../services/api';
 import { SceneRemovalDialog, type SceneRemovalCandidate, type SceneRemovalDecision } from './SceneRemovalDialog';
 import { playClip, startAudition } from '../../../services/audioAudition';
@@ -289,7 +291,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
     try {
       const appliedDrafts = drafts.list();
-      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+      const res = await withCameraMoves((moveCameras) => apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -302,9 +304,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
           ...(removedScenes ? { removedScenes } : {}),
+          ...(moveCameras ? { moveCameras } : {}),
         }),
         errorToast: false,
-      });
+      }));
       const data = await res.json();
       if (data.success && data.node) {
         drafts.clear();
@@ -316,6 +319,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       }
       toast.error(data.error || 'Failed to save script');
     } catch (err: any) {
+      if (err instanceof CamerasStay) {
+        setScenes((current) => withSavedPlaces(current, node.artifacts?.scenes, err.left));
+        return false;
+      }
       // Removing scenes that already have shots or previs needs a per-scene decision first.
       const needsDecision = decisionRequired<SceneRemovalCandidate>(err);
       if (needsDecision) {
