@@ -9,7 +9,8 @@ export const SPEC_SHOT_SIZES = SHOT_SIZES;
 export type SpecShotSize = StoryboardShotSize;
 
 export const SPEC_MOVES = [
-  'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'whip_pan', 'crash_zoom',
+  'static', 'push_in', 'pull_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'tracking',
+  'crane_up', 'crane_down', 'handheld', 'whip_pan', 'crash_zoom',
   'chase', 'orbit', 'dolly_zoom',
 ] as const;
 export type SpecMove = (typeof SPEC_MOVES)[number];
@@ -151,7 +152,7 @@ export function parseTransition(value: string | undefined | null): SpecTransitio
 
 function specMove(movement: string | undefined | null): SpecMove {
   const move = parseRehearsalMove(movement ?? undefined);
-  return move === 'drone_dive' ? 'crane' : move;
+  return move === 'drone_dive' ? 'crane_down' : move;
 }
 
 type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
@@ -343,20 +344,25 @@ function cameraGlyph(move: SpecMove, x: number, y: number, w: number, h: number)
         return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) =>
           arrow(px! + (cx - px!) * 0.1, py! + (cy - py!) * 0.1, px! + (cx - px!) * 0.4, py! + (cy - py!) * 0.4)).join('')
           + arrow(cx - w * 0.05, cy, cx - w * 0.12, cy) + arrow(cx + w * 0.05, cy, cx + w * 0.12, cy);
-      case 'pan':
+      case 'pan_left':
+        return arrow(cx + w * 0.2, y + h * 0.9, cx - w * 0.2, y + h * 0.9);
+      case 'pan_right':
         return arrow(cx - w * 0.2, y + h * 0.9, cx + w * 0.2, y + h * 0.9);
       case 'whip_pan':
         return arrow(cx - w * 0.3, y + h * 0.9, cx + w * 0.3, y + h * 0.9)
           + [0.84, 0.9, 0.96].map(f => `<line x1="${n(cx - w * 0.36)}" y1="${n(y + h * f)}" x2="${n(cx - w * 0.2)}" y2="${n(y + h * f)}"/>`).join('');
-      case 'tilt':
+      case 'tilt_down':
+        return arrow(x + w * 0.94, cy - h * 0.2, x + w * 0.94, cy + h * 0.2);
+      case 'tilt_up':
         return arrow(x + w * 0.94, cy + h * 0.2, x + w * 0.94, cy - h * 0.2);
       case 'tracking':
       case 'chase':
         return arrow(cx - w * 0.25, y + h * 0.9, cx + w * 0.25, y + h * 0.9)
           + `<circle cx="${n(cx - w * 0.28)}" cy="${n(y + h * 0.9)}" r="${n(h * 0.02)}" fill="${ACCENT}"/>`
           + (move === 'chase' ? [0.84, 0.96].map(f => `<line x1="${n(cx - w * 0.4)}" y1="${n(y + h * f)}" x2="${n(cx - w * 0.3)}" y2="${n(y + h * f)}"/>`).join('') : '');
-      case 'crane':
-        return `<path d="M ${n(x + w * 0.9)} ${n(y + h * 0.85)} Q ${n(x + w * 0.96)} ${n(y + h * 0.6)} ${n(x + w * 0.9)} ${n(y + h * 0.3)}" marker-end="url(#arrowhead)" ${stroke}/>`;
+      case 'crane_up':
+      case 'crane_down':
+        return `<path d="M ${n(x + w * 0.9)} ${n(y + h * (move === 'crane_up' ? 0.85 : 0.3))} Q ${n(x + w * 0.96)} ${n(y + h * 0.6)} ${n(x + w * 0.9)} ${n(y + h * (move === 'crane_up' ? 0.3 : 0.85))}" marker-end="url(#arrowhead)" ${stroke}/>`;
       case 'handheld':
         return `<path d="M ${n(cx - w * 0.15)} ${n(y + h * 0.9)} l ${n(w * 0.03)} ${n(-h * 0.04)} l ${n(w * 0.03)} ${n(h * 0.08)} l ${n(w * 0.03)} ${n(-h * 0.08)} l ${n(w * 0.03)} ${n(h * 0.08)} l ${n(w * 0.03)} ${n(-h * 0.04)}" ${stroke}/>`;
       case 'orbit':

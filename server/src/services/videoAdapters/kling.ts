@@ -1,3 +1,4 @@
+import { moveDirection } from '../../domain/rehearsalIntent.js';
 import type { ShotBundle } from '../../domain/shotBundle.js';
 import {
   composePrompt, dropReferences, exclusionsHit, planDuration,
@@ -10,7 +11,7 @@ const STRENGTH = { subtle: 3, moderate: 5, strong: 8 } as const;
 
 function cameraControl(preset: string, bundle: ShotBundle) {
   const strength = STRENGTH[bundle.motion.camera.intensity ?? 'moderate'];
-  const direction = bundle.motion.camera.direction;
+  const direction = moveDirection(bundle.motion.camera.move) ?? bundle.motion.camera.direction;
   const sign = direction === 'left' || direction === 'down' || direction === 'out' || direction === 'counterclockwise' ? -1 : 1;
   const config = { horizontal: 0, vertical: 0, pan: 0, tilt: 0, roll: 0, zoom: 0 } as Record<string, number>;
   switch (preset) {

@@ -1,3 +1,4 @@
+import { parseRehearsalMove } from '../../domain/rehearsalIntent.js';
 import { interpolateVec3Keys, smoothstep } from '../../../places-runtime/shot.js';
 import type {
   PlacePlanInput,
@@ -695,16 +696,28 @@ export function checkPlan(input: PlacePlanInput | undefined, plan: unknown): Pla
 
     // Rule 7: Movement
     if (typeof inputShot?.movement === 'string') {
-      const mv = inputShot.movement.trim().toLowerCase();
+      const mv = parseRehearsalMove(inputShot.movement);
+      const firstCam = camKeys[0];
+      const lastCam = camKeys[camKeys.length - 1];
       let pathLen = 0;
       for (let j = 1; j < camKeys.length; j += 1) {
         pathLen += len3(sub3(camKeys[j].position, camKeys[j - 1].position));
       }
-      if (mv === 'static' && pathLen >= 0.05) {
+      if (inputShot.movement.trim().toLowerCase() === 'static' && pathLen >= 0.05) {
         add(sid, null, 'movement', `${sid}: Static camera moved ${pathLen.toFixed(2)} m (must be < 0.05 m)`);
-      } else if (mv === 'push-in' || mv === 'push in') {
-        const firstCam = camKeys[0];
-        const lastCam = camKeys[camKeys.length - 1];
+      } else if (mv === 'pan_left' || mv === 'pan_right' || mv === 'tilt_up' || mv === 'tilt_down') {
+        const start = norm3(sub3(firstCam.target, firstCam.position));
+        const end = norm3(sub3(lastCam.target, lastCam.position));
+        const turn = mv === 'pan_left' || mv === 'pan_right' ? cross3(start, end)[1] : end[1] - start[1];
+        if (pathLen >= 0.05 || turn * (mv === 'pan_left' || mv === 'tilt_up' ? 1 : -1) <= 0) {
+          add(sid, null, 'movement', `${sid}: ${inputShot.movement} must turn in the requested direction from a fixed position`);
+        }
+      } else if (mv === 'crane_up' || mv === 'crane_down') {
+        const rise = lastCam.position[1] - firstCam.position[1];
+        if (mv === 'crane_up' ? rise <= 0 : rise >= 0) {
+          add(sid, null, 'movement', `${sid}: ${inputShot.movement} must change camera height in the requested direction`);
+        }
+      } else if (mv === 'push_in') {
         const dStart = len3(sub3(firstCam.position, firstCam.target));
         const dEnd = len3(sub3(lastCam.position, lastCam.target));
         if (dEnd > dStart * 0.9 + 1e-6) {

@@ -3,10 +3,21 @@ import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
 import { isStoryboardFrameStale, shotFraming, shotPlanSignature, type ShotPlan, type ShotType } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
-  'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom',
+  'static', 'push_in', 'pull_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'tracking',
+  'crane_up', 'crane_down', 'handheld', 'orbit', 'dolly_zoom',
   'whip_pan', 'crash_zoom', 'drone_dive', 'chase',
 ] as const;
 export type RehearsalMove = typeof REHEARSAL_MOVES[number];
+
+export function moveDirection(move: RehearsalMove) {
+  switch (move) {
+    case 'pan_left': return 'left';
+    case 'pan_right': return 'right';
+    case 'tilt_up': case 'crane_up': return 'up';
+    case 'tilt_down': case 'crane_down': return 'down';
+    default: return undefined;
+  }
+}
 
 // Storyboard and LLM movement labels are free text. Map the common action-film names onto the moves the
 // previs camera can perform instead of silently falling back to a static camera.
@@ -19,11 +30,16 @@ const moveSynonyms: [RegExp, RehearsalMove][] = [
   [/\b(dolly|truck)[ _-]?(in|forward)\b|\bpush\b/, 'push_in'],
   [/\b(dolly|truck)[ _-]?(out|back)\b|\bpull\b/, 'pull_out'],
   [/\b(track|tracking|dolly|truck|steadicam)\b/, 'tracking'],
-  [/\b(crane|jib|boom|pedestal)\b/, 'crane'],
+  [/\b(crane|jib|boom|pedestal)\b.*\b(down|lower|descend\w*)\b|\bdescend\w*\b.*\b(crane|jib|boom|pedestal)\b|\bsink\b/, 'crane_down'],
+  [/\b(crane|jib|boom|pedestal|rise)\b/, 'crane_up'],
   [/\b(handheld|shaky|hand[ _-]?held)\b/, 'handheld'],
-  [/\b(orbit|arc|circle)\b/, 'orbit'],
-  [/\bpan\b/, 'pan'],
-  [/\btilt\b/, 'tilt'],
+  [/\b(orbit|arc|circle|go around)\b/, 'orbit'],
+  [/\bpan\b.*\bleft\b|\bleft\b.*\bpan\b|\bturn left\b/, 'pan_left'],
+  [/\bpan\b|\bturn right\b/, 'pan_right'],
+  [/\btilt\b.*\bdown\b|\bdown\b.*\btilt\b|\blook down\b/, 'tilt_down'],
+  [/\btilt\b|\blook up\b/, 'tilt_up'],
+  // Last: "pan left to follow the car" is a pan.
+  [/\bfollow\b/, 'tracking'],
 ];
 
 export function parseRehearsalMove(movement: string | undefined): RehearsalMove {

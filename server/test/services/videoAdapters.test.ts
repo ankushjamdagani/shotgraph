@@ -3,7 +3,7 @@ import type { ShotBundle } from '../../src/domain/shotBundle.js';
 import { buildShotBundle } from '../../src/services/shotBundleBuilder.js';
 import { VIDEO_ADAPTERS, klingAdapter, higgsfieldAdapter, veoAdapter, comfyuiAdapter, pickDuration, renderAllAdapters } from '../../src/services/videoAdapters/index.js';
 import { renderComfyUI } from '../../src/services/videoAdapters/comfyui.js';
-import { shotProject } from '../helpers/shotProject.js';
+import { refreshFixtureFrames, shotProject } from '../helpers/shotProject.js';
 
 function bundle(change: (value: ShotBundle) => void = () => {}): ShotBundle {
   const built = structuredClone(buildShotBundle(shotProject(), 'shot_1').bundle!);
@@ -43,6 +43,21 @@ describe('duration', () => {
   });
 });
 
+it.each([
+  ['pan_left', 'left', 'pan', -5], ['pan_right', 'right', 'pan', 5],
+  ['tilt_up', 'up', 'tilt', 5], ['tilt_down', 'down', 'tilt', -5],
+  ['crane_up', 'up', 'vertical', 5], ['crane_down', 'down', 'vertical', -5],
+] as const)('keeps %s in the bundle, prompt and provider controls', (move, direction, axis, strength) => {
+  const project = shotProject();
+  project.nodes.board_1.shotList![0].movement = move;
+  refreshFixtureFrames(project);
+  const value = buildShotBundle(project, 'shot_1').bundle!;
+  expect(value.motion.camera).toMatchObject({ move, direction });
+  expect(value.text.sections.camera).toContain(move.replace('_', ' '));
+  expect(klingAdapter.render(value).request.camera_control).toMatchObject({ config: { [axis]: strength } });
+  expect(higgsfieldAdapter.render(value).request.motion_id).toBe(move === 'crane_up' ? move : undefined);
+});
+
 describe('Kling', () => {
   it('sends start frame, camera control, references, negative prompt and cfg scale', () => {
     const rendering = klingAdapter.render(bundle());
@@ -80,7 +95,7 @@ describe('Kling', () => {
 
   it('leaves a locked camera to the prompt and uses direction for pans', () => {
     expect(klingAdapter.render(bundle(value => { value.motion.camera = { move: 'static', locked: true }; })).request).not.toHaveProperty('camera_control');
-    const pan = klingAdapter.render(bundle(value => { value.motion.camera = { move: 'pan', direction: 'left', intensity: 'strong', locked: false }; }));
+    const pan = klingAdapter.render(bundle(value => { value.motion.camera = { move: 'pan_left', intensity: 'strong', locked: false }; }));
     expect(pan.request.camera_control).toMatchObject({ config: { pan: -8 } });
     const noPreset = klingAdapter.render(bundle(value => { value.motion.camera = { move: 'handheld', locked: false }; }));
     expect(fields(noPreset.degraded)).toContain('motion.camera');

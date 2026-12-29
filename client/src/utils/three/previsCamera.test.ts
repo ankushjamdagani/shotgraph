@@ -74,7 +74,7 @@ describe('storyboard-driven Previs', () => {
       objects: [car, wall],
       camera: { subjects: [car.name], angle: 'eye', side: 'front', follow: false, reveal: { subject: car.name, at: 0.55 } },
     };
-    const trajectory = createRehearsalTrajectory('pan', 4, '35mm', undefined, undefined, 'wide_establishing', layout);
+    const trajectory = createRehearsalTrajectory('pan_right', 4, '35mm', undefined, undefined, 'wide_establishing', layout);
     const camera = new PerspectiveCamera(45, 16 / 9, 0.1, 500);
     const occluder = new Box3().setFromCenterAndSize(new Vector3(...wall.position), new Vector3(...wall.size));
     const blocked = (time: number) => {
@@ -93,7 +93,7 @@ describe('storyboard-driven Previs', () => {
       objects: [coupe],
       camera: { subjects: ['Coupe'], angle: 'eye', side: 'right', follow: false },
     };
-    const trajectory = createRehearsalTrajectory('pan', 4, '35mm', undefined, undefined, 'wide_establishing', layout);
+    const trajectory = createRehearsalTrajectory('pan_left', 4, '35mm', undefined, undefined, 'wide_establishing', layout);
     expect(trajectory.keyframes.at(-1)?.position).toEqual(trajectory.keyframes[0].position);
     expect(samplePrevisObject(coupe, 0.25).position.z).toBe(-1);
     expect(samplePrevisObject(coupe, 0.625).position.z).toBeCloseTo(2.75);

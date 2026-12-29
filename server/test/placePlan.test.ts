@@ -616,6 +616,21 @@ describe('placePlan ported rules and input', () => {
     expect(problems.some((p) => p.rule === 'direction' && p.shot === 'sh-2')).toBe(true);
   });
 
+  it.each(['Pan Left', 'tilt_down', 'Crane Up'])('checks camera movement for %s', movement => {
+    const input = makeBaseInput();
+    input.scenes[0].shots![0].movement = movement;
+    const plan = makeBasePlan();
+    const [first, last] = plan.shots[0].camera;
+    last.position = [...first.position];
+    last.target = [...first.target];
+    const invalid = () => checkPlan(input, plan).some(p => p.rule === 'movement' && p.shot === 'sh-1');
+    expect(invalid()).toBe(true);
+    if (movement === 'Pan Left') last.target[0] -= 1;
+    if (movement === 'tilt_down') last.target[1] -= 1;
+    if (movement === 'Crane Up') last.position[1] += 1;
+    expect(invalid()).toBe(false);
+  });
+
   it('Rule 7 (movement): rejects Push-In that does not get 10% closer', () => {
     const input = makeBaseInput();
     const plan = makeBasePlan();

@@ -52,7 +52,7 @@ describe('shotListPlanner', () => {
       action: 'Hero enters station',
       shotType: 'WS',
       lens: '24mm',
-      movement: 'Crane',
+      movement: 'Crane Up',
       transition: 'J-Cut',
       look: 'L -> R',
       notes: 'Sodium vapor rim light',

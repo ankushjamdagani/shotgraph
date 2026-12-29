@@ -74,18 +74,17 @@ describe('cameraReport', () => {
     expect(report!.end.distanceM).toBeCloseTo(report!.start.distanceM, 4);
   });
 
-  it('tracks start and end camera heights and lead distances across push-in and subject motion', () => {
+  it('tracks start and end camera heights and lead distances across crane down and subject motion', () => {
     const blocking = makeBlocking({
-      camera: { subjects: ['Arthur'], angle: 'crane' as never, side: 'front' },
+      camera: { subjects: ['Arthur'], angle: 'high', side: 'front' },
     });
-    blocking.camera = { subjects: ['Arthur'], angle: 'high', side: 'front' };
     blocking.objects[0] = {
       ...blocking.objects[0],
       endPosition: [0, 0.9, 2.4],
     };
 
     const report = cameraReport(makeRehearsal({
-      camera: { cameraMovement: 'crane', lensFocalLength: '50mm', aperture: 'f/2.0', shotType: 'medium_shot' },
+      camera: { cameraMovement: 'crane_down', lensFocalLength: '50mm', aperture: 'f/2.0', shotType: 'medium_shot' },
       blocking,
     }));
     expect(report).toBeDefined();

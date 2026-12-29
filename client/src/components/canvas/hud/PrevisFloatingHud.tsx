@@ -946,7 +946,7 @@ function PrevisShotWorkspace({
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2">
                   {wide && !room && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-control bg-surface px-1 text-xs capitalize text-text-primary" value={moveType} onChange={e=>setMoveType(e.target.value)}>
-                    {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan','tilt','crane'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
+                    {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan_left','pan_right','tilt_up','tilt_down','crane_up','crane_down'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
                       <optgroup key={group} label={group}>{moves.map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</optgroup>)}
                   </select></label>}
                   {([

@@ -9,7 +9,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const previsId = 'node_previs_1';
   const add = (data: object) => request.post(`${root}/nodes`, { data });
   const plan = { id: 'handoff-plan', label: 'Opening wide', action: 'Mara steps into the shaft of light.', notes: 'Keep the door in the foreground.',
-    shotType: 'WS', lens: '24mm', movement: 'Pan', look: 'L->R', aspectRatio: '4:3' };
+    shotType: 'WS', lens: '24mm', movement: 'Pan Right', look: 'L->R', aspectRatio: '4:3' };
   const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, plan] } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
@@ -19,7 +19,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const { node: previs, project: withRecord } = await opened.json();
   expect(previs.id).toBe(previsId);
   expect(Object.values(withRecord.nodes).filter((node: any) => node.stage === 'previs' && node.parentId === scene.id)).toHaveLength(1);
-  expect(previs.previsShots[plan.id].camera).toMatchObject({ aspectRatio: '4:3', cameraMovement: 'pan', lensFocalLength: '24mm' });
+  expect(previs.previsShots[plan.id].camera).toMatchObject({ aspectRatio: '4:3', cameraMovement: 'pan_right', lensFocalLength: '24mm' });
   expect((await add({ stage: 'shot', parentId: previsId })).status()).toBe(422);
 
   // The set is shared; a shot may block on top of it.

@@ -27,11 +27,15 @@ const HEIGHTS: ReadonlyArray<readonly [Angle, string]> = [
 const MOVES: ReadonlyArray<readonly [RehearsalMove, string]> = [
   ['static', 'Still'],
   ['push_in', 'Push in'],
-  ['pull_out', 'Pull out'],
-  ['pan', 'Pan'],
+  ['pull_out', 'Pull back'],
+  ['pan_left', 'Turn left'],
+  ['pan_right', 'Turn right'],
+  ['tilt_up', 'Look up'],
+  ['tilt_down', 'Look down'],
+  ['crane_up', 'Rise'],
+  ['crane_down', 'Sink'],
+  ['orbit', 'Go around'],
   ['tracking', 'Follow'],
-  ['orbit', 'Circle'],
-  ['crane', 'Rise'],
   ['handheld', 'Handheld'],
 ];
 

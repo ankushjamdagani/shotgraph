@@ -95,6 +95,21 @@ describe('action camera vocabulary', () => {
     expect(cameraUp.y).toBeCloseTo(Math.cos(Math.PI / 6), 5);
   });
 
+  test('only a right pan follows a car passing to the right', () => {
+    const car: PrevisLayout = {
+      camera: { subjects: ['Hero car'], angle: 'eye', side: 'front', travel: 'L->R', follow: true },
+      objects: [{ ...chase.objects[1], motion: [{ at: 0, position: [0, 0.7, 0] }, { at: 1, position: [6, 0.7, 0] }] }],
+    };
+    for (const move of ['pan_right', 'pan_left', 'tilt_down'] as const) {
+      const frames = planPrevisCamera(car, move, 4, '35mm', 16 / 9)!;
+      const last = frames.at(-1)!;
+      expect(last.position).toEqual(frames[0].position);
+      if (move === 'pan_right') expect(last.target[0]).toBeCloseTo(6);
+      if (move === 'pan_left') expect(last.target[0]).toBeLessThan(frames[0].target[0]);
+      if (move === 'tilt_down') expect(last.target[1]).toBeLessThan(frames[0].target[1]);
+    }
+  });
+
   test('whip pan holds away from the subject then lands on it', () => {
     const static_ = createRehearsalTrajectory('whip_pan', 3, '35mm', undefined, undefined, 'medium_shot', chase);
     const camera = new PerspectiveCamera();

@@ -386,7 +386,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
         : overhead ? (move === 'tracking' || move === 'chase' || move === 'drone_dive') 
             && moving.some(object => match(subjects[0], object))
           : Boolean(tailVehicle || mount) ||
-            (layout.camera?.follow ?? (move === 'tracking' || move === 'pan' || move === 'chase' || move === 'drone_dive')),
+            (layout.camera?.follow ?? (move === 'tracking' || move === 'chase' || move === 'drone_dive')),
       ...(reveal ? { reveal } : {}),
       ...(mount && !overhead && !tailVehicle ? { mount } : {}),
       ...(roll ? { roll } : {}),

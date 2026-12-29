@@ -260,7 +260,7 @@ test('an approved rehearsal supplies the shot format, continuity and moving mark
           durationSec: 3,
           aspectRatio: '4:3',
           fps: 24,
-          camera: { aspectRatio: '16:9', cameraMovement: 'tilt' },
+          camera: { aspectRatio: '16:9', cameraMovement: 'tilt_up' },
           context: {
             panel: { id: 'p1', look: 'Camera left', travel: 'runs right', lookTarget: 'door', transition: 'Match Cut' },
             scene: {

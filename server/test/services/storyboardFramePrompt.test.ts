@@ -147,7 +147,7 @@ describe('buildStoryboardFramePrompt', () => {
     const { project, node } = makeProject();
     const build = (panel: ShotPlan) =>
       buildStoryboardFramePrompt({ project, node, panel, style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] }).prompt;
-    expect(build(makePanel({ shotType: 'POV', movement: 'Tilt' }))).toContain('Point-of-view shot: draw exactly what the character sees');
+    expect(build(makePanel({ shotType: 'POV', movement: 'Tilt Up' }))).toContain('Point-of-view shot: draw exactly what the character sees');
     expect(build(makePanel({ shotType: 'MS', label: 'Talon Dodge POV' }))).not.toContain('Point-of-view shot: draw');
     expect(build(makePanel())).not.toContain('Point-of-view shot');
     expect(build(makePanel({ label: 'Panel 03: Povray test' }))).not.toContain('Point-of-view shot');

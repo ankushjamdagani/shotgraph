@@ -545,7 +545,9 @@ export function planPrevisCamera(
       : plan.travel === 'toward_camera' ? 'front' : 'rear'] : undefined;
   const marks = subjects.flatMap(object => object.motion?.map(mark => mark.at) ?? []);
   const samples = [...new Set([...marks, ...Array.from({ length: 25 }, (_, i) => i / 24)])].sort((a, b) => a - b);
-  const follow = plan.follow ?? (move === 'tracking' || move === 'pan' || move === 'chase' || move === 'drone_dive');
+  const pan = move === 'pan_left' || move === 'pan_right';
+  const tilt = move === 'tilt_up' || move === 'tilt_down';
+  const follow = !pan && !tilt && (plan.follow ?? (move === 'tracking' || move === 'chase' || move === 'drone_dive'));
   const overhead = plan.angle === 'overhead';
   const anchored = plan.anchor && plan.anchor !== 'center';
   const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
@@ -558,7 +560,7 @@ export function planPrevisCamera(
   const opening = subjectBounds(framedSubjects, 0);
   const swept = samples.reduce((bounds, t) => bounds.union(subjectBounds(framedSubjects, t)), opening.clone());
   const landing = move === 'pull_out' && !follow && !overhead;
-  const framing = landing ? subjectBounds(framedSubjects, 1) : overhead || !follow ? swept : opening;
+  const framing = pan || tilt ? opening : landing ? subjectBounds(framedSubjects, 1) : overhead || !follow ? swept : opening;
   // A bird crossing a street is a pixel in an overhead framed on its whole path. Like a drone operator, track
   // small subjects from above at a framing a few dozen body lengths wide instead.
   const bodyScale = Math.max(...framedSubjects.map(object => Math.max(...object.size)));
@@ -667,7 +669,7 @@ export function planPrevisCamera(
       target: reveal.target.clone().add(aimOffset).toArray(),
       fov,
     };
-    const trackPosition = follow && move !== 'pan' && !overhead;
+    const trackPosition = follow && !overhead;
     const yaw = overhead ? (tiltedDive ? openingYaw + Math.PI : 0) : worldYaw ?? (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
     const subjectCenter = subjectBounds(framedSubjects, t).getCenter(new Vector3());
     // Overhead frames the top plane of the action: a sparrow diving off a ledge stays below the lens, never above it.
@@ -676,9 +678,7 @@ export function planPrevisCamera(
       : center.clone().setY(framing.max.y))
       : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor)
         : follow ? subjectCenter : center.clone();
-    const origin = move === 'pan' && follow && !overhead
-      ? anchored ? subjectAnchor(subject, 0, plan.anchor) : opening.getCenter(new Vector3())
-      : focus.clone();
+    const origin = focus.clone();
     const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9
       : move === 'chase' && !overhead ? Math.sin(t * Math.PI) * 0.35 : 0;
     // Drone dive: starts high and wide, then drops to a low chase position behind or beside the subject.
@@ -691,8 +691,8 @@ export function planPrevisCamera(
     // A drone dive with a second subject far off the lead (the hawk still on its facade) opens on a high tilted
     // angle that holds both, then pitches down to top-down as it dives.
     const elevation = overhead ? (tiltedDive ? MathUtils.lerp(0.55, pitch, smooth(0, 0.45, t)) : pitch)
-      : move === 'crane' ? pitch + (1 - t) * 0.55
-        : move === 'tilt' ? pitch + (t - 0.5) * 0.32
+      : move === 'crane_up' ? pitch + t * 0.55
+        : move === 'crane_down' ? pitch + (1 - t) * 0.55
           : move === 'drone_dive' ? 1.2 - 1.14 * dive
             : move === 'chase' ? Math.min(pitch, 0.02) - 0.05 : pitch;
     const radius = distance * zoom * scale * (tiltedDive ? 1 + 0.9 * (1 - smooth(0, 0.45, t)) : 1);
@@ -752,11 +752,31 @@ export function planPrevisCamera(
   // Fast moves and shake need dense keys: the trajectory interpolates linearly between them.
   const fast = shake > 0 || move === 'whip_pan' || move === 'crash_zoom';
   const keyTimes = fast ? [...new Set([...samples, ...Array.from({ length: 97 }, (_, i) => i / 96)])].sort((a, b) => a - b) : samples;
-  if (plan.shoulder || mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
-  const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
-    // A whip pan's second subject is where it starts looking, handled by whip() itself.
-    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor, plan);
-  return keyTimes.map(t => finish(pose(t, visible.turn, visible.scale, visible.lift, visible.share), t));
+  const visible = plan.shoulder || mounted || reveal || overhead || plan.anchor === 'tail_light'
+    ? undefined : chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
+      // A whip pan's second subject is where it starts looking, handled by whip() itself.
+      move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor, plan);
+  const framed = (t: number) => visible ? pose(t, visible.turn, visible.scale, visible.lift, visible.share) : pose(t);
+  if (!pan && !tilt) return keyTimes.map(t => finish(framed(t), t));
+
+  // Decide once from the opening camera. A passing subject can supply the pan, but never reverse it.
+  const first = framed(0);
+  const position = new Vector3(...first.position);
+  const gaze = new Vector3(...first.target).sub(position);
+  const bearing = (t: number) => samplePrevisObject(subject, t).position.sub(position).setY(0).normalize();
+  const sign = move === 'pan_left' || move === 'tilt_up' ? 1 : -1;
+  const follows = pan && bearing(0).cross(bearing(1)).y * sign > 1e-6;
+  const axis = pan ? up : gaze.clone().cross(up).normalize();
+  const sweep = sign * MathUtils.degToRad(pan ? 26 : 16);
+  // A tilt that passed straight down would turn the picture over, so an overhead starts or ends there instead.
+  const lowest = Math.asin(MathUtils.clamp(gaze.y / gaze.length(), -1, 1)) - Math.abs(sweep) / 2;
+  const lift = tilt ? Math.max(0, MathUtils.degToRad(-89.5) - lowest) : 0;
+  return keyTimes.map(t => {
+    const target = follows
+      ? new Vector3(...first.target).add(leadTravel(subject, 0, t))
+      : gaze.clone().applyAxisAngle(axis, (t - 0.5) * sweep + lift).add(position);
+    return finish({ ...first, timeSec: t * duration, target: target.toArray() }, t);
+  });
 }
 
 /** A closed path or a vertical move has no net ground displacement but is not a still pose. */

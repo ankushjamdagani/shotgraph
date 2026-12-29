@@ -104,7 +104,11 @@ export function createDefaultTrajectory(
         durationSec
       );
 
-    case 'crane':
+    case 'crane_up': {
+      const down = createDefaultTrajectory('crane_down', durationSec);
+      return new CameraSplineTrajectory(down.keyframes.map(frame => ({ ...frame, timeSec: durationSec - frame.timeSec })), durationSec);
+    }
+    case 'crane_down':
       return new CameraSplineTrajectory(
         [
           { timeSec: 0, position: [0, 2.8, 2.5], target: [0, 0.8, 0], fov: 45 },
@@ -163,21 +167,25 @@ export function createDefaultTrajectory(
       const push = createDefaultTrajectory('push_in', durationSec);
       return new CameraSplineTrajectory(push.keyframes.map(frame => ({ ...frame, timeSec: durationSec - frame.timeSec })), durationSec);
     }
-    case 'pan':
-    case 'tilt':
+    case 'pan_left':
+    case 'pan_right':
+    case 'tilt_up':
+    case 'tilt_down':
     case 'tracking':
     case 'handheld': {
       const position: CameraKeyframe['position'] = [0, 1.35, 2.8];
       const target: CameraKeyframe['target'] = [0, 1.2, 0];
       const start = { timeSec: 0, position, target, fov: 42.5 };
       const end: CameraKeyframe = { ...start, timeSec: durationSec };
-      if (moveType === 'pan') {
-        start.target = [-0.65, 1.2, 0];
-        end.target = [0.65, 1.2, 0];
+      if (moveType === 'pan_left' || moveType === 'pan_right') {
+        const dx = moveType === 'pan_left' ? -0.65 : 0.65;
+        start.target = [-dx, 1.2, 0];
+        end.target = [dx, 1.2, 0];
       }
-      if (moveType === 'tilt') {
-        start.target = [0, 0.65, 0];
-        end.target = [0, 1.7, 0];
+      if (moveType === 'tilt_up' || moveType === 'tilt_down') {
+        const dy = moveType === 'tilt_up' ? 0.55 : -0.55;
+        start.target = [0, 1.2 - dy, 0];
+        end.target = [0, 1.2 + dy, 0];
       }
       if (moveType === 'tracking') {
         start.position = [-0.75, 1.35, 2.8];

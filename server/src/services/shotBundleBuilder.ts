@@ -17,6 +17,7 @@ import {
   type BundleSource, type ShotBundle,
 } from '../domain/shotBundle.js';
 import { approvedKeyframes, shotBundleGaps, shotCutDurationSec } from '../domain/shotBundleReadiness.js';
+import { moveDirection } from '../domain/rehearsalIntent.js';
 import { defaultApertureForLens, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture, type ShotSpec, type SpecMove, type SpecShotSize } from '../domain/shotSpec.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trace.js';
@@ -52,15 +53,17 @@ const SIZE_WORDS: Record<SpecShotSize, string> = {
 };
 
 const DEFAULT_INTENSITY: Record<SpecMove, BundleIntensity | undefined> = {
-  static: undefined, push_in: 'subtle', pull_out: 'subtle', pan: 'moderate', tilt: 'moderate', tracking: 'moderate',
-  crane: 'moderate', handheld: 'moderate', whip_pan: 'strong', crash_zoom: 'strong', chase: 'strong', orbit: 'moderate', dolly_zoom: 'moderate',
+  static: undefined, push_in: 'subtle', pull_out: 'subtle', tracking: 'moderate',
+  pan_left: 'moderate', pan_right: 'moderate', tilt_up: 'moderate', tilt_down: 'moderate', crane_up: 'moderate', crane_down: 'moderate',
+  handheld: 'moderate', whip_pan: 'strong', crash_zoom: 'strong', chase: 'strong', orbit: 'moderate', dolly_zoom: 'moderate',
 };
 const SPEED_INTENSITY = { slow_cinematic: 'subtle', normal: 'moderate', high_energy: 'strong', time_lapse: 'strong' } as const;
 const STRENGTH: Record<BundleIntensity, number> = { subtle: 0.3, moderate: 0.5, strong: 0.75 };
 
 const MOVE_WORDS: Record<SpecMove, string> = {
-  static: 'locked-off, static camera', push_in: 'push in', pull_out: 'pull out', pan: 'pan', tilt: 'tilt', tracking: 'tracking shot',
-  crane: 'crane move', handheld: 'handheld camera', whip_pan: 'whip pan', crash_zoom: 'crash zoom', chase: 'chase camera',
+  static: 'locked-off, static camera', push_in: 'push in', pull_out: 'pull out', tracking: 'tracking shot',
+  pan_left: 'pan left', pan_right: 'pan right', tilt_up: 'tilt up', tilt_down: 'tilt down', crane_up: 'crane up', crane_down: 'crane down',
+  handheld: 'handheld camera', whip_pan: 'whip pan', crash_zoom: 'crash zoom', chase: 'chase camera',
   orbit: 'orbit around the subject', dolly_zoom: 'dolly zoom',
 };
 const INTENSITY_WORDS: Record<BundleIntensity, string> = { subtle: 'slow', moderate: '', strong: 'fast' };
@@ -81,12 +84,10 @@ function cameraDirection(spec: ShotSpec, screenWords: string | undefined): Bundl
   switch (spec.movement) {
     case 'push_in': case 'crash_zoom': return 'in';
     case 'pull_out': return 'out';
-    case 'crane': return 'up';
     case 'orbit': return 'clockwise';
-    case 'tilt': return spec.look === 'down' ? 'down' : 'up';
-    case 'pan': case 'tracking': case 'chase': case 'whip_pan':
+    case 'tracking': case 'chase': case 'whip_pan':
       return screenWords?.includes('screen-left') ? 'left' : screenWords?.includes('screen-right') ? 'right' : undefined;
-    default: return undefined;
+    default: return moveDirection(spec.movement);
   }
 }
 
@@ -97,7 +98,7 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
   const depth = wide || stop >= 5.6 ? 'deep focus' : stop <= 2.8 ? 'shallow depth of field' : undefined;
   const moveText = move.locked
     ? MOVE_WORDS.static
-    : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction ? DIRECTION_WORDS[move.direction] : '']
+    : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction && !moveDirection(move.move) ? DIRECTION_WORDS[move.direction] : '']
       .filter(Boolean).join(' ');
   const base = [
     viewpointWords({ shotType: spec.viewpoint === 'ots' ? 'OTS' : spec.viewpoint === 'pov' ? 'POV' : undefined }, spec.viewpointSubject),

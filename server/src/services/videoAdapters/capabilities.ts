@@ -13,7 +13,8 @@ export const KLING_CAPABILITIES: AdapterCapabilities = {
   maxReferences: 4,
   // Preset names map onto camera_control.config keys (see `cameraControl`). Moves without one stay in the prompt.
   cameraPresets: {
-    push_in: 'zoom_in', pull_out: 'zoom_out', pan: 'pan', tilt: 'tilt', tracking: 'horizontal', crane: 'vertical', orbit: 'roll',
+    push_in: 'zoom_in', pull_out: 'zoom_out', tracking: 'horizontal', orbit: 'roll',
+    pan_left: 'pan', pan_right: 'pan', tilt_up: 'tilt', tilt_down: 'tilt', crane_up: 'vertical', crane_down: 'vertical',
   },
   durations: { kind: 'list', values: [5, 10] },
   promptCharBudget: 2500,
@@ -36,7 +37,7 @@ export const HIGGSFIELD_CAPABILITIES: AdapterCapabilities = {
   motionReference: false,
   maxReferences: 0,
   cameraPresets: {
-    push_in: 'dolly_in', pull_out: 'dolly_out', pan: 'pan', tilt: 'tilt', tracking: 'tracking_shot', crane: 'crane_up',
+    push_in: 'dolly_in', pull_out: 'dolly_out', tracking: 'tracking_shot', crane_up: 'crane_up',
     handheld: 'handheld', whip_pan: 'whip_pan', crash_zoom: 'crash_zoom', orbit: 'orbit', dolly_zoom: 'dolly_zoom', chase: 'chase',
   },
   durations: { kind: 'list', values: [3, 5] },

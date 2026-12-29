@@ -1,4 +1,5 @@
 import type { CameraBody } from './cameraPackage.js';
+import { moveDirection, parseRehearsalMove } from './rehearsalIntent.js';
 import { z } from 'zod';
 import { ASPECT_RATIOS, type AspectRatio } from './aspectRatio.js';
 import { rationalFrameRate } from './timebase.js';
@@ -203,15 +204,29 @@ const CAMERA_MOVE_DESCRIPTORS: Record<
     klingTag: 'Camera Movement: Zoom In (Gentle)',
     narrative: 'the camera pushes forward slowly on the z-axis with subtle parallax',
   },
-  pan: {
-    key: 'pan',
+  pan_left: {
+    key: 'pan_left',
+    label: 'Pan Left',
+    runwayTag: 'camera: pan left from a fixed position',
+    klingTag: 'Camera Movement: Pan Left',
+    narrative: 'the camera rotates smoothly to the left from a fixed position',
+  },
+  pan_right: {
+    key: 'pan_right',
     label: 'Pan Right',
     runwayTag: 'camera: pan right from a fixed position',
     klingTag: 'Camera Movement: Pan Right',
     narrative: 'the camera rotates smoothly to the right from a fixed position',
   },
-  tilt: {
-    key: 'tilt',
+  tilt_down: {
+    key: 'tilt_down',
+    label: 'Tilt Down',
+    runwayTag: 'camera: tilt down from a fixed position',
+    klingTag: 'Camera Movement: Tilt Down',
+    narrative: 'the camera tilts downward from a fixed position',
+  },
+  tilt_up: {
+    key: 'tilt_up',
     label: 'Tilt Up',
     runwayTag: 'camera: tilt up from a fixed position',
     klingTag: 'Camera Movement: Tilt Up',
@@ -224,9 +239,9 @@ const CAMERA_MOVE_DESCRIPTORS: Record<
     klingTag: 'Camera Movement: Dolly Zoom',
     narrative: 'the camera pulls back while zooming in, holding the subject at a nearly constant size',
   },
-  crane: {
-    key: 'crane',
-    label: 'Descending Crane',
+  crane_down: {
+    key: 'crane_down',
+    label: 'Crane Down',
     runwayTag: 'camera: crane down toward the subject',
     klingTag: 'Camera Movement: Vertical Down',
     narrative: 'the camera descends from a high angle and moves gently toward the subject',
@@ -240,8 +255,8 @@ const CAMERA_MOVE_DESCRIPTORS: Record<
   },
   crane_up: {
     key: 'crane_up',
-    label: 'Crane / Pedestal Up',
-    runwayTag: 'camera: pedestal up',
+    label: 'Crane Up',
+    runwayTag: 'camera: crane up',
     klingTag: 'Camera Movement: Vertical Up',
     narrative: 'the camera elevates gracefully on a pedestal crane revealing scale',
   },
@@ -279,12 +294,13 @@ export function normalizeCameraMovementKey(raw: string | undefined): string {
   const lower = (raw || '').trim().toLowerCase();
   if (!lower) return 'slow_dolly_in';
   if (lower in CAMERA_MOVE_DESCRIPTORS) return lower;
-  if (lower.includes('static') || lower.includes('locked')) return 'static_lock';
+  if (lower.includes('static') || lower.includes('locked') || lower === 'still') return 'static_lock';
   if (lower.includes('handheld')) return 'handheld_kinetic';
-  if (lower.includes('orbit')) return 'orbit';
-  if (lower.includes('crane') || lower.includes('boom')) return 'crane_up';
+  const move = parseRehearsalMove(lower);
+  if (moveDirection(move)) return move;
+  if (move === 'orbit') return 'orbit';
   if (lower.includes('pull')) return 'pull_out';
-  if (lower.includes('truck') || lower.includes('track') || lower.includes('pan')) return 'smooth_tracking_pan';
+  if (lower.includes('truck') || lower.includes('track') || lower === 'follow') return 'smooth_tracking_pan';
   if (lower.includes('push') || lower.includes('dolly')) return 'slow_dolly_in';
   return 'slow_dolly_in';
 }
