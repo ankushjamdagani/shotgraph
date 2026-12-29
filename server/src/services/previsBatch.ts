@@ -11,7 +11,6 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { assetsAtPlace, castSignature, planCast, resolveNodeAssets } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
-import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
 import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
@@ -78,7 +77,6 @@ export type PrevisLayoutGenerator = (options: {
   projectRoot: string;
   nodeId: string;
   planId?: string;
-  detailLevel?: PrevisDetailLevel;
 }) => Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }>;
 
 const activePrevisBatchJobs = new Map<string, PrevisBatchJob>();
@@ -190,7 +188,6 @@ export async function generatePrevisLayout(options: {
   planId?: string;
   /** The place to set up, when not the scene's own. */
   locationId?: string;
-  detailLevel?: PrevisDetailLevel;
   generationCache: GenerationCache;
 }): Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }> {
   const { project, projectRoot, nodeId, generationCache } = options;
@@ -262,7 +259,6 @@ export async function generatePrevisLayout(options: {
     aspectRatio,
     previsNode,
   );
-  const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const sceneLayout = previsAt(previsNode, panel.locationId).previsBlocking;
   const panels = board.shotList ?? [];
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
@@ -357,7 +353,6 @@ export async function generatePrevisLayout(options: {
             .filter((item) => item.id !== panel.id && previsNode.previsShots?.[item.id])
             .map((item) => ({ planId: item.id, previsId: nodeId })),
           direction: effectiveTreatmentTrace(project, node),
-          detailLevel,
         },
         span,
       ),
@@ -375,9 +370,7 @@ export async function generatePrevisLayout(options: {
     'Give each moving object motion with 2 to 12 ordered marks {at, position, facingDeg?, easing?}. at is a fraction from 0 through 1. Start at 0; time each reveal, turn, stop or hold deliberately. Easing into each mark is linear, ease_in, ease_out, ease_in_out or hold. Avoid starting and stopping every subject together. Static objects omit motion and endPosition.',
     'Camera: subjects (1 to 4 exact object names), angle (overhead, high, eye or low), side (front, rear, left, right, front_three_quarter or rear_three_quarter), optional anchor (center, head, front, rear or tail_light), follow (boolean). Use shot notes to choose the side, height and precise subject or part. For reveals keep the object that hides the subject, choose a stationary camera and include reveal {subject, at} with the exact revealed object name and the normalized time it should come into view.',
     "Optional action camera: mount (front_bumper, hood, roof, rear_bumper, side, wheel, under or interior) rigs the camera to the first subject, which must be a moving vehicle; a second subject becomes what the rig aims at (for example the car being chased). mount pov is a head-mounted camera on the first subject (any moving bird, person or vehicle): it looks where the subject travels, pitches into climbs and dives and banks with it; a second subject ahead of it becomes what it looks at. Use pov for POV, head-mounted, helmet or creature-cam notes, and make the first subject's path carry the shot (its curve is the camera move). roll is a dutch angle in degrees (-60 to 60). shake (0 to 1) adds operator or engine vibration. Use these when the notes ask for car rigs, dutch angles, impacts or handheld energy.",
-    detailLevel === 'blocking'
-      ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
-      : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
+    'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.',
     'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm and gate set the field of view. Stage viewpointSubject by name as the POV wearer or the foreground shoulder for ots, alongside the lead. travel describes movement independently of look and lookTarget (while running screen-right she looks back screen-left). Use motion marks for travel and facingDeg for gaze toward lookTarget. look is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
     'The following is creative input for the layout:',
     direction,
@@ -436,7 +429,6 @@ export async function generatePrevisLayout(options: {
       source: {
         stage: 'system',
         path: 'previs-layout instructions',
-        note: `detailLevel=${detailLevel}`,
       },
     },
     ...Object.entries(directionInput)
@@ -558,7 +550,6 @@ function previsPanelBasis(
       parentId: previs.parentId,
       modelEngine: previs.modelEngine,
       modelName: previs.modelName,
-      previsDetailLevel: previs.previsDetailLevel,
       camera: shot?.camera,
       plannedDurationSec: shot?.plannedDurationSec,
       previsBlocking: shotLayout(previs, board.shotList, planId),
@@ -583,7 +574,6 @@ async function runPrevisBatchJob(
     /** The Previs that was active when the batch was asked for. */
     pinned?: string;
     overwrite: boolean;
-    detailLevel?: PrevisDetailLevel;
     aspectRatio?: string;
     generateLayout: PrevisLayoutGenerator;
   },
@@ -684,7 +674,6 @@ async function runPrevisBatchJob(
                 projectRoot: options.projectRoot,
                 nodeId: previsId,
                 planId: panelState.planId,
-                detailLevel: options.detailLevel,
               });
               const draftId = generated.draftId ?? generated.traceId;
               const resolvedDrafts = draftId
@@ -784,7 +773,6 @@ export function startPrevisBatchJob(options: {
   nodeId: string;
   planIds?: string[];
   overwrite?: boolean;
-  detailLevel?: PrevisDetailLevel;
   aspectRatio?: string;
   generateLayout: PrevisLayoutGenerator;
 }): PrevisBatchJob {
@@ -823,7 +811,6 @@ export function startPrevisBatchJob(options: {
     projectRoot: options.projectRoot,
     pinned: activePrevis(options.project, board.id)?.id,
     overwrite: Boolean(options.overwrite),
-    detailLevel: options.detailLevel,
     aspectRatio: options.aspectRatio,
     generateLayout: options.generateLayout,
   });

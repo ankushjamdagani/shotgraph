@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PREVIS_DETAIL } from '../../src/domain/previsDetail.js';
 import { rehearsalPanelAspectRatio } from '../../src/domain/rehearsalIntent.js';
 import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../src/domain/shotRehearsal.js';
 import { cancelStoryboardJob, registerStoryboardRoutes } from '../../src/routes/storyboardRoutes.js';
@@ -53,7 +52,7 @@ function approveRehearsal(project: FilmProject) {
     id: 'rehearsal_1', durationSec: 2, aspectRatio: ratio, fps: project.fps,
     camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, shot.camera).aperture ?? defaults.aperture },
     context: resolveRehearsalContext(project, board, panel, ratio, previs),
-    detailLevel: DEFAULT_PREVIS_DETAIL,
+    detailLevel: 'look',
     ownChanges: structuredClone(shot.changes), blocking: shotLayout(previs, board.shotList, 'panel_1'),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
   };

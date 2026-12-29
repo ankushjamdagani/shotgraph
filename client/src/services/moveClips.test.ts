@@ -12,6 +12,7 @@ function makeRehearsal(id = 'reh_1'): RehearsalSnapshot {
     durationSec: 1,
     aspectRatio: '16:9',
     fps: 24,
+    detailLevel: 'look',
     camera: { cameraMovement: 'static' },
   };
 }

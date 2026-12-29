@@ -44,6 +44,10 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Server-side changes to a shot's camera need a new editor key**: `PrevisShotWorkspace` seeds its camera draft once. If the server replaces the camera while it is open, the old draft looks like an unsaved edit and autosave writes it back. It is keyed on the shot and its `stagedIn`; extend the key for any new route that replaces a camera.
 
+**A camera's size, lens and move are its own** (`domain/reframe.ts`): they never go into the shared plan's lens or movement. Ask `effectivePlan` for the shot as this camera films it, but compare the plan as written to tell whether it changed since approval. Saving a camera also rewrites the shot's framing, so a framing edit still open is carried over with `rebaseFraming`.
+
+**Approved pictures and clips are always drawn in Look**, whatever the preview shows. Clips leave out lens blur: they guide movement, and blur costs most of the time in a browser without a graphics card (e2e).
+
 **Autosave is opt-in**: `useHudDraft` only autosaves when it gets a `signature`. A form shown outside the canvas panel (e.g. a dialog in Linear) must also provide `HudDraftContext` and save before it closes, or closing drops the edits.
 
 **Pushed project updates wait while the page saves**: a `project:updated` that arrives while a draft is dirty or a request is open is held and applied after (`App.tsx`). Code that waits for a job's result should react to the project changing, not to its own response. Background jobs also bump the revision, so a draft open meanwhile gets a 409. A save that can rebuild its change on the newest project passes `rebases` to `apiFetch` and `useHudDraft`, and retries (`savePlans` in `useStageActions.ts`).

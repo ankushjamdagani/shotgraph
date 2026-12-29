@@ -4,7 +4,6 @@ import { PrevisTabs } from './previs/PrevisTabs';
 import { SimpleCamera } from './previs/SimpleCamera';
 import { RoomLayout } from '../../writing/room/RoomLayout';
 import { Button } from '../../ui/button';
-import { Switch } from '../../ui/switch';
 import { VirtualCamera } from './VirtualCamera';
 import type { CameraPath } from '../../../../../server/src/domain/previs/camera';
 import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
@@ -419,7 +418,7 @@ function PrevisShotWorkspace({
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ panel, detailLevel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const [captureError, setCaptureError] = useState('');
@@ -431,7 +430,7 @@ function PrevisShotWorkspace({
       if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
       const updated = await approveRehearsalWithFrames({
         projectId: project.id, previsId: node.id, planId,
-        existing: isCurrent && !dirty && shot ? { project, shotId: shot.id } : undefined,
+        existing: isCurrent && shot ? { project, shotId: shot.id } : undefined,
         apiFetch: async (url, init) => {
           const response = await apiFetch(url, init);
           if (url.endsWith('/approve') && response.ok) {
@@ -484,7 +483,6 @@ function PrevisShotWorkspace({
     [project.camera, cameraBody, viewAspect, lens]);
   const approvedRehearsal = record?.approvedRehearsal;
   const moveClipState = useMoveClipState(moveClipKey(project.id, node.id, planId));
-  const [showCleanClip, setShowCleanClip] = useState(false);
   const startMoveClip = () => {
     if (!approvedRehearsal) return;
     void captureMoveClips({
@@ -501,7 +499,7 @@ function PrevisShotWorkspace({
   const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
   const status = useMemo(()=>rehearsalChange(project,node,planId),[project,node,planId]);
-  const isCurrent = status === 'current';
+  const isCurrent = status === 'current' && !shotDirty;
   const approvedIntent = approvedRehearsal?.context?.panel;
   const planChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
@@ -522,7 +520,7 @@ function PrevisShotWorkspace({
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/${set ? 'set/suggest' : 'previs-layout'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(set ? { locationId } : { detailLevel, planId }),
+        body: JSON.stringify(set ? { locationId } : { planId }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not suggest scene blocking.');
@@ -681,7 +679,7 @@ function PrevisShotWorkspace({
   ) : null;
   const [playScene, setPlayScene] = useState(true);
   const shotState = previsShotState(project, node, planId);
-  const complete = !captureError && isCurrent && !dirty && Boolean(approvedRehearsal?.frames?.startUrl);
+  const complete = !captureError && isCurrent && Boolean(approvedRehearsal?.frames?.startUrl);
   const sharedSet = !!stage.draft?.set;
   const pending = recording || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
 
@@ -695,7 +693,7 @@ function PrevisShotWorkspace({
   const mustShow = tab !== 'spline' || recording || lightPreview !== null || blockingDirty && !!stage.draft?.set || specBlocked;
   const fine = !room || fineTune || mustShow;
   const tools = <PrevisTabs recording={recording} tab={tab} locked={lightPreview!==null || blockingDirty || savingBlocking || isGeneratingLayout}/>;
-  const snapshot = useMemo(() => ({ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
+  const snapshot = useMemo(() => ({ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, detailLevel: 'look' as const, blocking: proposalBlocking,
                 camera: { path, cameraMovement: moveType, lensFocalLength: lens, aperture, cameraOffset, targetOffset, shotType } }),
     [node.id,plannedDuration,project.fps,aspectRatio,proposalBlocking,path,moveType,lens,aperture,cameraOffset,targetOffset,shotType]);
   const differences = useMemo(()=>Object.keys(boardDifferences(panel, snapshot)),[panel,snapshot]);
@@ -736,7 +734,7 @@ function PrevisShotWorkspace({
                       }} className="w-16 rounded border border-control bg-surface p-1 text-xs text-text-primary" />
                   s</label>;
   const detailControls = <details className="space-y-2"><summary className="cursor-pointer text-text-secondary">{wide ? 'Preview quality' : 'Stage detail'}</summary>
-            {wide && <p>Applies to the scene and affects approval captures.</p>}
+            <p>Preview only. Approved frames and move clips always use Look.</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-subtle py-3">
               <div className="min-w-32">
                 <label htmlFor={detailFieldId} className="mb-1 block font-medium">Detail level</label>
@@ -751,18 +749,18 @@ function PrevisShotWorkspace({
             </div></details>;
 
   const approvalFooter = <>
-      {isCurrent && !dirty && warnings.map(issue =>
+      {isCurrent && warnings.map(issue =>
         <p role="status" key={issue.code} className="px-4 py-2 text-xs text-warning">{issue.message}</p>)}
       {captureError && <p role="alert" className="p-2 text-xs text-danger">{captureError} <button className="underline" onClick={()=>void approve()}>Retry</button></p>}
       {saveError && <p role="alert" className="p-2 text-xs text-danger">{saveError} <button className="underline" onClick={() => void savePlan()}>Retry</button></p>}
       {blockingError && <p role="alert" className="text-danger">{blockingError} <button className="underline" onClick={()=>void stage.save()}>Retry</button> <button className="underline" onClick={stage.discard}>Discard</button></p>}
       {failure && <p role="alert" className="text-danger">{failure.message} <button className="underline" onClick={failure.retry}>Retry</button></p>}
-      {status==='scene' && !dirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
+      {status==='scene' && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
         <span>The scene changed since you approved this camera.</span>
         <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep-camera')}>Keep camera</Button>
       </div>}
-      {(status==='shot' || (approvedRehearsal && dirty)) && <p className="text-xs text-warning">You changed this shot since approving it.</p>}
-      {isCurrent && !dirty && approvedRehearsal && (
+      {(status==='shot' || (approvedRehearsal && shotDirty)) && <p className="text-xs text-warning">You changed this shot since approving it.</p>}
+      {isCurrent && approvedRehearsal && (
         <div className="space-y-1.5 border-t border-subtle px-2 py-2 text-xs">
           {moveClipState?.kind === 'waiting' || moveClipState?.kind === 'working' ? (
             <p role="status" className="text-text-secondary">
@@ -774,21 +772,15 @@ function PrevisShotWorkspace({
               <Button size="sm" variant="secondary" onClick={startMoveClip}>Retry move clip</Button>
             </div>
           ) : approvedRehearsal.clips ? (
-            <div className="space-y-1.5">
-              <video
-                src={resolveMediaPreviewSrc(project.id, showCleanClip ? approvedRehearsal.clips.cleanUrl : approvedRehearsal.clips.standInsUrl)}
-                muted
-                loop
-                autoPlay
-                playsInline
-                aria-label={showCleanClip ? 'Move clip without people' : 'Move clip with stand-ins'}
-                className="max-h-32 w-full rounded border border-subtle bg-black object-contain"
-              />
-              <label className="flex items-center justify-between gap-2 text-text-secondary">
-                <span>Without people</span>
-                <Switch checked={showCleanClip} onCheckedChange={setShowCleanClip} />
-              </label>
-            </div>
+            <video
+              src={resolveMediaPreviewSrc(project.id, approvedRehearsal.clips.standInsUrl)}
+              muted
+              loop
+              autoPlay
+              playsInline
+              aria-label="Move clip with stand-ins"
+              className="max-h-32 w-full rounded border border-subtle bg-black object-contain"
+            />
           ) : (
             <div className="flex items-center justify-between gap-2">
               <span className="text-text-muted">No move clip yet.</span>
@@ -797,7 +789,7 @@ function PrevisShotWorkspace({
           )}
         </div>
       )}
-      {room && !recording && (isCurrent && !dirty && !captureError ?
+      {room && !recording && (isCurrent && !captureError ?
         <Button className="w-full" disabled={locked || lightPreview!==null} onClick={onGoToFrame}>Go to the frame</Button> :
         <Button className="w-full" disabled={pending || failed || blockingDirty || lightPreview!==null || specBlocked || !!invalidActionMarks(actionMarks,plannedDuration).length} onClick={()=>void approve()}>{approving?'Approving…':'Approve camera'}</Button>)}
       {room && !recording && !approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={locked} onClick={onNoCamera}>No camera needed</Button>}
@@ -813,7 +805,7 @@ function PrevisShotWorkspace({
         {(!complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || invalidActionMarks(actionMarks,plannedDuration).length>0 || lightPreview !== null || pending || blockingDirty || specBlocked}
           aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
           className="rounded-lg bg-text-primary px-3 py-1.5 text-xs font-semibold text-surface disabled:opacity-50">
-          {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? captureError ? 'Retry capture' : 'Capture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
+          {approving ? 'Approving and capturing frames…' : isCurrent ? captureError ? 'Retry capture' : 'Capture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
         </button>}
       </div>}
   </>;
@@ -1040,7 +1032,7 @@ function PrevisShotWorkspace({
             </details>}
             {tab === 'spline' && report && <details><summary className="cursor-pointer text-text-secondary">Approval history</summary>
             <section aria-label="Camera report" className="text-xs leading-5">
-              <strong>Approved camera{!isCurrent || dirty ? ' (previous plan)' : ''}</strong>
+              <strong>Approved camera{!isCurrent ? ' (previous plan)' : ''}</strong>
               <p>{cameraReportText(report)}</p>
               <p>Gate {report.gate.widthMm.toFixed(2)} × {report.gate.heightMm.toFixed(2)} mm · Distance to lead ({report.lead}) {report.start.distanceM.toFixed(2)} → {report.end.distanceM.toFixed(2)} m</p>
             </section>

@@ -42,7 +42,7 @@ it('shares the editor with separate set and timed shot controls', () => {
 it('proposes the live plan and applies only ticked fields to the linked panel', () => {
   const panel = { id: 'a', action: '', notes: '', duration: 2, lens: '35mm', movement: 'static', shotSize: 'WS' };
   const other = { ...panel, id: 'b' };
-  const plan: RehearsalSnapshot = { id: 'p', durationSec: 4, fps: 24, aspectRatio: '16:9',
+  const plan: RehearsalSnapshot = { id: 'p', durationSec: 4, fps: 24, detailLevel: 'look', aspectRatio: '16:9',
     camera: { lensFocalLength: '85mm', cameraMovement: 'tracking', aperture: 'f/2' },
     blocking: { camera: { subjects: ['Mara'], angle: 'eye', side: 'left' },
       objects: [{ ...layout.objects[0], lookAt: undefined, facingDeg: 0, endPosition: [0, 1, 4] }] } };
@@ -66,6 +66,6 @@ it('updates a moving gaze target while preserving explicit facing', async () => 
 });
 
 it('keeps the board aperture when applying a different lens', () => {
-  const plan = { id: 'p', durationSec: 2, fps: 24, aspectRatio: '16:9', camera: { lensFocalLength: '50mm f/1.4' } };
+  const plan = { id: 'p', durationSec: 2, fps: 24, detailLevel: 'look' as const, aspectRatio: '16:9', camera: { lensFocalLength: '50mm f/1.4' } };
   expect(boardDifferences({ id: 'a', action: '', notes: '', duration: 2, lens: '35mm f/4' }, plan)).toEqual({ lens: '50mm f/4' });
 });

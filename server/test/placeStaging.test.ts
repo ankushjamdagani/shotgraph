@@ -232,6 +232,7 @@ describe('placeStaging', () => {
       durationSec: 4,
       aspectRatio: '2.39:1',
       fps: 24,
+      detailLevel: 'look',
       camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/2.8' },
       ownCamera: { cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/2.8' },
       blocking: previs.previsBlocking,

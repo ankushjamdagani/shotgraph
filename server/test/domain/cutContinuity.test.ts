@@ -35,7 +35,7 @@ it.each(['L->R', 'R->L', 'toward_camera', 'away_from_camera'])('solves a backwar
   const spec = shotSpecFromPanel({ ...a, travel });
   const solved = constrainPrevisToSpec(layout, spec);
   const frames = planPrevisCamera(solved, 'tracking', 2, '35mm', 16 / 9);
-  const words = rehearsalMotion({ id: 'r', durationSec: 2, aspectRatio: '16:9', fps: 24,
+  const words = rehearsalMotion({ id: 'r', durationSec: 2, aspectRatio: '16:9', fps: 24, detailLevel: 'look',
     camera: { cameraMovement: 'tracking', lensFocalLength: '35mm' }, blocking: solved });
   expect(words[0].words).toBe(travel === 'L->R' ? 'screen-right' : travel === 'R->L' ? 'screen-left'
     : travel === 'toward_camera' ? 'toward the camera' : 'away from the camera');
@@ -52,7 +52,7 @@ it('uses local movement at the cut, keeping still distinct from along-lens movem
       { at: 0, position: [0, 1, 0], facingDeg: 0 }, { at: 0.5, position: [0, 1, 2], facingDeg: 0 },
       { at: 1, position: [0, 1, 0], facingDeg: 0 },
     ] }] };
-  const snapshot = { id: 'r', durationSec: 2, camera: {}, aspectRatio: '16:9', fps: 24, blocking };
+  const snapshot = { id: 'r', durationSec: 2, camera: {}, aspectRatio: '16:9', fps: 24, detailLevel: 'look' as const, blocking };
   expect(constrainPrevisToSpec(blocking, shotSpecFromPanel({ look: 'R->L' })).camera!.side).toBe('left');
   const ends = screenFactsForPanel(a, snapshot);
   expect(ends.incoming.travel).toBe('L->R');
@@ -113,6 +113,6 @@ it('uses a single named character for uncast panels and never invents travel fro
   board.shotList = [a, b].map(panel => ({ ...panel, subjectAssetIds: undefined, action: 'Mara runs.' }));
   expect(boardCuts(project, board)[0].issues[0]?.kind).toBe('travel');
   const blocking: PrevisLayout = { ...layout, objects: [{ ...layout.objects[0], endPosition: [0, 2, 0] }] };
-  const snapshot = { id: 'r', durationSec: 2, camera: {}, aspectRatio: '16:9', fps: 24, blocking };
+  const snapshot = { id: 'r', durationSec: 2, camera: {}, aspectRatio: '16:9', fps: 24, detailLevel: 'look' as const, blocking };
   expect(screenFactsForPanel(a, snapshot).incoming).toMatchObject({ travelState: 'moving', travel: undefined });
 });

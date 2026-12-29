@@ -41,7 +41,7 @@ function makeRehearsal(id = 'reh_1'): NonNullable<NonNullable<VersionNode['previ
     durationSec: 4,
     fps: 24,
     aspectRatio: '16:9',
-    detailLevel: 'blocking',
+    detailLevel: 'look',
     camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime' },
     ownChanges: { added: [{ id:'a', name:'A', kind:'actor',shape:'box',position:[0,0,0],size:[1,1,1],color:'#123456' }] },
     blocking: {

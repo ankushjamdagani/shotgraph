@@ -102,7 +102,7 @@ import { listProjectHistory, currentHistoryEntryId } from './services/projectHis
 import { saveProjectPoint } from './services/projectSavePoints.js';
 import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio, seedPrevisShot } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalAction, rehearsalCameraWords, resolveRehearsalContext } from './services/rehearsalContext.js';
-import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
+import { PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
 import { effectiveOptics, planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
 import { shotSpecFromPanel } from './domain/shotSpec.js';
@@ -1811,7 +1811,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
     context,
     action: rehearsalAction(context.panel),
     referenceUrl: context.panel.referenceUrl,
-    detailLevel: node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
+    detailLevel: 'look',
     blocking: structuredClone(layout),
     ownChanges: structuredClone(record.changes),
     ownCamera: structuredClone(record.camera ?? {}),
@@ -1827,8 +1827,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project, projectRoot } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ error: 'Previs node not found.' });
-  const { detailLevel, planId } = z.object({
-    detailLevel: z.enum(PREVIS_DETAIL_LEVELS).optional(),
+  const { planId } = z.object({
     planId: z.string().min(1).optional(),
   }).strict().parse(req.body ?? {});
   try {
@@ -1837,7 +1836,6 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
       projectRoot,
       nodeId,
       planId,
-      detailLevel,
       generationCache,
     });
     return { layout, ...(traceId ? { traceId, draftId: traceId } : {}) };
@@ -1888,7 +1886,6 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
     revision: z.number().int().nonnegative(),
     planIds: z.array(z.string().min(1)).optional(),
     overwrite: z.boolean().optional(),
-    detailLevel: z.enum(PREVIS_DETAIL_LEVELS).optional(),
     aspectRatio: z.string().trim().min(1).max(40).optional(),
   }).strict().parse(req.body ?? {});
   const { project, projectRoot } = await resolveProjectRoot(id);
@@ -1905,7 +1902,6 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
     nodeId,
     planIds: input.planIds,
     overwrite: input.overwrite,
-    detailLevel: input.detailLevel,
     aspectRatio: input.aspectRatio,
     generateLayout: (opts) => generatePrevisLayout({ ...opts, generationCache }),
   });

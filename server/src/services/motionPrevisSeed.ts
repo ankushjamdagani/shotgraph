@@ -2,7 +2,6 @@ import { shotLayout } from '../domain/shotSet.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { parseRehearsalMove } from '../domain/rehearsalIntent.js';
-import type { PrevisDetailLevel } from '../domain/previsDetail.js';
 import type { CameraKeyframe } from '../domain/previs/camera.js';
 import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
 import type { PrevisLayout, PrevisObject } from './previsLayout.js';
@@ -10,7 +9,7 @@ import type { FilmProject, VersionNode } from './projectService.js';
 
 export interface ShotPrevisSeed {
   durationSec: number;
-  detailLevel?: PrevisDetailLevel;
+  detailLevel?: 'look';
   objects: PrevisObject[];
   cameraPlan?: PrevisLayout['camera'];
   camera?: VersionNode['shotContextOverrides'];
@@ -78,11 +77,10 @@ export function resolveShotPrevisSeed(
     rehearsal?.context ?? effectiveOptics(project.camera, camera?.cameraBody, aspect, camera?.lensFocalLength),
     camera?.path,
   );
-  const detailLevel = rehearsal?.detailLevel ?? previsNode?.previsDetailLevel;
 
   return {
     durationSec,
-    ...(detailLevel ? { detailLevel } : {}),
+    ...(rehearsal ? { detailLevel: rehearsal.detailLevel } : {}),
     objects: blocking?.objects ?? [],
     ...(blocking?.camera ? { cameraPlan: blocking.camera } : {}),
     ...(camera ? { camera } : {}),

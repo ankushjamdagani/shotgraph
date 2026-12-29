@@ -767,7 +767,10 @@ export function planPrevisCamera(
   const sign = move === 'pan_left' || move === 'tilt_up' ? 1 : -1;
   const follows = pan && bearing(0).cross(bearing(1)).y * sign > 1e-6;
   const axis = pan ? up : gaze.clone().cross(up).normalize();
-  const sweep = sign * MathUtils.degToRad(pan ? 26 : 16);
+  // Not past the subject: a long lens or an upright frame would start and end on nothing.
+  const upright = MathUtils.degToRad(first.fov);
+  const across = 2 * Math.atan(Math.tan(upright / 2) * aspect);
+  const sweep = sign * Math.min(MathUtils.degToRad(pan ? 26 : 16), 0.7 * (pan ? across : upright));
   // A tilt that passed straight down would turn the picture over, so an overhead starts or ends there instead.
   const lowest = Math.asin(MathUtils.clamp(gaze.y / gaze.length(), -1, 1)) - Math.abs(sweep) / 2;
   const lift = tilt ? Math.max(0, MathUtils.degToRad(-89.5) - lowest) : 0;

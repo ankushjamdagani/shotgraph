@@ -32,9 +32,10 @@ export function createPrevisPost(
   lensLabel = '35mm Prime',
   apertureLabel = 'f/2.8',
   optics = effectiveOptics(undefined, undefined, camera.aspect, lensLabel),
+  depthOfField = true,
 ) {
   if (scene.userData.previsStagedInPlace) return;
-  const look = scene.userData.previsDetailLevel === 'look';
+  const look = depthOfField && scene.userData.previsDetailLevel === 'look';
   const fisheye = optics.projection === 'fisheye';
   if (!look && !fisheye) return;
   const focalLength = Number(lensLabel.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35;

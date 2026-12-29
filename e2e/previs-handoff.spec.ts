@@ -192,8 +192,6 @@ test('a Previs variant re-rehearses the Scene and gets its own Shot when a camer
   expect(variant.previsShots[planId].approvedRehearsal).toBeUndefined();
   expect(afterBranch.nodes[shot.id].sourceRehearsal).toEqual(original);
 
-  const setDetail = await request.patch(`${root}/nodes/${variant.id}`, { data: { previsDetailLevel: 'look' } });
-  expect(setDetail.ok(), await setDetail.text()).toBeTruthy();
   const approved = await request.post(`${root}/nodes/${variant.id}/shots/${planId}/approve`);
   expect(approved.ok(), await approved.text()).toBeTruthy();
   const { project: withAlternative, shotId } = await approved.json();

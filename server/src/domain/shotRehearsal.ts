@@ -3,7 +3,6 @@ import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
 import { resolveRehearsalContext } from '../services/rehearsalContext.js';
 import { stableStringify } from './shotBundle.js';
-import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
 import type { ShotPlan } from './storyboard.js';
@@ -76,7 +75,6 @@ function sceneInputs(project: FilmProject, previs: VersionNode, planId: string) 
   return {
     context: withoutAssets(resolveRehearsalContext(project, board, plan, ratio, previs)),
     blocking: shotLayout(previs, board.shotList, planId),
-    detailLevel: previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
     duration: rehearsalDuration(plan, shot),
     fps: project.fps, ratio,
   };
@@ -104,7 +102,7 @@ export function rehearsalChange(project: FilmProject, previs: VersionNode, planI
   const current = sceneInputs(project, previs, planId);
   if (!current) return 'scene';
   if (approved.keptFor && approved.keptFor === fingerprint(current)) return 'current';
-  if (current.duration !== approved.durationSec || current.detailLevel !== (approved.detailLevel ?? DEFAULT_PREVIS_DETAIL)
+  if (current.duration !== approved.durationSec
       || stableStringify(current.blocking ?? {objects:[]}) !== stableStringify(approved.blocking ?? {objects:[]})) return 'scene';
   if (approved.context) {
     if (current.fps !== approved.fps || current.ratio !== approved.aspectRatio ||

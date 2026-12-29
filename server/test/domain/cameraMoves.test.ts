@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { planPrevisCamera } from '../../src/domain/previs/camera.js';
 import { parseRehearsalMove, type RehearsalMove } from '../../src/domain/rehearsalIntent.js';
 import { normalizeCameraMovementKey } from '../../src/domain/creativePlan.js';
@@ -33,6 +33,16 @@ describe('moves with a direction', () => {
       const { first, last, a, b } = ends(move);
       expect(new Vector3(...first.position).distanceTo(new Vector3(...last.position))).toBeLessThan(0.01);
       expect(Math.sign(b.y - a.y)).toBe(sign);
+    }
+  });
+  it('keeps the person in the picture from start to end, upright and on a long lens', () => {
+    for (const move of ['pan_left', 'pan_right', 'tilt_up', 'tilt_down'] as const) for (const [lens, aspect, size] of [['35mm', 9 / 16, 'medium_shot'], ['85mm', 16 / 9, 'close_up']] as const) {
+      for (const f of planPrevisCamera(layout, move, 4, lens, aspect, size)!) {
+        const camera = new PerspectiveCamera(f.fov, aspect);
+        camera.position.set(...f.position); camera.lookAt(...f.target); camera.updateMatrixWorld();
+        const seen = new Vector3(...planPrevisCamera(layout, 'static', 4, lens, aspect, size)![0]!.target).project(camera);
+        expect(Math.max(Math.abs(seen.x), Math.abs(seen.y))).toBeLessThan(0.9);
+      }
     }
   });
   it('tilts from overhead without turning the picture over', () => {

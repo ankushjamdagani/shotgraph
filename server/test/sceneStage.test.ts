@@ -85,7 +85,7 @@ it('invalidates inherited approvals for axis, marks and gaze edits', () => {
 it('uses outgoing and incoming cameras and treats rigs, overheads, unmeasured and near-line views as neutral', () => {
   const panel = { id: 'a', action: '', notes: '' };
   const measure = (z: number, patch = {}) => screenFactsForPanel(panel, {
-    id: 'r', aspectRatio: '16:9', durationSec: 2, fps: 24, camera: {},
+    id: 'r', aspectRatio: '16:9', durationSec: 2, fps: 24, detailLevel: 'look', camera: {},
     blocking: { objects: [a, b], camera: { ...camera, subjects: ['Mara'], ...patch } },
   }, undefined, () => [1, -1].map((sign, timeSec) => ({ position: [0, 2, sign * z], target: [0, 1, 0], timeSec, fov: 45 })), stage);
   const issues = (incoming: ReturnType<typeof measure>['incoming']) =>

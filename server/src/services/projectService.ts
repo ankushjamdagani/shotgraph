@@ -86,7 +86,7 @@ export interface RehearsalSnapshot {
   aspectRatio: string;
   fps: number;
   blocking?: import('./previsLayout.js').PrevisLayout;
-  detailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
+  detailLevel: 'look';
   /** PNG frames the client captured from the previs at approval; the composition guide for keyframes. */
   frames?: RehearsalFrames;
   /** Silent MP4 clips of the full move (`standIns` and `clean`), captured after approval. */
@@ -741,7 +741,7 @@ export class ProjectService {
         const planId = nanoid(12);
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
-        const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, camera: { cameraMovement: 'static' } };
+        const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, detailLevel: 'look', camera: { cameraMovement: 'static' } };
         initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec }];
         initialNodes[sceneNodeId].sketchSelections = {};
         add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,

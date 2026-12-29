@@ -120,6 +120,19 @@ describe('Previs shot record ↔ shot plan', () => {
     expect(plan(project, sceneId, 'over').shotType).toBe('ECU');
   });
 
+  it('approves at look detail and stays current when preview quality changes', async () => {
+    const { request, previsId, load } = await setup('preview-quality');
+    const url = '/nodes/' + previsId;
+    await request('PATCH', url, { previsDetailLevel: 'blocking' });
+    await request('POST', url + '/shots/wide/approve');
+    await request('PATCH', url, { previsDetailLevel: 'staging' });
+    const project = await load();
+    const node = project.nodes[previsId]!;
+    expect(node.previsDetailLevel).toBe('staging');
+    expect(rehearsalChange(project, node, 'wide')).toBe('current');
+    expect(node.previsShots!.wide.approvedRehearsal!.detailLevel).toBe('look');
+  });
+
   it('keeps only inherited changes, preserving the capture until the next edit', async () => {
     const { request, previsId, load } = await setup('keep-camera');
     const url = '/nodes/' + previsId;

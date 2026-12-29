@@ -32,6 +32,7 @@ function makeRehearsal(overrides?: Partial<RehearsalSnapshot>): RehearsalSnapsho
     durationSec: 4,
     aspectRatio: '16:9',
     fps: 24,
+    detailLevel: 'look',
     camera: {
       cameraMovement: 'static',
       lensFocalLength: '35mm Prime',

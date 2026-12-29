@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { previsRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
+import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
 import { rationalFrameRate } from '../../../../server/src/domain/timebase';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import type { RehearsalSnapshot } from '../../../../server/src/services/projectService';
@@ -32,7 +33,8 @@ export interface RenderedRehearsalClips {
   durationSec: number;
 }
 
-type OffscreenRehearsal = Pick<RehearsalSnapshot, 'blocking' | 'detailLevel' | 'aspectRatio' | 'camera' | 'durationSec'> & {
+type OffscreenRehearsal = Pick<RehearsalSnapshot, 'blocking' | 'aspectRatio' | 'camera' | 'durationSec'> & {
+  detailLevel: PrevisDetailLevel;
   context?: RehearsalSnapshot['context'];
 };
 
@@ -78,7 +80,7 @@ function yieldToPage(): Promise<void> {
 async function withRehearsalRenderer<T>(
   rehearsal: OffscreenRehearsal,
   transform: ShowTransform,
-  { width, height, projectId, signal }: { width: number; height: number; projectId?: string; signal?: AbortSignal },
+  { width, height, projectId, signal, sharp = false }: { width: number; height: number; projectId?: string; signal?: AbortSignal; sharp?: boolean },
   run: (ctx: {
     scene: THREE.Scene;
     renderer: THREE.WebGLRenderer;
@@ -128,7 +130,7 @@ async function withRehearsalRenderer<T>(
       rehearsal.context,
       shot.path,
     );
-    post = createPrevisPost(renderer, scene, camera, shot.lensFocalLength, shot.aperture, rehearsal.context);
+    post = createPrevisPost(renderer, scene, camera, shot.lensFocalLength, shot.aperture, rehearsal.context, !sharp);
     const evaluate = (timeSec: number): number => {
       const focus = trajectory.evaluate(timeSec, camera);
       if (trajectory.near !== undefined && camera.near !== trajectory.near) {
@@ -181,7 +183,7 @@ export async function renderRehearsalStills(
 /**
  * Renders every frame of the approved rehearsal as both `standIns` (every performer) and `clean`
  * (blocking objects of kind `actor` and `bird` hidden; vehicles and set stay). Subject marker overlays are
- * hidden in both variants. Frames are yielded in batches to `onFrames` and the page gets a turn between frames.
+ * hidden in both variants. A clip guides where things move, so it has no lens blur. Frames are yielded in batches to `onFrames` and the page gets a turn between frames.
  */
 export async function renderRehearsalClips(
   rehearsal: OffscreenRehearsal & Pick<RehearsalSnapshot, 'fps'>,
@@ -193,7 +195,7 @@ export async function renderRehearsalClips(
   const count = Math.max(1, Math.round(rehearsal.durationSec * exactFps));
   const clampedBatch = Math.max(1, batchSize);
 
-  return withRehearsalRenderer(rehearsal, transform, { width, height, projectId, signal }, async ({ scene, renderer, evaluate, renderFrame }) => {
+  return withRehearsalRenderer(rehearsal, transform, { width, height, projectId, signal, sharp: true }, async ({ scene, renderer, evaluate, renderFrame }) => {
     const markers = (scene.userData.previsMarkers as THREE.Mesh[] | undefined) ?? [];
     const performers = scene.children.filter((child) => {
       const proxy = child.userData.previsProxy as PrevisLayout['objects'][number] | undefined;

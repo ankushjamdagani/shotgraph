@@ -75,11 +75,13 @@ test('approving a shot captures move clips without blocking concurrent edits, re
   expect(editRes.ok(), await editRes.text()).toBeTruthy();
 
   releaseEncode();
-  await expect(page.getByText('Without people')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('Move clip with stand-ins')).toBeVisible({ timeout: 30_000 });
 
   const afterRetry = await (await request.get(`${root}`)).json();
   expect(afterRetry.nodes[scene.id].shotList.find((item: any) => item.id === planB.id).action).toBe('Updated reaction text.');
-  expect(afterRetry.nodes[previsId].previsShots[planA.id].approvedRehearsal.clips.standInsUrl).toBeTruthy();
+  const clips = afterRetry.nodes[previsId].previsShots[planA.id].approvedRehearsal.clips;
+  expect(clips.standInsUrl).toBeTruthy();
+  expect(clips.cleanUrl).toBeTruthy();
 
   // 2. Make all /encode calls fail for planB, then click "Retry move clip" and succeed.
   await page.unroute(`**/api/projects/${project.id}/nodes/${previsId}/shots/${planA.id}/move-clips/encode`);
@@ -98,5 +100,5 @@ test('approving a shot captures move clips without blocking concurrent edits, re
   await expect(page.getByRole('button', { name: 'Retry move clip' })).toBeVisible({ timeout: 30_000 });
   blockPlanB = false;
   await page.getByRole('button', { name: 'Retry move clip' }).click();
-  await expect(page.getByText('Without people')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('Move clip with stand-ins')).toBeVisible({ timeout: 30_000 });
 });
