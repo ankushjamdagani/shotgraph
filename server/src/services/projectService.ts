@@ -1207,7 +1207,8 @@ export class ProjectService {
       if (parent.places) newNode.places = structuredClone(parent.places);
       newNode.previsShots = Object.fromEntries(Object.entries(parent.previsShots ?? {})
         .map(([planId, { approved: _approved, ...shot }]) => [planId, structuredClone({
-          ...shot, cameras: shot.cameras.map(({ approvedRehearsal: _rehearsal, ...camera }) => camera),
+          ...shot, // A camera that is still being made belongs to its job, which fills only the original.
+          cameras: shot.cameras.filter(({ making }) => !making).map(({ approvedRehearsal: _rehearsal, ...camera }) => camera),
         })]));
     }
 

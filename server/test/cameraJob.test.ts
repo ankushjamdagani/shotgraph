@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PrevisLayout } from '../src/services/previsLayout.js';
-import type { FilmProject } from '../src/services/projectService.js';
+import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 import { validateProject } from '../src/services/projectValidation.js';
 import { film, useApp } from './helpers/undoFilm.js';
 
@@ -108,4 +108,18 @@ it('drops a camera whose job ended with the server', async () => {
   (await import('../src/services/previsBatch.js')).clearPrevisBatchJobs();
   await ok(me.send('POST', `${url}/cameras`, { copyOf: one }));
   expect((await shot()).cameras.map(({ number }) => number)).toEqual([1, 3]);
+});
+
+it('does not copy a camera that is still being made into a new Previs', async () => {
+  const { start, finish, done, load, one } = await setUp();
+  const { job, cameraId } = await start();
+  const copy = await ProjectService.branchVersionNode(await load(), PREVIS, '', '');
+  const planId = Object.keys(copy.previsShots!)[0];
+  expect(copy.previsShots![planId].cameras.map(({ id }) => id)).toEqual([one]);
+  expect(copy.previsShots![planId].approved).toBeUndefined();
+  finish();
+  await done(job.id);
+  const project = await load();
+  expect(project.nodes[copy.id].previsShots![planId].cameras).toHaveLength(1);
+  expect(project.nodes[PREVIS].previsShots![planId].inUse).toBe(cameraId);
 });
