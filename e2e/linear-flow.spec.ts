@@ -36,7 +36,7 @@ test('a shot is deleted with its camera and takes, and undo brings it back', asy
       clip: now.timelines[film.timelineId].sequence.some((clip: any) => clip.shotId === film.shots['p-wait']) };
   };
   await expect.poll(state).toEqual({ plans: 'p-face p-lantern', takes: 0, clip: false });
-  await room.getByRole('button', { name: /^Undo: deleted Mara waits/i }).click();
+  await page.getByRole('button', { name: /^Undo: deleted Mara waits/i }).click();
   await expect.poll(state).toEqual({ plans: 'p-wait p-face p-lantern', takes: 2, clip: true });
 });
 
@@ -71,17 +71,21 @@ test('a camera size is offered once and saved in the words the camera reads', as
   await expect.poll(async () => (await film.read()).nodes[film.previs.id].previsShots['p-face'].camera.shotType).toBe('wide_establishing');
 });
 
-for (const width of [1024]) {
+for (const width of [390, 768, 1024, 1440]) {
   test(`the header and the player fit at ${width} px`, async ({ page, request, project }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 844 });
     await seedEditFilm(caller(request), project);
     await open(page, project.id);
-    await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    if (width < 768) {
+      await page.getByRole('button', { name: /^Step: / }).click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    } else await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('[data-section="edit"]').getByRole('button', { name: 'Play', exact: true })).toBeEnabled({ timeout: 40_000 });
     expect(await overlaps(page, '[data-section="edit"] [role="toolbar"][aria-label="Edit the shot and play the film"]')).toEqual([]);
     expect(await overlaps(page, '.studio-header')).toEqual([]);
     expect((await page.locator('.studio-header').boundingBox())!.height).toBeLessThanOrEqual(57);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: test.info().outputPath(`edit-${width}.png`) });
   });
 }

@@ -63,7 +63,7 @@ test('the cover takes a colour or an image and can be removed', async ({ page, p
 
 test('the project menu carries the save state', async ({ page, project }) => {
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  await expect(page.getByRole('contentinfo', { name: 'Project status' })).toBeVisible();
+  await expect(page.locator('header').getByRole('status')).toHaveText(/All changes saved/);
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await expect(page.getByTestId('project-save-status')).toContainText('All changes saved');
   await page.keyboard.press('Escape');

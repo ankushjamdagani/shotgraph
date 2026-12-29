@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect, createShotFromPanel, writeScriptScenes } from './fixtures';
+import { switchTheme } from './steps';
 
 async function setupAssembly(request: APIRequestContext, scratch: string) {
   const created = await request.post('/api/projects/create', {
@@ -290,9 +291,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await page.screenshot({
     path: info.outputPath('production-laptop-dark.png'),
   });
-  await page
-    .getByRole('button', { name: 'Switch to light theme (Paper)', exact: true })
-    .click();
+  await switchTheme(page);
   await page.screenshot({
     path: info.outputPath('production-laptop-paper.png'),
   });

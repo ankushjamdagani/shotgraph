@@ -5,9 +5,10 @@ import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { LeftToDo } from './LeftToDo';
 import { leftToDo, type LeftToDoAction } from './filmLeft';
 import { stopAudition } from '../../services/audioAudition';
+import { UndoButtons } from '../project/UndoButtons';
 import { useProjectUndo } from '../project/useProjectUndo';
 import { StepOutline, type OutlineStep } from './StepOutline';
-import { RING_HEIGHT } from './outlineRing';
+import { RULER_HEIGHT } from './outlineRuler';
 import { IdeaChanged } from './IdeaChanged';
 import { briefContext, effectiveBrief, targetRuntimeSec, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveAncestorIdea } from '../../../../server/src/domain/idea';
@@ -1509,8 +1510,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     scriptDraftState: () => readScriptDraft.current?.() ?? 'saved',
     onUpdate: commitProjectUpdate,
   });
-  /** What the outline takes from the top. The room covers it. */
-  const overPage = room ? 0 : RING_HEIGHT;
+  /** What the ruler takes from the top. The room covers it. */
+  const overPage = room ? 0 : RULER_HEIGHT;
 
   // The cast follows the scene being worked on, until the user picks another scene or the whole film.
   const castScene = room
@@ -1724,6 +1725,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           });
         }}
         activeTab="linear"
+        undoControl={<UndoButtons history={undo.history} />}
+        steps={
+          <StepOutline
+            scrollRef={scroll}
+            inRoom={Boolean(room)}
+            active={inCut ? 'edit' : activeSection}
+            steps={outline}
+            onSelect={(section) => void jumpToSection(section)}
+          />
+        }
         onOpenCast={activeCastWidth > 0 ? undefined : () => openAssetPanel(null)}
         onSwitchWorkspace={(tab) => void handleTopSwitch(tab)}
         onExitToProjects={() =>
@@ -1735,14 +1746,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       />
 
       <div className="relative min-h-0 flex-1 overflow-clip">
-      <StepOutline
-        scrollRef={scroll}
-        hidden={Boolean(room)}
-        active={inCut ? 'edit' : activeSection}
-        steps={outline}
-        onSelect={(section) => void jumpToSection(section)}
-      />
-      <div className="absolute inset-x-0 bottom-0" style={{ top: RING_HEIGHT }}>
+      <div className="absolute inset-x-0 bottom-0" style={{ top: RULER_HEIGHT }}>
       <main
         ref={scroll}
         inert={room || undo.busy ? true : undefined}
@@ -1834,7 +1838,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               onPointerDownCapture={() => setActiveSection('story')}
               hidden={showStoryStart}
               // The last section on the page can still reach the top, where its list has room to open.
-              className={cn(ends(!showStoryStart && showScriptStart), showScriptStart && 'min-h-[calc(100vh-9.375rem)]')}
+              className={cn(ends(!showStoryStart && showScriptStart), showScriptStart && 'min-h-[calc(100vh-6.125rem)]')}
             >
               <div className="border-t border-subtle" />
               {/* No room above: the suggested stories hang from the line. The story's own text keeps its distance. */}
@@ -2055,7 +2059,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             setRoom(target);
           }}
           onClose={() => void closeRoom()}
-          history={undo.history}
           undoing={undo.busy}
           onAskAi={() => setPartnerExpanded(true)}
           onUpdateProject={commitProjectUpdate}
@@ -2096,7 +2099,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       {!room && inCut && editToolsHost && createPortal(
         <FloatingTools
           inline
-          history={undo.history}
           leftToDo={<LeftToDo inline project={project} groups={leftToDoGroups} onAction={handleLeftToDoAction} />}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
@@ -2105,7 +2107,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
       {!room && !inCut && !(activeCastWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
-          history={undo.history}
           play={play}
           leftToDo={<LeftToDo project={project} groups={leftToDoGroups} onAction={handleLeftToDoAction} />}
           next={upNext && { ...upNext, run: goNext }}

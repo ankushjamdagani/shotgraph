@@ -1,11 +1,13 @@
 import React from 'react';
-import { Command, Film, History, Images, Users } from 'lucide-react';
+import { Film, Search, Users } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { openGenerationsGallery } from '../../services/generations';
-import { ThemeToggle, type StudioTheme } from '../ui-ux/ThemeCustomizer';
+import type { StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ProjectNameMenu } from './ProjectNameMenu';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Popover, PopoverContent } from '../ui/popover';
+import { SaveState } from '../ui/project-save-controls';
+import { backToMore, HeaderMore, StatusTrigger, type HeaderPanel } from './HeaderMore';
 
 export type WorkspaceTab = 'linear' | 'nodes';
 
@@ -33,8 +35,9 @@ interface WorkspaceHeaderProps {
   onSwitchWorkspace: (tab: WorkspaceTab) => void;
   /** Opens characters, locations and props, in a workspace that shows them beside the page. */
   onOpenCast?: () => void;
-  /** Undo and redo, in a workspace without side tools. */
   undoControl?: React.ReactNode;
+  /** The steps of the film, in the middle. */
+  steps?: React.ReactNode;
   onExitToProjects: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (project: FilmProject) => void;
@@ -43,9 +46,12 @@ interface WorkspaceHeaderProps {
   onOpenExport: () => void;
   onDeleteProject: () => void;
   onOpenNewProject: () => void;
-  historyOpen: boolean;
-  onHistoryChange: (open: boolean) => void;
+  /** The box that is open under the “More” menu. */
+  panel?: HeaderPanel;
+  onPanelChange: (panel: HeaderPanel | undefined) => void;
   historyContent: React.ReactNode;
+  /** The save state, jobs, size and connection, in a workspace without a status bar. */
+  status?: { activity: string; size?: string; system: string; boxes: React.ReactNode };
   exportControl: React.ReactNode;
   theme: StudioTheme;
   onThemeChange: (theme: StudioTheme) => void;
@@ -58,16 +64,16 @@ interface WorkspaceHeaderProps {
 /** What the header shows in every workspace. */
 export type WorkspaceHeaderShared = Omit<
   WorkspaceHeaderProps,
-  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'undoControl' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
+  'activeTab' | 'onSwitchWorkspace' | 'onOpenCast' | 'undoControl' | 'steps' | 'scriptDraftNotice' | 'onJumpToScriptNotice'
 >;
 
 export const workspaceFromUrl = (): WorkspaceTab =>
   new URLSearchParams(window.location.search).get('workspace') === 'nodes' ? 'nodes' : 'linear';
 
-const TOOL =
-  'flex size-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+const QUIET =
+  'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-medium text-text-muted transition-colors duration-fast hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus';
 
-/** The one header above every workspace. */
+/** The one bar above every workspace. Its middle belongs to the workspace, and the right side never gives way. */
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   project,
   saveState,
@@ -76,6 +82,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   activeTab,
   onSwitchWorkspace,
   onOpenCast,
+  steps,
   onExitToProjects,
   onUpdateProject,
   onSelectProject,
@@ -85,9 +92,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onDeleteProject,
   onOpenNewProject,
   undoControl,
-  historyOpen,
-  onHistoryChange,
+  panel,
+  onPanelChange,
   historyContent,
+  status,
   exportControl,
   theme,
   onThemeChange,
@@ -96,128 +104,74 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onReviewLatest,
 }) => {
   const assetCount = Object.keys(project.assets ?? {}).length;
+  const other = activeTab === 'linear' ? { id: 'nodes', label: 'Nodes' } as const : { id: 'linear', label: 'Linear' } as const;
 
   return (
     <header
       data-preserve-canvas-draft
       data-art-exclusion
-      className="studio-header relative z-40 flex h-14 shrink-0 items-center justify-between border-b border-subtle bg-transparent px-4 sm:px-6 text-text-primary select-none"
+      className="studio-header relative z-40 grid h-14 shrink-0 select-none grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 border-b border-subtle bg-transparent px-2 text-text-primary sm:px-4 lg:gap-4"
     >
-      {/* Left: Logo + Project Dropdown */}
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-1 lg:gap-2">
         <button
           type="button"
           onClick={onExitToProjects}
-          className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-fast hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus max-md:size-11"
           aria-label="Projects"
-          title="Return to Projects (⌘O)"
+          title="All projects (⌘O)"
         >
-          <Film className="size-4.5 text-text-primary" aria-hidden="true" />
-          <span className="hidden text-sm font-semibold tracking-tight text-text-primary sm:inline">
-            Shotgraph
-          </span>
+          <Film className="size-4.5" aria-hidden="true" />
         </button>
-
-        <div className="h-4 w-px bg-subtle" aria-hidden="true" />
-
-        <div className="min-w-0">
-          <ProjectNameMenu
-            project={project}
-            saveState={saveState}
-            scriptDraftNotice={scriptDraftNotice}
-            onJumpToScriptNotice={onJumpToScriptNotice}
-            onRetrySave={onRetrySave}
-            onReviewLatest={onReviewLatest}
-            onUpdateProject={onUpdateProject}
-            onSelectProject={onSelectProject}
-            onSaveAs={onSaveAs}
-            onOpenProjectSettings={onOpenProjectSettings}
-            onOpenExport={onOpenExport}
-            onOpenProjectsHub={onExitToProjects}
-            onDeleteProject={onDeleteProject}
-            onOpenNewProject={onOpenNewProject}
-          />
-        </div>
+        <ProjectNameMenu
+          project={project}
+          saveState={saveState}
+          scriptDraftNotice={scriptDraftNotice}
+          onJumpToScriptNotice={onJumpToScriptNotice}
+          onRetrySave={onRetrySave}
+          onReviewLatest={onReviewLatest}
+          onUpdateProject={onUpdateProject}
+          onSelectProject={onSelectProject}
+          onSaveAs={onSaveAs}
+          onOpenProjectSettings={onOpenProjectSettings}
+          onOpenExport={onOpenExport}
+          onOpenProjectsHub={onExitToProjects}
+          onDeleteProject={onDeleteProject}
+          onOpenNewProject={onOpenNewProject}
+        />
+        {status && <SaveState short state={saveState} projectRoot={project.projectRoot} onReviewLatest={onReviewLatest} onRetry={onRetrySave} />}
       </div>
 
-      {/* Center: Linear | Nodes */}
-      <nav aria-label="Primary workspaces" className="flex items-center gap-1">
-        {(
-          [
-            { id: 'linear', label: 'Linear' },
-            { id: 'nodes', label: 'Nodes' },
-          ] as const
-        ).map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => onSwitchWorkspace(item.id)}
-              className={`relative flex h-8 items-center rounded-md px-3.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white ${
-                isActive
-                  ? 'bg-hover text-text-primary'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <div className="flex h-full items-center">{steps}</div>
 
-      {/* Right: History and the project's tools */}
-      <div className="flex flex-1 items-center justify-end gap-2">
+      <div className="flex items-center justify-end gap-1">
+        {status?.boxes}
         {onOpenCast && (
-          <button
-            type="button"
-            aria-label="Cast and places"
-            title="People, places and props"
-            onClick={onOpenCast}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <Users aria-hidden="true" className="size-3.5" />
-            <span className="hidden min-[1440px]:inline">Cast and places</span>
-            {assetCount > 0 && <span className="font-mono text-xs tabular-nums">{assetCount}</span>}
+          <button type="button" aria-label="Cast and places" title="People, places and props" onClick={onOpenCast} className={QUIET}>
+            <Users aria-hidden="true" className="size-4" />
+            {assetCount > 0 && <span className="tabular-nums max-md:hidden">{assetCount}</span>}
           </button>
         )}
-        <div className="flex items-center">
-          {undoControl}
-          <Popover open={historyOpen} onOpenChange={onHistoryChange}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label="History"
-                title="History"
-                className={TOOL}
-              >
-                <History aria-hidden="true" className="size-3.5" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              data-preserve-canvas-draft
-              aria-label="Project history"
-              className="w-96 overflow-hidden"
-            >
-              {historyContent}
-            </PopoverContent>
-          </Popover>
-          <button type="button" aria-label="All generations" title="All generations" onClick={() => openGenerationsGallery()} className={TOOL}>
-            <Images aria-hidden="true" className="size-3.5" />
-          </button>
-          <ThemeToggle currentTheme={theme} onThemeChange={onThemeChange} className={TOOL} />
-          <button
-            type="button"
-            aria-label="Command Palette"
-            title="Command Palette (⌘K)"
-            data-canvas-overlay
-            onClick={onOpenCommands}
-            className={TOOL}
-          >
-            <Command aria-hidden="true" className="size-3.5" />
-          </button>
-        </div>
+        {undoControl}
+        <button type="button" aria-label="Find" title="Find (⌘K)" data-canvas-overlay onClick={onOpenCommands} className={`${QUIET} max-md:hidden`}>
+          <Search aria-hidden="true" className="size-3.5" />
+          <span className="max-lg:hidden">Find</span>
+        </button>
+        <button type="button" onClick={() => onSwitchWorkspace(other.id)} className={`${QUIET} max-md:hidden`}>{other.label}</button>
+        <Popover open={panel === 'history'} onOpenChange={(open) => onPanelChange(open ? 'history' : undefined)}>
+          <StatusTrigger shown={false}>{null}</StatusTrigger>
+          <PopoverContent data-preserve-canvas-draft aria-label="Project history" onCloseAutoFocus={backToMore} className="w-96 overflow-hidden">
+            {historyContent}
+          </PopoverContent>
+        </Popover>
+        <HeaderMore
+          onOpenPanel={onPanelChange}
+          status={status}
+          theme={theme}
+          onThemeChange={onThemeChange}
+          onOpenGenerations={() => openGenerationsGallery()}
+          onOpenSettings={onOpenProjectSettings}
+          narrow={{ find: onOpenCommands, switchLabel: other.label, switchWorkspace: () => onSwitchWorkspace(other.id), export: onOpenExport }}
+        />
         {exportControl}
       </div>
     </header>

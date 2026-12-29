@@ -1,6 +1,7 @@
 import { test, expect, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { switchTheme } from './steps';
 
 test('Motion inspects a whole web scene, renders on the same node and feeds Video directly', async ({ page, request, project, scratch }, info) => {
   test.setTimeout(120000);
@@ -30,7 +31,7 @@ test('Motion inspects a whole web scene, renders on the same node and feeds Vide
   await page.getByRole('slider', { name: 'Motion time' }).fill('0.7');
   await expect(page.frameLocator('iframe[title="Motion composition preview"]').locator('#label')).toHaveText('Scene 0.70');
   await page.screenshot({ path: info.outputPath('motion-dark.png') });
-  await page.getByTestId('theme-toggle').click(); await page.setViewportSize({ width: 1366, height: 900 });
+  await switchTheme(page); await page.setViewportSize({ width: 1366, height: 900 });
   expect((await page.locator('iframe[title="Motion composition preview"]').boundingBox())!.height).toBeGreaterThan(200);
   expect(await page.locator('iframe[title="Motion composition preview"]').evaluate(el => el.clientHeight)).toBe(90);
   await page.screenshot({ path: info.outputPath('motion-light.png') });

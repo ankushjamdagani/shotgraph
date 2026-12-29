@@ -49,9 +49,10 @@ test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
     await page.goto('/');
 
     await page.goto(`/?projectId=${project.id}&workspace=nodes`);
-      // In studio navbar, verify theme toggle is present
-      const studioToggle = page.getByTestId('theme-toggle').first();
-      await expect(studioToggle).toBeVisible();
+      // The studio's header has it in its menu.
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await expect(page.getByRole('menuitem', { name: 'Light theme' })).toBeVisible();
+      await page.keyboard.press('Escape');
 
       // Open Settings
       await openProjectSettings(page);

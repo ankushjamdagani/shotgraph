@@ -7,6 +7,34 @@ export const SAVE_LABELS = {
   saved: 'All changes saved', saving: 'Saving…', dirty: 'Unsaved changes',
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
+
+/** The save state in words, with what to do when saving failed. `short` is for the header. */
+export function SaveState({ state, projectRoot, short, onReviewLatest, onRetry }: {
+  state: ProjectSaveSnapshot;
+  projectRoot: string;
+  short?: boolean;
+  onReviewLatest(): void;
+  onRetry(): void;
+}) {
+  const Icon = state.status === 'saving' ? Loader2 : state.status === 'saved' ? Check : AlertCircle;
+  const label = SAVE_LABELS[state.status];
+  const detail = [label, projectRoot, state.lastSavedAt && `Last saved ${new Date(state.lastSavedAt).toLocaleString()}`, state.error].filter(Boolean).join('\n');
+  const wide = short ? 'hidden xl:inline' : 'hidden sm:inline';
+  const action = state.status === 'conflict' || (state.status === 'error' && !state.retryable)
+    ? { label: 'Review latest', run: onReviewLatest }
+    : state.status === 'error' ? { label: 'Retry', run: onRetry } : undefined;
+  return <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-text-muted">
+    <span role="status" aria-live="polite" title={detail} className="flex items-center gap-1.5">
+      <Icon aria-hidden="true" className={state.status === 'saving' ? 'size-3 shrink-0 animate-spin motion-reduce:animate-none' : 'size-3 shrink-0'} />
+      {short && state.status === 'saved'
+        ? <><span className="sr-only">{label}</span><span aria-hidden="true" className={wide}>Saved</span></>
+        : <><span className={wide}>{label}</span><span className={short ? 'sr-only xl:hidden' : 'sr-only sm:hidden'}>{label}</span></>}
+    </span>
+    {action && <button type="button" onClick={action.run} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">{action.label}</button>}
+  </div>;
+}
+
+/** The status bar of the node workspace. */
 export function ProjectSaveControls({ state, projectRoot, checksControl, activityControl, storageControl, statusControl, onReviewLatest, onRetry }: {
   state: ProjectSaveSnapshot;
   projectRoot: string;
@@ -21,19 +49,8 @@ export function ProjectSaveControls({ state, projectRoot, checksControl, activit
   onReviewLatest(): void;
   onRetry(): void;
 }) {
-  const Icon = state.status === 'saving' ? Loader2 : state.status === 'saved' ? Check : AlertCircle;
-  const detail = [SAVE_LABELS[state.status], projectRoot, state.lastSavedAt && `Last saved ${new Date(state.lastSavedAt).toLocaleString()}`, state.error].filter(Boolean).join('\n');
   return <footer aria-label="Project status" className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-subtle bg-surface px-3 text-xs text-text-muted" data-preserve-canvas-draft>
-    <div className="flex shrink-0 items-center gap-2">
-      <span role="status" aria-live="polite" title={detail} className="flex items-center gap-1.5">
-        <Icon aria-hidden="true" className={state.status === 'saving' ? 'size-3 shrink-0 animate-spin motion-reduce:animate-none' : 'size-3 shrink-0'} />
-        <span className="hidden sm:inline">{SAVE_LABELS[state.status]}</span><span className="sr-only sm:hidden">{SAVE_LABELS[state.status]}</span>
-      </span>
-      {state.status === 'conflict' && <button type="button" onClick={onReviewLatest} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Review latest</button>}
-      {state.status === 'error' && (state.retryable
-        ? <button type="button" onClick={onRetry} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Retry</button>
-        : <button type="button" onClick={onReviewLatest} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Review latest</button>)}
-    </div>
+    <SaveState state={state} projectRoot={projectRoot} onReviewLatest={onReviewLatest} onRetry={onRetry} />
     <span aria-label="Project path" className="min-w-0 flex-1 truncate" title={projectRoot}>{projectRoot}</span>
     <div className="flex h-full shrink-0 items-center gap-3">
       {checksControl}

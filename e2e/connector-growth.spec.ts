@@ -1,4 +1,5 @@
 import { test, expect, writeScriptScenes } from './fixtures';
+import { switchTheme } from './steps';
 
 test('clicking and dragging the + creates children without warnings, including multiple child types', async ({ page, request, scratch }) => {
   const created = await request.post('/api/projects/create', { data: {
@@ -90,7 +91,7 @@ test('every right-edge connection uses a plus in both themes',async({page,projec
  await expect(handles.first()).toBeVisible();
  for(const handle of await handles.all())await expect(handle.locator('svg.lucide-plus')).toHaveCount(1);
  await page.screenshot({path:info.outputPath('output-plus-dark.png')});
- await page.getByTestId('theme-toggle').click();
+ await switchTheme(page);
  for(const handle of await handles.all())await expect(handle.locator('svg.lucide-plus')).toHaveCount(1);
  await page.screenshot({path:info.outputPath('output-plus-light.png')});
 });

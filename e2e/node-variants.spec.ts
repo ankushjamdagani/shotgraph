@@ -1,5 +1,6 @@
 import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
 import { createShotFromPanel, test, expect, writeScriptScenes } from './fixtures';
+import { switchTheme } from './steps';
 
 test('node families retain independent branches and show only the selected upstream choice', async ({
   page,
@@ -123,7 +124,7 @@ test('node families retain independent branches and show only the selected upstr
   await expect(shotCard.getByRole('button', { name: 'Create variant', exact: true })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.screenshot({ path: info.outputPath('node-variants.png') });
-  await page.getByRole('button', { name: 'Switch to light theme (Paper)', exact: true }).click();
+  await switchTheme(page);
   await page.screenshot({ path: info.outputPath('node-variants-paper.png') });
   const sceneAlternative = await branch(scene.id);
   current = await activate(sceneAlternative.id);

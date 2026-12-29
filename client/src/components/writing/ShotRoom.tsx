@@ -30,8 +30,6 @@ import { RoomPrevis } from "./room/RoomPrevis";
 import { RoomShoot } from "./room/RoomShoot";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
-import { UndoButtons } from "../project/UndoButtons";
-import type { ToolHistory } from "./FloatingTools";
 
 interface ShotRoomProps {
   sceneStrip?: React.ReactNode;
@@ -45,8 +43,6 @@ interface ShotRoomProps {
   settled: boolean;
   onTargetChange: (target: RoomTarget) => void;
   onClose: () => void;
-  /** Undo and redo of the whole film. */
-  history: ToolHistory;
   /** An undo is on its way: nothing here may change until it has arrived. */
   undoing: boolean;
   onAskAi: () => void;
@@ -117,7 +113,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   settled,
   onTargetChange,
   onClose,
-  history,
   undoing,
   onAskAi,
   onUpdateProject,
@@ -528,7 +523,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           )}
         </div>
         <div className="flex items-center justify-end gap-1">
-          <UndoButtons history={history} />
           <div
             role="tablist"
             aria-label="Shot steps"

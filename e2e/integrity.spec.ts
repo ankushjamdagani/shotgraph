@@ -3,6 +3,7 @@ import { test, expect, openProjectSettings } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { switchTheme } from './steps';
 test('unknown IDs do not initialize projects and stale settings are rejected', async ({ request, project }) => {
     const missing = await request.get('/api/projects/does-not-exist-regression');
     expect(missing.status()).toBe(404);
@@ -80,7 +81,7 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
         await page.screenshot({ path: info.outputPath(`studio-${width}-dark.png`), animations: 'disabled' });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByTestId('theme-toggle').click();
+    await switchTheme(page);
     await expect(page.locator('html')).toHaveClass(/theme-paper-ink/);
     await expect(page.locator('iframe[title="Timeline composition preview"]')).toBeVisible();
     await page.screenshot({ path: info.outputPath('studio-1440-light.png'), animations: 'disabled' });

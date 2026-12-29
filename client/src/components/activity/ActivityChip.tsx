@@ -11,7 +11,8 @@ import type { FilmProject } from '../../types';
 import { formatRelativeTime } from '../../utils/relativeTime';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
 import { Button, IconButton } from '../ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Popover, PopoverContent } from '../ui/popover';
+import { backToMore, StatusTrigger } from '../project/HeaderMore';
 import { describeJob, formatElapsed, isActiveProjectJob, jobTitle, type ProjectJob } from './projectJobs';
 
 const RECENT_RESULTS_LIMIT = 6;
@@ -25,6 +26,9 @@ export function ActivityChip({
   onRefreshJobs,
   onOpenNode,
   onOpenGenerations,
+  quiet,
+  open: shown,
+  onOpenChange,
 }: {
   project: FilmProject;
   jobs: ProjectJob[];
@@ -34,8 +38,14 @@ export function ActivityChip({
   onRefreshJobs: () => void;
   onOpenNode: (nodeId: string) => void;
   onOpenGenerations: () => void;
+  /** In the header: the button only shows while something runs or has failed. */
+  quiet?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shown ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const [recentResults, setRecentResults] = useState<GenerationRow[]>([]);
   const [recentError, setRecentError] = useState('');
   const requestSeq = useRef(0);
@@ -96,6 +106,7 @@ export function ActivityChip({
       onCancel={onCancel}
       onOpenNode={onOpenNode}
       onOpenGenerations={onOpenGenerations}
+      quiet={quiet}
     />
   );
 }
@@ -138,6 +149,7 @@ export function ActivityView({
   onCancel,
   onOpenNode,
   onOpenGenerations,
+  quiet = false,
   now: fixedNow,
 }: {
   projectId: string;
@@ -153,6 +165,7 @@ export function ActivityView({
   onCancel: (job: ProjectJob) => Promise<void> | void;
   onOpenNode: (nodeId: string) => void;
   onOpenGenerations: () => void;
+  quiet?: boolean;
   /** Fixed clock for stories. */
   now?: number;
 }) {
@@ -239,7 +252,7 @@ export function ActivityView({
 
   return (
     <Popover open={open} defaultOpen={defaultOpen} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
+      <StatusTrigger shown={!quiet || activeJobs.length > 0 || hasUnseenFailure}>
         <Button
           size="sm"
           variant="quiet"
@@ -254,10 +267,11 @@ export function ActivityView({
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-danger" />
           )}
         </Button>
-      </PopoverTrigger>
+      </StatusTrigger>
       <PopoverContent
         data-preserve-canvas-draft
         aria-label="Activity"
+        onCloseAutoFocus={quiet ? backToMore : undefined}
         className="flex max-h-[60vh] w-[380px] flex-col overflow-hidden text-xs"
       >
         {jobsError && (

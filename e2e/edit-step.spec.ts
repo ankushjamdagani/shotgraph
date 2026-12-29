@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { clip, fakeVideoProvider, seedEditFilm, useFakeProvider, caller, cutScroller, expectFramesLanded } from './editFilm';
+import { undoButton } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
 
@@ -46,7 +47,7 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByText('1 ends here')).toHaveCount(0);
   await expect(shot(/^Shot 1, Mara waits, [12]\.\d seconds$/)).toBeVisible();
   await expect.poll(async () => (await cut()).sequence[0].frames).toBeLessThan(75);
-  const undo = page.getByRole('toolbar', { name: 'Tools', exact: true }).getByRole('button', { name: /^(Undo: |Nothing to undo)/ });
+  const undo = undoButton(page);
   await expect(undo).toHaveAccessibleName('Undo: edited a shot in the cut');
   await undo.click();
   await expect(shot(/^Shot 1, Mara waits, 3\.0 seconds$/)).toBeVisible();

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Loader2, Play, RotateCw } from 'lucide-react';
 import { Button, buttonVariants } from '../ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Popover, PopoverContent } from '../ui/popover';
+import { backToMore, StatusTrigger } from '../project/HeaderMore';
 import { Tooltip } from '../ui/tooltip';
 import {
   MONITORING_BUSY_POLL_MS,
@@ -74,12 +75,19 @@ function useMonitoringServices() {
 }
 
 /** Status-bar chip combining the studio connection with Langfuse and GlitchTip. */
-export function SystemStatusChip({ backend, onRetryBackend }: { backend: BackendStatus; onRetryBackend(): void }) {
+export function SystemStatusChip({ backend, onRetryBackend, ...header }: {
+  backend: BackendStatus;
+  onRetryBackend(): void;
+  /** In the header: the button only shows while the studio service does not answer. */
+  quiet?: boolean;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+}) {
   const { services, refresh, replace } = useMonitoringServices();
-  return <SystemStatusView backend={backend} services={services} onRetryBackend={onRetryBackend} onServiceChange={replace} onRefresh={refresh} />;
+  return <SystemStatusView backend={backend} services={services} onRetryBackend={onRetryBackend} onServiceChange={replace} onRefresh={refresh} {...header} />;
 }
 
-export function SystemStatusView({ backend, services, onRetryBackend, onServiceChange, onRefresh, defaultOpen = false, wired = isWired }: {
+export function SystemStatusView({ backend, services, onRetryBackend, onServiceChange, onRefresh, defaultOpen, open, onOpenChange, quiet = false, wired = isWired }: {
   backend: BackendStatus;
   /** Undefined until the first monitoring poll answers. */
   services?: MonitoringService[];
@@ -87,6 +95,9 @@ export function SystemStatusView({ backend, services, onRetryBackend, onServiceC
   onServiceChange(service: MonitoringService): void;
   onRefresh(): Promise<void>;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  quiet?: boolean;
   wired?: (service: MonitoringService) => boolean;
 }) {
   const tone = systemTone(systemSignals(backend, services, wired));
@@ -96,15 +107,15 @@ export function SystemStatusView({ backend, services, onRetryBackend, onServiceC
   const description = [`Studio service: ${label}`, ...attention.map(service => `${service.label}: ${monitoringSummary(service, wired(service))}`)].join('\n');
 
   return (
-    <Popover defaultOpen={defaultOpen} onOpenChange={next => { if (next) void onRefresh(); }}>
-      <PopoverTrigger asChild>
+    <Popover open={open} defaultOpen={defaultOpen} onOpenChange={next => { onOpenChange?.(next); if (next) void onRefresh(); }}>
+      <StatusTrigger shown={!quiet || backend.state !== 'connected'}>
         <Button size="sm" variant="quiet" className="h-full gap-1.5 rounded-none px-1 text-xs" title={description} aria-label={`System status. ${description}`}>
           <Dot tone={tone} pulse testId="system-status-dot" />
           <span>{label}</span>
           {note && <span className="hidden opacity-80 md:inline">· {note}</span>}
         </Button>
-      </PopoverTrigger>
-      <PopoverContent data-preserve-canvas-draft aria-label="System status" className="max-h-[min(32rem,calc(100vh-48px))] w-[22rem] overflow-y-auto pb-1 text-xs">
+      </StatusTrigger>
+      <PopoverContent data-preserve-canvas-draft aria-label="System status" onCloseAutoFocus={quiet ? backToMore : undefined} className="max-h-[min(32rem,calc(100vh-48px))] w-[22rem] overflow-y-auto pb-1 text-xs">
           <header className="flex items-baseline justify-between gap-3 px-3 pb-1 pt-3">
             <h2 className="text-sm font-medium">System status</h2>
             <span className="truncate text-text-muted">{systemHeadline(backend, attention)}</span>

@@ -51,8 +51,7 @@ export function useProjectUndo(deps: {
       }));
       latest.current.onUpdate(result.project);
       setSteps(result.history);
-      // At the foot of the page it would cover the buttons, which are often pressed again.
-      sonner.info(`${direction === 'undo' ? 'Undid' : 'Redid'}: ${midSentence(step.label)}`, { id: 'project-undo', position: 'top-center', duration: 3000 });
+      sonner.info(`${direction === 'undo' ? 'Undid' : 'Redid'}: ${midSentence(step.label)}`, { id: 'project-undo', duration: 3000 });
     } catch (error) {
       toast.warning(error instanceof Error ? error.message : 'Nothing was changed.');
     } finally {

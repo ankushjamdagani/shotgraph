@@ -75,10 +75,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
 
   await page.goto(`/?projectId=${project.id}&workspace=nodes`);
   await page.locator('header.studio-header').getByRole('button', { name: 'Linear', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
   // Retired Scroll tab is merged into Write.
   await expect(page.getByRole('button', { name: 'Scroll', exact: true })).toHaveCount(0);
 
@@ -102,7 +99,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(lane.getByRole('button', { name: /^Scene 5:/ })).toBeInViewport();
   // Reloading comes back to the same workspace.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
   await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
   await expect(stage.getByRole('heading', { name: 'Shots', exact: true })).toBeInViewport({ ratio: 1 });

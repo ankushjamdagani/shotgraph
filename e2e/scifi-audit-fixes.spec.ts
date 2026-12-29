@@ -3,6 +3,7 @@ import { targetRuntimeSec } from '../server/src/domain/creativeBrief';
 import { test, expect, replaceScriptScenes, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { switchTheme } from './steps';
 
 async function openHud(page: any, id: string, title: string) {
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
@@ -119,7 +120,7 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   await page.getByRole('button', { name: /^Redo: / }).click(); await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await expect.poll(async () => (await state()).timelines[videoId].sequence.length).toBe(1);
   await expect(page.locator('[data-sonner-toast][data-type=error]')).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('scifi-fixed-dark.png') }); await page.getByTestId('theme-toggle').click(); await page.screenshot({ path: info.outputPath('scifi-fixed-light.png') });
+  await page.screenshot({ path: info.outputPath('scifi-fixed-dark.png') }); await switchTheme(page); await page.screenshot({ path: info.outputPath('scifi-fixed-light.png') });
 });
 
 test('Motion actions wait for the generation completion revision refresh', async ({ page, request, project }) => {

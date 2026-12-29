@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HardDrive, Images } from 'lucide-react';
 import { Button } from '../ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Popover, PopoverContent } from '../ui/popover';
+import { backToMore, StatusTrigger } from '../project/HeaderMore';
 import { formatHistoryTime } from '../project/historyTime';
 import { apiJson } from '../../services/api';
 import {
@@ -18,11 +19,21 @@ import { createUsageLoader, describeUsage, type ProjectUsage, type UsageState } 
 const REFRESH_DEBOUNCE_MS = 1000;
 
 /** Status-bar project size with a breakdown popover and a way into the generations gallery. */
-export function ProjectSizeChip({ projectId }: { projectId: string }) {
+export function ProjectSizeChip({ projectId, folder, quiet, open: shown, onOpenChange, onMeasured }: {
+  projectId: string;
+  folder?: string;
+  /** In the header: only the menu opens it. */
+  quiet?: boolean;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  onMeasured?(size: string): void;
+}) {
   const [storage, setStorage] = useState<ProjectStorage>();
   const [storageFailed, setStorageFailed] = useState(false);
   const [usage, setUsage] = useState<UsageState>({ status: 'loading' });
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shown ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const request = useRef(0);
   const usageLoader = useMemo(
     () => createUsageLoader(id => apiJson<{ usage: ProjectUsage }>(`/api/projects/${id}/usage`, { errorToast: false }).then(data => data.usage), setUsage),
@@ -56,14 +67,17 @@ export function ProjectSizeChip({ projectId }: { projectId: string }) {
     return () => usageLoader.cancel();
   }, [open, projectId, usageLoader]);
 
-  return <ProjectSizeView storage={storage} storageFailed={storageFailed} usage={usage} open={open} onOpenChange={next => { setOpen(next); if (next) refresh(); }}
+  const measured = storage && formatBytes(storage.total);
+  useEffect(() => { if (measured) onMeasured?.(measured); }, [measured, onMeasured]);
+
+  return <ProjectSizeView folder={folder} quiet={quiet} storage={storage} storageFailed={storageFailed} usage={usage} open={open} onOpenChange={next => { setOpen(next); if (next) refresh(); }}
     onOpenGallery={() => { setOpen(false); openGenerationsGallery(); }} />;
 }
 
 /** Neutral ramp: each category steps down in weight, so the bar reads without adding colour to the status bar. */
 const RAMP: Record<StorageSegment['id'], number> = { generated: 1, imported: 0.7, caches: 0.52, traces: 0.4, history: 0.3, other: 0.22 };
 
-export function ProjectSizeView({ storage, storageFailed, usage, open, defaultOpen, onOpenChange, onOpenGallery, now }: {
+export function ProjectSizeView({ storage, storageFailed, usage, open, defaultOpen, onOpenChange, onOpenGallery, quiet = false, folder, now }: {
   /** Undefined while measuring. */
   storage?: ProjectStorage;
   /** The size could not be measured. Usage below is independent of this. */
@@ -74,22 +88,26 @@ export function ProjectSizeView({ storage, storageFailed, usage, open, defaultOp
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
   onOpenGallery(): void;
+  quiet?: boolean;
+  /** Where the project lies on disk. */
+  folder?: string;
   /** Fixed clock for stories. */
   now?: number;
 }) {
   const segments = storage ? storageSegments(storage) : [];
   return (
     <Popover open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
+      <StatusTrigger shown={!quiet}>
         <Button size="sm" variant="quiet" className="h-full rounded-none px-1 text-xs tabular-nums" aria-label={storage ? `Project size ${formatBytes(storage.total)}` : 'Project size'}>
           <HardDrive aria-hidden="true" />{storage ? formatBytes(storage.total) : '…'}
         </Button>
-      </PopoverTrigger>
-      <PopoverContent data-preserve-canvas-draft aria-label="Project size" className="w-[22rem] text-xs">
+      </StatusTrigger>
+      <PopoverContent data-preserve-canvas-draft aria-label="Project size" onCloseAutoFocus={quiet ? backToMore : undefined} className="w-[22rem] text-xs">
         <header className="flex items-baseline justify-between gap-3 px-3 pt-3">
           <h2 className="text-sm font-medium">Project size</h2>
           <span className="font-mono text-sm tabular-nums">{storage ? formatBytes(storage.total) : '…'}</span>
         </header>
+        {folder && <p aria-label="Project path" className="select-text break-all px-3 pt-1 text-text-muted">{folder}</p>}
 
         <div className="px-3 pb-3 pt-2.5">
           {!storage && storageFailed ? (

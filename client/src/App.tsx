@@ -7,11 +7,13 @@ import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ChecksChip } from './components/project/ChecksChip';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
 import { SystemStatusChip } from './components/observability/SystemStatusChip';
+import type { HeaderPanel } from './components/project/HeaderMore';
+import { isActiveProjectJob } from './components/activity/projectJobs';
 import { ActivityChip } from './components/activity/ActivityChip';
 import { useProjectJobs } from './components/activity/useProjectJobs';
 import { detectJobTransitions, jobTitle, type ProjectJob } from './components/activity/projectJobs';
 import { toast as sonnerToast } from 'sonner';
-import type { BackendStatus } from './services/systemStatus';
+import { backendLabel, type BackendStatus } from './services/systemStatus';
 import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
@@ -74,7 +76,8 @@ function App() {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyEpoch, setHistoryEpoch] = useState(0);
   const [undoBusy, setUndoBusy] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [headerPanel, setHeaderPanel] = useState<HeaderPanel>();
+  const [projectSize, setProjectSize] = useState<string>();
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [reviewLatest, setReviewLatest] = useState(false);
   const [blockedNavigation, setBlockedNavigation] = useState<(() => void) | null>(null);
@@ -103,7 +106,7 @@ function App() {
         body: JSON.stringify({ revision: projectRevision(current.id) }),
       });
       const result = await response.json();
-      if (action === 'copy') { setHistoryOpen(false); handleSelectProject(result.project, { workspace: activeWorkspace }); }
+      if (action === 'copy') { setHeaderPanel(undefined); handleSelectProject(result.project, { workspace: activeWorkspace }); }
       else {
         projectRef.current = result.project;
         setProject(result.project);
@@ -463,7 +466,7 @@ function App() {
     return () => window.removeEventListener('studio:project-saved',saved);
   }, []);
   useEffect(() => {
-    setSaveAsOpen(false);setHistoryOpen(false);
+    setSaveAsOpen(false);setHeaderPanel(undefined);
     setTrimmerData(null);setIsProjectSettingsOpen(false);
     setIsExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);setGalleryRequest(null);
   }, [project?.id]);
@@ -599,15 +602,15 @@ function App() {
     onOpenNewProject: () => {
       void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
     },
-    historyOpen,
-    onHistoryChange: (open) => { if (!historyBusy) setHistoryOpen(open); },
+    panel: headerPanel,
+    onPanelChange: (panel) => { if (!historyBusy) setHeaderPanel(panel); },
     historyContent: (
       <ProjectHistoryPanel
         key={project.id}
         projectId={project.id}
         revision={project.revision ?? 0}
         busy={historyBusy}
-        onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
+        onClose={() => { if (!historyBusy) setHeaderPanel(undefined); }}
         onRestore={(id) => applyHistory(id, 'restore')}
         onCopy={(id) => applyHistory(id, 'copy')}
       />
@@ -619,10 +622,28 @@ function App() {
     onRetrySave: () => { void saveProject(); },
     onReviewLatest: () => setReviewLatest(true),
   };
+  const activity = {
+    project, jobs: projectJobs, error: projectJobsError, onCancel: cancelProjectJob, onRefreshJobs: () => void refreshProjectJobs(),
+    onOpenNode: (nodeId: string) => openActivityNode(project.id, nodeId), onOpenGenerations: () => setGalleryRequest({}),
+  };
+  /** A box that opens from the header's menu. */
+  const box = (panel: HeaderPanel) => ({ quiet: true, open: headerPanel === panel, onOpenChange: (open: boolean) => setHeaderPanel(open ? panel : undefined) });
+  const running = projectJobs.filter(isActiveProjectJob).length;
+  const failed = projectJobs.filter((job) => job.status === 'failed').length;
+  const linearStatus = {
+    activity: running ? `${running} running` : failed ? `${failed} failed` : 'Nothing running',
+    size: projectSize,
+    system: backendLabel(backend.state),
+    boxes: <>
+      <ActivityChip {...activity} {...box('activity')} />
+      <ProjectSizeChip projectId={project.id} folder={project.projectRoot} onMeasured={setProjectSize} {...box('size')} />
+      <SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} {...box('system')} />
+    </>,
+  };
   const statusBar = (
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
-        checksControl={activeWorkspace === 'nodes' ? <ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} /> : undefined}
-        activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
+        checksControl={<ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} />}
+        activityControl={<ActivityChip {...activity} />}
         storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
         onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
   );
@@ -635,14 +656,13 @@ function App() {
             key={project.id}
             project={project}
             onUpdateProject={updateProject}
-            header={header}
+            header={{ ...header, status: linearStatus }}
             onSwitchWorkspace={setActiveWorkspace}
             onOpenNode={(nodeId) => openActivityNode(project.id, nodeId)}
             onMediaDrop={handleMediaDrop}
             projectJobs={projectJobs}
           />
         </Suspense>
-        {statusBar}
       </div>
     ) : (
     <div inert={historyBusy || undoBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>

@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { fromMore } from './steps';
 
 // Opening a project creates its film Timeline. Create it up front so save points include it and
 // restoring one does not make the next open write a new revision.
@@ -17,7 +18,7 @@ test('selecting history moves backward and forward, persists the current marker,
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   const footer = page.getByRole('contentinfo', { name: 'Project status' });
-  await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
+  await fromMore(page, 'History');
   const history = page.getByRole('dialog', { name: 'Project history' });
   await expect(history.getByText(/Revision \d/i)).toHaveCount(0);
   const listed = saved.entries.length;
@@ -31,7 +32,7 @@ test('selecting history moves backward and forward, persists the current marker,
   await expect(history.getByRole('listitem')).toHaveCount(listed);
   await page.screenshot({ path: info.outputPath('history-position.png') });
   await page.reload();
-  await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
+  await fromMore(page, 'History');
   await expect(older).toHaveAttribute('aria-current', 'step');
   const newer = history.locator(`[data-history-id="${later.id}"]`);
   await newer.click();
@@ -50,7 +51,7 @@ test('a historical version opens as a separate project from its secondary action
   let copy: { id: string; projectRoot: string } | undefined;
   try {
     await page.goto('/?projectId=' + project.id + '&workspace=nodes');
-    await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
+    await fromMore(page, 'History');
     const history = page.getByRole('dialog', { name: 'Project history' });
     const row = history.locator('li').filter({ has: page.locator(`[data-history-id="${first.savePoint.id}"]`) });
     await row.getByRole('button', { name: /^More actions for / }).click();
@@ -78,7 +79,7 @@ test('a failed move leaves the current item selected and allows retry', async ({
   const first = await (await request.post(base + '/save', { data: { revision: opened.revision } })).json();
   await request.patch(base, { data: { name: 'Retain this project', revision: opened.revision } });
   await page.goto('/?projectId=' + project.id + '&workspace=nodes');
-  await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
+  await fromMore(page, 'History');
   const history = page.getByRole('dialog', { name: 'Project history' });
   const { currentEntryId } = await (await request.get(base + '/history')).json();
   const current = { id: currentEntryId as string };
@@ -107,7 +108,7 @@ test('moving back preserves the latest open editor draft before applying the sel
   // An unapplied draft: the history move must flush it into the safety snapshot before restoring.
   await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('textbox', { name: 'Pitch', exact: true }).fill('Preserve this draft before restoring.');
   expect((await (await request.get(base)).json()).nodes[idea.id].artifacts.pitch).toBe(idea.artifacts.pitch);
-  await page.locator('header').getByRole('button', { name: 'History', exact: true }).click();
+  await fromMore(page, 'History');
   const history = page.getByRole('dialog', { name: 'Project history' });
   const original = history.locator(`[data-history-id="${first.savePoint.id}"]`);
   await original.click();

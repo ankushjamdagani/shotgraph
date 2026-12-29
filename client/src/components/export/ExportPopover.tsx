@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FolderSearch, Film } from 'lucide-react';
+import { Download, FolderSearch } from 'lucide-react';
 import type { FilmProject } from '../../types';
 import { apiJson, projectRevision } from '../../services/api';
 import { useProjectEditor } from '../../services/projectEditing';
@@ -117,11 +117,12 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
-          className="flex h-7 items-center gap-1.5 rounded bg-accent-primary px-2.5 text-xs font-bold text-app shadow-xs transition hover:opacity-90 active:scale-[0.98]"
+          aria-label="Export"
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-accent-primary px-2.5 text-xs font-semibold text-app transition-opacity duration-fast hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-md:sr-only"
           title="Export (⌘E)"
         >
-          <Film className="size-3.5" />
-          <span>Export</span>
+          <Download className="size-3.5" aria-hidden="true" />
+          <span className="max-lg:hidden">Export</span>
         </button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" aria-label="Export" className="w-[380px] p-0">

@@ -81,10 +81,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   expect(projectId).toBeTruthy();
 
   // Verify Write workspace is open with active underline tab
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
 
   // Suggestions use the latest draft and only change a field after explicit selection.
   const choices = ['The watch stops at midnight.', 'The watch runs backwards.', 'Time stands still.'];
@@ -239,10 +236,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expect(page.locator('header.studio-header')).toBeVisible();
 
   await page.locator('header.studio-header').getByRole('button', { name: 'Linear', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
 
   await expect(said(questions[0])).toContainText(choices[0]);
   await expect(page.getByText(questions[3])).toBeVisible();
@@ -524,7 +518,7 @@ test('one document branches a passage, compares, previews and activates without 
   expect(back.activeScriptId).toBe(active.activeScriptId);
   expect(back.nodes[before.activeScriptId].artifacts.scenes[0].elements[0].description).toBe('He waits.');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
   await expectProse(premise, 'Before sunrise');
   await expect(page.getByText(branchQuestion)).toBeVisible();
   await expect(page.getByRole('button', { name: /A letter/ })).toBeVisible();
@@ -689,7 +683,7 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
   await page.getByLabel('Action line 1', { exact: true }).click();
   await expect(page.locator('[data-script-draft-status]')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Nodes', exact: true })).toBeVisible();
   await expect(page.getByLabel('Character name 2')).toHaveValue('MAYA');
   await page.getByLabel('Dialogue line 2').fill('Welcome.');
   await page.locator('[data-script-draft-status]').getByRole('button').first().click();

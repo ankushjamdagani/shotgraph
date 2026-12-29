@@ -23,7 +23,7 @@ async function film(page: Page, request: APIRequestContext, project: any) {
     await expect(target.locator('#dialogue-d1')).toBeVisible();
   };
   await open(page);
-  const tools = page.getByRole('toolbar', { name: 'Tools', exact: true });
+  const tools = page.locator('header.studio-header');
   return { load, lines, open, mara, undo: tools.getByRole('button', { name: /^(Undo: |Nothing to undo)/ }), redo: tools.getByRole('button', { name: /^(Redo: |Nothing to redo)/ }) };
 }
 

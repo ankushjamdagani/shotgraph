@@ -70,6 +70,15 @@ export async function clickOnStage(button: Locator, position?: { x: number; y: n
   await button.click({ position });
 }
 
+/** Chooses from the “More” menu at the end of the header. */
+export async function fromMore(page: Page, item: string | RegExp) {
+  await page.locator('header.studio-header').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+}
+export const switchTheme = (page: Page) => fromMore(page, /^(Light|Dark) theme$/);
+/** The undo button of every workspace, in the header. */
+export const undoButton = (page: Page) => page.locator('header.studio-header').getByRole('button', { name: /^(Undo: |Nothing to undo)/ });
+
 /** Turns the page to the film stage, whose scenes are only drawn there. */
 export const goToShots = (page: Page) =>
   page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();

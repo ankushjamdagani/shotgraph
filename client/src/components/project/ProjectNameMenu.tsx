@@ -207,7 +207,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative select-none">
+    <div ref={containerRef} className="relative min-w-0 select-none">
       {/* Active Project Switcher Pill */}
       {isRenaming ? (
         <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-card border border-accent-primary shadow-xs">
@@ -239,15 +239,15 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
         <button
           ref={triggerRef}
           onClick={() => setIsOpen(!isOpen)}
-          className="flex w-48 max-w-[32vw] items-center gap-2 px-2.5 h-7 rounded bg-card hover:bg-subtle/70 border border-subtle text-text-primary transition group shadow-xs active:scale-[0.98]"
+          className="group flex h-8 w-full items-center gap-2 rounded-lg bg-card px-3 text-text-primary transition-colors duration-fast hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus max-md:h-11 max-md:bg-transparent max-md:px-1"
           title={`${saveView.label} · Project options`}
           aria-expanded={isOpen}
         >
-          <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
-          <span className="text-sm font-medium text-text-primary transition min-w-0 flex-1 truncate text-left">
+          <span className="min-w-0 flex-1 truncate text-left text-sm font-semibold">
             {project.name}
           </span>
-          <ProjectSaveIcon view={saveView} />
+          {/* Beside it stands the project’s save state, which knows nothing of the screenplay’s draft. */}
+          {saveView.action === 'script' && <ProjectSaveIcon view={saveView} />}
           <ChevronDown
             className={`w-3 h-3 text-text-muted group-hover:text-text-primary transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
