@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -321,11 +322,11 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
   await room.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(async () => {
     const fresh = await load();
-    return fresh.nodes[previsId]?.previsShots?.[shotPlanId]?.approvedRehearsal?.frames?.startUrl;
+    return cameraOf(fresh.nodes[previsId]?.previsShots?.[shotPlanId])?.approvedRehearsal?.frames?.startUrl;
   }, { timeout: 30_000 }).toBeTruthy();
 
   const current = await load();
-  const startUrl = current.nodes[previsId].previsShots[shotPlanId].approvedRehearsal.frames.startUrl as string;
+  const startUrl = cameraOf(current.nodes[previsId].previsShots[shotPlanId]).approvedRehearsal.frames.startUrl as string;
   const stillBytes = await fs.readFile(path.join(project.projectRoot, startUrl));
   expect(stillBytes.byteLength).toBeGreaterThan(2000);
 });
@@ -525,7 +526,7 @@ test('Two scenes staged in one place can have different times of day without aff
   await room.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(async () => {
     const fresh = await load();
-    return fresh.nodes[previsDay.id]?.previsShots?.[dayShotId]?.approvedRehearsal?.frames?.startUrl;
+    return cameraOf(fresh.nodes[previsDay.id]?.previsShots?.[dayShotId])?.approvedRehearsal?.frames?.startUrl;
   }, { timeout: 30_000 }).toBeTruthy();
 
   const dayBeforeNight = (await load()).nodes[previsDay.id];
@@ -548,12 +549,12 @@ test('Two scenes staged in one place can have different times of day without aff
   await room.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(async () => {
     const fresh = await load();
-    return fresh.nodes[previsNight.id]?.previsShots?.[nightShotId]?.approvedRehearsal?.frames?.startUrl;
+    return cameraOf(fresh.nodes[previsNight.id]?.previsShots?.[nightShotId])?.approvedRehearsal?.frames?.startUrl;
   }, { timeout: 30_000 }).toBeTruthy();
 
   const afterBoth = await load();
-  const dayUrl = afterBoth.nodes[previsDay.id].previsShots[dayShotId].approvedRehearsal.frames.startUrl as string;
-  const nightUrl = afterBoth.nodes[previsNight.id].previsShots[nightShotId].approvedRehearsal.frames.startUrl as string;
+  const dayUrl = cameraOf(afterBoth.nodes[previsDay.id].previsShots[dayShotId]).approvedRehearsal.frames.startUrl as string;
+  const nightUrl = cameraOf(afterBoth.nodes[previsNight.id].previsShots[nightShotId]).approvedRehearsal.frames.startUrl as string;
   const dayBrightness = await pngMeanBrightness(page, await fs.readFile(path.join(project.projectRoot, dayUrl)));
   const nightBrightness = await pngMeanBrightness(page, await fs.readFile(path.join(project.projectRoot, nightUrl)));
   expect(nightBrightness).toBeLessThan(dayBrightness * 0.75);
@@ -564,8 +565,8 @@ test('Two scenes staged in one place can have different times of day without aff
   expect(afterBoth.nodes[previsDay.id].previsShots[dayShotId]).toEqual(dayBeforeNight.previsShots[dayShotId]);
 
   const savedNightRig = afterBoth.nodes[previsNight.id].places[gate.id].lightRig;
-  expect(afterBoth.nodes[previsNight.id].previsShots[nightShotId].approvedRehearsal.context.scene.environment.lightRig).toEqual(savedNightRig);
-  const savedNightCamera = afterBoth.nodes[previsNight.id].previsShots[nightShotId].camera;
+  expect(cameraOf(afterBoth.nodes[previsNight.id].previsShots[nightShotId]).approvedRehearsal.context.scene.environment.lightRig).toEqual(savedNightRig);
+  const savedNightCamera = cameraOf(afterBoth.nodes[previsNight.id].previsShots[nightShotId]).camera;
 
   // After reload, rig and stored camera remain the same
   await page.reload();
@@ -575,5 +576,5 @@ test('Two scenes staged in one place can have different times of day without aff
 
   const afterReload = await load();
   expect(afterReload.nodes[previsNight.id].places[gate.id].lightRig).toEqual(savedNightRig);
-  expect(afterReload.nodes[previsNight.id].previsShots[nightShotId].camera).toEqual(savedNightCamera);
+  expect(cameraOf(afterReload.nodes[previsNight.id].previsShots[nightShotId]).camera).toEqual(savedNightCamera);
 });

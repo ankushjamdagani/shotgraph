@@ -1,3 +1,4 @@
+import { oneCamera } from './helpers/cameras.js';
 import { planSignature } from '../src/domain/shotBundleReadiness.js';
 import { describe, expect, it } from 'vitest';
 import {
@@ -330,7 +331,7 @@ describe('actionMarks freshness', () => {
           versionLabel: 'v1',
           modelEngine: 'external',
           prompt: '',
-          previsShots: { panel_1: {
+          previsShots: { panel_1: oneCamera({
           plannedDurationSec: 2,
           actionMarks: [{ id: 'm1', label: 'Step', atSec: 1.2 }],
           approvedRehearsal: {
@@ -340,8 +341,8 @@ describe('actionMarks freshness', () => {
             fps: 24,
             camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/2.8', cameraOffset: [0, 0, 0], targetOffset: [0, 0, 0] },
             actionMarks: [{ id: 'm1', label: 'Step', atSec: 0.8 }],
-          },
-          } },
+          } as never,
+          }) },
           artifacts: {},
           metadata: { createdAt: '', status: 'ready' },
         },

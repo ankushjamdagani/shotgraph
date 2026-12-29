@@ -46,6 +46,6 @@ describe('shot levels', () => {
   });
 
   it('names the camera the way people say it', () => {
-    expect(cameraFacts({ scene: scene([]), shot: shot() })).toEqual({ size: 'CU', lens: '35 mm', move: 'Holds still' });
+    expect(cameraFacts({ nodes: {} } as never, { scene: scene([]), shot: shot() })).toEqual({ size: 'CU', lens: '35 mm', move: 'Holds still' });
   });
 });

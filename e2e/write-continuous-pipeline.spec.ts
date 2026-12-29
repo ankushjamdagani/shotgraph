@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import fs from 'node:fs';
 import path from 'node:path';
 import { activePrevis } from '../server/src/domain/activeChoices';
@@ -159,7 +160,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(stage).toHaveAttribute('data-film-stage', 'shots');
   await expect(stage.getByRole('heading', { name: 'Shots', exact: true })).toBeInViewport({ ratio: 1 });
   const saved: FilmProject = await (await request.get(base)).json();
-  const start = activePrevis(saved, alleyScene.id)?.previsShots?.['plan-alley-wide']?.approvedRehearsal?.frames?.startUrl;
+  const start = cameraOf(activePrevis(saved, alleyScene.id)?.previsShots?.['plan-alley-wide'])?.approvedRehearsal?.frames?.startUrl;
   expect(start).toBeTruthy();
   await expect(card.locator('img')).toHaveAttribute('src', resolveMediaPreviewSrc(project.id, start)!);
   await expect(card).toHaveAccessibleName(/camera ready, take missing/);

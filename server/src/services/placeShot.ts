@@ -32,10 +32,10 @@ export function placeShotInSet(
 ): { placed: true } | { placed: false; reason: PlaceShotReason } {
   const result = stageShotInPlace({ project, scene, previs, plan, placeId: set.placeId, placePlan: set.plan, replace });
   if (result.status === 'skipped') return { placed: false, reason: result.reason };
-  const shot = ensurePrevisShot(project, previs, scene, plan, { aspectRatio });
-  shot.stagedIn = result.stagedIn;
-  shot.changes = result.changes;
-  shot.camera = { ...shot.camera, path: result.path };
-  if (replace) delete shot.approvedRehearsal;
+  const { shot, camera } = ensurePrevisShot(project, previs, scene, plan, { aspectRatio });
+  camera.stagedIn = { placeId: set.placeId, versionId: set.versionId };
+  camera.changes = result.changes;
+  camera.camera = { ...camera.camera, path: result.path };
+  if (replace && shot.approved === camera.id) delete shot.approved;
   return { placed: true };
 }

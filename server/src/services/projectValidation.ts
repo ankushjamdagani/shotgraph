@@ -199,6 +199,13 @@ export function validateProject(project: FilmProject) {
             const plans = new Set(scene?.shotList?.map(plan => plan.id));
             if (Object.keys(node.previsShots ?? {}).some(planId => !plans.has(planId)))
                 error('Previs shots must belong to the Scene\'s shot plans.');
+            for (const { cameras, inUse, approved, lastNumber } of Object.values(node.previsShots ?? {})) {
+                const ids = new Set(cameras.map(camera => camera.id));
+                if (ids.size !== cameras.length || new Set(cameras.map(camera => camera.number)).size !== cameras.length)
+                    error('Every camera of a shot needs its own id and number.');
+                if (cameras.some(camera => camera.number > lastNumber)) error('A camera number is higher than the last one given out.');
+                if ([inUse, approved].some(id => id && !ids.has(id))) error('The camera in use and the approved one must be cameras of the shot.');
+            }
         }
         if (node.stage === 'shot') {
             const resolved = resolvePlan(project, node.id);

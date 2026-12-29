@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { activeShot } from '../../src/domain/activeChoices.js';
 import { shotLayout } from '../../src/domain/shotSet.js';
 import { registerShotKeyframeRoutes } from '../../src/routes/shotKeyframeRoutes.js';
@@ -41,7 +42,7 @@ function approveRehearsal(project: FilmProject) {
   const board = project.nodes.board_1!;
   const panel = board.shotList![0]!;
   const previs = project.nodes.previs_1!;
-  const shot = previs.previsShots!.panel_1;
+  const shot = cameraOf(previs.previsShots!.panel_1);
   const ratio = rehearsalPanelAspectRatio(panel, board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const defaults = rehearsalCameraDefaults(panel, shot.camera);
   shot.camera = { cameraMovement: 'push_in', lensFocalLength: '85mm' };
@@ -53,7 +54,7 @@ function approveRehearsal(project: FilmProject) {
     camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, shot.camera).aperture ?? defaults.aperture },
     context: resolveRehearsalContext(project, board, panel, ratio, previs),
     detailLevel: 'look',
-    ownChanges: structuredClone(shot.changes), blocking: shotLayout(previs, board.shotList, 'panel_1'),
+    ownChanges: structuredClone(shot.changes), blocking: shotLayout(project, previs, board.shotList, 'panel_1'),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
   };
 }

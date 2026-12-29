@@ -4,6 +4,7 @@ import type { PlacePlan, PlacePlanMark, PlacePlanShot } from './placePlan.js';
 import type { CameraPath, CameraPathKey } from './previs/camera.js';
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
 import { applyChanges, inheritedLayout, isPerformer, shotChanges, shotLayout, withItemIds, type ShotSetChanges } from './shotSet.js';
+import { approvedCameraOf, cameraInUseOf, shotCameraOf, type CameraProject } from './shotCameras.js';
 import { inCut, type ShotPlan } from './storyboard.js';
 import { previsLayoutSchema, previsSubjectKey, standInSize, type PrevisActorBody, type PrevisLayout, type PrevisObject } from '../services/previsLayout.js';
 
@@ -19,16 +20,6 @@ type StagingProjectLike = Pick<AssetProjectLike, 'assets' | 'nodes' | 'aspectRat
 type StagingPrevisLike = AssetNodeLike & {
   previsBlocking?: PrevisLayout;
   places?: Record<string, { previsBlocking?: PrevisLayout }>;
-  previsShots?: Record<string, {
-    stagedIn?: string;
-    changes?: ShotSetChanges;
-    camera?: {
-      path?: CameraPath;
-      aspectRatio?: string;
-      [key: string]: unknown;
-    };
-    approvedRehearsal?: unknown;
-  }>;
 };
 
 /**
@@ -39,9 +30,10 @@ export function shotBuiltPlace(
   project: StagingProjectLike,
   previs: StagingPrevisLike | undefined,
   plan: Pick<ShotPlan, 'id' | 'locationId'> | undefined,
+  cameraId?: string,
 ): ShotBuiltPlaceRef | undefined {
   if (!previs || !plan) return undefined;
-  const stagedIn = previs.previsShots?.[plan.id]?.stagedIn;
+  const stagedIn = shotCameraOf(project as CameraProject, previs, plan.id, cameraId)?.stagedIn?.placeId;
   if (!stagedIn) return undefined;
   const place = project.builtPlaces?.[stagedIn];
   if (!place) return undefined;
@@ -259,9 +251,9 @@ export function stageShotInPlace({
   placePlan,
   replace = false,
 }: StageShotInPlaceInput): StageShotInPlaceResult {
-  const existingShot = previs.previsShots?.[plan.id];
+  const existingShot = cameraInUseOf(project as CameraProject, previs, plan.id);
   if (!replace) {
-    if (existingShot?.approvedRehearsal) return { status: 'skipped', reason: 'camera.approved' };
+    if (approvedCameraOf(project as CameraProject, previs, plan.id)) return { status: 'skipped', reason: 'camera.approved' };
     if (existingShot?.stagedIn) return { status: 'skipped', reason: 'camera.placed' };
     if (existingShot?.changes) return { status: 'skipped', reason: 'already.has_changes' };
     if (existingShot?.camera?.path) return { status: 'skipped', reason: 'camera.custom' };
@@ -280,8 +272,8 @@ export function stageShotInPlace({
   if (!path) return { status: 'skipped', reason: 'set.no_camera_keys' };
 
   const plans = scene.shotList ?? [];
-  const inherited = inheritedLayout(previs, plans, plan.id);
-  const current = shotLayout(previs, plans, plan.id);
+  const inherited = inheritedLayout(project as CameraProject, previs, plans, plan.id);
+  const current = shotLayout(project as CameraProject, previs, plans, plan.id, existingShot?.id);
   const currentPerformers = (current?.objects ?? []).filter(isPerformer);
   const inheritedNonPerformers = (inherited ? withItemIds(inherited).objects : []).filter((o) => !isPerformer(o));
 

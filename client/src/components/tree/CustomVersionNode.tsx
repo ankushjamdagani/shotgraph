@@ -1,3 +1,4 @@
+import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { MarkdownText } from '../ui/markdown-text';
 import { plainProse } from '../../utils/markdown';
 import { shotBuiltPlace } from '../../../../server/src/domain/placeStaging';
@@ -5,12 +6,12 @@ import { previsAt, shotLayout } from '../../../../server/src/domain/shotSet';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
 import { BLACK_AND_WHITE } from '../../../../server/src/domain/treatment';
-import type { PrevisShot } from '../../../../server/src/services/projectService';
+import type { ShotCamera } from '../../../../server/src/services/projectService';
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { activeTake } from '../../../../server/src/domain/activeChoices';
-import { inCut } from '../../../../server/src/domain/storyboard';
+import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { seedPrevisShot, rehearsalPanelAspectRatio, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import type { FilmProject } from '../../types.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
@@ -259,7 +260,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const plans = (board?.shotList ?? []).filter(inCut);
       const panel = plans.find(plan => plan.id === activePlan) ?? plans[0];
       const next = plans[plans.indexOf(panel) + 1];
-      const record: PrevisShot | undefined = panel ? node.previsShots?.[panel.id] ?? seedPrevisShot(panel, board?.artifacts.metadata?.aspectRatio, data.project?.aspectRatio) : undefined;
+      const camera = (plan: ShotPlan) => data.project && shotCameraOf(data.project, node, plan.id);
+      const record: Pick<ShotCamera, 'camera' | 'plannedDurationSec'> | undefined = panel ? camera(panel) ?? seedPrevisShot(panel, board?.artifacts.metadata?.aspectRatio, data.project?.aspectRatio) : undefined;
       const approved = new Set(plans.filter(plan=>data.project && currentGenerationRehearsal(data.project,node,plan.id)).map(plan=>plan.id));
       const approvedCount = approved.size;
       const overrides = record?.camera || {};
@@ -285,7 +287,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               setActivePlan(next?.id);
             }}
             renderConfig={previsRenderConfigFor(data.project, previsAt(node, panel?.locationId))}
-            blocking={panel ? shotLayout(node, board?.shotList, panel.id) : node.previsBlocking}
+            blocking={panel && data.project ? shotLayout(data.project, node, board?.shotList, panel.id) : node.previsBlocking}
             detailLevel={node.previsDetailLevel}
             path={overrides.path}
             cameraOffset={overrides.cameraOffset}
@@ -326,8 +328,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 onClick={event => { event.stopPropagation(); setPaused(false); setActivePlan(plan.id); }}>
                 <span className="font-mono">{String(index + 1).padStart(2, '0')}</span>
                 <span className="col-span-3 row-start-2 truncate">{plan.label || "Untitled shot"}</span>
-                {approved.has(plan.id) ? <Check aria-label="Approved" className="size-3 text-success" /> : node.previsShots?.[plan.id]?.approvedRehearsal ? <span aria-label="Stale" className="text-warning">!</span> : <span aria-label="Draft" className="text-text-muted">○</span>}
-                <span className="col-start-3 row-start-1 tabular-nums">{rehearsalDuration(plan, node.previsShots?.[plan.id]) ?? 4}s</span>
+                {approved.has(plan.id) ? <Check aria-label="Approved" className="size-3 text-success" /> : data.project && approvedCameraOf(data.project, node, plan.id) ? <span aria-label="Stale" className="text-warning">!</span> : <span aria-label="Draft" className="text-text-muted">○</span>}
+                <span className="col-start-3 row-start-1 tabular-nums">{rehearsalDuration(plan, camera(plan)) ?? 4}s</span>
               </button>
             ))}
           </div>

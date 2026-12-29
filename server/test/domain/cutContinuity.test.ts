@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { expect, it } from 'vitest';
 import { boardCuts, cutIssues, screenFactsForPanel } from '../../src/domain/cutContinuity.js';
 import { planPrevisCamera, plannedDirections, plannedScreenLook, plannedScreenTravel } from '../../src/domain/previs/camera.js';
@@ -99,7 +100,7 @@ it('measures only generation-current rehearsals, including scene context', () =>
   const board = project.nodes.board_1, previs = project.nodes.previs_1;
   const panel = board.shotList![0];
   board.shotList!.push(b);
-  const shot = previs.previsShots!.panel_1;
+  const shot = cameraOf(previs.previsShots!.panel_1);
   shot.camera = shot.approvedRehearsal!.camera;
   shot.approvedRehearsal!.context = resolveRehearsalContext(project, board, panel, '16:9', previs);
   expect(boardCuts(project, board)[0].facts[0].source).toBe('rehearsal');

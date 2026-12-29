@@ -10,8 +10,6 @@ export interface ResolvedPlan<N extends PlanNode> {
   plan: ShotPlan;
   /** The Shot's own Previs for a Shot, else the one asked for or the Scene's active one. */
   previs?: N;
-  /** This plan's camera and rehearsal inside that Previs. */
-  previsShot?: NonNullable<N['previsShots']>[string];
   /** This plan's Shot in that Previs. */
   shot?: N;
 }
@@ -21,7 +19,6 @@ function linkedPlan<N extends PlanNode>(project: ChoiceProject<N>, scene: N, pla
   return {
     planOwner: scene, plan, scene,
     previs: owner,
-    previsShot: owner?.previsShots?.[plan.id] as ResolvedPlan<N>['previsShot'],
     shot: shotInPrevis(project, owner?.id, plan.id),
   };
 }

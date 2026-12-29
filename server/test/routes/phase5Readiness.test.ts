@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { shotChanges } from '../../src/domain/shotSet.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -171,7 +172,7 @@ describe('Phase 5 entry points', () => {
     });
     expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id], 'panel')).toBeUndefined();
     const { project: reapproved } = await request('POST', approvalRoute);
-    expect(reapproved.nodes[previs.node.id].previsShots!.panel.plannedDurationSec).toBe(3);
+    expect(cameraOf(reapproved.nodes[previs.node.id].previsShots!.panel).plannedDurationSec).toBe(3);
     expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id], 'panel')?.durationSec).toBe(3);
     expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')?.message)
       .toContain('Shot rehearsal snapshot 2s');
@@ -295,7 +296,7 @@ describe('Phase 5 entry points', () => {
     };
     const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
     const withLayout = previs.project as FilmProject;
-    withLayout.nodes[previs.node.id]!.previsShots![panel.id].changes = shotChanges(undefined, layout as never);
+    cameraOf(withLayout.nodes[previs.node.id]!.previsShots![panel.id]).changes = shotChanges(undefined, layout as never);
     await ProjectService.saveProject(withLayout);
     const route = `/api/projects/${project.id}/nodes/${previs.node.id}/shots/${panel.id}/approve`;
     const accepted = await app.inject({ method: 'POST', url: route, headers });

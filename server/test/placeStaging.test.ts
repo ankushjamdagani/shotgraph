@@ -1,10 +1,11 @@
+import { shotCameraOf } from '../src/domain/shotCameras.js';
+import { cameraOf, oneCamera } from './helpers/cameras.js';
 import { describe, expect, it } from 'vitest';
 import type { PlacePlan } from '../src/domain/placePlan.js';
 import { inferPerformerBody, shotBuiltPlace, stageShotInPlace } from '../src/domain/placeStaging.js';
 import { checkPlan } from '../src/services/placePlan/check.js';
 import { rehearsalChange } from '../src/domain/shotRehearsal.js';
 import { resolveRehearsalContext } from '../src/services/rehearsalContext.js';
-import { moveShotPlaces } from '../src/services/shotPlace.js';
 import { makeProject, makePlacePlan } from './helpers/placeProject.js';
 
 describe('placeStaging', () => {
@@ -66,19 +67,19 @@ describe('placeStaging', () => {
     const plan = scene.shotList![0];
     const placePlan = makePlacePlan();
 
-    previs.previsShots!['shot-1'] = { stagedIn: 'place-1' };
+    previs.previsShots!['shot-1'] = oneCamera({ stagedIn: { placeId: 'place-1', versionId: 'v1' } });
     expect(stageShotInPlace({ project, scene, previs, plan, placeId: 'place-1', placePlan })).toEqual({
       status: 'skipped',
       reason: 'camera.placed',
     });
 
-    previs.previsShots!['shot-1'] = { camera: { path: { easing: 'linear', keys: [{ at: 0, position: [0, 1, 2], target: [0, 1, 0], fov: 45 }] } } };
+    previs.previsShots!['shot-1'] = oneCamera({ camera: { path: { easing: 'linear', keys: [{ at: 0, position: [0, 1, 2], target: [0, 1, 0], fov: 45 }] } } });
     expect(stageShotInPlace({ project, scene, previs, plan, placeId: 'place-1', placePlan })).toEqual({
       status: 'skipped',
       reason: 'camera.custom',
     });
 
-    previs.previsShots!['shot-1'] = { approvedRehearsal: { id: 'reh-1' } as never };
+    previs.previsShots!['shot-1'] = oneCamera({ approvedRehearsal: { id: 'reh-1' } as never });
     expect(stageShotInPlace({ project, scene, previs, plan, placeId: 'place-1', placePlan })).toEqual({
       status: 'skipped',
       reason: 'camera.approved',
@@ -99,16 +100,17 @@ describe('placeStaging', () => {
     expect('builtPlace' in ordinaryContext).toBe(false);
 
     // Staged shot: builtPlace is included
-    previs.previsShots!['shot-1'] = {
-      stagedIn: 'place-1',
+    previs.previsShots!['shot-1'] = oneCamera({
+      stagedIn: { placeId: 'place-1', versionId: 'v1' },
       plannedDurationSec: 4,
       camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/2.8' },
-    };
+    });
     expect(shotBuiltPlace(project, previs, plan)).toEqual({ placeId: 'place-1', versionId: 'v1' });
     const stagedContext = resolveRehearsalContext(project, scene, plan, '2.39:1', previs);
     expect(stagedContext.builtPlace).toEqual({ placeId: 'place-1', versionId: 'v1' });
 
-    previs.previsShots!['shot-1'].approvedRehearsal = {
+    previs.previsShots!['shot-1'].approved = 'cam_1';
+    cameraOf(previs.previsShots!['shot-1']).approvedRehearsal = {
       id: 'reh-1',
       durationSec: 4,
       aspectRatio: '2.39:1',
@@ -139,22 +141,17 @@ describe('placeStaging', () => {
     expect(rehearsalChange(project, previs, 'shot-1')).toBe('scene');
   });
 
-  it('moveShotPlaces clears stagedIn and camera.path when moving to another location', () => {
+  it('a camera counts only at the location it was made for, and again when the shot returns', () => {
     const project = makeProject();
     const scene = project.nodes['scene-1'];
     const previs = project.nodes['previs-1'];
-    previs.previsShots!['shot-1'] = {
-      stagedIn: 'place-1',
-      camera: {
-        cameraMovement: 'static',
-        path: { easing: 'linear', keys: [{ at: 0, position: [0, 1, 2], target: [0, 1, 0], fov: 45 }] },
-      },
-    };
-    const nextList = scene.shotList!.map((p) => (p.id === 'shot-1' ? { ...p, locationId: 'loc-other' } : p));
-    moveShotPlaces(project, scene, nextList);
-
-    expect(previs.previsShots!['shot-1'].stagedIn).toBeUndefined();
-    expect(previs.previsShots!['shot-1'].camera?.path).toBeUndefined();
+    const plan = scene.shotList!.find((p) => p.id === 'shot-1')!;
+    previs.previsShots!['shot-1'] = oneCamera({ locationId: 'loc-1', stagedIn: { placeId: 'place-1', versionId: 'v1' } });
+    expect(shotCameraOf(project, previs, 'shot-1')?.id).toBe('cam_1');
+    plan.locationId = 'loc-other';
+    expect(shotCameraOf(project, previs, 'shot-1')).toBeUndefined();
+    delete plan.locationId;
+    expect(shotCameraOf(project, previs, 'shot-1')?.id).toBe('cam_1');
   });
 
   it('infers four_legs only for whole words from the animal word list', () => {

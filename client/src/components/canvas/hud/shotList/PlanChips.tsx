@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../../server/src/domain/shotCameras';
 import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { useEffect, useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../../types';
@@ -36,7 +37,7 @@ export function PlanChips({ project, plan, previs, shot, status, onSpec, onPrevi
   project: FilmProject; plan: ShotPlan; previs?: VersionNode; shot?: VersionNode; status?: KeyframesStatusResponse;
   onSpec: () => void; onPrevis: () => void; onFrames: () => void;
 }) {
-  const rehearsal = previs?.previsShots?.[plan.id]?.approvedRehearsal
+  const rehearsal = approvedCameraOf(project, previs, plan.id)
     ? currentGenerationRehearsal(project, previs, plan.id) ? 'approved' : 'stale' : undefined;
   const states = planStatus(plan, shot, rehearsal, status);
   return <div className="flex justify-between text-[10px] leading-4">

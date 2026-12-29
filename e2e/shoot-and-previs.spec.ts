@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import { activeShot, activeTake } from '../server/src/domain/activeChoices';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -58,13 +59,13 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   const stored = async () => (await read()).nodes[previs.id];
   // This shot moves Mara only.
   await setBlocking([box('Mara', 'actor', -1), box('Crate', 'prop', 2)], 'p-wide');
-  expect(Object.keys((await stored()).previsShots['p-wide'].changes.items)).toHaveLength(1);
+  expect(Object.keys(cameraOf((await stored()).previsShots['p-wide']).changes.items)).toHaveLength(1);
 
   await open('Camera');
   // It opens on a few choices; the tools are one click further in.
   await expect(room.getByRole('tab', { name: 'Set and people', exact: true })).toBeHidden();
   await room.getByRole('button', { name: 'Push in', exact: true }).click();
-  await expect.poll(async () => (await stored()).previsShots['p-wide'].camera?.cameraMovement).toBe('push_in');
+  await expect.poll(async () => cameraOf((await stored()).previsShots['p-wide']).camera?.cameraMovement).toBe('push_in');
   await room.getByRole('button', { name: 'Fine-tune' }).click();
   for (const name of ['Camera', 'Set and people', 'Light']) await expect(room.getByRole('tablist', { name: 'Previs workspace' }).getByRole('tab', { name, exact: true })).toBeVisible();
   await expect(room.getByTestId('previs-shots')).toHaveCount(0);
@@ -72,7 +73,7 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   const shoot = room.getByRole('button', { name: 'Go to the frame' });
   await expect(shoot).toBeVisible({ timeout: 20_000 });
   await expect(tab(room, 'Camera')).toHaveAccessibleDescription('Done');
-  const approvedId = (await stored()).previsShots['p-wide'].approvedRehearsal.id;
+  const approvedId = cameraOf((await stored()).previsShots['p-wide']).approvedRehearsal.id;
 
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
   await room.getByRole('button', { name: /^Mara/ }).click();
@@ -182,7 +183,7 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     // A new camera flags the frame first, then the take made from it.
     await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-wide`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
     const { project: revised } = await approveCamera();
-    const newest = revised.nodes[previs.id].previsShots['p-wide'].approvedRehearsal.id;
+    const newest = cameraOf(revised.nodes[previs.id].previsShots['p-wide']).approvedRehearsal.id;
     await open('Take');
     await expect(room.getByText('The frame is older than the camera')).toBeVisible();
     await expect(main('Make another take')).toBeDisabled();
@@ -265,7 +266,7 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
 
   // One in its own frame.
   await page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' }).click();
-  const approved = async (id: string) => (await read()).nodes[previs.id].previsShots[id]?.approvedRehearsal?.frames?.startUrl;
+  const approved = async (id: string) => cameraOf((await read()).nodes[previs.id].previsShots[id])?.approvedRehearsal?.frames?.startUrl;
   await expect.poll(() => approved('p-wide'), { timeout: 30_000 }).toBeTruthy();
   await expect(page.getByRole('button', { name: 'Approve the camera of shot 1 of scene 5' })).toHaveCount(0);
 

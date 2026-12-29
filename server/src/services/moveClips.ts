@@ -1,3 +1,4 @@
+import { rehearsalById } from '../domain/shotCameras.js';
 import { shotInPrevis } from '../domain/activeChoices.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -234,8 +235,8 @@ export async function attachMoveClips(
 
   let replaced = false;
   const project = await ProjectService.mutateProject(projectRoot, (fresh) => {
-    const rehearsal = fresh.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
-    if (rehearsal?.id !== rehearsalId) {
+    const rehearsal = rehearsalById(fresh.nodes[previsId]?.previsShots?.[planId], rehearsalId);
+    if (!rehearsal) {
       replaced = true;
       return false;
     }

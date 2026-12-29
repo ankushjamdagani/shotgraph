@@ -1,3 +1,4 @@
+import { oneCamera } from '../helpers/cameras.js';
 import { planSignature } from '../../src/domain/shotBundleReadiness.js';
 import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
@@ -231,7 +232,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         nodes: {
           board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', duration: 4 }] },
           previs: { id: 'previs', stage: 'previs', parentId: 'board', artifacts: {},
-            previsShots: { p: { plannedDurationSec: 4, camera: rehearsal.camera, approvedRehearsal: rehearsal } } },
+            previsShots: { p: oneCamera({ plannedDurationSec: 4, camera: rehearsal.camera, approvedRehearsal: rehearsal } as never) } },
           shot_1: {
             id: 'shot_1',
             stage: 'shot',

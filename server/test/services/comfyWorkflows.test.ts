@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { buildProjectAsset } from '../../src/domain/assets.js';
 import { makeRehearsalCurrent, shotProject } from '../helpers/shotProject.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -109,7 +110,7 @@ test('builds ComfyUI review prompt from plan action followed by extraDirection, 
     );
 
     delete project.nodes.shot_1.sourceRehearsal;
-    delete project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal;
+    delete cameraOf(project.nodes.previs_1.previsShots!.panel_1).approvedRehearsal;
     project.nodes.shot_1.keyframes!.takes[0].source = 'imported';
     const { planSignature } = await import('../../src/domain/shotBundleReadiness.js');
     project.nodes.shot_1.keyframes!.approval = {

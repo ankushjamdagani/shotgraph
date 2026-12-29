@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -113,7 +114,7 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
   if (node.stage === 'previs') {
     // One Previs holds every shot of its Scene: it is approved when every shot plan has a current rehearsal.
     const plans = project.nodes[node.parentId ?? '']?.shotList ?? [];
-    const approvedIds = Object.entries(node.previsShots ?? {}).filter(([, shot]) => shot.approvedRehearsal).map(([planId]) => planId);
+    const approvedIds = Object.keys(node.previsShots ?? {}).filter(planId => approvedCameraOf(project, node, planId));
     const current = approvedIds.filter(planId => currentGenerationRehearsal(project, node, planId));
     if (node.isStale || current.length < approvedIds.length) {
       return {

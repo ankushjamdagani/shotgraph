@@ -1,3 +1,4 @@
+import { cameraOf, oneCamera } from './helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,7 +133,7 @@ describe('previsBatch', () => {
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     for (const panelState of finalJob?.panels ?? []) {
       expect(panelState.previsId).toBeTruthy();
-      expect(reloaded.nodes[panelState.previsId!]?.previsShots?.[panelState.planId]?.changes?.added?.[0]?.name).toBe(
+      expect(cameraOf(reloaded.nodes[panelState.previsId!]?.previsShots?.[panelState.planId])?.changes?.added?.[0]?.name).toBe(
         `Hero_${panelState.planId}`,
       );
     }
@@ -163,7 +164,7 @@ describe('previsBatch', () => {
     });
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previsId = finalJob?.panels[0].previsId!;
-    expect(reloaded.nodes[previsId]?.previsShots?.['pnl-1']?.changes).toBeUndefined();
+    expect(cameraOf(reloaded.nodes[previsId]?.previsShots?.['pnl-1'])?.changes).toBeUndefined();
   });
 
   it('skips a panel whose cast changed mid-run', async () => {
@@ -255,7 +256,7 @@ describe('previsBatch', () => {
     expect(finalOverwrite?.panels[0]).toMatchObject({ planId: 'pnl-1', status: 'done' });
     const afterOverwrite = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previs1 = afterOverwrite.nodes[finalOverwrite?.panels[0].previsId!];
-    expect(previs1.previsShots?.['pnl-1']?.changes?.added?.[0]?.name).toBe('Overwritten');
+    expect(cameraOf(previs1.previsShots?.['pnl-1'])?.changes?.added?.[0]?.name).toBe('Overwritten');
   });
 
   it("reuses the Scene's Previs when retrying a partial batch", async () => {
@@ -328,7 +329,7 @@ describe('previsBatch', () => {
     panels[2]!.movement = 'Static';
     panels[2]!.action = 'Hero_pnl-3 blinks';
     const { node } = ensureScenePrevis(project, project.nodes.node_scene!);
-    node.previsShots = { [panels[0].id]: {} };
+    node.previsShots = { [panels[0].id]: oneCamera() };
     await ProjectService.saveProject(project);
     const generateLayout = vi.fn(async ({ planId }) => {
       return { layout: sampleLayout(`Hero_${planId}`) };
@@ -393,10 +394,10 @@ describe('previsBatch in a location with a 3D set', () => {
     expect(generateLayout).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-3' }));
 
     const shots = (await load(project)).nodes[job.panels[0].previsId!].previsShots!;
-    expect(shots['pnl-1'].stagedIn).toBe('place-1');
-    expect(shots['pnl-1'].camera?.path?.keys.length).toBeGreaterThan(1);
+    expect(cameraOf(shots['pnl-1']).stagedIn).toMatchObject({ placeId: 'place-1' });
+    expect(cameraOf(shots['pnl-1']).camera?.path?.keys.length).toBeGreaterThan(1);
     expect(shots['pnl-2']).toBeUndefined();
-    expect(shots['pnl-3'].stagedIn).toBeUndefined();
+    expect(cameraOf(shots['pnl-3']).stagedIn).toBeUndefined();
   });
 
   it('tells the page why a shot was skipped, and in which Previs', async () => {
@@ -418,7 +419,9 @@ describe('previsBatch in a location with a 3D set', () => {
     const { job } = await run(project, { planIds: [planId] });
     const previsId = job.panels[0].previsId!;
     await ProjectService.mutateProject(project.projectRoot, (fresh) => {
-      fresh.nodes[previsId].previsShots![planId].approvedRehearsal = { id: 'approved' } as never;
+      const shot = fresh.nodes[previsId].previsShots![planId];
+      cameraOf(shot).approvedRehearsal = { id: 'approved' } as never;
+      shot.approved = shot.inUse;
     });
     const before = (await load(project)).nodes[previsId].previsShots![planId];
     const again = await run(await load(project), { planIds: [planId], overwrite: true });

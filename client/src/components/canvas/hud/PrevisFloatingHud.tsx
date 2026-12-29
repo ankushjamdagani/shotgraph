@@ -1,3 +1,4 @@
+import { approvedCameraOf, cameraInUseOf, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './previs/useShotSet';
 import { PrevisTabs } from './previs/PrevisTabs';
@@ -46,7 +47,7 @@ import { markAtPlayhead } from './ActionMarksEditor';
 import { sortActionMarks, invalidActionMarks, type ActionMark } from '../../../../../server/src/domain/generationTiming';
 import { apiFetch } from '../../../services/api';
 import type { FilmProject, VersionNode } from '../../../types';
-import type { PrevisShot } from '../../../../../server/src/services/projectService';
+import type { ShotCamera } from '../../../../../server/src/services/projectService';
 import { toast } from '../../../services/toastService';
 import { ArrowRight, Box, ChevronDown } from 'lucide-react';
 import { useUndoneKey } from '../../../services/undoneEdits';
@@ -84,8 +85,8 @@ type ShotState = 'Approved' | 'Stale' | 'Draft' | 'Not started';
 
 /** Where a shot stands in this Previs, for the shot picker. */
 function previsShotState(project: FilmProject, previs: VersionNode, planId: string): ShotState {
-  const record = previs.previsShots?.[planId];
-  if (record?.approvedRehearsal) return currentGenerationRehearsal(project, previs, planId) ? 'Approved' : 'Stale';
+  const record = shotCameraOf(project, previs, planId);
+  if (approvedCameraOf(project, previs, planId)) return currentGenerationRehearsal(project, previs, planId) ? 'Approved' : 'Stale';
   return record?.changes || record?.camera ? 'Draft' : 'Not started';
 }
 
@@ -138,7 +139,8 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     );
   }
   // Staging a shot in a 3D set, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
-  const stagedIn = props.node.previsShots?.[activePlanId]?.stagedIn ?? '';
+  const { placeId, versionId } = cameraInUseOf(project, node, activePlanId)?.stagedIn ?? {};
+  const stagedIn = placeId ? `${placeId}@${versionId}` : '';
   return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
 
@@ -154,7 +156,7 @@ function SceneStrip({ project, node, plans, planId, locked, playheadSec, onSelec
   project: FilmProject; node: VersionNode; plans: ShotPlan[]; planId: string; locked: boolean; playheadSec: number;
   onSelect: (planId: string, sec: number) => void; onSeek: (sec: number) => void;
 }) {
-  const durations = plans.map(plan => rehearsalDuration(plan, node.previsShots?.[plan.id]) ?? 4);
+  const durations = plans.map(plan => rehearsalDuration(plan, shotCameraOf(project, node, plan.id)) ?? 4);
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [planId]);
   const total = durations.reduce((sum, value,i) => sum + (inCut(plans[i])? value:0), 0);
@@ -252,7 +254,8 @@ function PrevisShotWorkspace({
   // A shot not yet opened in this Previs starts from the same seed the server stores for it.
   const seed = useMemo(() => seedPrevisShot(panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio),
     [panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio]);
-  const record: PrevisShot = node.previsShots?.[planId] ?? seed;
+  const inUse = cameraInUseOf(project, node, planId);
+  const record: Partial<ShotCamera> = inUse ?? seed;
   const detailFieldId = useId();
   const tab = tool === 'plan' ? 'spline' : tool;
   const [recording, setRecording] = useState(false);
@@ -269,7 +272,7 @@ function PrevisShotWorkspace({
 
   const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
-  const initialOverrides: NonNullable<PrevisShot['camera']> = record.camera ?? seed.camera;
+  const initialOverrides: NonNullable<ShotCamera['camera']> = record.camera ?? seed.camera;
   // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
   const cameraDefaults = rehearsalCameraDefaults(panel, initialOverrides);
   const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
@@ -441,14 +444,14 @@ function PrevisShotWorkspace({
         // The start (t = 0) and end (t = duration) frames come from the same pure render path as the viewport.
         capture: fresh => {
           approvedProject = fresh;
-          const approved = fresh.nodes[node.id]?.previsShots?.[planId]?.approvedRehearsal;
+          const approved = approvedCameraOf(fresh, fresh.nodes[node.id], planId)?.approvedRehearsal;
           if (!approved) throw new Error('The approved rehearsal is missing.');
           return renderRehearsalStills(approved, projectShowTransform(fresh), { projectId: fresh.id });
         },
       });
       setSpecFailure(undefined);
       onUpdateProject(updated.project);
-      const approved = updated.project.nodes[node.id]?.previsShots?.[planId]?.approvedRehearsal;
+      const approved = approvedCameraOf(updated.project, updated.project.nodes[node.id], planId)?.approvedRehearsal;
       if (approved) {
         void captureMoveClips({
           projectId: updated.project.id,
@@ -481,7 +484,8 @@ function PrevisShotWorkspace({
   const viewAspect = aspectWidth / aspectHeight || 16 / 9;
   const optics = useMemo(() => effectiveOptics(project.camera, cameraBody, viewAspect, lens),
     [project.camera, cameraBody, viewAspect, lens]);
-  const approvedRehearsal = record?.approvedRehearsal;
+  const approvedCamera = approvedCameraOf(project, node, planId);
+  const approvedRehearsal = approvedCamera?.id === record.id ? approvedCamera?.approvedRehearsal : undefined;
   const moveClipState = useMoveClipState(moveClipKey(project.id, node.id, planId));
   const startMoveClip = () => {
     if (!approvedRehearsal) return;
@@ -498,7 +502,7 @@ function PrevisShotWorkspace({
   const report = useMemo(() => approvedRehearsal && cameraReport(approvedRehearsal), [approvedRehearsal]);
   const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
-  const status = useMemo(()=>rehearsalChange(project,node,planId),[project,node,planId]);
+  const status = useMemo(()=>rehearsalChange(project,node,planId,record.id),[project,node,planId,record.id]);
   const isCurrent = status === 'current' && !shotDirty;
   const approvedIntent = approvedRehearsal?.context?.panel;
   const planChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
@@ -543,7 +547,7 @@ function PrevisShotWorkspace({
   const locked = lightPreview !== null || recording || dirty || blockingDirty || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
   const cut = plans.filter(inCut);
   const nextPlan = inCut(panel) ? cut[cut.indexOf(panel) + 1] : undefined;
-  const stagedPlaceRef = useMemo(() => shotBuiltPlace(project, node, panel), [project, node, panel]);
+  const stagedPlaceRef = useMemo(() => shotBuiltPlace(project, node, panel, record.id), [project, node, panel, record.id]);
   const viewportPlace = useMemo(
     () => (stagedPlaceRef ? { projectId: project.id, ...stagedPlaceRef } : undefined),
     [project.id, stagedPlaceRef],
@@ -564,10 +568,10 @@ function PrevisShotWorkspace({
           const locId = shotPlaceId(project, scene, item);
           const bpId = locId ? project.assets?.[locId]?.builtPlaceId : undefined;
           const bp = bpId ? project.builtPlaces?.[bpId] : undefined;
-          return Boolean(bp?.versions.some((v) => v.kind === 'plan')) && !node.previsShots?.[item.id]?.stagedIn;
+          return Boolean(bp?.versions.some((v) => v.kind === 'plan')) && !cameraInUseOf(project, node, item.id)?.stagedIn;
         })
         .map((item) => item.id),
-    [cut, project, scene, node.previsShots],
+    [cut, project, scene, node],
   );
   const [stagingBusy, setStagingBusy] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -605,8 +609,8 @@ function PrevisShotWorkspace({
 
   const requestStageInPlace = (planIds: string[]) => {
     const replaceCount = planIds.filter((id) => {
-      const shotRecord = node.previsShots?.[id];
-      return Boolean(shotRecord?.approvedRehearsal || shotRecord?.camera?.path || shotRecord?.stagedIn);
+      const shotRecord = cameraInUseOf(project, node, id);
+      return Boolean(approvedCameraOf(project, node, id) || shotRecord?.camera?.path || shotRecord?.stagedIn);
     }).length;
     if (replaceCount > 0) {
       setPendingStageConfirm({ planIds, replaceCount });

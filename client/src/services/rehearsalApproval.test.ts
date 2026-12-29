@@ -1,9 +1,10 @@
+import { oneCamera } from '../../../server/test/helpers/cameras';
 import { describe, expect, it, vi } from 'vitest';
 import type { FilmProject } from '../types';
 import { approveRehearsalWithFrames, SpecMismatchError, type ApiFetchLike } from './rehearsalApproval';
 
 const reply = (ok: boolean, body: unknown) => ({ ok, json: async () => body }) as Response;
-const project = { nodes: { pv: { previsShots: { plan: { approvedRehearsal: { id: 'r1' } } } } } } as unknown as FilmProject;
+const project = { nodes: { pv: { previsShots: { plan: oneCamera({ approvedRehearsal: { id: 'r1' } as never }) } } } } as unknown as FilmProject;
 
 describe('approveRehearsalWithFrames', () => {
   it('approves, then captures and uploads frames for the approved rehearsal', async () => {

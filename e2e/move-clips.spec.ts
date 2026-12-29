@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import { test, expect } from './fixtures';
 
 test('approving a shot captures move clips without blocking concurrent edits, retries transient encode failures, and supports manual retry', async ({ page, request, project }) => {
@@ -79,7 +80,7 @@ test('approving a shot captures move clips without blocking concurrent edits, re
 
   const afterRetry = await (await request.get(`${root}`)).json();
   expect(afterRetry.nodes[scene.id].shotList.find((item: any) => item.id === planB.id).action).toBe('Updated reaction text.');
-  const clips = afterRetry.nodes[previsId].previsShots[planA.id].approvedRehearsal.clips;
+  const clips = cameraOf(afterRetry.nodes[previsId].previsShots[planA.id]).approvedRehearsal.clips;
   expect(clips.standInsUrl).toBeTruthy();
   expect(clips.cleanUrl).toBeTruthy();
 

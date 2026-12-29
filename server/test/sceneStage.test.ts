@@ -1,3 +1,4 @@
+import { cameraOf, oneCamera } from './helpers/cameras.js';
 import { shotChanges, applyChanges, withItemIds } from '../src/domain/shotSet.js';
 import { expect, it, vi } from 'vitest';
 import { cutIssues, screenFactsForPanel } from '../src/domain/cutContinuity.js';
@@ -67,7 +68,7 @@ it('suggests a draft from scene and script context without writing the node', as
 it('invalidates inherited approvals for axis, marks and gaze edits', () => {
   const project = shotProject();
   const node = project.nodes.previs_1;
-  const shot = node.previsShots!.panel_1;
+  const shot = cameraOf(node.previsShots!.panel_1);
   const approved = shot.approvedRehearsal!;
   shot.camera = approved.camera;
   approved.context = undefined;
@@ -100,11 +101,11 @@ it('includes stage links in the shot prompt, retains an offscreen target and ign
   const project = shotProject();
   const node = project.nodes.previs_1;
   node.modelEngine = 'codex-cli';
-  node.previsShots!.panel_1.changes = undefined;
+  cameraOf(node.previsShots!.panel_1).changes = undefined;
   node.previsBlocking = stage;
   const board = project.nodes.board_1;
   board.shotList!.push({ id: 'next', action: '', notes: '' });
-  node.previsShots!.next = { changes: shotChanges(stage, { objects: [{ ...a, position: [99, 1, 0] }] }) };
+  node.previsShots!.next = oneCamera({ changes: shotChanges(stage, { objects: [{ ...a, position: [99, 1, 0] }] }) });
   vi.mocked(runModelJson).mockResolvedValueOnce({ objects: [{ ...a, lookAt: undefined, marks: undefined }], camera });
   const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: node.id, planId: 'panel_1', generationCache: {} as never });
   const prompt = vi.mocked(runModelJson).mock.calls.at(-1)![0];
@@ -121,7 +122,7 @@ it('flags axis edits only when the shot inherits the axis', async () => {
   const node = project.nodes.previs_1;
   const board = project.nodes.board_1;
   node.previsBlocking = structuredClone(stage);
-  const shot = node.previsShots!.panel_1;
+  const shot = cameraOf(node.previsShots!.panel_1);
   const approved = shot.approvedRehearsal!;
   shot.camera = approved.camera;
   approved.context = resolveRehearsalContext(project, board, board.shotList![0], '16:9', node);

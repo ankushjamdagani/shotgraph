@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { rehearsalChange, sceneChangeReach } from '../../src/domain/shotRehearsal.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -73,14 +74,14 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PUT', url + '/previs-blocking', { blocking, planId: 'wide', revision: (await load()).revision });
     await request('POST', wide + '/approve');
     const before = await load();
-    const original = before.nodes[previsId]!.previsShots!.wide.approvedRehearsal!;
+    const original = cameraOf(before.nodes[previsId]!.previsShots!.wide).approvedRehearsal!;
     await request('PATCH', wide, { revision: before.revision, camera: {
       shotType: 'wide_establishing', lensFocalLength: '85mm', cameraMovement: 'tracking',
     } });
     await request('POST', wide + '/approve');
     const project = await load();
     const node = project.nodes[previsId]!;
-    const approved = node.previsShots!.wide.approvedRehearsal!;
+    const approved = cameraOf(node.previsShots!.wide).approvedRehearsal!;
     expect(approved.blocking?.camera).toMatchObject({ lensMm: 85, follow: true });
     expect(rehearsalCameraFrames(approved)![0]!.fov).toBeLessThan(rehearsalCameraFrames(original)![0]!.fov);
     expect(node.previsBlocking).toEqual(before.nodes[previsId]!.previsBlocking);
@@ -103,7 +104,7 @@ describe('Previs shot record ↔ shot plan', () => {
       await request('PATCH', wide, { revision: (await load()).revision, camera: { path, lensFocalLength, cameraMovement: 'static' } });
     }
     await request('POST', wide + '/approve');
-    const approved = (await load()).nodes[previsId]!.previsShots!.wide.approvedRehearsal!;
+    const approved = cameraOf((await load()).nodes[previsId]!.previsShots!.wide).approvedRehearsal!;
     expect(approved.camera.path).toEqual(path);
     expect(rehearsalCameraFrames(approved)![0]!.fov).toBe(48);
   });
@@ -114,7 +115,7 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PATCH', `/nodes/${previsId}/shots/wide`, { revision: project.revision ?? 0, camera: { shotType: 'close_up', cameraMovement: 'static' }, plannedDurationSec: 2.5 });
     project = await load();
     expect(plan(project, sceneId, 'wide')).toMatchObject({ shotType: 'CU', duration: 2.5 });
-    expect(project.nodes[previsId]!.previsShots!.wide).toMatchObject({ plannedDurationSec: 2.5, camera: { shotType: 'close_up' } });
+    expect(cameraOf(project.nodes[previsId]!.previsShots!.wide)).toMatchObject({ plannedDurationSec: 2.5, camera: { shotType: 'close_up' } });
 
     // An OTS rehearses as a medium shot: keeping that size keeps the OTS; a new size replaces it.
     await request('PATCH', `/nodes/${previsId}/shots/over`, { revision: project.revision ?? 0, camera: { shotType: 'medium_shot', cameraMovement: 'static' } });
@@ -135,7 +136,7 @@ describe('Previs shot record ↔ shot plan', () => {
     const node = project.nodes[previsId]!;
     expect(node.previsDetailLevel).toBe('staging');
     expect(rehearsalChange(project, node, 'wide')).toBe('current');
-    expect(node.previsShots!.wide.approvedRehearsal!.detailLevel).toBe('look');
+    expect(cameraOf(node.previsShots!.wide).approvedRehearsal!.detailLevel).toBe('look');
   });
 
   it('keeps only inherited changes, preserving the capture until the next edit', async () => {
@@ -144,7 +145,7 @@ describe('Previs shot record ↔ shot plan', () => {
     const wide = url + '/shots/wide';
     await request('POST', wide + '/approve');
     const before = await load();
-    const approved = before.nodes[previsId].previsShots!.wide.approvedRehearsal!;
+    const approved = cameraOf(before.nodes[previsId].previsShots!.wide).approvedRehearsal!;
     await request('PATCH', url, { lightRig: { key: { source: 'window', hardness: 'soft' }, keyToFill: 4 } });
     await request('POST', wide + '/keep-camera');
     const kept = await load();
@@ -171,7 +172,7 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PUT',url,edit,409);
     const updated = (await load()).nodes[previsId].previsBlocking!;
     await request('PUT',url,{...edit,base:updated,blocking:{objects:[{...updated.objects[0],name:'Counter'}]}});
-    expect((await load()).nodes[previsId].previsShots!.wide.changes).toEqual({items:{desk:{fields:{name:'Counter'}}}});
+    expect(cameraOf((await load()).nodes[previsId].previsShots!.wide).changes).toEqual({items:{desk:{fields:{name:'Counter'}}}});
   });
 
   it('counts only visible inherited set edits', async () => {
@@ -200,7 +201,7 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PATCH', `/nodes/${previsId}`, { lightRig: { key: { source: 'window', hardness: 'soft' }, keyToFill: 4 } });
     project = await load();
     expect(currentGenerationRehearsal(project, project.nodes[previsId], 'wide')).toBeUndefined();
-    expect(project.nodes[previsId]!.previsShots!.wide.approvedRehearsal).toBeDefined();
+    expect(cameraOf(project.nodes[previsId]!.previsShots!.wide).approvedRehearsal).toBeDefined();
 
     await request('POST', `/nodes/${previsId}/shots/wide/approve`);
     project = await load();
@@ -209,6 +210,6 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PUT', `/nodes/${previsId}/previs-blocking`, { blocking: set, revision: project.revision ?? 0, base: project.nodes[previsId]!.previsBlocking ?? null });
     project = await load();
     expect(currentGenerationRehearsal(project, project.nodes[previsId], 'wide')).toBeUndefined();
-    expect(project.nodes[previsId]!.previsShots!.wide.approvedRehearsal).toBeDefined();
+    expect(cameraOf(project.nodes[previsId]!.previsShots!.wide).approvedRehearsal).toBeDefined();
   });
 });

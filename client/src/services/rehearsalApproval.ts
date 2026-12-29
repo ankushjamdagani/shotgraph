@@ -1,5 +1,6 @@
 // Approving a rehearsal: the server approves it (or refuses with spec issues), then the client renders the previs
 // start and end frames and uploads them, so keyframes are drawn over the approved composition.
+import { approvedCameraOf } from '../../../server/src/domain/shotCameras';
 import type { PrevisSpecIssue } from '../../../server/src/services/previsLayout';
 import type { FilmProject } from '../types';
 
@@ -36,7 +37,7 @@ export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId
     }
     return approved;
   })();
-  const rehearsal = (approved.project as FilmProject).nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
+  const rehearsal = approvedCameraOf(approved.project, (approved.project as FilmProject).nodes[previsId], planId)?.approvedRehearsal;
   if (!rehearsal) throw new Error('The approved rehearsal is missing.');
   const frames = await capture(approved.project);
   const upload = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/rehearsal-frames`, {

@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { shotChanges } from '../../src/domain/shotSet.js';
 import { describe, expect, test } from 'vitest';
 import { PerspectiveCamera } from 'three';
@@ -135,7 +136,7 @@ describe('previs seeding for motion', () => {
       const project = await ProjectService.initProject(root, 'Seed Present', { initGit: false, basePresetId: 'naturalist_doc' });
       const previs = project.nodes.node_previs_1;
       const shot = project.nodes.node_shot_01;
-      const record = Object.values(previs.previsShots!)[0];
+      const record = cameraOf(Object.values(previs.previsShots!)[0]);
       record.approvedRehearsal = {
         ...record.approvedRehearsal!,
         durationSec: 4,

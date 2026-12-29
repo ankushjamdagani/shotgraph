@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -156,7 +157,7 @@ describe('buildShotBundle', () => {
 
   it('warns when the keyframe was drawn over an older rehearsal', () => {
     const project = shotProject();
-    project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.id = 'rehearsal_2';
+    cameraOf(project.nodes.previs_1.previsShots!.panel_1).approvedRehearsal!.id = 'rehearsal_2';
     expect(buildShotBundle(project, 'shot_1').warnings.join(' ')).toMatch(/older rehearsal/);
   });
 });

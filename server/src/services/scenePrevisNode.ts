@@ -5,7 +5,9 @@ import type { ShotPlan } from '../domain/storyboard.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { placeDirectorChild } from './directorSequence.js';
 import { getDefaultPortsForType } from './graphEngine.js';
-import type { FilmProject, PrevisShot, VersionNode } from './projectService.js';
+import { addCamera, cameraInUse, planFacts } from '../domain/shotCameras.js';
+import { shotPlaceId } from '../domain/assets.js';
+import type { FilmProject, PrevisShot, ShotCamera, VersionNode } from './projectService.js';
 import { bindPlanChild } from './shotCreation.js';
 
 const nowIso = () => new Date().toISOString();
@@ -41,17 +43,20 @@ export function ensureScenePrevis(
   return { node: project.nodes[nodeId], created: true };
 }
 
-/** A shot's camera record in the Previs, seeded from its shot plan when missing. */
+/** A shot's cameras in the Previs and the one in use, seeded from its shot plan when it has none where it plays now. */
 export function ensurePrevisShot(
   project: FilmProject,
   previs: VersionNode,
   scene: VersionNode,
   panel: ShotPlan,
   options: { aspectRatio?: string } = {},
-): PrevisShot {
+): { shot: PrevisShot; camera: ShotCamera } {
   previs.previsShots ??= {};
-  const existing = previs.previsShots[panel.id];
-  if (existing) return existing;
-  previs.previsShots[panel.id] = seedPrevisShot(panel, options.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio);
-  return previs.previsShots[panel.id];
+  const shot = previs.previsShots[panel.id] ??= { cameras: [], lastNumber: 0 };
+  const locationId = shotPlaceId(project, scene, panel) ?? '';
+  const camera = cameraInUse(shot, locationId) ?? addCamera(shot, {
+    ...seedPrevisShot(panel, options.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio),
+    locationId, madeFor: planFacts(panel),
+  });
+  return { shot, camera };
 }

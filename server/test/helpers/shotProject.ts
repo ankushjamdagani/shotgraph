@@ -1,3 +1,4 @@
+import { cameraOf, oneCamera } from './cameras.js';
 import { shotChanges } from '../../src/domain/shotSet.js';
 import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
@@ -49,7 +50,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
   });
   const previs = node('previs_1', 'previs', {
     parentId: 'board_1', sceneId: 'scene_a', type: 'previs.threejs',
-    previsShots: { panel_1: { plannedDurationSec: 2, approvedRehearsal: rehearsal as never, changes: shotChanges(undefined, layout as never) } },
+    previsShots: { panel_1: oneCamera({ plannedDurationSec: 2, approvedRehearsal: rehearsal as never, changes: shotChanges(undefined, layout as never) }) },
   });
   const shot = node('shot_1', 'shot', {
     parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', artifacts: { metadata: { planId: 'panel_1' } }, plannedDurationSec: 2,
@@ -103,7 +104,7 @@ export function makeRehearsalCurrent(project: FilmProject) {
   const previs = project.nodes[shot.parentId!]!;
   const scene = project.nodes[previs.parentId!]!;
   const panel = scene.shotList!.find(plan => plan.id === 'panel_1')!;
-  const record = previs.previsShots!.panel_1!;
+  const record = cameraOf(previs.previsShots!.panel_1);
   const approved = record.approvedRehearsal!;
   record.camera = { ...approved.camera } as never;
   approved.context = resolveRehearsalContext(project, scene, panel, approved.aspectRatio, previs);

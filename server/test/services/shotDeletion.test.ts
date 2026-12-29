@@ -1,3 +1,4 @@
+import { oneCamera } from '../helpers/cameras.js';
 import { describe, expect, it } from 'vitest';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import type { FilmProject } from '../../src/services/projectService.js';
@@ -11,7 +12,7 @@ const film = () => ({
     { id: 'c1', shotId: 'shotA', sourceId: 'takeA', sceneId: 's1', frames: 24 }, { id: 'c2', shotId: 'shotB', sceneId: 's1', frames: 24 }] } },
   nodes: Object.fromEntries([
     node('scene', 'scene', undefined, { shotList: [plan('a'), plan('b')] }),
-    node('previs1', 'previs', 'scene', { previsShots: { a: {}, b: {} } }), node('previs2', 'previs', 'scene', { previsShots: { a: {} } }),
+    node('previs1', 'previs', 'scene', { previsShots: { a: oneCamera(), b: oneCamera() } }), node('previs2', 'previs', 'scene', { previsShots: { a: oneCamera() } }),
     node('shotA', 'shot', 'previs1', { artifacts: { metadata: { planId: 'a' } } }), node('shotA2', 'shot', 'previs2', { artifacts: { metadata: { planId: 'a' } } }),
     node('shotB', 'shot', 'previs1', { artifacts: { metadata: { planId: 'b' } } }),
     node('takeA', 'footage', 'shotA', { shotId: 'shotA', artifacts: { mediaUrl: 'raw_footage/a.mp4' } }),
@@ -24,7 +25,7 @@ describe('deleteShotPlan', () => {
     deleteShotPlan(project, 'scene', 'a');
     expect(Object.keys(project.nodes).sort()).toEqual(['previs1', 'previs2', 'scene', 'shotB']);
     expect(project.nodes.scene.shotList?.map(entry => entry.id)).toEqual(['b']);
-    expect(project.nodes.previs1.previsShots).toEqual({ b: {} });
+    expect(project.nodes.previs1.previsShots).toEqual({ b: oneCamera() });
     expect(project.nodes.previs2.previsShots).toEqual({});
     expect(project.timelines.cut.sequence.map(clip => clip.id)).toEqual(['c2']);
     expect(project.timelines.cut.takes).toEqual({});

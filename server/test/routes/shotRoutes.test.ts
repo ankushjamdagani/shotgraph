@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +48,7 @@ describe('shot routes', () => {
       expect(frames.endUrl).toMatch(/^assets\/rehearsal\/previs_1\/rehearsal_1-end-[0-9a-f]{12}\.png$/);
       await expect(fs.readFile(path.join(root, frames.startUrl))).resolves.toEqual(Buffer.from(PNG_1X1, 'base64'));
       expect(project.nodes.shot_1.sourceRehearsal?.frames).toEqual(frames);
-      expect(project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal?.frames).toMatchObject({ startUrl: frames.startUrl, endUrl: frames.endUrl });
+      expect(cameraOf(project.nodes.previs_1.previsShots!.panel_1).approvedRehearsal?.frames).toMatchObject({ startUrl: frames.startUrl, endUrl: frames.endUrl });
     });
 
     it('uses the start frame for both ends when no end frame is sent', async () => {

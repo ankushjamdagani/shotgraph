@@ -1,3 +1,4 @@
+import { oneCamera } from './helpers/cameras.js';
 import { expect, it } from 'vitest';
 import {
   type ShotSetChanges,
@@ -28,7 +29,8 @@ it('inherits other positions and colours but keeps its own placement', () => {
   set.objects[2].position[0] = 6;
   set.objects[2].color = '#ffffff';
   const resolved = shotLayout(
-    { previsBlocking: set, previsShots: { a: { changes: shotChanges(base, next) } } },
+    { nodes: {} },
+    { previsBlocking: set, previsShots: { a: oneCamera({ changes: shotChanges(base, next) }) } },
     [],
     'a',
   )!;
@@ -48,9 +50,9 @@ it('carries end poses through hidden performers and skips alternates', () => {
   });
   const source = {
     previsBlocking: base,
-    previsShots: { a: move(3), b: { changes: { hidden: ['a'] } }, c: move(4), d: move(5) },
+    previsShots: { a: oneCamera(move(3)), b: oneCamera({ changes: { hidden: ['a'] } }), c: oneCamera(move(4)), d: oneCamera(move(5)) },
   };
-  const start = (id: string) => inheritedLayout(source, plans, id)!.objects[0];
+  const start = (id: string) => inheritedLayout({ nodes: {} }, source, plans, id)!.objects[0];
   expect(start('d')).toMatchObject({ position: [3, 0, 0], facingDeg: 90 });
   expect(start('d').endPosition).toBeUndefined();
   expect(start('e').position[0]).toBe(4);

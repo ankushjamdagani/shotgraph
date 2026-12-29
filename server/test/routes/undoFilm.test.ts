@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { content, film, SCRIPT_ID, useApp } from '../helpers/undoFilm.js';
@@ -93,7 +94,7 @@ describe('undo of the story, scenes and shot plans', () => {
     await ok(made.me.send('PATCH', `/nodes/${SCENE}`, { shotList: [plan, { id: 'p2', label: 'Close', action: '', shotType: 'CU', notes: '', duration: 2 }] }));
     await ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/p2`, { revision: await revision(made), camera: { cameraMovement: 'dolly_in', shotType: 'CU' } }));
     await thereAndBack(made, /^Deleted the shot Close/, () => ok(made.me.send('PATCH', `/nodes/${SCENE}`, { shotList: [plan] })));
-    expect((await made.load()).nodes[PREVIS].previsShots?.p2?.camera?.cameraMovement).toBe('dolly_in');
+    expect(cameraOf((await made.load()).nodes[PREVIS].previsShots?.p2)?.camera?.cameraMovement).toBe('dolly_in');
   });
 
   it('takes back a camera, the direction of a shot and what stands in the set', async () => {

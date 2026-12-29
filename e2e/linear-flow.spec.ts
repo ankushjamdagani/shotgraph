@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { caller, clip, fakeVideoProvider, seedEditFilm, useFakeProvider } from './editFilm';
@@ -68,7 +69,7 @@ test('a camera size is offered once and saved in the words the camera reads', as
   await expect(sizes.getByRole('button', { name: /^close.up$/i })).toHaveCount(1);
   await expect(sizes.getByRole('button', { name: 'Close-up', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await sizes.getByRole('button', { name: 'Wide', exact: true }).click();
-  await expect.poll(async () => (await film.read()).nodes[film.previs.id].previsShots['p-face'].camera.shotType).toBe('wide_establishing');
+  await expect.poll(async () => cameraOf((await film.read()).nodes[film.previs.id].previsShots['p-face']).camera.shotType).toBe('wide_establishing');
 });
 
 for (const width of [390, 768, 1024, 1440]) {

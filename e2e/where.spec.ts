@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
 import { openShot } from './steps';
@@ -65,7 +66,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await expect.poll(async () => (await callPlan()).locationId).toBe(diner.id);
   await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Diner');
   await expect(room.getByText('Changing this clears the approved camera.')).toHaveCount(0);
-  expect((await stored()).previsShots['p-call'].approvedRehearsal).toBeUndefined();
+  expect(cameraOf((await stored()).previsShots['p-call']).approvedRehearsal).toBeUndefined();
 
   // The diner starts with the people of the scene and none of its things.
   await step('Camera');

@@ -1,6 +1,7 @@
 import { conformTimelineOutput } from '../domain/timeline.js';
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { activePrevis } from '../domain/activeChoices.js';
+import { planFacts } from '../domain/shotCameras.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { ideaAnswers, IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { BRIEF_FIELDS, BRIEF_LABELS, creativeBriefSchema, type CreativeBrief } from '../domain/creativeBrief.js';
@@ -109,19 +110,32 @@ export interface RehearsalClips {
   capturedAt: string;
 }
 
-/** One shot's camera and rehearsal inside a Scene's Previs, keyed by shot plan id. */
-export interface PrevisShot {
-  /** Built place id whose coordinates this shot's camera path and performers use. */
-  stagedIn?: string;
+/** One camera of a shot. It never writes into the plan, which all Previs variants share. */
+export interface ShotCamera {
+  id: string;
+  /** "Camera 2". Never reused in a shot, so a deleted camera leaves a gap. */
+  number: number;
+  /** The location it was made for, '' for none. It can only be used while the shot is there. */
+  locationId: string;
+  /** The 3D set whose coordinates its path and performers use, and the version it was made in. */
+  stagedIn?: { placeId: string; versionId: string };
   changes?: import('../domain/shotSet.js').ShotSetChanges;
-  /** Set edits put aside when the shot moved to another place, by the place they belong to ('' is the scene's). */
-  elsewhere?: Record<string, import('../domain/shotSet.js').ShotSetChanges>;
   /** Camera move, lens, offsets and other rehearsal camera settings. */
   camera?: VersionNode['shotContextOverrides'];
   plannedDurationSec?: number;
   actionMarks?: ActionMark[];
+  /** Its own light, for this shot only. Without it the scene's light at this location applies. */
+  lightRig?: import('../domain/scene.js').LightRig;
+  /** The job that still has to fill it. Until then it cannot be used, approved or counted. */
+  making?: string;
+  /** The plan it was made from, or was last kept against. */
+  madeFor: import('../domain/shotCameras.js').PlanFacts;
+  /** What was approved. Kept when another camera is approved, so that going back costs nothing. */
   approvedRehearsal?: RehearsalSnapshot;
 }
+
+/** A shot's cameras inside a Scene's Previs, keyed by shot plan id. Ask `shotCameras.ts` which one counts. */
+export interface PrevisShot { cameras: ShotCamera[]; inUse?: string; approved?: string; lastNumber: number }
 
 export interface VersionNode {
   id: string;
@@ -742,10 +756,13 @@ export class ProjectService {
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
         const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, detailLevel: 'look', camera: { cameraMovement: 'static' } };
-        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec }];
+        const plan = { id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec };
+        const cameraId = `cam_${nanoid(10)}`;
+        initialNodes[sceneNodeId].shotList = [plan];
         initialNodes[sceneNodeId].sketchSelections = {};
         add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
-          artifacts: {}, previsShots: { [planId]: { plannedDurationSec: durationSec, approvedRehearsal: rehearsal } }, position: { x: 2120, y: 120 + index * 310 } });
+          artifacts: {}, previsShots: { [planId]: { lastNumber: 1, inUse: cameraId, approved: cameraId,
+            cameras: [{ id: cameraId, number: 1, locationId: '', madeFor: planFacts(plan), plannedDurationSec: durationSec, approvedRehearsal: rehearsal }] } }, position: { x: 2120, y: 120 + index * 310 } });
         add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
           artifacts: { metadata: { planId } }, sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
         return { ...scene, name: sampleSlugline(index), order: index, scriptId: 'node_scene_01_v1' };
@@ -1184,7 +1201,9 @@ export class ProjectService {
       newNode.lightRig = structuredClone(parent.lightRig);
       if (parent.places) newNode.places = structuredClone(parent.places);
       newNode.previsShots = Object.fromEntries(Object.entries(parent.previsShots ?? {})
-        .map(([planId, { approvedRehearsal: _approved, ...shot }]) => [planId, structuredClone(shot)]));
+        .map(([planId, { approved: _approved, ...shot }]) => [planId, structuredClone({
+          ...shot, cameras: shot.cameras.map(({ approvedRehearsal: _rehearsal, ...camera }) => camera),
+        })]));
     }
 
     if (parent.stage === 'scene') {

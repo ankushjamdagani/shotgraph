@@ -1,3 +1,4 @@
+import { approvedCameraOf, shotCameraOf } from './shotCameras.js';
 import { planById, resolvePlan } from './shotPlan.js';
 import { inCut } from './storyboard.js';
 import { dialogueFit, fitMessage } from './dialogueFit.js';
@@ -150,23 +151,25 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
 
   const durationsByPrevis = new Map<string, { label: string; duration: number | undefined }[]>();
   const previsShotKey = (previsId: string, planId: string) => `${previsId}:${planId}`;
-  for (const [previs, planId, previsShot] of nodes.filter(node => node.stage === 'previs')
-    .flatMap(node => Object.entries(node.previsShots ?? {}).map(([id, shot]) => [node, id, shot] as const))) {
+  for (const [previs, planId] of nodes.filter(node => node.stage === 'previs')
+    .flatMap(node => Object.keys(node.previsShots ?? {}).map(id => [node, id] as const))) {
+    const camera = shotCameraOf(project, previs, planId);
+    const approved = approvedCameraOf(project, previs, planId)?.approvedRehearsal;
     const { planOwner: board, plan: panel } = planById(project, previs.id, planId) ?? {};
     if (!panel || !inCut(panel)) continue;
-    const ratio = rehearsalPanelAspectRatio(panel, previsShot.camera?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
+    const ratio = rehearsalPanelAspectRatio(panel, camera?.camera?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
     const intent = rehearsalPanelIntent(panel, ratio, {
       boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     });
-    const approvedIntent = previsShot.approvedRehearsal?.context?.panel;
+    const approvedIntent = approved?.context?.panel;
     durationsByPrevis.set(previsShotKey(previs.id, planId), [
       { label: 'Shot plan', duration: intent.durationSec },
       ...(approvedIntent && approvedIntent.signature !== intent.signature &&
-        !sameRehearsalDuration(approvedIntent.durationSec, previsShot.approvedRehearsal?.durationSec)
+        !sameRehearsalDuration(approvedIntent.durationSec, approved?.durationSec)
         ? [{ label: 'Shot plan at approval', duration: approvedIntent.durationSec }]
         : []),
-      { label: 'Previs draft', duration: previsShot.plannedDurationSec },
-      { label: 'Approved rehearsal', duration: previsShot.approvedRehearsal?.durationSec },
+      { label: 'Previs draft', duration: camera?.plannedDurationSec },
+      { label: 'Approved rehearsal', duration: approved?.durationSec },
     ]);
   }
 

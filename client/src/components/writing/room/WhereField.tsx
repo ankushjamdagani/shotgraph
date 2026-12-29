@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { sceneLocationId } from '../../../../../server/src/domain/assets';
 import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -30,7 +31,7 @@ export function WhereField({
     (node) =>
       node.stage === 'previs' &&
       node.parentId === scene.id &&
-      angles.some((angle) => node.previsShots?.[angle.id]?.approvedRehearsal),
+      angles.some((angle) => approvedCameraOf(project, node, angle.id)),
   );
   return (
     <div>

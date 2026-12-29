@@ -443,7 +443,7 @@ function planningSignature(project: FilmProject, nodeId: string) {
       context: current.shotContextOverrides,
       shotList: current.shotList,
       blocking: current.sourceRehearsal?.blocking ?? (current === linked?.previs
-        ? shotLayout(current, linked.planOwner.shotList, linked.plan.id) : current.previsBlocking),
+        ? shotLayout(project, current, linked.planOwner.shotList, linked.plan.id) : current.previsBlocking),
     });
     current = project.nodes[current.parentId ?? ''];
   }

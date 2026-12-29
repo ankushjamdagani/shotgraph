@@ -107,7 +107,7 @@ function Source({ project, found, clip, aspect, level, onOpenRoom }: ShotLevelsP
   const takes = usableShotTakes(project, shot.shotNode?.id ?? '');
   const inCut = takes.findIndex((take) => take.id === clip.takeId);
   const note = levelNotes(project, found, clip)[level];
-  const facts = cameraFacts(found);
+  const facts = cameraFacts(project, found);
   const rows: [string, string | undefined][] = [
     ['Shot', facts.size && (SHOT_TYPE_LABELS[facts.size as ShotType] ?? facts.size)], ['Lens', facts.lens], ['Move', facts.move],
   ];

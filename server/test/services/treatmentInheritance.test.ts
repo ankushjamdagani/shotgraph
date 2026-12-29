@@ -1,3 +1,4 @@
+import { oneCamera } from '../helpers/cameras.js';
 import { describeTreatment } from '../../src/domain/treatmentPrompt.js';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
@@ -547,7 +548,7 @@ describe('treatmentReferences and generation wiring', () => {
         node_previs_1: makeNode('node_previs_1', 'previs', {
           parentId: 'node_scene_1',
           sceneId: 'scene_1',
-          previsShots: { 'pnl-1': { approvedRehearsal: {
+          previsShots: { 'pnl-1': oneCamera({ approvedRehearsal: {
             id: 'reh_1',
             aspectRatio: '16:9',
             fps: 24,
@@ -555,7 +556,7 @@ describe('treatmentReferences and generation wiring', () => {
             durationSec: 4,
             camera: { lensFocalLength: '35mm', aperture: 'f/2.8', cameraMovement: 'static' },
             frames: { startUrl: 'assets/previs/reh_1_start.png', endUrl: 'assets/previs/reh_1_start.png', capturedAt: '2026-12-01T00:00:00Z' },
-          } } },
+          } }) },
         }),
         node_shot_1: makeNode('node_shot_1', 'shot', {
           parentId: 'node_previs_1',

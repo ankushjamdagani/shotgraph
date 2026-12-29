@@ -116,7 +116,7 @@ it('names what changed in the plan', () => {
 - [ ] **Step 1:** Change the types. `npm run check` now lists every place to visit.
 - [ ] **Step 2:** Fix them by group, a check after each: domain; services; routes; client model (`pipelineFlowModel`, `draftRehearsal`, `levels`, `variantLooks`, `nodeStatus`, `CustomVersionNode`); panels. Readers take the camera that counts, the camera panel takes the one in use, nobody indexes `cameras[0]`.
 - [ ] **Step 3:** Branching a Previs copies the cameras and clears `approved` and every `approvedRehearsal`, as it drops approvals today.
-- [ ] **Step 4:** Adapt fixtures: one helper `oneCamera(partial): PrevisShot` in `server/test/helpers/cameras.ts` and in `e2e/editFilm.ts`. No behaviour changes yet, so assertions stay.
+- [ ] **Step 4:** Adapt fixtures: one helper `oneCamera(partial): PrevisShot` in `server/test/helpers/cameras.ts` for unit tests, and `cameraOf(shot)` in both `server/test/helpers/cameras.ts` and `e2e/cameras.ts` for reading. A camera with an empty `locationId` was made before its scene had a location: it belongs to no place and counts at any. No behaviour changes yet, so assertions stay.
 - [ ] **Step 5:** All unit tests, check, lint. Commit "Keep a shot's camera in a list". This is the largest diff of the phase and gets its own review.
 
 ## Task 3: Adding, choosing, approving

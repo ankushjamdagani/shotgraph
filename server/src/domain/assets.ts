@@ -171,7 +171,7 @@ export interface AssetNodeLike {
   /** The place of a scene whose Script scene was deleted. */
   keptLocationId?: string;
   versionOfId?: string;
-  previsShots?: Record<string, unknown>;
+  previsShots?: Record<string, import('../services/projectService.js').PrevisShot>;
   inputAssetSnapshots?: InputAssetSnapshot[];
   inputStyleHash?: string;
   shotList?: ShotPlan[];

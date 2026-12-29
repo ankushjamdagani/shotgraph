@@ -1,3 +1,4 @@
+import { approvedCameraOf, shotCameraOf } from '../domain/shotCameras.js';
 import { previsAt } from '../domain/shotSet.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { shotApprovalState } from './frameFreshness.js';
@@ -133,7 +134,8 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
 
   const rehearsal = shot.sourceRehearsal;
   const previs = found.previs;
-  const previsShot = found.previsShot;
+  const counting = shotCameraOf(project, previs, panel.id);
+  const approvedRehearsalId = approvedCameraOf(project, previs, panel.id)?.approvedRehearsal?.id;
   const words = rehearsal && rehearsalCameraWords(rehearsal);
   const spec = shotSpecFromPanel({ ...panel, movement: rehearsal?.camera.cameraMovement ?? panel.movement }, {
     lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
@@ -155,10 +157,9 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   for (const frame of [keyframes.start, keyframes.end]) {
     if (!frame) continue;
     const composition = frame.compositionSource;
-    const currentRehearsalId = previsShot?.approvedRehearsal?.id;
     const label = frame === keyframes.start ? 'start' : 'end';
     if (!composition) warnings.push(`The approved ${label} keyframe was not drawn over a previs render, so its composition is not tied to the rehearsal.`);
-    else if (currentRehearsalId && composition.rehearsalId !== currentRehearsalId)
+    else if (approvedRehearsalId && composition.rehearsalId !== approvedRehearsalId)
       warnings.push(`The approved ${label} keyframe was drawn over an older rehearsal than the one now approved.`);
   }
 
@@ -220,7 +221,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   warnings.push(...planned.warnings);
   const trim = options.trim ?? planned.trim;
   const effectiveHeadSec = options.trim ? options.trim.inSec : planned.headSec;
-  const rawActionMarks = rehearsal?.actionMarks ?? previsShot?.actionMarks;
+  const rawActionMarks = rehearsal?.actionMarks ?? counting?.actionMarks;
   const actionMarks = resolveGeneratedActionMarks(rawActionMarks, effectiveHeadSec);
   const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;

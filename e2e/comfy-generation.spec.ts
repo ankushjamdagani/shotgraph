@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -277,7 +278,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     expect(stalePrevis.status(), await stalePrevis.text()).toBe(409);
     const approved = await request.post(`${api}/nodes/${shot.parentId}/shots/${planId}/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
-    const newRehearsal = (await approved.json()).project.nodes[shot.parentId].previsShots[planId].approvedRehearsal;
+    const newRehearsal = cameraOf((await approved.json()).project.nodes[shot.parentId].previsShots[planId]).approvedRehearsal;
     const unlinked = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(unlinked.status()).toBe(409);
     const linked = await request.post(`${api}/nodes/${shot.id}/pull-rehearsal`, { data: { rehearsalId: newRehearsal.id } });

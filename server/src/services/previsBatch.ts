@@ -5,6 +5,7 @@ import { effectivePlan } from '../domain/reframe.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
+import { approvedCameraOf, cameraInUseOf } from '../domain/shotCameras.js';
 import type { CameraReason } from '../domain/cameraReasons.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -104,13 +105,13 @@ export function applyPrevisBlocking(
 ): VersionNode {
   const node = project.nodes[nodeId];
   if (node?.stage !== 'previs') throw Object.assign(new Error('Previs not found.'), { statusCode: 404 });
-  const shot = options.planId ? node.previsShots?.[options.planId] : undefined;
+  const shot = options.planId ? cameraInUseOf(project, node, options.planId) : undefined;
   if (options.planId && !shot) throw Object.assign(new Error('This shot is not in the Previs.'), { statusCode: 404 });
   const plans = project.nodes[node.parentId ?? '']?.shotList;
-  const stored = options.planId ? shotLayout(node, plans, options.planId) : previsAt(node, options.locationId).previsBlocking;
+  const stored = options.planId ? shotLayout(project, node, plans, options.planId, shot?.id) : previsAt(node, options.locationId).previsBlocking;
   const changesContent = !isDeepStrictEqual(stored, options.blocking);
   if (shot && options.planId) {
-    const inherited = inheritedLayout(node, plans, options.planId);
+    const inherited = inheritedLayout(project, node, plans, options.planId);
     if (shot.changes?.hideSet) {
       // Invisible set pieces and their overrides must survive performer edits.
       const visible = shotChanges(applyChanges(inherited, { hideSet: true }), options.blocking);
@@ -240,12 +241,12 @@ export async function generatePrevisLayout(options: {
     });
   }
   // The shot's camera, duration and own blocking; the set and model settings come from the Previs.
-  const shotRecord = previsNode.previsShots?.[panel.id] ?? {};
+  const shotRecord = cameraInUseOf(project, previsNode, panel.id);
   const node = {
     ...previsNode,
-    shotContextOverrides: shotRecord.camera,
+    shotContextOverrides: shotRecord?.camera,
     plannedDurationSec: rehearsalDuration(panel, shotRecord),
-    previsBlocking: shotLayout(previsNode, board.shotList, panel.id),
+    previsBlocking: shotLayout(project, previsNode, board.shotList, panel.id, shotRecord?.id),
   };
 
   const aspectRatio = rehearsalPanelAspectRatio(
@@ -260,15 +261,16 @@ export async function generatePrevisLayout(options: {
     panel,
     aspectRatio,
     previsNode,
+    shotRecord?.id,
   );
   const sceneLayout = previsAt(previsNode, panel.locationId).previsBlocking;
   const panels = board.shotList ?? [];
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
     .filter(item => item.locationId === panel.locationId && inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
   const previous = previsContinuityObjects(earlier.map(item => {
-    return shotLayout(previsNode, panels, item.id);
+    return shotLayout(project, previsNode, panels, item.id);
   }));
-  const sceneMarks = shotRecord.changes ? node.previsBlocking?.objects ?? [] : stageSeeds(sceneLayout, undefined, previous);
+  const sceneMarks = shotRecord?.changes ? node.previsBlocking?.objects ?? [] : stageSeeds(sceneLayout, undefined, previous);
   const continuity = previsContinuityObjects([{ objects: previous }, sceneLayout]);
   const move = node.shotContextOverrides?.cameraMovement as string | undefined;
   // What each subject is, in the film's words: cast roles, asset descriptions and the panels' action.
@@ -284,7 +286,7 @@ export async function generatePrevisLayout(options: {
     coreDescription,
     variantDescription,
   }));
-  const effective = effectivePlan(panel, shotRecord.camera);
+  const effective = effectivePlan(panel, shotRecord?.camera);
   const spec = shotSpecFromPanel(effective, {
     aperture: node.shotContextOverrides?.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, effective),
@@ -350,7 +352,7 @@ export async function generatePrevisLayout(options: {
           panelIntent: intent,
           scene,
           subjects,
-          sceneMarksFrom: shotRecord.changes ? `previsShots.${panel.id}.changes` : sceneLayout ? 'previsBlocking' : undefined,
+          sceneMarksFrom: shotRecord?.changes ? `previsShots.${panel.id}.changes` : sceneLayout ? 'previsBlocking' : undefined,
           continuityFromPanels: earlier
             .filter((item) => item.id !== panel.id && previsNode.previsShots?.[item.id])
             .map((item) => ({ planId: item.id, previsId: nodeId })),
@@ -416,7 +418,7 @@ export async function generatePrevisLayout(options: {
     sceneMarks: {
       stage: 'previs',
       nodeId,
-      path: shotRecord.changes ? `previsShots.${panel.id}.changes` : 'previsBlocking.objects',
+      path: shotRecord?.changes ? `previsShots.${panel.id}.changes` : 'previsBlocking.objects',
     },
     continuity: {
       stage: 'previs',
@@ -530,7 +532,7 @@ function previsPanelBasis(
     return undefined;
   }
   const scene = board;
-  const shot = previs.previsShots?.[planId];
+  const shot = cameraInUseOf(project, previs, planId);
   return {
     panel: {
       id: panel.id,
@@ -561,7 +563,7 @@ function previsPanelBasis(
       modelName: previs.modelName,
       camera: shot?.camera,
       plannedDurationSec: shot?.plannedDurationSec,
-      previsBlocking: shotLayout(previs, board.shotList, planId),
+      previsBlocking: shotLayout(project, previs, board.shotList, planId, shot?.id),
     },
     set: locatedSet(project, board, panel),
     owner: {
@@ -652,9 +654,9 @@ async function runPrevisBatchJob(
                     return false;
                   }
                   const existing = pinned ? fresh.nodes[pinned] : activePrevis(fresh, freshBoard.id);
-                  const record = existing?.previsShots?.[freshPanel.id];
+                  const record = cameraInUseOf(fresh, existing, freshPanel.id);
                   if (existing) previsId = existing.id;
-                  if (record?.approvedRehearsal) {
+                  if (approvedCameraOf(fresh, existing, freshPanel.id)) {
                     skipReason = 'camera.approved';
                     return false;
                   }
@@ -742,7 +744,7 @@ async function runPrevisBatchJob(
                     commitOutcome = 'panel.removed';
                     return false;
                   }
-                  const freshRecord = freshPrevis?.previsShots?.[freshPanel.id];
+                  const freshRecord = cameraInUseOf(fresh, freshPrevis, freshPanel.id);
                   if (
                     !freshPrevis ||
                     freshPrevis.stage !== 'previs' ||
@@ -762,7 +764,7 @@ async function runPrevisBatchJob(
                     commitOutcome = 'panel.changed';
                     return false;
                   }
-                  if (freshRecord.approvedRehearsal) {
+                  if (approvedCameraOf(fresh, freshPrevis, freshPanel.id)) {
                     commitOutcome = 'camera.approved';
                     return false;
                   }

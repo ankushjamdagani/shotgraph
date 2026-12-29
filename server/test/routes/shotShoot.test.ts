@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,7 +102,7 @@ it('saves and clears extraDirection via shot-brief and keeps frames and takes ac
 
     // A2: Camera re-approved -> frame flagged and its takes flagged
     const loaded = await ProjectService.loadProject(root);
-    loaded.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.id = 'rehearsal_2';
+    cameraOf(loaded.nodes.previs_1.previsShots!.panel_1).approvedRehearsal!.id = 'rehearsal_2';
     await ProjectService.saveProject(loaded);
     const pull1 = await app.inject({
       method: 'POST',
@@ -144,7 +145,7 @@ it('saves and clears extraDirection via shot-brief and keeps frames and takes ac
     expect(takeFlag(afterTakeKeep.nodes.shot_1, afterTakeKeep.nodes.take_2)).toBe('camera_changed');
 
     // Another camera change flags frame again
-    afterTakeKeep.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.id = 'rehearsal_3';
+    cameraOf(afterTakeKeep.nodes.previs_1.previsShots!.panel_1).approvedRehearsal!.id = 'rehearsal_3';
     await ProjectService.saveProject(afterTakeKeep);
     const pull2 = await app.inject({
       method: 'POST',
@@ -157,7 +158,7 @@ it('saves and clears extraDirection via shot-brief and keeps frames and takes ac
     expect(shotApprovalState(afterSecondPull, afterSecondPull.nodes.shot_1).status).toBe('reconfirm');
 
     // Keep refused while rehearsal is outdated
-    delete afterSecondPull.nodes.previs_1.previsShots!.panel_1.approvedRehearsal;
+    delete cameraOf(afterSecondPull.nodes.previs_1.previsShots!.panel_1).approvedRehearsal;
     await ProjectService.saveProject(afterSecondPull);
     const refused = await app.inject({
       method: 'POST',

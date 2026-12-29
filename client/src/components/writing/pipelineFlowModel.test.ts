@@ -1,3 +1,4 @@
+import { oneCamera } from '../../../../server/test/helpers/cameras';
 import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
 import { emptyTimeline } from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
@@ -94,13 +95,13 @@ describe('buildPipelineFlowModel', () => {
       sceneId: 'ps-1',
       title: 'Rooftop Previs',
       previsShots: {
-        'plan-1': {
+        'plan-1': oneCamera({
           camera: { lensFocalLength: '35mm Prime', cameraMovement: 'push_in' },
           approvedRehearsal: {
             id: 'reh-1',
             frames: { startUrl: 'previs/start.png' },
           },
-        },
+        } as never),
       } as any,
     });
 
@@ -224,7 +225,8 @@ describe('a camera that was not set up', () => {
     items: [{ nodeId: 'scene-1', planId: 'plan-1', ...item }],
   }] as never;
   const first = ({ project, script }: ReturnType<typeof film>, jobs?: never) => buildPipelineFlowModel(project, script, jobs).scenes[0].shots[0];
-  const seeded = () => ({ 'plan-1': seedPrevisShot(plan as never, undefined, '16:9') });
+  const seed = seedPrevisShot(plan as never, undefined, '16:9');
+  const seeded = () => ({ 'plan-1': oneCamera(seed) });
 
   it('says why its set could not take it', () => {
     const shot = first(film(undefined), job({ status: 'skipped', reason: 'set.shot_missing' }));
@@ -248,8 +250,7 @@ describe('a camera that was not set up', () => {
   });
 
   it('is there to check once it was moved or placed', () => {
-    const { 'plan-1': seed } = seeded();
-    expect(shotStatus(first(film({ 'plan-1': { ...seed, camera: { ...seed.camera, focalLengthMm: 85 } } }))).label).toBe('Check camera');
-    expect(shotStatus(first(film({ 'plan-1': { ...seed, stagedIn: 'set-1' } }))).label).toBe('Check camera');
+    expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, camera: { ...seed.camera, focalLengthMm: 85 } as never }) }))).label).toBe('Check camera');
+    expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, stagedIn: { placeId: 'set-1', versionId: 'v1' } }) }))).label).toBe('Check camera');
   });
 });

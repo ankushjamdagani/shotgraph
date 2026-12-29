@@ -1,3 +1,5 @@
+import type { RehearsalSnapshot } from '../../../../../server/src/services/projectService';
+import { oneCamera } from '../../../../../server/test/helpers/cameras';
 import { emptyTimeline } from '../../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import { resolveRehearsalContext } from '../../../../../server/src/services/rehearsalContext';
@@ -35,7 +37,7 @@ function makeProject(nodes: Record<string, VersionNode>): FilmProject {
   };
 }
 
-function makeRehearsal(id = 'reh_1'): NonNullable<NonNullable<VersionNode['previsShots']>[string]['approvedRehearsal']> {
+function makeRehearsal(id = 'reh_1'): RehearsalSnapshot {
   return {
     id,
     durationSec: 4,
@@ -146,7 +148,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      previsShots: { panel_1: {
+      previsShots: { panel_1: oneCamera({
         plannedDurationSec: 4,
         changes: rehearsal.ownChanges,
         approvedRehearsal: {
@@ -159,7 +161,7 @@ describe('nodeStatus', () => {
             },
           },
         },
-      } },
+      }) },
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: stalePrevis }), stalePrevis)).toEqual({
       state: 'stale',
@@ -172,7 +174,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      previsShots: { panel_1: { plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: { ...rehearsal, context } } },
+      previsShots: { panel_1: oneCamera({ plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: { ...rehearsal, context } }) },
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: approvedPrevis }), approvedPrevis)).toEqual({
       state: 'approved',
@@ -199,7 +201,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      previsShots: { panel_1: { plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: rehearsal } },
+      previsShots: { panel_1: oneCamera({ plannedDurationSec: 4, changes: rehearsal.ownChanges, approvedRehearsal: rehearsal }) },
     });
 
     // 1. Not ready -> stale targeting previs

@@ -4,6 +4,7 @@ import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
 import { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
 export { currentGenerationRehearsal };
 import { shotBuiltPlace } from '../domain/placeStaging.js';
+import { shotCameraOf } from '../domain/shotCameras.js';
 import { previsAt } from '../domain/shotSet.js';
 import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
@@ -32,15 +33,15 @@ export function resolveGenerationAssets(project: FilmProject, node: VersionNode)
   return resolveNodeAssets(project, node.id).map(describeRehearsalAsset);
 }
 
-export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode) {
-  const camera = previs?.previsShots?.[panel.id]?.camera;
+export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode, cameraId?: string) {
+  const camera = shotCameraOf(project, previs, panel.id, cameraId)?.camera;
   const sceneContext = resolveStoryboardContext(project, board, panel.locationId);
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
   const subjects = planCast(project, board, panel, previs);
   const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
-  const builtPlace = previs && shotBuiltPlace(project, previs, panel);
+  const builtPlace = previs && shotBuiltPlace(project, previs, panel, cameraId);
   return {
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, effectivePlan(panel, camera).lens?.trim()),
     ...(builtPlace ? { builtPlace } : {}),

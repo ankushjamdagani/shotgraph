@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -86,7 +87,7 @@ test('sends end frame and move clips to ComfyUI, and warns when a workflow has n
 
     // The page's own capture steps, with drawn frames replaced by flat ones.
     const planId = Object.keys((await readProject()).nodes[shot.parentId].previsShots)[0];
-    const rehearsalId = (await readProject()).nodes[shot.parentId].previsShots[planId].approvedRehearsal.id;
+    const rehearsalId = cameraOf((await readProject()).nodes[shot.parentId].previsShots[planId]).approvedRehearsal.id;
     const clipsApi = `${api}/nodes/${shot.parentId}/shots/${planId}/move-clips`;
     const capture = { rehearsalId, captureId: 'capture-e2e-1' };
     for (const [variant, color] of [['standIns', 'blue'], ['clean', 'yellow']]) {

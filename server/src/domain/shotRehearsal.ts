@@ -1,13 +1,14 @@
 import { effectivePlan } from './reframe.js';
 import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
+import { approvedCameraOf, shotCameraOf } from './shotCameras.js';
 import { resolveRehearsalContext } from '../services/rehearsalContext.js';
 import { stableStringify } from './shotBundle.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { rehearsalPanelAspectRatio } from './rehearsalIntent.js';
 import type { ShotPlan } from './storyboard.js';
 import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
-import type { FilmProject, PrevisShot, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
+import type { FilmProject, RehearsalSnapshot, ShotCamera, VersionNode } from '../services/projectService.js';
 
 /** Panel-spec defaults for camera fields the Previs card leaves empty. */
 export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
@@ -38,8 +39,8 @@ function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: Rehea
   };
 }
 
-export function rehearsalDuration(panel: ShotPlan | undefined, shot: PrevisShot | undefined) {
-  return panel?.duration ?? shot?.plannedDurationSec;
+export function rehearsalDuration(panel: ShotPlan | undefined, camera: Pick<ShotCamera, 'plannedDurationSec'> | undefined) {
+  return panel?.duration ?? camera?.plannedDurationSec;
 }
 
 export function sameRehearsalDuration(left: number | undefined, right: number | undefined): boolean {
@@ -66,16 +67,15 @@ function withoutAssets({ assets: _assets, ...context }: NonNullable<RehearsalSna
   return context;
 }
 
-function sceneInputs(project: FilmProject, previs: VersionNode, planId: string) {
+function sceneInputs(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera) {
   const match = planById(project, previs.id, planId);
   if (!match) return;
   const { planOwner: board, plan } = match;
-  const shot = previs.previsShots?.[planId];
-  const ratio = rehearsalPanelAspectRatio(plan, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const ratio = rehearsalPanelAspectRatio(plan, camera.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return {
-    context: withoutAssets(resolveRehearsalContext(project, board, plan, ratio, previs)),
-    blocking: shotLayout(previs, board.shotList, planId),
-    duration: rehearsalDuration(plan, shot),
+    context: withoutAssets(resolveRehearsalContext(project, board, plan, ratio, previs, camera.id)),
+    blocking: shotLayout(project, previs, board.shotList, planId, camera.id),
+    duration: rehearsalDuration(plan, camera),
     fps: project.fps, ratio,
   };
 }
@@ -88,10 +88,18 @@ function fingerprint(inputs: ReturnType<typeof sceneInputs>) {
   return hash.toString(16);
 }
 
-export function rehearsalChange(project: FilmProject, previs: VersionNode, planId: string): 'none' | 'current' | 'scene' | 'shot' {
-  const shot = previs.previsShots?.[planId];
-  const approved = shot?.approvedRehearsal;
-  if (!shot || !approved) return 'none';
+type RehearsalChange = 'none' | 'current' | 'scene' | 'shot';
+
+/** Whether the approved camera still is what was approved. A camera that is not the approved one gives 'none'. */
+export function rehearsalChange(project: FilmProject, previs: VersionNode, planId: string, cameraId?: string): RehearsalChange {
+  const camera = approvedCameraOf(project, previs, planId);
+  return camera && (!cameraId || camera.id === cameraId) ? snapshotChange(project, previs, planId, camera) : 'none';
+}
+
+/** The same for what a camera keeps from its last approval, whether or not it is approved now. */
+export function snapshotChange(project: FilmProject, previs: VersionNode, planId: string, shot: ShotCamera): RehearsalChange {
+  const approved = shot.approvedRehearsal;
+  if (!approved) return 'none';
   const panel = planById(project, previs.id, planId)?.plan;
   const cameraChanged = approved.ownCamera !== undefined
     ? stableStringify(shot.camera ?? {}) !== stableStringify(approved.ownCamera)
@@ -99,7 +107,7 @@ export function rehearsalChange(project: FilmProject, previs: VersionNode, planI
   if (cameraChanged || !sameRehearsalDuration(shot.plannedDurationSec, approved.durationSec) ||
       actionMarksFreshnessReasons(shot.actionMarks, approved.actionMarks, approved.durationSec).length ||
       stableStringify(shot.changes) !== stableStringify(approved.ownChanges)) return 'shot';
-  const current = sceneInputs(project, previs, planId);
+  const current = sceneInputs(project, previs, planId, shot);
   if (!current) return 'scene';
   if (approved.keptFor && approved.keptFor === fingerprint(current)) return 'current';
   if (current.duration !== approved.durationSec
@@ -112,10 +120,11 @@ export function rehearsalChange(project: FilmProject, previs: VersionNode, planI
 }
 
 export function keepCamera(project: FilmProject, previs: VersionNode, planId: string) {
-  if (rehearsalChange(project, previs, planId) !== 'scene') return false;
-  const inputs = sceneInputs(project, previs, planId);
+  const camera = approvedCameraOf(project, previs, planId);
+  if (!camera?.approvedRehearsal || snapshotChange(project, previs, planId, camera) !== 'scene') return false;
+  const inputs = sceneInputs(project, previs, planId, camera);
   if (!inputs) return false;
-  previs.previsShots![planId].approvedRehearsal!.keptFor = fingerprint(inputs);
+  camera.approvedRehearsal.keptFor = fingerprint(inputs);
   return true;
 }
 
@@ -127,6 +136,6 @@ export function sceneChangeReach(project: FilmProject, previs: VersionNode, next
 
 export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined, planId: string | undefined) {
   if (previs?.stage === 'previs' && planId && rehearsalChange(project, previs, planId) === 'current') {
-    return previs.previsShots?.[planId]?.approvedRehearsal;
+    return shotCameraOf(project, previs, planId)?.approvedRehearsal;
   }
 }

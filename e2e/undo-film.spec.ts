@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { seedEditFilm, type Call } from './editFilm';
@@ -47,7 +48,7 @@ test('a camera is taken back in the room of its shot, and stays back', async ({ 
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
   const move = room.getByRole('button', { name: 'Push in', exact: true });
   await expect(move).toHaveAttribute('aria-pressed', 'false', { timeout: 40_000 });
-  const camera = async () => (await film.read()).nodes[film.previs.id].previsShots['p-wait'].camera ?? null;
+  const camera = async () => cameraOf((await film.read()).nodes[film.previs.id].previsShots['p-wait']).camera ?? null;
   const before = await camera();
   await move.click();
   await expect.poll(async () => (await camera())?.cameraMovement).toBe('push_in');

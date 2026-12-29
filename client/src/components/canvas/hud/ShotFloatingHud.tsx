@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { resolveNodeAssets } from '../../../../../server/src/domain/assets';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Camera, ChevronRight, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
@@ -189,7 +190,7 @@ export function ShotFloatingHud({
   const status = rehearsalStatus(rehearsalState.kind);
   const newer =
     rehearsalState.kind === 'update_available'
-      ? resolvedPlan?.previsShot?.approvedRehearsal
+      ? plan && approvedCameraOf(project, previs, plan.id)?.approvedRehearsal
       : undefined;
   const openPrevis = () => {
     if (previs) onOpenPrevis?.(previs.id, plan?.id);

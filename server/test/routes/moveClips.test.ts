@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -48,7 +49,7 @@ describe('move-clips routes and freshness', () => {
   beforeEach(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'move-clips-'));
     const initial: FilmProject = { ...shotProject(), projectRoot: root };
-    initial.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.fps = initial.fps;
+    cameraOf(initial.nodes.previs_1.previsShots!.panel_1).approvedRehearsal!.fps = initial.fps;
     await fs.mkdir(path.join(root, '.studio'), { recursive: true });
     await fs.writeFile(
       path.join(root, '.studio', 'project.json'),
@@ -132,7 +133,7 @@ describe('move-clips routes and freshness', () => {
     expect(attachRes.statusCode).toBe(200);
     const { project } = attachRes.json();
     expect(project.nodes.board_1.title).toBe('Edited board title');
-    expect(project.nodes.previs_1.previsShots.panel_1.approvedRehearsal.clips).toEqual(clips);
+    expect(cameraOf(project.nodes.previs_1.previsShots.panel_1).approvedRehearsal!.clips).toEqual(clips);
     expect(project.nodes.shot_1.sourceRehearsal.clips).toEqual(clips);
     await expect(fs.stat(path.join(root, '.studio', 'captures', captureId))).rejects.toThrow();
   });
@@ -211,7 +212,7 @@ describe('move-clips routes and freshness', () => {
 
     // Replace approved rehearsal before attach
     await ProjectService.mutateProject(root, (fresh) => {
-      fresh.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.id = 'rehearsal_2';
+      cameraOf(fresh.nodes.previs_1.previsShots!.panel_1).approvedRehearsal!.id = 'rehearsal_2';
     });
     const before = await ProjectService.loadProject(root);
 
@@ -225,7 +226,7 @@ describe('move-clips routes and freshness', () => {
 
     const after = await ProjectService.loadProject(root);
     expect(after.revision).toBe(before.revision);
-    expect(after.nodes.previs_1.previsShots!.panel_1.approvedRehearsal?.clips).toBeUndefined();
+    expect(cameraOf(after.nodes.previs_1.previsShots!.panel_1).approvedRehearsal?.clips).toBeUndefined();
   });
 
   it('does not make approval, keyframe, or take look out of date when clips are attached', async () => {
@@ -277,7 +278,7 @@ describe('move-clips routes and freshness', () => {
       durationSec: 1,
       capturedAt: new Date().toISOString(),
     };
-    previs.previsShots!.panel_1.approvedRehearsal!.clips = clips;
+    cameraOf(previs.previsShots!.panel_1).approvedRehearsal!.clips = clips;
     shot.sourceRehearsal!.clips = structuredClone(clips);
 
     expect(rehearsalChange(project, previs, 'panel_1')).toBe(beforeRehearsal);

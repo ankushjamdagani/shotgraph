@@ -14,7 +14,7 @@ const previs = { id: 'previs', stage: 'previs', parentId: board.id, previsShots:
 const shot = { id: 'shot', stage: 'shot', parentId: previs.id, artifacts: { metadata: { planId: plan.id } } };
 const nodes = { scene, board, previs, shot };
 const project = { nodes };
-const expected = { scene: board, planOwner: board, plan, previs, previsShot: record, shot };
+const expected = { scene: board, planOwner: board, plan, previs, shot };
 
 it('resolves the same plan by shot, Scene, Previs and plan ID', () => {
   expect(resolvePlan(project, shot.id)).toEqual(expected);
@@ -29,7 +29,7 @@ it('resolves the same plan by shot, Scene, Previs and plan ID', () => {
 it('prefers the parent Previs variant, and otherwise the chosen variant of the Scene\'s Previs', () => {
   const variant = { ...previs, id: 'variant', versionOfId: previs.id, previsShots: {} };
   const child = { ...shot, parentId: variant.id };
-  expect(resolvePlan({ nodes: { ...nodes, variant, shot: child } }, shot.id)).toEqual({ ...expected, previs: variant, previsShot: undefined, shot: child });
+  expect(resolvePlan({ nodes: { ...nodes, variant, shot: child } }, shot.id)).toEqual({ ...expected, previs: variant, shot: child });
   const both = { nodes: { ...nodes, variant }, variantChoices: { cut: { [previs.id]: variant.id } } };
   expect(activePrevis(both, board.id)).toBe(previs);
   expect(activePrevis({ ...both, activeWorkingCutId: 'cut' }, board.id)).toBe(variant);

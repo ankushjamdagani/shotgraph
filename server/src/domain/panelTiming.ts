@@ -3,16 +3,20 @@ import { framesToSeconds, type TimelineDocument, type TimelineClip } from './tim
 import { planPreviewPicture } from './planPicture.js';
 import type { ShotPlan } from './storyboard.js';
 
+import { approvedCameraOf, type CameraProject } from './shotCameras.js';
+
 interface PanelProject extends Omit<ChoiceProject, 'nodes'> {
   aspectRatio?: string;
+  assets?: CameraProject['assets'];
   nodes: Record<string, {
     id: string;
     stage: string;
+    title: string;
     parentId?: string | null;
     versionOfId?: string;
     keyframes?: import('./storyboard.js').ShotKeyframes;
     shotList?: ShotPlan[];
-    previsShots?: Record<string, { approvedRehearsal?: { frames?: { startUrl?: string } } }>;
+    previsShots?: Record<string, import('../services/projectService.js').PrevisShot>;
     filmTimelineSource?: { kind: string; ownerId: string; itemId: string; placeholder: boolean };
     artifacts: { mediaUrl?: string; metadata?: { aspectRatio?: string } };
   }>;
@@ -50,7 +54,7 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
     }
     const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
     if (Math.abs(fromSec - toSec) < 1e-8) continue;
-    const needsReapproval = !!(activeShot(project, ownerId, planId)?.keyframes?.approval || activePrevis(project, ownerId)?.previsShots?.[planId]?.approvedRehearsal);
+    const needsReapproval = !!(activeShot(project, ownerId, planId)?.keyframes?.approval || approvedCameraOf(project, activePrevis(project, ownerId), planId));
     changed.push({ ownerId, planId, fromSec, toSec, needsReapproval });
   }
   return { changed, ambiguous };

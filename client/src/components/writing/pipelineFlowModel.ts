@@ -1,3 +1,4 @@
+import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
@@ -190,8 +191,8 @@ function resolveRehearsalState(
   planId: string,
 ): SceneShotEntry['rehearsalState'] {
   if (!previsNode) return 'none';
-  const record = previsNode.previsShots?.[planId];
-  if (record?.approvedRehearsal) {
+  const record = shotCameraOf(project, previsNode, planId);
+  if (approvedCameraOf(project, previsNode, planId)) {
     return currentGenerationRehearsal(project, previsNode, planId) ? 'approved' : 'stale';
   }
   return record?.changes || record?.camera ? 'draft' : 'none';
@@ -199,13 +200,13 @@ function resolveRehearsalState(
 
 /** A camera as it was seeded, with nobody in front of it or not yet in the 3D set of its location. */
 function isEmptyCamera(project: FilmProject, scene: VersionNode, previs: VersionNode | undefined, plan: ShotPlan, setName: string | undefined): boolean {
-  const record = previs?.previsShots?.[plan.id];
+  const record = shotCameraOf(project, previs, plan.id);
   if (!previs || !record || record.approvedRehearsal || record.changes || record.stagedIn || record.actionMarks?.length) return false;
   const seed = seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
   // A batch may have seeded it with an aspect ratio of its own.
   const same = stableStringify({ ...record.camera, aspectRatio: undefined }) === stableStringify({ ...seed.camera, aspectRatio: undefined });
   if (!same || (record.plannedDurationSec ?? seed.plannedDurationSec) !== seed.plannedDurationSec) return false;
-  return Boolean(setName) || !shotLayout(previs, scene.shotList, plan.id)?.objects.length;
+  return Boolean(setName) || !shotLayout(project, previs, scene.shotList, plan.id)?.objects.length;
 }
 
 /**
@@ -267,7 +268,7 @@ export function buildPipelineFlowModel(
             ? undefined
             : planPreviewPicture(project, sceneNode, plan, project.aspectRatio);
           const durationSec =
-            rehearsalDuration(plan, previsNode?.previsShots?.[plan.id]) ??
+            rehearsalDuration(plan, shotCameraOf(project, previsNode, plan.id)) ??
             shotNode?.plannedDurationSec ??
             plan.duration ??
             4;
@@ -286,7 +287,7 @@ export function buildPipelineFlowModel(
               ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id, { previsId: previsNode?.id, setName }) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
             takeJob: partWork(jobs, 'take-batch', sceneNode.id, plan.id),
-            behind: madeFromOld(project, sceneNode, plan, shotNode, rehearsalState === 'approved' ? previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.id : undefined),
+            behind: madeFromOld(project, sceneNode, plan, shotNode, rehearsalState === 'approved' ? approvedCameraOf(project, previsNode, plan.id)?.approvedRehearsal?.id : undefined),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,

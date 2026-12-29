@@ -1,3 +1,4 @@
+import { rehearsalById } from '../domain/shotCameras.js';
 import { shotInPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -16,7 +17,7 @@ import {
   rehearsalAssetRelative,
   saveMoveClipFrames,
 } from '../services/moveClips.js';
-import { ProjectService, type FilmProject, type RehearsalFrames } from '../services/projectService.js';
+import { ProjectService, type FilmProject, type RehearsalFrames, type RehearsalSnapshot } from '../services/projectService.js';
 import { captureShotTreatment, markTreatmentChanges } from '../services/directorSequence.js';
 import { asStep } from '../services/projectUndo.js';
 import { deleteShotPlan } from '../services/shotDeletion.js';
@@ -92,13 +93,13 @@ function assertApprovedRehearsal(
   previsId: string,
   planId: string,
   rehearsalId: string,
-): { status: 404 | 409; error: string } | { approved: NonNullable<NonNullable<FilmProject['nodes'][string]['previsShots']>[string]['approvedRehearsal']> } {
+): { status: 404 | 409; error: string } | { approved: RehearsalSnapshot } {
   const previs = project?.nodes[previsId];
   if (!project || previs?.stage !== 'previs') {
     return { status: 404, error: 'Previs not found.' };
   }
-  const approved = previs.previsShots?.[planId]?.approvedRehearsal;
-  if (!approved || approved.id !== rehearsalId) {
+  const approved = rehearsalById(previs.previsShots?.[planId], rehearsalId);
+  if (!approved) {
     return {
       status: 409,
       error: 'Approve the rehearsal first, then capture its move clips. The approved rehearsal changed or is missing.',
@@ -131,8 +132,8 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     const previs = project?.nodes[previsId];
     if (!project || previs?.stage !== 'previs') return reply.code(404).send({ success: false, error: 'Previs not found.' });
-    const approved = previs.previsShots?.[planId]?.approvedRehearsal;
-    if (!approved || approved.id !== body.rehearsalId) {
+    const approved = rehearsalById(previs.previsShots?.[planId], body.rehearsalId);
+    if (!approved) {
       return reply.code(409).send({ success: false, error: 'Approve the rehearsal first, then send its frames. The approved rehearsal changed or is missing.' });
     }
     const start = decodePng(body.startBase64, 'start');
@@ -141,8 +142,8 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
     const endUrl = end ? await writeFrame(projectRoot, previsId, body.rehearsalId, 'end', end) : startUrl;
     const frames: RehearsalFrames = { startUrl, endUrl, capturedAt: new Date().toISOString() };
     const updated = await ProjectService.mutateProject(projectRoot, fresh => {
-      const rehearsal = fresh.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
-      if (rehearsal?.id !== body.rehearsalId) return false;
+      const rehearsal = rehearsalById(fresh.nodes[previsId]?.previsShots?.[planId], body.rehearsalId);
+      if (!rehearsal) return false;
       rehearsal.frames = frames;
       // Approval creates the Shot before the browser renders its stills. Keep the
       // snapshot in sync only if the Shot already adopted this exact rehearsal.
@@ -151,7 +152,7 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
         shot.sourceRehearsal.frames = structuredClone(frames);
       }
     }, { historyLabel: 'Captured rehearsal frames' });
-    if (updated.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal?.frames?.startUrl !== startUrl) {
+    if (rehearsalById(updated.nodes[previsId]?.previsShots?.[planId], body.rehearsalId)?.frames?.startUrl !== startUrl) {
       return reply.code(409).send({ success: false, error: 'The approved rehearsal changed while its frames were uploading.' });
     }
     return { success: true, frames, project: updated };

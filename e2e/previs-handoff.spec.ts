@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras';
 import { activeShot, activeTake } from '../server/src/domain/activeChoices';
 import { variantFamily } from '../server/src/domain/variantFamilies';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +20,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const { node: previs, project: withRecord } = await opened.json();
   expect(previs.id).toBe(previsId);
   expect(Object.values(withRecord.nodes).filter((node: any) => node.stage === 'previs' && node.parentId === scene.id)).toHaveLength(1);
-  expect(previs.previsShots[plan.id].camera).toMatchObject({ aspectRatio: '4:3', cameraMovement: 'pan_right', lensFocalLength: '24mm' });
+  expect(cameraOf(previs.previsShots[plan.id]).camera).toMatchObject({ aspectRatio: '4:3', cameraMovement: 'pan_right', lensFocalLength: '24mm' });
   expect((await add({ stage: 'shot', parentId: previsId })).status()).toBe(422);
 
   // The set is shared; a shot may block on top of it.
@@ -30,7 +31,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const approval = await approve();
   expect(approval.ok(), await approval.text()).toBeTruthy();
   const { project: approved, shotId } = await approval.json();
-  const first = approved.nodes[previsId].previsShots[plan.id].approvedRehearsal;
+  const first = cameraOf(approved.nodes[previsId].previsShots[plan.id]).approvedRehearsal;
   expect(first).toMatchObject({ blocking: set, aspectRatio: '4:3' });
   expect(first.context.panel).toMatchObject({ action: plan.action });
   expect(approved.nodes[shotId]).toMatchObject({ parentId: previsId, sourceRehearsal: first });
@@ -42,14 +43,14 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const afterMarks = (await marked.json()).project;
   expect(afterMarks.nodes[previsId].previsBlocking).toMatchObject(set);
   // The shot stores only what it changed.
-  const [change, ...others] = Object.values(afterMarks.nodes[previsId].previsShots[plan.id].changes.items) as any[];
+  const [change, ...others] = Object.values(cameraOf(afterMarks.nodes[previsId].previsShots[plan.id]).changes.items) as any[];
   expect(change.place.endPosition).toEqual([1.5, 1, 0]);
   expect(others).toHaveLength(0);
   const timed = await request.patch(`${root}/nodes/${previsId}/shots/${plan.id}`, { data: { revision: afterMarks.revision, plannedDurationSec: 5 } });
   expect(timed.ok(), await timed.text()).toBeTruthy();
   const revisedResponse = await approve();
   const revised = (await revisedResponse.json()).project;
-  expect(revised.nodes[previsId].previsShots[plan.id].approvedRehearsal).toMatchObject({ durationSec: 5, blocking: shotBlocking });
+  expect(cameraOf(revised.nodes[previsId].previsShots[plan.id]).approvedRehearsal).toMatchObject({ durationSec: 5, blocking: shotBlocking });
   // The Shot keeps the revision its keyframes were drawn over until it is updated from the new one.
   expect(revised.nodes[shotId].sourceRehearsal).toEqual(first);
 
@@ -124,7 +125,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   const { shotId } = await response.json();
   await expect(page.getByText('Rehearsal approved · Shot created', { exact: true })).toBeVisible();
   await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
-  await expect.poll(async () => (await (await request.get(root)).json()).nodes[previsId].previsShots[second.id].approvedRehearsal?.frames?.startUrl)
+  await expect.poll(async () => cameraOf((await (await request.get(root)).json()).nodes[previsId].previsShots[second.id]).approvedRehearsal?.frames?.startUrl)
     .toMatch(/^assets\/rehearsal\//);
   await expect(inspector.getByRole('button', { name: 'Open Shot' })).toBeVisible();
   expect(shotId).toBeTruthy();
@@ -173,7 +174,7 @@ test('a Previs variant re-rehearses the Scene and gets its own Shot when a camer
   const planId = scene.shotList[0].id;
   const previsId = 'node_previs_1';
   const shot = activeShot(project as any, scene.id, planId) as any;
-  const original = project.nodes[previsId].previsShots[planId].approvedRehearsal;
+  const original = cameraOf(project.nodes[previsId].previsShots[planId]).approvedRehearsal;
   expect(shot.sourceRehearsal.id).toBe(original.id);
 
   await page.goto(`/?projectId=${project.id}&workspace=nodes`);
@@ -189,21 +190,21 @@ test('a Previs variant re-rehearses the Scene and gets its own Shot when a camer
   expect(variantFamily(afterBranch.nodes, previsId).map(node => node.id)).toEqual([previsId, variant.id]);
   // The variant copies the set, light and cameras, but approves nothing yet.
   expect(variant.previsBlocking).toEqual(afterBranch.nodes[previsId].previsBlocking);
-  expect(variant.previsShots[planId].approvedRehearsal).toBeUndefined();
+  expect(cameraOf(variant.previsShots[planId]).approvedRehearsal).toBeUndefined();
   expect(afterBranch.nodes[shot.id].sourceRehearsal).toEqual(original);
 
   const approved = await request.post(`${root}/nodes/${variant.id}/shots/${planId}/approve`);
   expect(approved.ok(), await approved.text()).toBeTruthy();
   const { project: withAlternative, shotId } = await approved.json();
   expect(shotId).not.toBe(shot.id);
-  const alternative = withAlternative.nodes[variant.id].previsShots[planId].approvedRehearsal;
+  const alternative = cameraOf(withAlternative.nodes[variant.id].previsShots[planId]).approvedRehearsal;
   expect(alternative).toMatchObject({ detailLevel: 'look' });
   expect(withAlternative.nodes[shotId]).toMatchObject({ parentId: variant.id, sourceRehearsal: alternative });
   // The first Previs, its Shot and the cut that plays it are untouched.
   const refused = await request.post(`${root}/nodes/${shot.id}/pull-rehearsal`, { data: { rehearsalId: alternative.id } });
   expect(refused.status()).toBe(409);
   expect(withAlternative.nodes[shot.id]).toMatchObject({ parentId: previsId, sourceRehearsal: original });
-  expect(withAlternative.nodes[previsId].previsShots[planId].approvedRehearsal).toEqual(original);
+  expect(cameraOf(withAlternative.nodes[previsId].previsShots[planId]).approvedRehearsal).toEqual(original);
   expect(withAlternative.timelines).toEqual(afterBranch.timelines);
 });
 
@@ -373,6 +374,6 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   const represents = panel.getByRole('combobox', { name: 'Represents', exact: true });
   await expect(represents).toBeVisible();
   await expect(represents).toHaveValue('');
-  await expect.poll(async () => (await read()).previsShots[plan.id]?.changes?.added?.length).toBe(1);
+  await expect.poll(async () => cameraOf((await read()).previsShots[plan.id])?.changes?.added?.length).toBe(1);
   expect((await read()).previsBlocking).toEqual(set);
 });

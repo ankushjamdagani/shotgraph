@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
@@ -230,10 +231,10 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
         // Drawing holds the page still, so let it show the progress first.
         await new Promise((resolve) => setTimeout(resolve, 30));
         const { current } = latest;
-        const record = current.nodes[previsNode.id]?.previsShots?.[planId];
+        const rehearsed = approvedCameraOf(current, current.nodes[previsNode.id], planId)?.approvedRehearsal;
         const shotId = shotInPrevis(current, previsNode.id, planId)?.id;
         // Approved before, but its pictures never arrived.
-        const existing = shotId && record?.approvedRehearsal && !record.approvedRehearsal.frames && planIds
+        const existing = shotId && rehearsed && !rehearsed.frames && planIds
           && scene.shots.some((shot) => shot.plan?.id === planId && shot.rehearsalState === 'approved') ? { project: current, shotId } : undefined;
         const result = await approveRehearsalWithFrames({
           apiFetch,
@@ -243,13 +244,13 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           existing,
           capture: async (fresh) => {
             approved = fresh;
-            const rehearsal = fresh.nodes[previsNode.id]?.previsShots?.[planId]?.approvedRehearsal;
+            const rehearsal = approvedCameraOf(fresh, fresh.nodes[previsNode.id], planId)?.approvedRehearsal;
             if (!rehearsal) throw new Error('The approved camera is missing.');
             return renderRehearsalStills(rehearsal, projectShowTransform(fresh), { projectId: fresh.id });
           },
         });
         onUpdateProject(result.project);
-        const approvedRehearsal = result.project.nodes[previsNode.id]?.previsShots?.[planId]?.approvedRehearsal;
+        const approvedRehearsal = approvedCameraOf(result.project, result.project.nodes[previsNode.id], planId)?.approvedRehearsal;
         if (approvedRehearsal) {
           void captureMoveClips({
             projectId: result.project.id,

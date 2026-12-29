@@ -1,3 +1,4 @@
+import { shotCameraOf } from '../../../../../../server/src/domain/shotCameras';
 import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { planCast } from '../../../../../../server/src/domain/assets';
 import { Fragment, useMemo, useState, type RefObject } from 'react';
@@ -121,8 +122,8 @@ export function ShotListStrip({
   );
 
   const plansNeedingPrevis = useMemo(
-    () => (scene.shotList ?? []).filter(inCut).filter((plan) => !previsFor(plan)?.previsShots?.[plan.id]?.changes).length,
-    [scene.shotList, previsFor],
+    () => (scene.shotList ?? []).filter(inCut).filter((plan) => !shotCameraOf(project, previsFor(plan), plan.id)?.changes).length,
+    [project, scene.shotList, previsFor],
   );
 
   const handleCopyShotList = async () => {

@@ -1,3 +1,4 @@
+import { approvedCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { cameraSettled } from '../../writing/sceneSteps';
 import { needsNoCamera } from '../../../../../server/src/domain/shotSpec';
 import { takeFlag } from '../../../../../server/src/domain/takeFreshness';
@@ -69,8 +70,8 @@ export function takeBehind(project: FilmProject, shot: SceneShotEntry, clip: Ass
 const sentence = (words: string) => words.replace(/_/g, ' ').replace(/^./, (first) => first.toUpperCase());
 
 /** The camera in words: what the approved one uses, otherwise what the shot plan asks for. */
-export function cameraFacts({ scene, shot }: { scene: SceneFlowEntry; shot: SceneShotEntry }): { size?: string; lens?: string; move?: string } {
-  const camera = scene.previsNode?.previsShots?.[shot.plan?.id ?? '']?.approvedRehearsal?.camera;
+export function cameraFacts(project: FilmProject, { scene, shot }: { scene: SceneFlowEntry; shot: SceneShotEntry }): { size?: string; lens?: string; move?: string } {
+  const camera = approvedCameraOf(project, scene.previsNode, shot.plan?.id ?? '')?.approvedRehearsal?.camera;
   const lens = camera?.lensFocalLength ?? shot.plan?.lens;
   const move = camera?.cameraMovement ?? shot.plan?.movement;
   return {
@@ -85,7 +86,7 @@ export function levelNotes(project: FilmProject, found: { scene: SceneFlowEntry;
   const lines = shot.beats.length;
   const behind = takeBehind(project, shot, clip);
   const stale = shot.rehearsalState === 'stale';
-  const camera = cameraFacts(found);
+  const camera = cameraFacts(project, found);
   const facts = [camera.size, camera.lens].filter(Boolean).join(', ');
   const takes = usableShotTakes(project, shot.shotNode?.id ?? '').length;
   return {

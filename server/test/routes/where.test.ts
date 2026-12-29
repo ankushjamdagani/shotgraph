@@ -1,3 +1,4 @@
+import { cameraOf, oneCamera } from '../helpers/cameras.js';
 import { activeShot } from '../../src/domain/activeChoices.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -6,6 +7,7 @@ import type { InjectOptions } from 'fastify';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { buildProjectAsset, resolveNodeAssets } from '../../src/domain/assets.js';
+import { shotCameraOf } from '../../src/domain/shotCameras.js';
 import { rehearsalChange } from '../../src/domain/shotRehearsal.js';
 import { inheritedLayout, previsAt, shotLayout } from '../../src/domain/shotSet.js';
 import { takeFlag } from '../../src/domain/takeFreshness.js';
@@ -86,7 +88,7 @@ it('gives each place its own set and light, and only the shots there follow them
   let project = await load();
   let previs = project.nodes[previsId];
   const plans = project.nodes[sceneId].shotList!;
-  const names = (id: string) => shotLayout(previs, plans, id)?.objects.map(item => item.name);
+  const names = (id: string) => shotLayout(project, previs, plans, id)?.objects.map(item => item.name);
   // A new place starts with the scene's people and none of its furniture.
   expect(names('a')).toEqual(['Mara', 'Desk']);
   expect(names('b')).toEqual(['Mara']);
@@ -117,21 +119,21 @@ it('starts a person where the previous shot at the same place left them', async 
   const project = await load();
   const previs = project.nodes[previsId];
   const walk = (x: number) => ({ items: { mara: { place: { position: [0, 0.9, 0], endPosition: [x, 0.9, 0] } } } });
-  previs.previsShots = { a: { changes: walk(3) as never }, b: { changes: walk(9) as never } };
-  const start = (id: string) => inheritedLayout(previs, project.nodes[sceneId].shotList, id)!.objects[0].position[0];
+  previs.previsShots = { a: oneCamera({ changes: walk(3) as never }), b: oneCamera({ changes: walk(9) as never }) };
+  const start = (id: string) => inheritedLayout(project, previs, project.nodes[sceneId].shotList, id)!.objects[0].position[0];
   expect(start('b')).toBe(0);
   expect(start('c')).toBeCloseTo(3);
 });
 
-it('changing Where clears the approved camera, flags the take and keeps set edits with their place', async () => {
+it('changing Where leaves the camera at its place, flags the take and brings the camera back with the shot', async () => {
   const { load, move, setBlocking, request, sceneId, previsId, car } = await setup('approved');
   await setBlocking();
-  const blocking = shotLayout((await load()).nodes[previsId], (await load()).nodes[sceneId].shotList, 'b')!;
+  const blocking = shotLayout(await load(), (await load()).nodes[previsId], (await load()).nodes[sceneId].shotList, 'b')!;
   const turned = { ...blocking, objects: blocking.objects.map(item => item.name === 'Desk' ? { ...item, position: [4, 0.9, 1] } : item) };
   await request('PUT', `/nodes/${previsId}/previs-blocking`, { blocking: turned, planId: 'b', revision: (await load()).revision ?? 0 });
   for (const id of ['a', 'b']) await request('POST', `/nodes/${previsId}/shots/${id}/approve`);
   let project = await load();
-  const changes = project.nodes[previsId].previsShots!.b.changes;
+  const changes = cameraOf(project.nodes[previsId].previsShots!.b).changes;
   expect(changes?.items?.desk).toBeTruthy();
   const shotId = activeShot(project, sceneId, 'b')!.id;
   const take = { ...structuredClone(project.nodes[shotId]), id: 'take_b', stage: 'footage', parentId: shotId, shotId,
@@ -143,7 +145,7 @@ it('changing Where clears the approved camera, flags the take and keeps set edit
   project = await load();
   expect(rehearsalChange(project, project.nodes[previsId], 'b')).toBe('none');
   expect(rehearsalChange(project, project.nodes[previsId], 'a')).toBe('current');
-  expect(project.nodes[previsId].previsShots!.b.changes).toBeUndefined();
+  expect(shotCameraOf(project, project.nodes[previsId], 'b')).toBeUndefined();
   expect(shotRehearsalState(project, project.nodes[shotId]).kind).toBe('outdated');
   expect(takeFlag(project.nodes[shotId], project.nodes.take_b)).toBe('camera_changed');
   expect(project.nodes.take_b.isStale).toBe(true);
@@ -156,7 +158,8 @@ it('changing Where clears the approved camera, flags the take and keeps set edit
 
   await move(['b'], undefined);
   project = await load();
-  expect(project.nodes[previsId].previsShots!.b.changes).toEqual(changes);
+  expect(shotCameraOf(project, project.nodes[previsId], 'b')?.changes).toEqual(changes);
+  expect(rehearsalChange(project, project.nodes[previsId], 'b')).toBe('current');
 });
 
 it('stores the scene’s own place as none, refuses other assets and protects a place in use', async () => {

@@ -1,4 +1,5 @@
 import { stableStringify } from './shotBundle.js';
+import { shotCameraOf, type CameraOwner, type CameraProject } from './shotCameras.js';
 import {
   previsSubjectKey,
   resolveLookAt,
@@ -169,9 +170,9 @@ export function withPlace<T extends Places>(previs: T, locationId: string | unde
   };
 }
 
-type Source = Places & { previsShots?: Record<string, { changes?: ShotSetChanges }> };
+type Source = Places & CameraOwner;
 /** What a shot starts from: its place's set, with people where the previous shot at that place left them. */
-export function inheritedLayout(previs: Source, plans: ShotPlan[] = [], planId: string) {
+export function inheritedLayout(project: CameraProject, previs: Source, plans: ShotPlan[] = [], planId: string) {
   const target = plans.find((p) => p.id === planId);
   const stage = previsAt(previs, target?.locationId).previsBlocking;
   if (!stage) return;
@@ -179,7 +180,7 @@ export function inheritedLayout(previs: Source, plans: ShotPlan[] = [], planId: 
   for (const plan of plans) {
     if (plan.id === planId) break;
     if (plan.locationId !== target?.locationId || !inCut(plan) || (target?.coverageGroupId && plan.coverageGroupId === target.coverageGroupId)) continue;
-    const previous = applyChanges(base, previs.previsShots?.[plan.id]?.changes)!;
+    const previous = applyChanges(base, shotCameraOf(project, previs, plan.id)?.changes)!;
     for (const o of previous.objects.filter(isPerformer)) {
       const index = base.objects.findIndex((p) => p.id === o.id);
       if (index < 0) continue;
@@ -195,6 +196,7 @@ export function inheritedLayout(previs: Source, plans: ShotPlan[] = [], planId: 
   return applyChanges(base);
 }
 
-export function shotLayout(previs: Source, plans: ShotPlan[] | undefined, planId: string) {
-  return applyChanges(inheritedLayout(previs, plans, planId), previs.previsShots?.[planId]?.changes);
+/** A shot's people and things through the camera that counts, or through the given one. */
+export function shotLayout(project: CameraProject, previs: Source, plans: ShotPlan[] | undefined, planId: string, cameraId?: string) {
+  return applyChanges(inheritedLayout(project, previs, plans, planId), shotCameraOf(project, previs, planId, cameraId)?.changes);
 }

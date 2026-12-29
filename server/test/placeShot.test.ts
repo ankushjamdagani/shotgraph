@@ -1,3 +1,4 @@
+import { cameraOf, oneCamera } from './helpers/cameras.js';
 import { expect, it, vi } from 'vitest';
 import { placeShotInSet, setOfShot } from '../src/services/placeShot.js';
 import { placeProject } from './helpers/placeProject.js';
@@ -5,8 +6,8 @@ import { placeProject } from './helpers/placeProject.js';
 it('places a shot and records its set', () => {
   const { project, previs, scene, plan, set } = placeProject();
   expect(placeShotInSet(project, previs, scene, plan, set)).toEqual({ placed: true });
-  expect(previs.previsShots![plan.id]).toMatchObject({
-    stagedIn: set.placeId, camera: { path: { keys: expect.any(Array) } },
+  expect(cameraOf(previs.previsShots![plan.id])).toMatchObject({
+    stagedIn: { placeId: set.placeId, versionId: 'v1' }, camera: { path: { keys: expect.any(Array) } },
   });
 });
 
@@ -33,13 +34,14 @@ it('leaves no record when the set cannot supply a camera', () => {
 it('protects handmade layouts and gives approval priority over prior placement', () => {
   const { project, previs, scene, plan, set } = placeProject();
   const place = (replace = false) => placeShotInSet(project, previs, scene, plan, set, { replace });
-  previs.previsShots = { [plan.id]: { changes: { hidden: ['lamp'] } } };
+  previs.previsShots = { [plan.id]: oneCamera({ changes: { hidden: ['lamp'] } }) };
   expect(place()).toEqual({ placed: false, reason: 'already.has_changes' });
   expect(place(true)).toEqual({ placed: true });
-  const shot = previs.previsShots[plan.id];
-  shot.approvedRehearsal = { id: 'approved' } as never;
+  const shot = previs.previsShots![plan.id];
+  cameraOf(shot).approvedRehearsal = { id: 'approved' } as never;
+  shot.approved = shot.inUse;
   expect(place()).toEqual({ placed: false, reason: 'camera.approved' });
-  expect(shot.approvedRehearsal).toBeDefined();
+  expect(shot.approved).toBeDefined();
   expect(place(true)).toEqual({ placed: true });
-  expect(shot.approvedRehearsal).toBeUndefined();
+  expect(shot.approved).toBeUndefined();
 });

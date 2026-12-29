@@ -1,3 +1,4 @@
+import { oneCamera } from '../helpers/cameras.js';
 import { registerTimelineAngleRoutes } from '../../src/routes/timelineAngleRoutes.js';
 import { addAngle } from '../../src/domain/storyboard.js';
 import { boardCuts } from '../../src/domain/cutContinuity.js';
@@ -100,7 +101,7 @@ describe('sound-first animatic', () => {
     const clip = doc.sequence[1];
     expect(panelPreview(project, clip.sourceId!)?.url).toMatch(/^data:image/);
     const scene = Object.values(project.nodes).find(node => node.shotList?.includes(panel))!;
-    Object.assign(project.nodes, { previs: { id: 'previs', stage: 'previs', parentId: scene.id, artifacts: {}, previsShots: { [panel.id]: { approvedRehearsal: { frames: { startUrl: 'start.png' } } } } } });
+    Object.assign(project.nodes, { previs: { id: 'previs', stage: 'previs', parentId: scene.id, artifacts: {}, previsShots: { [panel.id]: oneCamera({ approvedRehearsal: { frames: { startUrl: 'start.png' } } as never }) } } });
     expect(panelPreview(project, clip.sourceId!)).toEqual({ file: 'start.png' });
     clip.sourceId = 'replacement';
     clip.frames = 40;

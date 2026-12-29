@@ -1,3 +1,4 @@
+import { cameraInUseOf } from '../../../../../../server/src/domain/shotCameras';
 import { useMemo, useState } from 'react';
 import { inheritedLayout, previsAt, shotLayout, withItemIds, withPlace } from '../../../../../../server/src/domain/shotSet';
 import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehearsal';
@@ -31,11 +32,13 @@ export function useShotSet(
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const attribution = useAppliedDrafts();
+  const camera = cameraInUseOf(project, node, planId);
+  const cameraId = camera?.id;
   // A set edit belongs to the shot's place: the scene's own, or the one chosen in Where.
   const locationId = plans.find((plan) => plan.id === planId)?.locationId;
   const saved = useMemo(() => previsAt(node, locationId).previsBlocking, [node, locationId]);
-  const effective = useMemo(() => shotLayout(node, plans, planId), [node, plans, planId]);
-  const changes = node.previsShots?.[planId]?.changes;
+  const effective = useMemo(() => shotLayout(project, node, plans, planId, cameraId), [project, node, plans, planId, cameraId]);
+  const changes = camera?.changes;
   const preview = useMemo(() => (draft?.set ? withPlace(node, locationId, { previsBlocking: draft.layout }) : node), [node, draft, locationId]);
   // Size, lens and move are saved on their own and rewrite the framing under an open draft.
   const rebased = useMemo(
@@ -43,8 +46,8 @@ export function useShotSet(
     [draft, effective],
   );
   const layout = useMemo(
-    () => (draft?.set ? shotLayout(preview, plans, planId) : (rebased ?? draft?.layout ?? effective)),
-    [preview, draft, plans, planId, effective, rebased],
+    () => (draft?.set ? shotLayout(project, preview, plans, planId, cameraId) : (rebased ?? draft?.layout ?? effective)),
+    [project, preview, draft, plans, planId, cameraId, effective, rebased],
   );
   const reach = useMemo(
     () => (draft?.set ? sceneChangeReach(project, node, preview).length : 0),
@@ -80,7 +83,7 @@ export function useShotSet(
         prepare: () => {
           const now = latestProject(project.id) as FilmProject | undefined;
           const newest = now?.nodes[node.id];
-          const stored = newest ? shotLayout(newest, now.nodes[newest.parentId ?? '']?.shotList, planId) : effective;
+          const stored = newest ? shotLayout(now, newest, now.nodes[newest.parentId ?? '']?.shotList, planId, cameraId) : effective;
           const carried = !draft.set && draft.base && stored ? rebaseFraming(draft.layout, draft.base, stored) : undefined;
           return {
             revision: knownRevision(project.id) ?? project.revision ?? 0,
@@ -151,7 +154,7 @@ export function useShotSet(
   };
   const reset = (o: PrevisObject) => {
     setLocal(local.filter((id) => id !== o.id));
-    const inherited = inheritedLayout(node, plans, planId)?.objects.find((p) => p.id === o.id);
+    const inherited = inheritedLayout(project, node, plans, planId)?.objects.find((p) => p.id === o.id);
     if (!layout || !inherited) return;
     const renamed = renameSubject(layout, layout.objects.indexOf(o), inherited.name);
     start({ ...renamed, objects: renamed.objects.map((p) => (p.id === o.id ? inherited : p)) }, false);

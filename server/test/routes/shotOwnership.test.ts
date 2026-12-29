@@ -1,3 +1,4 @@
+import { cameraOf } from '../helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,7 +88,7 @@ it('creates a Shot without a rehearsal in the active Previs, updates it from its
     const pull = '/' + id + '/pull-rehearsal';
     // Another shot's approval in the same Previs cannot be pulled into this Shot.
     const other = saved.nodes.node_previs_1;
-    const otherRehearsal = Object.values(other.previsShots!)[0].approvedRehearsal!;
+    const otherRehearsal = cameraOf(Object.values(other.previsShots!)[0]).approvedRehearsal!;
     expect((await post({ rehearsalId: otherRehearsal.id }, pull)).statusCode).toBe(409);
     // One Previs per Scene: asking for one returns the Scene's Previs with the plan added.
     const previsId = (await post({ parentId: board.id, planId: plan.id, stage: 'previs' })).json().node.id;
@@ -97,7 +98,7 @@ it('creates a Shot without a rehearsal in the active Previs, updates it from its
     expect(approval.statusCode, approval.body).toBe(200);
     expect(approval.json().shotId).toBe(id);
     const ready: FilmProject = approval.json().project;
-    const rehearsalId = ready.nodes[previsId].previsShots![plan.id].approvedRehearsal!.id;
+    const rehearsalId = cameraOf(ready.nodes[previsId].previsShots![plan.id]).approvedRehearsal!.id;
     expect(shotRehearsalState(ready, ready.nodes[id])).toEqual({ kind: 'update_available', rehearsalId });
     const adopted = await post({ rehearsalId }, pull);
     expect(adopted.statusCode, adopted.body).toBe(200);
@@ -115,7 +116,7 @@ it('creates a Shot without a rehearsal in the active Previs, updates it from its
     expect(updated.nodes[id]).toMatchObject({ parentId: previsId, sourceRehearsal: { id: rehearsalId } });
     expect(updated.edges![edge.id]).toMatchObject({ sourceNodeId: previsId, sourcePortId: 'out_story', targetNodeId: id });
     expect(shotRehearsalState(updated, updated.nodes[id])).toEqual({ kind: 'adopted', rehearsalId });
-    updated.nodes[previsId].previsShots![plan.id].plannedDurationSec = 6;
+    cameraOf(updated.nodes[previsId].previsShots![plan.id]).plannedDurationSec = 6;
     expect(shotRehearsalState(updated, updated.nodes[id])).toEqual({ kind: 'outdated' });
   } finally {
     await app.close();
