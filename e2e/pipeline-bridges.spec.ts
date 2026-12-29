@@ -9,6 +9,7 @@ test.describe('External Production Tool Bridges (DaVinci & Blender)', () => {
     }
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+e' : 'Control+e');
     const popover = page.getByRole('dialog', { name: 'Export' });
+    await popover.getByRole('button', { name: 'Change', exact: true }).click();
     for (const name of ['Video file', 'DaVinci Resolve', 'Source package']) await expect(popover.getByRole('radio', { name })).toBeVisible();
     await popover.getByRole('radio', { name: 'DaVinci Resolve' }).click();
     await expect(popover).toContainText('FCPXML');

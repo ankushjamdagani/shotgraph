@@ -3,7 +3,9 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { StepNotice } from './StepNotice';
 import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { LeftToDo } from './LeftToDo';
-import { leftToDo, type LeftToDoAction } from './filmLeft';
+import { exportGaps, leftToDo, type LeftToDoAction } from './filmLeft';
+import { shotStatus } from './shotStatus';
+import type { ExportFix } from '../export/ExportPopover';
 import { stopAudition } from '../../services/audioAudition';
 import { UndoButtons } from '../project/UndoButtons';
 import { useProjectUndo } from '../project/useProjectUndo';
@@ -1698,6 +1700,16 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
   };
 
+  const gaps = exportGaps(flowModel, filmCast);
+  const exportFixes: ExportFix[] = [
+    ...(gaps.unplanned ? [{ id: 'plan', text: gaps.unplanned.text, label: 'Plan', go: () => goToStep({ step: 'scene', scene: gaps.unplanned!.scene }) }] : []),
+    ...(gaps.takes ? [{ id: 'takes', text: gaps.takes.text, label: 'Make', go: () => {
+      const { sceneIndex, shot } = gaps.takes!;
+      void openRoom({ sceneIndex, planId: shot.plan?.id ?? null, step: shotStatus(shot).step });
+    } }] : []),
+    ...(gaps.voices ? [{ id: 'voices', text: gaps.voices.text, label: 'Choose', go: () => openAssetPanel(gaps.voices!.entries.length === 1 ? gaps.voices!.entries[0].asset.id : null) }] : []),
+  ];
+
   // Whatever is heard can be stopped from any step.
   const play = [scriptPlay, cutPlay].find((player) => player?.playing)
     ?? (activeSection === 'script' ? scriptPlay : undefined);
@@ -1713,6 +1725,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       <WorkspaceHeader
         {...header}
+        exportFixes={exportFixes}
         scriptDraftNotice={scriptDraftNotice}
         onJumpToScriptNotice={() => {
           requestAnimationFrame(() => {

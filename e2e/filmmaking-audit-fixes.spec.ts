@@ -48,6 +48,7 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
   await page.getByRole('option', { name: 'Export…' }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export' });
+  await exportDialog.getByRole('button', { name: 'Change', exact: true }).click();
   await exportDialog.getByRole('radio', { name: 'DaVinci Resolve' }).click();
   await exportDialog.getByRole('switch', { name: 'Allow stand-in pictures' }).click();
   await expect(exportDialog.getByRole('switch', { name: 'Allow stand-in pictures' })).toHaveAttribute('aria-checked', 'false');

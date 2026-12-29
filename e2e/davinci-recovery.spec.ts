@@ -13,6 +13,7 @@ test('DaVinci export without a timeline names the problem; the Export popover th
     await expect.poll(async () => Object.keys((await (await request.get(`/api/projects/${project.id}`)).json()).timelines).length).toBe(1);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const popover = page.getByRole('dialog', { name: 'Export' });
+    await popover.getByRole('button', { name: 'Change', exact: true }).click();
     await popover.getByRole('radio', { name: 'DaVinci Resolve' }).click();
     await expect(popover.getByRole('list', { name: 'Export readiness' })).toContainText('stand-in pictures');
     await popover.getByRole('button', { name: 'Export for DaVinci' }).click();

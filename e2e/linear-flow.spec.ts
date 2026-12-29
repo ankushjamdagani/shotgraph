@@ -149,3 +149,31 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await provider.close();
   }
 });
+
+test('Export says how much of the film is there and leads to what is missing', async ({ page, request, project }) => {
+  test.setTimeout(150_000);
+  const call = caller(request);
+  const film = await seedEditFilm(call, project);
+  await call('PATCH', `${film.base}/nodes/${film.boat.id}`, { shotList: [] });
+  await open(page, project.id);
+  const panel = page.getByRole('dialog', { name: 'Export' });
+  const openPanel = () => page.getByRole('button', { name: 'Export', exact: true }).click();
+  await openPanel();
+  await expect(panel.getByText(/^5\.5 of [\d.]+ seconds have a real take\.$/)).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'What the film shows' }).getByRole('listitem').filter({ hasText: 'Takes' })).toContainText('5.5 s');
+  await expect(panel.getByRole('button', { name: 'Export a draft' })).toBeEnabled();
+  await expect(panel.getByRole('radio')).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Make: 1 shot needs a take' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Shot room' }).getByRole('button', { name: 'The lantern goes out, shot menu' })).toBeVisible();
+
+  await openPanel();
+  await panel.getByRole('button', { name: 'Plan: Scene 2 has no shots' }).click();
+  await expect(page.getByRole('region', { name: 'Shot room' })).toHaveCount(0);
+  await expect(page.locator('[data-lane-index="1"]')).toBeInViewport();
+
+  await openPanel();
+  await panel.getByRole('button', { name: 'Choose: Mara has no voice' }).click();
+  await expect(page.getByRole('region', { name: 'Mara', exact: true })).toBeVisible();
+});

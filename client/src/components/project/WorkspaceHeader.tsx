@@ -1,5 +1,6 @@
 import React from 'react';
 import { Film, Search, Users } from 'lucide-react';
+import type { ExportFix } from '../export/ExportPopover';
 import type { FilmProject } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { openGenerationsGallery } from '../../services/generations';
@@ -52,7 +53,9 @@ interface WorkspaceHeaderProps {
   historyContent: React.ReactNode;
   /** The save state, jobs, size and connection, in a workspace without a status bar. */
   status?: { activity: string; size?: string; system: string; boxes: React.ReactNode };
-  exportControl: React.ReactNode;
+  /** The Export button and its panel, which can lead to what the film still needs. */
+  exportControl: (fixes?: ExportFix[]) => React.ReactNode;
+  exportFixes?: ExportFix[];
   theme: StudioTheme;
   onThemeChange: (theme: StudioTheme) => void;
   onOpenCommands: () => void;
@@ -97,6 +100,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   historyContent,
   status,
   exportControl,
+  exportFixes,
   theme,
   onThemeChange,
   onOpenCommands,
@@ -172,7 +176,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           onOpenSettings={onOpenProjectSettings}
           narrow={{ find: onOpenCommands, switchLabel: other.label, switchWorkspace: () => onSwitchWorkspace(other.id), export: onOpenExport }}
         />
-        {exportControl}
+        {exportControl(exportFixes)}
       </div>
     </header>
   );

@@ -23,6 +23,7 @@ test('export failure stays an error and sends the visible project', async ({ pag
         readiness: { offline: { warnings: [] }, master: { warnings: [] } }, history: [] } }));
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const popover = page.getByRole('dialog', { name: 'Export' });
+    await popover.getByRole('button', { name: 'Change', exact: true }).click();
     await popover.getByRole('radio', { name: 'DaVinci Resolve' }).click();
     let body: any;
     await page.route('**/api/export/davinci', async (route) => { body = route.request().postDataJSON(); await route.fulfill({ status: 422, json: { success: false, error: 'Missing footage regression' } }); });

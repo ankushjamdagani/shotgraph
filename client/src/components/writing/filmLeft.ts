@@ -3,6 +3,7 @@ import type { FilmProject } from '../../types';
 import type { CastEntry } from '../cast/castModel';
 import { CATEGORY, targetNode } from '../project/ChecksChip';
 import type { PipelineFlowModel } from './pipelineFlowModel';
+import { needsTake } from './sceneSteps';
 import { toMakeItems, type LockableStep } from './stepChecks';
 
 export type LeftToDoAction =
@@ -56,6 +57,18 @@ function formatCastNames(entries: CastEntry[], singular: string, plural: string)
   if (names.length === 1) return `${names[0]} ${singular}`;
   if (names.length === 2) return `${names[0]} and ${names[1]} ${plural}`;
   return `${names[0]}, ${names[1]} and ${names.length - 2} more ${plural}`;
+}
+
+/** What an export would miss, counted over the whole film: scenes without shots, shots without takes, voices. */
+export function exportGaps(model: PipelineFlowModel, filmCast: CastEntry[]) {
+  const unplanned = model.scenes.filter((scene) => scene.sceneNode && !scene.shots.length);
+  const waiting = model.scenes.flatMap((scene) => scene.shots.filter(needsTake).map((shot) => ({ sceneIndex: scene.index, shot })));
+  const silent = filmCast.filter((entry) => entry.missing.includes('voice'));
+  return {
+    unplanned: unplanned.length ? { scene: unplanned[0], text: unplanned.length === 1 ? `Scene ${unplanned[0].index + 1} has no shots` : `${unplanned.length} scenes have no shots` } : undefined,
+    takes: waiting.length ? { ...waiting[0], text: waiting.length === 1 ? '1 shot needs a take' : `${waiting.length} shots need a take` } : undefined,
+    voices: silent.length ? { entries: silent, text: formatCastNames(silent, 'has no voice', 'have no voice') } : undefined,
+  };
 }
 
 /** Everything left to do in the Linear workspace, grouped in order with empty groups omitted. */

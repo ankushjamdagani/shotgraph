@@ -91,6 +91,7 @@ test('Export writes an actual source folder', async ({ page, request, project })
   await page.goto('/?projectId=' + project.id + '&workspace=nodes');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const popover = page.getByRole('dialog', { name: 'Export' });
+  await popover.getByRole('button', { name: 'Change', exact: true }).click();
   await popover.getByRole('radio', { name: 'Source package' }).click();
   const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${project.activeWorkingCutId}/source-export`));
   await popover.getByRole('button', { name: 'Export source package' }).click();

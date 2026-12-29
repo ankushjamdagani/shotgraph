@@ -10,6 +10,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
+import { FilmMapBar } from './FilmMapBar';
+import { filmMap, inSeconds } from './filmMap';
+
+/** Something the film still needs, and the way to it. */
+export interface ExportFix { id: string; text: string; label: string; go: () => void }
 
 type Format = 'video' | 'davinci' | 'source';
 type Readiness = { blocker?: string; warnings: string[] };
@@ -28,14 +33,17 @@ const formats: { value: Format; label: string; action: string; description: stri
   { value: 'source', label: 'Source package', action: 'Export source package', description: 'Media, code sources and the timeline manifest.' },
 ];
 
+const colorSpaces = { rec709: 'Rec.709', srgb: 'sRGB', rec2020: 'Rec.2020' };
+
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-/** The header Export: choose a cut and a format, check readiness, export, and find past exports. */
-export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: {
+/** The header Export: how much of the film is there, what it still needs, and the file to make of it. */
+export function ExportPopover({ project, open, onOpenChange, onUpdateProject, fixes = [] }: {
   project: FilmProject;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdateProject: (project: FilmProject) => void;
+  fixes?: ExportFix[];
 }) {
   const editor = useProjectEditor();
   const activeCut = project.activeWorkingCutId;
@@ -49,8 +57,12 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
   const [status, setStatus] = useState<Status>();
   const [job, setJob] = useState<Job>();
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   const cut = cutId && project.timelines[cutId] ? cutId : activeCut;
   const readiness = status?.readiness[allowStandIns ? 'offline' : 'master'];
+  const map = open && cut ? filmMap(project, cut) : undefined;
+  const chosen = formats.find((entry) => entry.value === format)!;
+  const draft = format === 'video' && allowStandIns && Boolean(map && map.seconds.take < map.total);
   const exporting = busy || job?.status === 'running';
 
   const updateProject = useRef(onUpdateProject);
@@ -64,7 +76,7 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
       .catch(() => { if (current) setStatus(undefined); });
     return () => { current = false; };
   }, [open, cut, project.id, project.revision]);
-  useEffect(() => { if (open) setCutId(activeCut); }, [open, activeCut]);
+  useEffect(() => { if (open) setCutId(activeCut); else setChanging(false); }, [open, activeCut]);
   useEffect(() => {
     if (job?.status !== 'running' || !cut) return;
     const timer = setInterval(() => {
@@ -125,10 +137,10 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
           <span className="max-lg:hidden">Export</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" aria-label="Export" className="w-[380px] p-0">
-        <div className="grid gap-4 p-4">
+      <PopoverContent side="bottom" align="end" aria-label="Export" className="max-h-[var(--radix-popover-content-available-height)] w-[min(460px,calc(100vw-16px))] overflow-y-auto p-0">
+        <div className="grid gap-4 p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">Export</h2>
+            <h2 className="text-heading font-semibold">Export</h2>
             {cuts.length > 0 && cut && (
               <Select value={cut} onValueChange={setCutId}>
                 <SelectTrigger aria-label="Cut version to export" className="h-7 w-auto max-w-[200px] text-xs"><SelectValue /></SelectTrigger>
@@ -139,9 +151,40 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
             )}
           </div>
           {!cut ? (
-            <p className="text-sm text-text-muted">Open the timeline and place your Shots before exporting.</p>
+            <p className="text-sm text-text-muted">Open Edit once to put the film together. Then it can be exported.</p>
           ) : (
             <>
+              {map && map.clips.length > 0 && (
+                <div className="grid gap-3">
+                  <p className="text-sm font-semibold">
+                    {map.seconds.take === map.total ? `All ${inSeconds(map.total)} seconds have a real take.` : `${inSeconds(map.seconds.take)} of ${inSeconds(map.total)} seconds have a real take.`}
+                  </p>
+                  <FilmMapBar map={map} />
+                </div>
+              )}
+              {fixes.length > 0 && cut === activeCut && (
+                <ul aria-label="What the film still needs" className="divide-y divide-subtle border-y border-subtle text-sm">
+                  {fixes.map((fix) => (
+                    <li key={fix.id} className="flex min-h-12 items-center justify-between gap-3 py-1.5">
+                      <span className="min-w-0">{fix.text}</span>
+                      <Button variant="secondary" aria-label={`${fix.label}: ${fix.text}`} onClick={() => { onOpenChange(false); fix.go(); }}>{fix.label}</Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">{chosen.label}{format === 'video' && `, ${codec === 'h264_review' ? 'MP4' : 'MOV'}`}</p>
+                  <p className="text-xs tabular-nums text-text-muted" title="Change the aspect ratio and FPS in Settings">
+                    {[
+                      ...(status?.output ? [`${status.output.width} × ${status.output.height}`, `${status.output.fps} fps`] : []),
+                      ...(format === 'source' ? [] : [colorSpaces[colorSpace]]),
+                    ].join(', ')}
+                  </p>
+                </div>
+                <Button variant="ghost" aria-expanded={changing} onClick={() => setChanging(!changing)}>{changing ? 'Done' : 'Change'}</Button>
+              </div>
+              {changing && <div className="grid gap-4 rounded-md border border-subtle p-3">
               <div className="grid gap-2">
                 <SegmentedControl label="Export format" value={format} onValueChange={(value) => setFormat(value as Format)} variant="inset"
                   options={formats.map(({ value, label }) => ({ value, label }))} />
@@ -154,8 +197,8 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
                     <Select value={codec} onValueChange={(value) => setCodec(value as typeof codec)}>
                       <SelectTrigger aria-label="Video codec" className="h-7 w-[170px] text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="h264_review">MP4 · H.264</SelectItem>
-                        <SelectItem value="prores_422_hq">MOV · ProRes 422 HQ</SelectItem>
+                        <SelectItem value="h264_review">MP4, H.264</SelectItem>
+                        <SelectItem value="prores_422_hq">MOV, ProRes 422 HQ</SelectItem>
                       </SelectContent>
                     </Select>
                   </label>
@@ -166,18 +209,10 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
                     <Select value={colorSpace} onValueChange={(value) => setColorSpace(value as typeof colorSpace)}>
                       <SelectTrigger aria-label="Output color space" className="h-7 w-[170px] text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="rec709">Rec.709</SelectItem>
-                        <SelectItem value="srgb">sRGB</SelectItem>
-                        <SelectItem value="rec2020">Rec.2020</SelectItem>
+                        {Object.entries(colorSpaces).map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </label>
-                )}
-                {status?.output && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-text-muted">Output</span>
-                    <span className="tabular-nums" title="Change the aspect ratio and FPS in Settings">{status.output.width}×{status.output.height} · {status.output.fps} fps</span>
-                  </div>
                 )}
                 {format !== 'source' && (
                   <label className="flex items-center justify-between gap-3">
@@ -186,22 +221,26 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
                   </label>
                 )}
               </div>
-              {format !== 'source' && readiness && (readiness.blocker || readiness.warnings.length > 0) && (
-                <ul className="grid gap-1 rounded-md border border-subtle bg-app p-2.5 text-xs" aria-label="Export readiness">
+              </div>}
+              {format !== 'source' && readiness && (readiness.blocker || (changing && readiness.warnings.length > 0)) && (
+                <ul className="grid gap-1 text-xs" aria-label="Export readiness">
                   {readiness.blocker && <li className="text-danger">{readiness.blocker}</li>}
-                  {readiness.warnings.map((warning) => <li key={warning} className="text-text-muted">{warning}</li>)}
+                  {changing && readiness.warnings.map((warning) => <li key={warning} className="text-text-muted">{warning}</li>)}
                 </ul>
               )}
-              <Button disabled={exporting || (format !== 'source' && !!readiness?.blocker)} loading={exporting} onClick={() => void start()}>
-                {job?.status === 'running' ? job.message ?? 'Exporting…' : formats.find((entry) => entry.value === format)!.action}
-              </Button>
+              <div className="grid gap-2">
+                <Button className="h-10" disabled={exporting || (format !== 'source' && !!readiness?.blocker)} loading={exporting} onClick={() => void start()}>
+                  {job?.status === 'running' ? job.message ?? 'Exporting…' : draft ? 'Export a draft' : chosen.action}
+                </Button>
+                {draft && <p className="text-xs text-text-muted">A draft shows still frames and sketches where takes are missing.</p>}
+              </div>
             </>
           )}
         </div>
         {status && status.history.length > 0 && (
           <div className="border-t border-subtle">
-            <h3 className="px-4 pb-1 pt-3 text-xs font-medium text-text-muted">History</h3>
-            <ul className="max-h-48 overflow-y-auto px-2 pb-2" aria-label="Export history">
+            <h3 className="px-5 pb-1 pt-3 text-xs font-medium text-text-muted">Earlier exports</h3>
+            <ul className="max-h-48 overflow-y-auto px-3 pb-2" aria-label="Export history">
               {status.history.map((entry) => (
                 <li key={entry.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-row-hover">
                   <div className="min-w-0 flex-1">

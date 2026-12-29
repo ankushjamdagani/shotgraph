@@ -615,7 +615,7 @@ function App() {
         onCopy={(id) => applyHistory(id, 'copy')}
       />
     ),
-    exportControl: <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />,
+    exportControl: (fixes) => <ExportPopover fixes={fixes} project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />,
     theme,
     onThemeChange: setTheme,
     onOpenCommands: () => setIsCmdPaletteOpen(true),
