@@ -1,6 +1,7 @@
 import { applyChanges, inheritedLayout, isPerformer, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
 import { activePrevis } from '../domain/activeChoices.js';
 import { planById } from '../domain/shotPlan.js';
+import { effectivePlan } from '../domain/reframe.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
@@ -285,10 +286,10 @@ export async function generatePrevisLayout(options: {
     coreDescription,
     variantDescription,
   }));
-  const spec = shotSpecFromPanel(panel, {
-    lens: node.shotContextOverrides?.lensFocalLength,
+  const effective = effectivePlan(panel, shotRecord.camera);
+  const spec = shotSpecFromPanel(effective, {
     aperture: node.shotContextOverrides?.aperture,
-    viewpointSubject: shotViewpointSubject(project.assets, panel),
+    viewpointSubject: shotViewpointSubject(project.assets, effective),
   });
   const directionInput = {
     // Binding: the camera is post-processed onto these and approval is blocked when the layout disagrees.
@@ -551,7 +552,7 @@ function previsPanelBasis(
     cast: castSignature(planCast(project, board, panel, previs)),
     ...effectiveOptics(project.camera, shot?.camera?.cameraBody,
       rehearsalPanelAspectRatio(panel, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),
-      panel.lens?.trim() || shot?.camera?.lensFocalLength),
+      effectivePlan(panel, shot?.camera).lens?.trim()),
     previs: {
       id: previs.id,
       parentId: previs.parentId,

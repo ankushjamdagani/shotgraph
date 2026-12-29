@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { inheritedLayout, previsAt, shotLayout, withItemIds, withPlace } from '../../../../../../server/src/domain/shotSet';
 import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehearsal';
+import { rebaseFraming } from '../../../../../../server/src/domain/reframe';
 import { stableStringify } from '../../../../../../server/src/domain/shotBundle';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { PrevisLayout, PrevisObject } from '../../../../../../server/src/services/previsLayout';
-import { apiFetch } from '../../../../services/api';
+import { apiFetch, knownRevision, latestProject } from '../../../../services/api';
 import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { useHudDraft } from '../../graph/HudDraftContext';
@@ -36,9 +37,14 @@ export function useShotSet(
   const effective = useMemo(() => shotLayout(node, plans, planId), [node, plans, planId]);
   const changes = node.previsShots?.[planId]?.changes;
   const preview = useMemo(() => (draft?.set ? withPlace(node, locationId, { previsBlocking: draft.layout }) : node), [node, draft, locationId]);
+  // Size, lens and move are saved on their own and rewrite the framing under an open draft.
+  const rebased = useMemo(
+    () => (draft && !draft.set && draft.base && effective ? rebaseFraming(draft.layout, draft.base, effective) : undefined),
+    [draft, effective],
+  );
   const layout = useMemo(
-    () => (draft?.set ? shotLayout(preview, plans, planId) : (draft?.layout ?? effective)),
-    [preview, draft, plans, planId, effective],
+    () => (draft?.set ? shotLayout(preview, plans, planId) : (rebased ?? draft?.layout ?? effective)),
+    [preview, draft, plans, planId, effective, rebased],
   );
   const reach = useMemo(
     () => (draft?.set ? sceneChangeReach(project, node, preview).length : 0),
@@ -70,14 +76,24 @@ export function useShotSet(
       const response = await apiFetch('/api/projects/' + project.id + '/nodes/' + node.id + '/previs-blocking', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          blocking: draft.layout,
-          revision: draft.revision,
-          base: draft.base,
-          planId: draft.set ? undefined : planId,
-          locationId: draft.set ? locationId : undefined,
-          appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
-        }),
+        // Made when its turn comes: a camera saved just before may have changed the framing. The server compares `base`.
+        prepare: () => {
+          const now = latestProject(project.id) as FilmProject | undefined;
+          const newest = now?.nodes[node.id];
+          const stored = newest ? shotLayout(newest, now.nodes[newest.parentId ?? '']?.shotList, planId) : effective;
+          const carried = !draft.set && draft.base && stored ? rebaseFraming(draft.layout, draft.base, stored) : undefined;
+          return {
+            revision: knownRevision(project.id) ?? project.revision ?? 0,
+            body: JSON.stringify({
+              blocking: carried ?? draft.layout,
+              revision: draft.revision,
+              base: carried ? stored : draft.base,
+              planId: draft.set ? undefined : planId,
+              locationId: draft.set ? locationId : undefined,
+              appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
+            }),
+          };
+        },
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Check the names and positions.');

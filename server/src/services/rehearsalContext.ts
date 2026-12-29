@@ -6,6 +6,7 @@ import { previsAt } from '../domain/shotSet.js';
 import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
+import { effectivePlan } from '../domain/reframe.js';
 import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
 import { parseRehearsalMove, rehearsalPanelIntent } from '../domain/rehearsalIntent.js';
 import { resolveStoryboardContext } from './storyboardContext.js';
@@ -39,8 +40,9 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
   const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
   const builtPlace = previs && shotBuiltPlace(project, previs, panel);
   return {
-    ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, panel.lens?.trim() || camera?.lensFocalLength),
+    ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, effectivePlan(panel, camera).lens?.trim()),
     ...(builtPlace ? { builtPlace } : {}),
+    // Approval compares the written plan, including fields the camera overrides.
     panel: rehearsalPanelIntent(panel, aspectRatio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),

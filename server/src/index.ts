@@ -1,4 +1,5 @@
-import { previsAt, shotLayout, withPlace } from './domain/shotSet.js';
+import { effectivePlan, reframe } from './domain/reframe.js';
+import { inheritedLayout, previsAt, shotChanges, shotLayout, withPlace } from './domain/shotSet.js';
 import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
 import { normalizeShotSubjects } from './domain/shotSubjects.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
@@ -99,7 +100,7 @@ import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
 import { saveProjectPoint } from './services/projectSavePoints.js';
-import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio } from './domain/rehearsalIntent.js';
+import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio, seedPrevisShot } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
@@ -1564,8 +1565,15 @@ server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, repl
   }
   if (input.camera) {
     const { cameraBody, ...camera } = input.camera;
-    shot.camera = { ...camera, ...(cameraBody ? { cameraBody } : {}) } as PrevisShot['camera'];
-    // Reframing the shot in Previs is reframing the plan: the shot list names what the camera does.
+    const before = shot.camera ?? seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio).camera;
+    shot.camera = { ...camera, ...(cameraBody ? { cameraBody } : {}) } as NonNullable<PrevisShot['camera']>;
+    const layout = shotLayout(previs, scene.shotList, planId);
+    if (layout?.camera) {
+      const framing = reframe(layout, plan, before, shot.camera);
+      if (framing !== layout.camera) {
+        shot.changes = shotChanges(inheritedLayout(previs, scene.shotList, planId), { ...layout, camera: framing });
+      }
+    }
     if (typeof camera.shotType === 'string') {
       const shotType = planShotTypeForCamera(plan, camera.shotType);
       if (shotType) plan.shotType = shotType;
@@ -1750,10 +1758,10 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
     return reply.code(422).send({ error: 'A saved shot plan and positive rehearsal duration are required.' });
   }
   const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
-  // The panel spec is the source of truth: a previs that cannot honour it is not approved, and the reasons go back.
   const shotCamera = shotRecord!.camera;
-  const spec = shotSpecFromPanel(panel, { lens: shotCamera?.lensFocalLength, aperture: shotCamera?.aperture,
-    viewpointSubject: shotViewpointSubject(project.assets, panel) });
+  const effective = effectivePlan(panel, shotCamera);
+  const spec = shotSpecFromPanel(effective, { aperture: shotCamera?.aperture,
+    viewpointSubject: shotViewpointSubject(project.assets, effective) });
   const cameraDefaults = rehearsalCameraDefaults(panel, shotCamera);
   const camera = z.object({
     cameraBody: cameraBodySchema.optional(),
@@ -1772,7 +1780,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
   const plannedFrames = camera.data.path ? pathFrames(camera.data.path, durationSec) : layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
     shotCamera?.shotType, camera.data.cameraOffset, camera.data.targetOffset,
-    effectiveOptics(project.camera, camera.data.cameraBody, aspect, panel.lens?.trim() || camera.data.lensFocalLength));
+    effectiveOptics(project.camera, camera.data.cameraBody, aspect, camera.data.lensFocalLength));
   const specIssues = validatePrevisAgainstSpec(layout, spec, {
     lensFocalLength: shotCamera?.lensFocalLength, aperture: shotCamera?.aperture,
   }, layout && {

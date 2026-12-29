@@ -27,6 +27,7 @@ import { PREVIS_STANCES, type PrevisStance } from '../../../../../server/src/ser
 import type { PlaceBookmark } from '../../../../../server/src/domain/builtPlace';
 import type { PlaceStandInPose } from '../../../../../server/places-runtime/loadPlace.js';
 import { applyScoutPoseToPath, type ScoutPose } from '../../places/scoutCamera';
+import { effectivePlan, reframe } from '../../../../../server/src/domain/reframe';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
@@ -250,7 +251,9 @@ function PrevisShotWorkspace({
   const wide = room || layout === 'workspace';
   const panel = plans.find(plan => plan.id === planId)!;
   // A shot not yet opened in this Previs starts from the same seed the server stores for it.
-  const record: PrevisShot = node.previsShots?.[planId] ?? seedPrevisShot(panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const seed = useMemo(() => seedPrevisShot(panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio),
+    [panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio]);
+  const record: PrevisShot = node.previsShots?.[planId] ?? seed;
   const detailFieldId = useId();
   const tab = tool === 'plan' ? 'spline' : tool;
   const [recording, setRecording] = useState(false);
@@ -267,7 +270,7 @@ function PrevisShotWorkspace({
 
   const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
-  const initialOverrides = record?.camera ?? {};
+  const initialOverrides: NonNullable<PrevisShot['camera']> = record.camera ?? seed.camera;
   // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
   const cameraDefaults = rehearsalCameraDefaults(panel, initialOverrides);
   const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
@@ -305,7 +308,22 @@ function PrevisShotWorkspace({
     lightPreview === null ? lit : { ...lit, lightRig: lightPreview }), [project, lit, lightPreview]);
   const [playing, setPlaying] = useState(entry.play);
   const stage = useShotSet(project,node,plans,planId,onUpdateProject);
-  const {layout:stageLayout,effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;
+  const {effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;
+  const shotDirty = JSON.stringify(path) !== JSON.stringify(initialOverrides.path) ||
+    cameraBody !== initialOverrides.cameraBody || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
+    JSON.stringify(actionMarks) !== JSON.stringify(savedMarks) ||
+    moveType !== (initialOverrides.cameraMovement || 'static') ||
+    lens !== defaultLens ||
+    aperture !== defaultAperture ||
+    cameraOffset.some((value, index) => value !== (initialOverrides.cameraOffset?.[index] ?? 0)) ||
+    targetOffset.some((value, index) => value !== (initialOverrides.targetOffset?.[index] ?? 0));
+  const draftCamera = useMemo(() => ({ shotType, lensFocalLength: lens, cameraMovement: moveType }), [shotType, lens, moveType]);
+  const stageLayout = useMemo(() => {
+    const layout = stage.layout;
+    if (!shotDirty || !layout?.camera) return layout;
+    const camera = reframe(layout, panel, initialOverrides, draftCamera);
+    return camera === layout.camera ? layout : { ...layout, camera };
+  }, [stage.layout, shotDirty, panel, initialOverrides, draftCamera]);
   const blockingDirty = !!stage.draft;
   const framing:PrevisLayout['camera'] = stageLayout?.camera ?? (stageLayout?.objects.length ? {
     subjects:stageLayout.objects.slice(0,4).map(o=>o.name),angle:'eye' as const,side:'front' as const,
@@ -340,14 +358,6 @@ function PrevisShotWorkspace({
   const [saveError, setSaveError] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
-  const shotDirty = JSON.stringify(path) !== JSON.stringify(initialOverrides.path) ||
-    cameraBody !== initialOverrides.cameraBody || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
-    JSON.stringify(actionMarks) !== JSON.stringify(savedMarks) ||
-    moveType !== (initialOverrides.cameraMovement || 'static') ||
-    lens !== defaultLens ||
-    aperture !== defaultAperture ||
-    cameraOffset.some((value, index) => value !== (initialOverrides.cameraOffset?.[index] ?? 0)) ||
-    targetOffset.some((value, index) => value !== (initialOverrides.targetOffset?.[index] ?? 0));
   const dirty = shotDirty || detailLevel !== savedDetailLevel;
 
   const savePlan = async () => {
@@ -379,9 +389,7 @@ function PrevisShotWorkspace({
               ...savedCamera,
               path,
               ...(cameraBody ? { cameraBody } : {}),
-              cameraMovement: moveType,
-              shotType,
-              lensFocalLength: lens,
+              ...draftCamera,
               aperture,
               cameraOffset,
               targetOffset,
@@ -526,8 +534,8 @@ function PrevisShotWorkspace({
     }
   };
 
-  const panelSpec = shotSpecFromPanel(panel, { lens: initialOverrides.lensFocalLength, aperture: initialOverrides.aperture,
-    viewpointSubject: shotViewpointSubject(project.assets, panel) });
+  const effective = effectivePlan(panel, draftCamera);
+  const panelSpec = shotSpecFromPanel(effective, { aperture, viewpointSubject: shotViewpointSubject(project.assets, effective) });
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
     ['Action', intent?.action], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],

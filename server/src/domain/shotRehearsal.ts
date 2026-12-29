@@ -1,3 +1,4 @@
+import { effectivePlan } from './reframe.js';
 import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
 import { resolveRehearsalContext } from '../services/rehearsalContext.js';
@@ -14,8 +15,9 @@ export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
 
 export function rehearsalCameraDefaults(panel: ShotPlan | undefined, overrides: VersionNode['shotContextOverrides']): RehearsalCameraDefaults {
   if (!panel) return {};
-  const spec = shotSpecFromPanel(panel, { lens: overrides?.lensFocalLength, aperture: overrides?.aperture });
-  return { ...(panel.lens?.trim() ? { lens: panel.lens.trim() } : {}), aperture: specAperture(spec) };
+  const effective = effectivePlan(panel, overrides);
+  const spec = shotSpecFromPanel(effective, { aperture: overrides?.aperture });
+  return { ...(effective.lens?.trim() ? { lens: effective.lens.trim() } : {}), aperture: specAperture(spec) };
 }
 
 function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: RehearsalCameraDefaults = {}) {

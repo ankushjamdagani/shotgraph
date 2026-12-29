@@ -198,6 +198,39 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
   }
 });
 
+test('Camera: a size, a height and a lens chosen in a row all stay, and undo brings back lens and framing together', async ({ page, request, project }) => {
+  const { base, previs, read, room, open } = await setUp(page, request, project);
+  const put = await request.put(`${base}/nodes/${previs.id}/previs-blocking`, { data: {
+    blocking: { objects: [box('Mara', 'actor', 0), box('Crate', 'prop', 2)],
+      camera: { subjects: ['Mara'], angle: 'eye', side: 'left', lensMm: 24, fill: 0.3, anchor: 'center' } },
+    planId: 'p-wide', revision: (await read()).revision } });
+  expect(put.ok(), await put.text()).toBeTruthy();
+  const shot = async () => (await read()).nodes[previs.id].previsShots['p-wide'];
+  await open('Camera');
+  const choose = (group: string, name: string) => room.getByRole('group', { name: group }).getByRole('button', { name, exact: true }).click();
+  await choose('Shot type', 'Close-up');
+  await choose('Height', 'High');
+  await expect.poll(async () => (await shot()).changes?.camera).toMatchObject({ angle: 'high', side: 'left', anchor: 'head' });
+  expect((await shot()).changes.camera.fill).toBeGreaterThan(0.5);
+  await expect(page.getByText('The project changed.', { exact: false })).toHaveCount(0);
+  const before = (await shot()).changes.camera;
+
+  await choose('Lens', '85 mm');
+  await expect.poll(async () => (await shot()).changes.camera.lensMm).toBe(85);
+  // Autosave must have nothing left to write back.
+  await page.waitForTimeout(3000);
+  await page.reload();
+  await expect.poll(async () => (await shot()).camera.lensFocalLength).toBe('85mm');
+  const plan = Object.values((await read()).nodes as Record<string, any>).flatMap(n => n.shotList ?? []).find(p => p.id === 'p-wide');
+  expect(plan.lens).toBeUndefined();
+
+  await page.goto(`/?projectId=${project.id}&workspace=nodes`);
+  await page.locator('.react-flow__node').first().waitFor();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await shot()).changes.camera).toEqual(before);
+  expect((await shot()).camera.lensFocalLength).not.toBe('85mm');
+});
+
 test('Shots on the film page shows cameras nobody has approved, and what comes next for the rest', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   const { room } = await setUp(page, request, project);

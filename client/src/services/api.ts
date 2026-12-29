@@ -8,6 +8,8 @@ const revisions = new Map<string, number>();
 export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
 const latest = new Map<string, FilmProject>();
 /** The newest version the server sent, which may not be on screen yet. */
+/** The newest version any answer has named; the project itself may not be here yet. */
+export const knownRevision = (projectId: string) => revisions.get(projectId);
 export function latestProject(projectId: string) { return latest.get(projectId); }
 export function rememberProjectRevision(project: { id: string; revision?: number }) {
     if ('nodes' in project && (project.revision ?? 0) >= projectRevision(project.id)) latest.set(project.id, project as FilmProject);
