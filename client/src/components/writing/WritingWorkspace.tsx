@@ -331,7 +331,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (step === 'story') setChoosingStory(arrival === 'story-suggestions');
     setOpened((prev) => ({ ...prev, [step]: true }));
   };
-  const jumpToSection = (id: PanelSectionId) => {
+  const jumpToSection = (id: PageSection) => {
     if (id !== 'idea' && !steps[id]) {
       const first = firstClosed(id, steps);
       if (first === 'story' || first === 'treatment' || first === 'script') {
@@ -1619,7 +1619,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       )}
     </>
   );
-  const outline: OutlineStep<PanelSectionId>[] = [
+  const outline: OutlineStep<PageSection>[] = [
     { id: 'idea', title: 'Idea' },
     ...(['treatment', 'story', 'script', 'scene', 'edit'] as const).map((id) => ({
       id,
@@ -2187,12 +2187,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   );
 };
 
-type PanelSectionId = PageSection;
-const PANEL_STEPS: Partial<Record<PanelSectionId, StageStep>> = {
+const PANEL_STEPS: Partial<Record<PageSection, StageStep>> = {
   scene: 'shots',
   edit: 'cut',
 };
-const STEP_NAMES: Record<Exclude<PanelSectionId, 'idea'>, string> = {
+const STEP_NAMES: Record<Exclude<PageSection, 'idea'>, string> = {
   treatment: 'Look', story: 'Story', script: 'Script', scene: 'Shots', edit: 'Edit',
 };
 /** Height of the tools in the corner (54px bar + 12px bottom + 8px gap), which the cast stops above. */

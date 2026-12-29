@@ -8,7 +8,7 @@ export type SceneJob =
   | { kind: 'cover'; planIds: []; lines: number }
   | { [K in ShotJob]: { kind: K; planIds: string[] } }[ShotJob];
 
-export function needsFrame(shot: SceneShotEntry): boolean {
+function needsFrame(shot: SceneShotEntry): boolean {
   return Boolean(shot.plan) && cameraSettled(shot) && !shot.hasFrames && !shot.dots.keyframe && !shot.dots.take && shot.frameJob?.state !== 'working';
 }
 

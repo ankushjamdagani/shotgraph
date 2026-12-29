@@ -52,7 +52,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **`apiFetch` throws on every error status**: never test `response.status` after it. A 409 that asks the user to decide carries `needsDecision` (read it with `decisionRequired`); any other 409 marks the project as in conflict and blocks saving.
 
-**Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`.
+**Frames on the film stage can be under 60 px wide** (portrait films, several scenes in view). Anything placed in one needs a `data-narrow` form: an icon with an `aria-label`. `data-short` (under 130 px) is for words that fit only in part, and `data-small` hides the badge on thin rows.
 
 **Two editors, one cut**: Linear's Edit step (`timeline/edit/EditStep.tsx`) and the node workspace (`AssemblyWorkspace.tsx`) are separate screens over `TimelineEditorWorkspace`. Put a change to how a cut is edited in `assemblyModel.ts` or `assemblyState.ts`, not in one of them. `e2e/editFilm.ts` seeds a film with takes, frames and cameras, and a fake video provider.
 
@@ -78,13 +78,17 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **In Edit the cast column is away** and the tools sit in Edit's header (`FloatingTools inline`, through `onToolsHost`), so the page is wider there than in the other steps. Use `activeCastWidth`, not `castWidth`, for anything placed beside the page. Toasts stand clear of the tools bar (`toaster.tsx`); keep that offset when the bar grows.
 
+**Shots is one step of Linear** (`FilmStage.tsx`; plan in `docs/superpowers/plans/2026-12-29-shots-board.md`): Scenes, Previs and Takes are no longer steps of the page. `SceneStep` names a kind of work, not a place. What a shot or scene still needs comes only from `needsCamera` and `needsTake` (`sceneSteps.ts`) and `sceneJobs` (`sceneJobs.ts`); the card's button, Next, “Left to do” and the filters all read them, so change the rule there. An outdated camera is a job of its own (`check-cameras`): editing a scene's settings can make approved cameras outdated.
+
+**The filters of Shots** fold scenes through `presence` in `stageRows` and never change the length of the page. Anything that leads to a scene or shot must go through `positionFor` or `revealShot`, which let go of a filter that hides it. On the way to Edit every row comes back, because each frame needs a place to leave from.
+
 **The film stage is hidden until shots are planned, but it is still mounted**: its box and anchors then measure 0. Check `getClientRects().length` before placing anything by them.
 
 **Outline and tools of Linear** (`StepOutline.tsx`, `outlineRing.ts`, `FloatingTools.tsx`; choices in `docs/outline-and-tools-plan.md`): the outline is drawn straight into the DOM on every scroll frame, never through React state. The film stage is pinned, so its steps report how far they have turned (`data-step-anchor`, `data-turn`), not a height. The outline clips what leaves it: popovers belong in a portal or beside a step's title (`StepNotice`). "Next" comes from `nextUp` in `stepChecks.ts`.
 
 **Edit lies over the film stage**: `[data-edit-lap]` overlaps the stage's last stretch of scroll, so the box of `[data-section="edit"]` does not say where Edit starts; `[data-step-anchor="edit"]` does. `cutArrival.ts` measures the open editor and shows its parts by `data-arrive`. Keep that attribute, `data-clip-plan` and `data-cut-scene` when changing `EditStep` or `EditTracks`, and give the editor's root no ground of its own: it would cover the frames on their way. The stage says when the editor may open (`onNearEdit`), because opening it saves a cut.
 
-**Clicks on the film stage in e2e**: use `clickOnStage` (`e2e/steps.ts`) for buttons that may still be moving. A retried Playwright click force-scrolls the button to an edge, which turns the pinned stage back a step. It looks like the page jumping from Takes to Previs; the app does not do it.
+**Clicks on the film stage in e2e**: use `clickOnStage` (`e2e/steps.ts`) for buttons that may still be moving. A retried Playwright click force-scrolls the button to an edge, which moves the pinned stage under the pointer. The script and the stage each hold a copy of a scene's card, so reach the stage's one through its lane: `[data-lane-index="0"] [data-scene-card]`.
 
 **Voices are not part of the script draft**: `ScriptEditor` compares and saves scenes through `withoutVoices`. Read a line's voice from the project, by the line's id.
 
