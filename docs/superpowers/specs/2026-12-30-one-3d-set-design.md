@@ -1,6 +1,6 @@
 # One 3D set per location
 
-Status: **draft for review**, 2026-12-30. The first version was checked against the code by Codex; this one adds what was agreed with the canvas of the shot screens. No code is written yet. Where this differs from `flow-redesign.md` or `linear-direction-and-shot-room.md`, this document wins.
+Status: **approved for planning**, 2026-12-30. Built in the order of the [roadmap](../plans/2026-12-30-shots-and-3d-set-roadmap.md). The first version was checked against the code by Codex; this one adds what was agreed with the canvas of the shot screens. No code is written yet. Where this differs from `flow-redesign.md` or `linear-direction-and-shot-room.md`, this document wins.
 
 The screens come from the canvas [Shots, from plan to take](https://claude.ai/artifact/6F1vxTVrE9GcQLEdzbH24b). This document decides how the 3D, the data and the rules behind them work. "Changes to the canvas" lists where the two differ.
 
