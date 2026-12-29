@@ -30,16 +30,16 @@ const RULER = {
  * under each name move with the page. Both are drawn straight into the DOM, because they change on every frame of a
  * scroll. The header is what places them, so this must be rendered inside it.
  */
-export function StepOutline<Id extends string>({ scrollRef, inRoom, active, steps, onSelect }: {
+export function StepOutline<Id extends string>({ scrollRef, ruler, active, steps, onSelect }: {
   scrollRef: RefObject<HTMLElement | null>;
-  /** The shot room covers the page, and the ruler with it. */
-  inRoom: boolean;
+  /** Not where the shot room covers the page, nor on a phone. */
+  ruler: boolean;
   active: Id;
   steps: OutlineStep<Id>[];
   onSelect: (id: Id) => void;
 }) {
   const names = useRef<HTMLElement>(null);
-  const ruler = useRef<HTMLDivElement>(null);
+  const rulerRef = useRef<HTMLDivElement>(null);
   const draw = useRef<() => void>(() => {});
   const drag = useRef<Drag | null>(null);
   const ids = steps.map((step) => step.id).join(' ');
@@ -76,7 +76,7 @@ export function StepOutline<Id extends string>({ scrollRef, inRoom, active, step
       const { places, at, turn } = found;
       const shares = screenShares(places, scroller.clientHeight, turn && at >= 0 ? { at, turned: 1 - turn.top / turn.length } : undefined);
       const by = `calc(50% - ${(placeOf(shares) * STEP_LENGTH).toFixed(1)}px)`;
-      if (ruler.current) ruler.current.style.backgroundPositionX = `${by}, ${by}`;
+      if (rulerRef.current) rulerRef.current.style.backgroundPositionX = `${by}, ${by}`;
       names.current?.querySelectorAll<HTMLElement>('[data-outline-step]').forEach((element, i) => {
         element.style.setProperty('--line', (shares[i] > 0.02 ? 0.3 + shares[i] * 0.7 : 0).toFixed(2));
       });
@@ -100,7 +100,7 @@ export function StepOutline<Id extends string>({ scrollRef, inRoom, active, step
 
   const grab = (event: React.PointerEvent<HTMLElement>) => {
     if (drag.current && !drag.current.moved) drag.current = null;
-    const found = inRoom ? null : findPlaces();
+    const found = !ruler ? null : findPlaces();
     if (event.button !== 0 || !event.isPrimary || !found) return;
     const { scroller, places, turn, at } = found;
     const end = scroller.scrollHeight - scroller.clientHeight;
@@ -194,7 +194,7 @@ export function StepOutline<Id extends string>({ scrollRef, inRoom, active, step
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {!inRoom && <div ref={ruler} aria-hidden="true" data-art-exclusion {...draggable} style={RULER} className="absolute inset-x-0 top-full cursor-ew-resize touch-none" />}
+      {ruler && <div ref={rulerRef} aria-hidden="true" data-art-exclusion {...draggable} style={RULER} className="absolute inset-x-0 top-full cursor-ew-resize touch-none" />}
     </>
   );
 }

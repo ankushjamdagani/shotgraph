@@ -5,8 +5,8 @@ import { STAGE, cardsBesideScript, clamp01, stageRows } from './stageLayout';
 
 /** Page left under the cards. */
 const FOOT = 20;
-/** One row of a card's buttons, which `fitSceneCard` keeps free. */
-const ACTIONS_ROW = 28;
+/** What `fitSceneCard` keeps free for a card's buttons: one row of them and the space under it. */
+const ACTIONS_ROW = 42;
 
 /** Keeps a card's heading readable as its row gets thin, and gives its place the room that is left. */
 function fitCard(el: HTMLElement, full: number, width: number, actions: number) {

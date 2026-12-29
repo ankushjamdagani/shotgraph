@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { Activity, CircleDot, Compass, HardDrive, History, Images, Moon, MoreHorizontal, Search, Settings, Share, Sun } from 'lucide-react';
+import { Activity, CircleDot, Compass, HardDrive, History, Images, Moon, MoreHorizontal, Settings, Share, Sun, Users } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { PopoverAnchor, PopoverTrigger } from '../ui/popover';
 import type { StudioTheme } from '../ui-ux/ThemeCustomizer';
@@ -35,7 +35,7 @@ export function HeaderMore({ onOpenPanel, status, theme, onThemeChange, onOpenGe
   onOpenGenerations: () => void;
   onOpenSettings: () => void;
   /** What a narrow header has no room for. */
-  narrow: { find: () => void; switchLabel: string; switchWorkspace: () => void; export: () => void };
+  narrow: { openCast?: () => void; switchLabel: string; switchWorkspace: () => void; export: () => void };
 }) {
   /** A box opened while the menu closes would lose the focus to the menu's button and close again. */
   const next = useRef<(() => void) | undefined>(undefined);
@@ -63,7 +63,7 @@ export function HeaderMore({ onOpenPanel, status, theme, onThemeChange, onOpenGe
           run();
         }}>
         <div className="md:hidden">
-          {item({ label: 'Find', icon: <Search />, run: narrow.find })}
+          {narrow.openCast && item({ label: 'Cast and places', icon: <Users />, run: narrow.openCast, className: 'sm:hidden' })}
           {item({ label: narrow.switchLabel, icon: <Compass />, run: narrow.switchWorkspace })}
           {item({ label: 'Export', icon: <Share />, run: narrow.export })}
           <DropdownMenuSeparator />

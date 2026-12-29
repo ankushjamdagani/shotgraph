@@ -87,7 +87,7 @@ export function ShotCard({ project, scene, shot, order, slot, aspect, draftStill
           </span>
         </button>
         {(tools || describing) && (
-          <div className={cn('pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1.5 [&>*]:pointer-events-auto', STAYS)}>
+          <div className={cn('pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1.5 max-sm:[&_button]:min-h-11 [&>*]:pointer-events-auto', STAYS)}>
             {tools}
             {describing && (
               <div data-describe={plan.id} className="h-[72px] w-full">
@@ -109,7 +109,7 @@ export function ShotCard({ project, scene, shot, order, slot, aspect, draftStill
           {shot.shotNode && (
             <TakePill project={project} shot={shot.shotNode} of={`shot ${order + 1} of scene ${scene.index + 1}`}
               onUpdateProject={onUpdateProject} onMakeTake={() => onOpen(null)}
-              className="h-5 max-w-[50%] shrink-0 [&_[data-pill-name]]:hidden [@container_(min-width:200px)]:[&_[data-pill-name]]:inline" />
+              className="h-5 max-w-[50%] shrink-0 max-sm:hidden [&_[data-pill-name]]:hidden [@container_(min-width:200px)]:[&_[data-pill-name]]:inline" />
           )}
           {heard[0] && <Heard className="size-3 shrink-0 text-text-muted" aria-hidden="true" />}
           {shot.status.state === 'running' && <Loader2 className="ml-auto size-3 shrink-0 animate-spin" aria-hidden="true" />}

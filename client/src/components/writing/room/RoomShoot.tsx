@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, TriangleAlert } from 'lucide-react';
+import { usePhone } from '../../ui/usePhone';
 import type { ShotBundle } from '../../../../../server/src/domain/shotBundle';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import type { ShotPlan, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
@@ -321,11 +322,14 @@ export function RoomShoot({
           : showsTake && selectedTake && activeTakeFlag !== 'imported' ? `${nameOf(selectedTake)} was made from it, so it shows the old ${step.flag.kind === 'frame_camera' ? 'camera' : 'plan'}.`
             : 'Keep it if it still fits.';
 
+  const phone = usePhone();
+  /** On a phone the way out of the warning stands with the shot's other buttons, in reach of a thumb. */
+  const redoBelow = phone && view === 'take' && showsTake && step.flag && 'redoKind' in step.flag;
   const warning = step.flag && (
     <div role="status" className="rounded-lg border border-warning/50 p-4">
       <p className="flex items-center gap-2 font-semibold"><TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />{step.flag.message}</p>
       <p className="mt-1.5 text-text-muted">{warningDetail}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      {!redoBelow && <div className="mt-3 flex flex-wrap gap-2">
         {step.flag.kind === 'rehearsal_outdated' ? (
           <Button variant="secondary" onClick={onOpenCamera}>{step.flag.actionLabel}</Button>
         ) : (
@@ -336,7 +340,7 @@ export function RoomShoot({
             <Button variant="ghost" disabled={frames.keeping || takes.takeBusy} onClick={() => void keepFlagged()}>Keep it</Button>
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
   const chosenFrame = selection.kind === 'frame' ? (selection.which === 'end' ? frames.endWorkingTake : frames.startWorkingTake) : undefined;
@@ -870,7 +874,12 @@ export function RoomShoot({
               <Button className="w-full" disabled={going || takes.takeBusy || frames.keeping} onClick={() => (takeSettled || step.flag?.kind === 'rehearsal_outdated' ? next.go() : void accept())}>
                 {takeSettled || step.flag?.kind === 'rehearsal_outdated' ? `Go ${next.to}` : `It fits, go ${next.to}`}<ArrowRight aria-hidden="true" />
               </Button>
-              {next.why && <p className="text-center text-xs text-text-muted">{next.why}</p>}
+              {redoBelow && step.flag && 'redoKind' in step.flag && (
+                <Button variant="secondary" className="w-full" disabled={frames.generating[activeWhich] || takeGen.busy} onClick={() => void handleRedo()}>
+                  {step.flag.redoKind === 'frame' ? 'Make the frame again' : 'Make the take again'}
+                </Button>
+              )}
+              {next.why && <p className="max-sm:hidden text-center text-xs text-text-muted">{next.why}</p>}
             </>
           )}
         </>

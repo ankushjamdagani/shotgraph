@@ -111,13 +111,14 @@ test('the tools go to what is next, the generations and the writing partner, and
   await expect(page.getByRole('toolbar', { name: 'Cast and places' })).toBeVisible();
 });
 
-test('on a phone the steps are a menu', async ({ page, request, project }) => {
+test('on a phone the steps of the text are a menu, and the rest are views of their own', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 800 });
   const { tools } = await open(page, request, project);
   await page.getByRole('button', { name: 'Step: Idea' }).click();
-  await page.getByRole('menuitem', { name: 'Shots', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Step: Shots' })).toBeVisible();
+  await expect(page.getByRole('menuitem')).toHaveText(['Idea', 'Look', 'Story', 'Script']);
+  await page.getByRole('menuitem', { name: 'Script', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Step: Script' })).toBeVisible();
   await expect(tools.getByRole('button', { name: 'Ask AI', exact: true })).toBeInViewport({ ratio: 1 });
 });
 

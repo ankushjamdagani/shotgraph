@@ -77,12 +77,10 @@ for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await seedEditFilm(caller(request), project);
     await open(page, project.id);
-    if (width < 768) {
-      await page.getByRole('button', { name: /^Step: / }).click();
-      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-    } else await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    if (width < 640) await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Film' }).click();
+    else await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('[data-section="edit"]').getByRole('button', { name: 'Play', exact: true })).toBeEnabled({ timeout: 40_000 });
-    expect(await overlaps(page, '[data-section="edit"] [role="toolbar"][aria-label="Edit the shot and play the film"]')).toEqual([]);
+    expect(await overlaps(page, '[data-section="edit"] [role="toolbar"]:not([aria-label="Tools"])')).toEqual([]);
     expect(await overlaps(page, '.studio-header')).toEqual([]);
     expect((await page.locator('.studio-header').boundingBox())!.height).toBeLessThanOrEqual(57);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -211,4 +209,65 @@ test('Find reaches a shot, a scene, a person, a line and an action by their word
   await expect(find.getByText('Nothing in this film is called that.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(find).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('the page is taken apart into Write, Shots and Film, and each one works with a thumb', async ({ page, request, project }) => {
+    test.setTimeout(150_000);
+    await seedEditFilm(caller(request), project);
+    await open(page, project.id);
+    const views = page.getByRole('navigation', { name: 'Views' });
+    const view = (name: string) => views.getByRole('button', { name });
+    const section = (name: string) => page.locator(`[data-section="${name}"]`);
+    await expect(view('Write')).toHaveAttribute('aria-current', 'page');
+    await expect(section('idea')).toBeVisible();
+    await expect(section('scene')).toBeHidden();
+    await expect(section('edit')).toBeHidden();
+
+    // Shots: only the board, and nothing over its buttons.
+    await view('Shots').click();
+    await expect(section('scene')).toBeVisible();
+    await expect(section('idea')).toBeHidden();
+    await expect(section('edit')).toBeHidden();
+    await expect(page.getByRole('toolbar', { name: 'Tools' })).toHaveCount(0);
+
+    // The open shot has one header, and closes back to the board.
+    await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click();
+    const room = page.getByRole('region', { name: 'Shot room' });
+    await expect(room.getByRole('tab')).toHaveText(['Plan', 'Camera', 'Frame', 'Take']);
+    await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeHidden();
+    await expect(room.getByRole('button', { name: /^(It fits, go|Go) / })).toBeInViewport();
+    await view('Shots').click();
+    await expect(room).toHaveCount(0);
+    await expect(section('scene')).toBeVisible();
+
+    // Film: watch, move along the film, try another take and put it in.
+    await view('Film').click();
+    await expect(section('scene')).toBeHidden();
+    const takes = section('edit').getByRole('group', { name: 'Takes' });
+    await expect(takes.getByRole('button')).toHaveText([/^Take 1In the film/, /^Take 2New, tap to try/]);
+    await takes.getByRole('button', { name: /^Take 2/ }).click();
+    await page.getByRole('button', { name: 'Use take 2 in the film' }).click();
+    await expect(takes.getByRole('button', { name: /^Take 2/ })).toContainText('In the film');
+    await section('edit').getByRole('button', { name: 'Next shot' }).click();
+    await expect(section('edit').getByRole('region', { name: /^Shot 2, / })).toBeVisible();
+    await section('edit').getByRole('slider', { name: 'Place in the film' }).fill('0');
+    await section('edit').getByRole('button', { name: 'Open Mara waits' }).click();
+    await room.getByRole('button', { name: 'All shots' }).click();
+    await expect(view('Film')).toHaveAttribute('aria-current', 'page');
+    await section('edit').getByRole('button', { name: 'Export a draft' }).click();
+    await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Every view is where it was left, and nothing is wider than the screen.
+    await view('Write').click();
+    await expect(section('idea')).toBeVisible();
+    await page.getByRole('main', { name: 'Writing document' }).evaluate((main) => main.scrollTo(0, 600));
+    await view('Film').click();
+    await view('Write').click();
+    await expect.poll(() => page.getByRole('main', { name: 'Writing document' }).evaluate((main) => main.scrollTop)).toBe(600);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
 });

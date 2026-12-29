@@ -114,7 +114,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     <header
       data-preserve-canvas-draft
       data-art-exclusion
-      className="studio-header relative z-40 grid h-14 shrink-0 select-none grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 border-b border-subtle bg-transparent px-2 text-text-primary sm:px-4 lg:gap-4"
+      className="studio-header relative z-40 grid h-14 shrink-0 select-none grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] max-sm:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-subtle bg-transparent px-2 text-text-primary sm:px-4 lg:gap-4"
     >
       <div className="flex min-w-0 items-center gap-1 lg:gap-2">
         <button
@@ -150,13 +150,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       <div className="flex items-center justify-end gap-1">
         {status?.boxes}
         {onOpenCast && (
-          <button type="button" aria-label="Cast and places" title="People, places and props" onClick={onOpenCast} className={QUIET}>
+          <button type="button" aria-label="Cast and places" title="People, places and props" onClick={onOpenCast} className={`${QUIET} max-sm:hidden`}>
             <Users aria-hidden="true" className="size-4" />
             {assetCount > 0 && <span className="tabular-nums max-md:hidden">{assetCount}</span>}
           </button>
         )}
         {undoControl}
-        <button type="button" aria-label="Find" title="Find (⌘K)" data-canvas-overlay onClick={onOpenCommands} className={`${QUIET} max-md:hidden`}>
+        <button type="button" aria-label="Find" title="Find (⌘K)" data-canvas-overlay onClick={onOpenCommands} className={`${QUIET} max-md:size-11 max-md:justify-center max-md:px-0 [&_svg]:max-md:size-4`}>
           <Search aria-hidden="true" className="size-3.5" />
           <span className="max-lg:hidden">Find</span>
         </button>
@@ -174,7 +174,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           onThemeChange={onThemeChange}
           onOpenGenerations={() => openGenerationsGallery()}
           onOpenSettings={onOpenProjectSettings}
-          narrow={{ find: onOpenCommands, switchLabel: other.label, switchWorkspace: () => onSwitchWorkspace(other.id), export: onOpenExport }}
+          narrow={{ openCast: onOpenCast, switchLabel: other.label, switchWorkspace: () => onSwitchWorkspace(other.id), export: onOpenExport }}
         />
         {exportControl(exportFixes)}
       </div>

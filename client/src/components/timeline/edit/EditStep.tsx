@@ -11,13 +11,17 @@ import {
 } from '../../ui/dropdown-menu';
 import type { PipelineFlowModel } from '../../writing/pipelineFlowModel';
 import type { ToolPlay } from '../../writing/FloatingTools';
+import type { RoomTarget } from '../../writing/FilmStage';
 import type { StageActions } from '../../writing/useStageActions';
 import { assemblyDuration, insideShot, patchItems, sampleItems, shotAt, shotStart, trimShortcut, trimShots, type AssemblyShot } from '../assemblyModel';
 import { useAssemblyDraft, usePlayback, usePlaybackClock } from '../assemblyState';
 import { ItemFields } from '../ItemFields';
 import { mediaUrl, removeAssemblyShot, splitAssembly, type AssemblyDocument } from '../productionAssembly';
 import { frameClock } from './cutGeometry';
+import { usePhone } from '../../ui/usePhone';
+import { shotStatus } from '../../writing/shotStatus';
 import { EditTracks, type TrimmedEdge } from './EditTracks';
+import { PhoneFilm } from './PhoneFilm';
 import { PanelHeading, ShotLevels, Still } from './ShotLevels';
 import { holdsScene, levelPicture, openingLevel, playsTake, shotOfClip, standIn, type ShotLevel } from './levels';
 
@@ -25,10 +29,11 @@ import { holdsScene, levelPicture, openingLevel, playsTake, shotOfClip, standIn,
 export interface EditStepHost {
   flowModel: PipelineFlowModel;
   actions: StageActions;
-  onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots'; view?: 'frame' | 'take' }) => void;
+  onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: RoomTarget['step']; view?: 'frame' | 'take' }) => void;
   onOpenScript: (sceneIndex: number) => void;
   onPlayChange?: (play: ToolPlay | undefined) => void;
   onToolsHost?: (el: HTMLElement | null) => void;
+  onExport?: () => void;
 }
 
 export interface EditStepProps extends EditStepHost {
@@ -63,8 +68,9 @@ const LENGTH_STEP = 0.1;
 export function EditStep({
   project, timelineId, document: view, documentScope, canEdit, playbackReady, fps, aspect, defaultTitleSize,
   onChange, onEditing, onImport, onPickSource, onAngle, audioOptions, onReplaceAudio, renderPreview, itemUpdate, cutMenu, addOptions, moreOptions,
-  flowModel, actions, onOpenRoom, onOpenScript, onPlayChange, onToolsHost,
+  flowModel, actions, onOpenRoom, onOpenScript, onPlayChange, onToolsHost, onExport,
 }: EditStepProps) {
+  const phone = usePhone();
   const { doc, setDoc, beginGesture, endGesture, cancelGesture } = useAssemblyDraft({
     initial: view, document: view, scope: documentScope, onChange, onEditing,
   });
@@ -198,6 +204,31 @@ export function EditStep({
   const takes = found?.shot.shotNode ? Object.values(project.nodes).filter((node) => node.parentId === found.shot.shotNode!.id && node.stage === 'footage' && !node.videoTakeArchived && node.artifacts.mediaUrl) : [];
   const tag = trying ? `Trying take ${takes.findIndex((take) => take.id === trying) + 1}` : early === 'camera' ? 'Camera' : early === 'frame' ? 'Frame' : undefined;
 
+  const toShot = (by: 1 | -1) => {
+    if (by > 0) goTo(shotStart(shots, shots[index + 1].id));
+    else if (current) goTo(local > 0.5 / fps ? shotStart(shots, current.id) : shotStart(shots, shots[Math.max(0, index - 1)].id));
+  };
+  const useTake = async (takeId: string) => {
+    if (found && current && timelineId && await actions.pickTake(found.shot, takeId, { timelineId, clipId: current.id })) setLook({ key, level: 'take' });
+  };
+  const noShot = !current ? 'The film has no shots yet.' : holdsScene(project, current) ? 'This scene has no shots yet.' : 'This clip was added by hand, so it has no shot behind it.';
+
+  if (phone) {
+    return (
+      <PhoneFilm project={project} cutId={timelineId} aspect={aspect} time={time} total={total} playing={playing} canPlay={canPlay} canEdit={canEdit}
+        preview={renderPreview(shown, Math.min(time, Math.max(0, total - 1 / fps)), playing, () => setPlaying(false), { muted, guides })}
+        current={current} index={index} count={shots.length} found={found} empty={noShot} trying={trying}
+        onToggle={toggle} onSeek={goTo} onShot={toShot} onUse={useTake} onExport={onExport}
+        onTry={(takeId) => { setPlaying(false); setLook({ key, level: 'take', trying: takeId }); }}
+        onOpenShot={() => {
+          if (!found) return;
+          setPlaying(false);
+          const { step } = shotStatus(found.shot);
+          onOpenRoom({ sceneIndex: found.scene.index, planId: found.shot.plan?.id ?? null, step });
+        }} />
+    );
+  }
+
   return (
     <div className="flex size-full min-h-0 flex-col px-6 text-text-primary" onKeyDown={shortcuts}
       onDragOver={(event) => { if (canEdit && event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
@@ -287,15 +318,13 @@ export function EditStep({
             <ShotLevels key={key} project={project} found={found} clip={current} aspect={aspect} level={level} actions={actions} disabled={!canEdit}
               onLevel={(next) => setLook({ key, level: next })}
               trying={trying} onTry={(takeId) => setLook({ key, level: 'take', trying: takeId })}
-              onUse={async (takeId) => {
-                if (timelineId && await actions.pickTake(found.shot, takeId, { timelineId, clipId: current.id })) setLook({ key, level: 'take' });
-              }}
+              onUse={useTake}
               note={notes.current.get(key) ?? ''} onNote={(note) => { notes.current.set(key, note); redraw((count) => count + 1); }}
               onAngle={(planId) => onAngle(current.id, planId)}
               onOpenRoom={(level) => { setPlaying(false); onOpenRoom({ sceneIndex: found.scene.index, planId: found.shot.plan?.id ?? null, ...(level === 'camera' ? { step: 'previs' as const } : { step: 'shots' as const, view: level }) }); }}
               onOpenScript={() => { setPlaying(false); onOpenScript(found.scene.index); }} />
           ) : current && (
-            <p className="pt-2 text-sm text-text-muted">{holdsScene(project, current) ? 'This scene has no shots yet.' : 'This clip was added by hand, so it has no shot behind it.'}</p>
+            <p className="pt-2 text-sm text-text-muted">{noShot}</p>
           )}
         </section>
       </div>
@@ -317,11 +346,11 @@ export function EditStep({
           </>}
         </div>
         <div className="flex items-center gap-1 max-lg:order-first max-lg:col-span-2 max-lg:justify-center">
-          <IconButton size="icon-sm" label="Previous shot" disabled={index < 0} onClick={() => current && goTo(local > 0.5 / fps ? shotStart(shots, current.id) : shotStart(shots, shots[Math.max(0, index - 1)].id))}><SkipBack /></IconButton>
+          <IconButton size="icon-sm" label="Previous shot" disabled={index < 0} onClick={() => toShot(-1)}><SkipBack /></IconButton>
           <IconButton size="icon-sm" label="Previous frame" onClick={() => goTo(time - 1 / fps)}><StepBack /></IconButton>
           <IconButton variant="primary" label={playing ? 'Pause' : 'Play'} disabled={!playbackReady || !total} className="mx-1 size-9 rounded-full" onClick={toggle}>{playing ? <Pause /> : <Play />}</IconButton>
           <IconButton size="icon-sm" label="Next frame" onClick={() => goTo(time + 1 / fps)}><StepForward /></IconButton>
-          <IconButton size="icon-sm" label="Next shot" disabled={index < 0 || index === shots.length - 1} onClick={() => goTo(shotStart(shots, shots[index + 1].id))}><SkipForward /></IconButton>
+          <IconButton size="icon-sm" label="Next shot" disabled={index < 0 || index === shots.length - 1} onClick={() => toShot(1)}><SkipForward /></IconButton>
         </div>
         <div className="flex min-w-0 items-center justify-end gap-3">
           <span role="group" className="shrink-0 tabular-nums" aria-label="Time">{frameClock(time, fps)}<span className="text-text-muted"> / {frameClock(total, fps)}</span></span>

@@ -379,3 +379,6 @@ input, textarea { caret-color: var(--accent-primary); }
 [data-script-paper='wash']::before {
   background: linear-gradient(180deg, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent 420px);
 }
+
+/* A section of the film page may be laid out as flex, which would show it even while it is hidden. */
+[data-section][hidden] { display: none !important; }

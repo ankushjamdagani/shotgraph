@@ -45,6 +45,8 @@ import { TreatmentSection } from './TreatmentSection';
 import { ScriptEditor, type ScriptDraftState, type ScriptTools } from './ScriptEditor'; import { findAssetByName } from './scriptDraftValidation';
 import { ShotRoom } from './ShotRoom';
 import { cn } from '../ui/cn';
+import { usePhone } from '../ui/usePhone';
+import { PhoneViews, viewOf, type PhoneView } from './PhoneViews';
 import { PAGE_COLUMN, PAGE_FLUSH, PAGE_GRID } from './pageGrid';
 import { FilmStage, type FilmStageHandle, type RoomTarget } from './FilmStage';
 import type { StageStep } from './stageLayout';
@@ -362,6 +364,25 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     const step = PANEL_STEPS[id];
     const onStage = step && flowModel.scenes.length > 0;
     return jump(id, onStage ? () => stage.current?.goTo(step) : undefined);
+  };
+  const phone = usePhone();
+  /** Where each view of the phone was left. */
+  const leftAt = useRef<Record<PhoneView, { section: PageSection; top: number }>>({
+    write: { section: 'idea', top: 0 }, shots: { section: 'scene', top: 0 }, film: { section: 'edit', top: 0 },
+  });
+  const goToView = (view: PhoneView) => {
+    const main = scroll.current;
+    if (view === phoneView && !room) return main?.scrollTo({ top: 0 });
+    const { section, top } = leftAt.current[view];
+    if (section !== 'idea' && !steps[section]) return jumpToSection(section);
+    if (room && view === phoneView) return void closeRoom();
+    if (main) leftAt.current[phoneView] = { section: activeSection, top: main.scrollTop };
+    const back = () => scroll.current?.scrollTo({ top, behavior: 'instant' });
+    void jump(section, () => {
+      back();
+      // Fields that fit their height to their text do so once they are on screen, which moves the page.
+      requestAnimationFrame(() => requestAnimationFrame(back));
+    });
   };
   /** The clip of a shot in the Edit step, or the one the playhead is on. */
   const clipInHand = (planId?: string | null) => {
@@ -1407,6 +1428,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     hasTreatment: Boolean(chain.treatment),
     hasScript: !showScriptStart,
   });
+  const phoneView: PhoneView = room ? 'shots' : activeSection === 'edit' && steps.edit ? 'film'
+    : (activeSection === 'scene' || activeSection === 'edit') && steps.scene ? 'shots' : 'write';
+  /** A phone keeps the other views out of the page. */
+  const away = (section: PageSection) => phone && viewOf(section) !== phoneView;
   const savedStory: StoryParts = {
     ...splitSynopsis(synopsis, chain.activeStory?.artifacts.structure ?? 'three_act'),
     ending: chain.activeStory?.artifacts.payoff ?? chain.activeIdea?.artifacts.payoff ?? '',
@@ -1510,7 +1535,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     onUpdate: commitProjectUpdate,
   });
   /** What the ruler takes from the top. The room covers it. */
-  const overPage = room ? 0 : RULER_HEIGHT;
+  const rulerHeight = phone ? 0 : RULER_HEIGHT;
+  const overPage = room ? 0 : rulerHeight;
 
   // The cast follows the scene being worked on, until the user picks another scene or the whole film.
   const castScene = room
@@ -1747,6 +1773,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     >
       <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
 
+      {/* On a phone the open shot has a header of its own. */}
+      <div className={cn('contents', room && 'max-sm:hidden')}>
       <WorkspaceHeader
         {...header}
         exportFixes={exportFixes}
@@ -1763,12 +1791,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
         activeTab="linear"
         undoControl={<UndoButtons history={undo.history} />}
-        steps={
+        steps={(!phone || phoneView === 'write') &&
           <StepOutline
             scrollRef={scroll}
-            inRoom={Boolean(room)}
+            ruler={!room && !phone}
             active={room ? 'scene' : inCut ? 'edit' : activeSection}
-            steps={outline}
+            steps={phone ? outline.filter((step) => viewOf(step.id) === 'write') : outline}
             onSelect={(section) => void jumpToSection(section)}
           />
         }
@@ -1781,9 +1809,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }
         onUpdateProject={commitProjectUpdate}
       />
+      </div>
 
       <div className="relative min-h-0 flex-1 overflow-clip">
-      <div className="absolute inset-x-0 bottom-0" style={{ top: RULER_HEIGHT }}>
+      <div className="absolute inset-x-0 bottom-0" style={{ top: rulerHeight }}>
       <main
         ref={scroll}
         inert={room || undo.busy ? true : undefined}
@@ -1813,12 +1842,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
       >
         <div
-          className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked && 'flex min-h-full flex-col', roomBelow && 'pb-6')}
+          className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked && 'flex min-h-full flex-col', roomBelow && 'pb-6', phone && phoneView === 'film' && 'hidden', phone && phoneView === 'shots' && 'pt-0')}
         >
           <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip has-[[data-flying]]:overflow-x-visible', docked && 'flex flex-1 flex-col', roomBelow && 'pb-28')}>
             {/* 01 · IDEA */}
             <section
               data-section="idea"
+              hidden={away('idea')}
               aria-label="Idea"
               onFocusCapture={() => setActiveSection('idea')}
               onPointerDownCapture={() => setActiveSection('idea')}
@@ -1842,7 +1872,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             <section
               data-section="treatment"
               aria-label="Look"
-              hidden={!steps.treatment}
+              hidden={!steps.treatment || away('treatment')}
               onFocusCapture={() => setActiveSection('treatment')}
               onPointerDownCapture={() => setActiveSection('treatment')}
               className={ends(Boolean(beforeStory && chain.treatment))}
@@ -1873,7 +1903,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               aria-label="Story"
               onFocusCapture={() => setActiveSection('story')}
               onPointerDownCapture={() => setActiveSection('story')}
-              hidden={showStoryStart}
+              hidden={showStoryStart || away('story')}
               // The last section on the page can still reach the top, where its list has room to open.
               className={cn(ends(!showStoryStart && showScriptStart), showScriptStart && 'min-h-[calc(100vh-6.125rem)]')}
             >
@@ -1931,7 +1961,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             <section
               data-section="script"
               aria-label="Screenplay"
-              hidden={showScriptStart}
+              hidden={showScriptStart || away('script')}
               onFocusCapture={() => setActiveSection('script')}
               onPointerDownCapture={() => setActiveSection('script')}
               className={cn('relative', ends(!showScriptStart && !steps.scene))}
@@ -2000,17 +2030,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             <section
               data-section="scene"
               aria-label="Shots"
-              hidden={!steps.scene}
+              hidden={!steps.scene || away('scene')}
               onFocusCapture={() => setActiveSection('scene')}
               onPointerDownCapture={() => setActiveSection('scene')}
               // `flow-root` would show the section even while it is hidden, as a blank stretch of page.
-              className={steps.scene ? 'flow-root w-full' : 'w-full'}
+              className={steps.scene && !away('scene') ? 'flow-root w-full' : 'w-full'}
             >
               <div data-art-exclusion>
                 <FilmStage
                   ref={stage}
                   project={project}
-                  withEdit={steps.edit}
+                  withEdit={steps.edit && !phone}
                   actions={stageActions}
                   nextScene={upNext?.scene?.index}
                   active={!room}
@@ -2053,19 +2083,20 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         </div>
         {/* 06 · COMBINED EDIT & TIMELINE. Outside the columns, so it has the whole width to itself. It is pinned over the
             film stage for as long as the frames take to land in it: the stage sets the overlap, and shows its parts. */}
-        <div data-edit-lap hidden={!steps.edit} className="pointer-events-none relative z-[1]">
+        <div key={phone ? 'phone' : 'wide'} data-edit-lap hidden={!steps.edit || away('edit')} className="pointer-events-none relative z-[1]">
         <section
           data-section="edit"
           aria-label="Edit and Timeline"
-          hidden={!steps.edit}
+          hidden={!steps.edit || away('edit')}
           onFocusCapture={() => setActiveSection('edit')}
           onPointerDownCapture={() => setActiveSection('edit')}
-          className="pointer-events-auto sticky top-0 w-full"
+          className={cn('pointer-events-auto w-full', !phone && 'sticky top-0')}
         >
           {steps.edit && <CombinedTimelineSection
             project={project}
             onPlayChange={setCutPlay}
             onToolsHost={setEditToolsHost}
+            onExport={header.onOpenExport}
             flowModel={flowModel}
             actions={stageActions}
             forceActivate={timelineActivated || activeSection === 'edit'}
@@ -2096,6 +2127,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onClose={() => void closeRoom()}
           undoing={undo.busy}
           onAskAi={() => setPartnerExpanded(true)}
+          onFind={header.onOpenCommands}
           onUpdateProject={commitProjectUpdate}
           onFlushSave={flushBeforeSwitch}
           onMediaDrop={onMediaDrop}
@@ -2140,11 +2172,12 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         />,
         editToolsHost,
       )}
-      {!room && !inCut && !(activeCastWidth === 0 && (partnerExpanded || castView)) && (
+      {!room && !inCut && !(phone && phoneView !== 'write') && !(activeCastWidth === 0 && (partnerExpanded || castView)) && (
         <FloatingTools
           play={play}
           leftToDo={<LeftToDo project={project} groups={leftToDoGroups} onAction={handleLeftToDoAction} />}
-          next={upNext && { ...upNext, run: goNext }}
+          // A phone has its own way to the shots, and little room beside the text.
+          next={phone ? undefined : upNext && { ...upNext, run: goNext }}
           asking={partnerExpanded}
           onAsk={() => setPartnerExpanded(!partnerExpanded)}
           // The bar that ends a step has its buttons there, where the page has no gutter for the tools.
@@ -2166,6 +2199,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         top={overPage}
       />
       </div>
+
+      {phone && <PhoneViews view={phoneView} onView={goToView} />}
 
       {openPlace && (
         <Suspense fallback={null}>

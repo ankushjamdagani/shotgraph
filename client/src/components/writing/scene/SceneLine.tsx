@@ -50,7 +50,7 @@ export function SceneLine({ project, scene, actions, primary, narrow, onOpenScri
           title={reading ? 'Hide its script' : 'Read its script'}
           onClick={() => setReading(!reading)}
           style={{ fontFamily: SCREENPLAY_FONT }}
-          className="group/heading flex min-h-8 min-w-0 shrink items-center gap-3 rounded text-left text-writing font-bold uppercase text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="group/heading flex min-h-8 max-sm:min-h-11 min-w-0 shrink items-center gap-3 rounded text-left text-writing font-bold uppercase text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <span className={cn('tabular-nums', STAYS)}>{n}</span>
           <span data-scene-heading className="relative block min-w-0">
@@ -59,7 +59,7 @@ export function SceneLine({ project, scene, actions, primary, narrow, onOpenScri
           <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-text-muted', STAYS, reading && 'rotate-180')} />
         </button>
         {!narrow && <span className={cn('min-w-0 shrink-[4] truncate text-sm text-text-muted', STAYS)} title={objective}>{objective}</span>}
-        <div className={cn('ml-auto flex shrink-0 items-center gap-2 font-sans', STAYS)}>
+        <div className={cn('ml-auto flex shrink-0 items-center gap-2 font-sans max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11', STAYS)}>
           {pills.map((node) => (
             <BranchPill key={node.id} project={project} node={node} of={`scene ${n}`} startOpen={asked === node.stage} onClosed={() => setAsked(undefined)}
               onUpdateProject={onUpdateProject} className="max-w-40" />

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { FilmProject } from '../../types';
 import type { EditStepHost } from '../timeline/edit/EditStep';
+import { usePhone } from '../ui/usePhone';
 import { TimelineEditorWorkspace } from '../timeline/TimelineEditorWorkspace';
 
 interface CombinedTimelineSectionProps extends EditStepHost {
@@ -14,6 +15,7 @@ interface CombinedTimelineSectionProps extends EditStepHost {
 export function CombinedTimelineSection({ project, forceActivate = false, onUpdateProject, ...host }: CombinedTimelineSectionProps) {
   const cutId = project.activeWorkingCutId;
   const [activated, setActivated] = useState(() => forceActivate || Boolean(cutId && project.timelines?.[cutId]?.filmSources));
+  const phone = usePhone();
   const [height, setHeight] = useState<number>();
   const place = useRef<HTMLDivElement>(null);
   if (forceActivate && !activated) setActivated(true);
@@ -28,7 +30,7 @@ export function CombinedTimelineSection({ project, forceActivate = false, onUpda
   }, []);
 
   return (
-    <div ref={place} data-art-exclusion className="min-h-[620px]" style={{ height: height ?? '100dvh' }}>
+    <div ref={place} data-art-exclusion className={phone ? undefined : 'min-h-[620px]'} style={phone ? undefined : { height: height ?? '100dvh' }}>
       {activated && (
         <TimelineEditorWorkspace
           key={cutId ?? 'empty'}
