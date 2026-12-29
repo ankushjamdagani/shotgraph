@@ -3,6 +3,8 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { StepNotice } from './StepNotice';
 import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { LeftToDo } from './LeftToDo';
+import { Users } from 'lucide-react';
+import { filmFinds, type FindItem } from '../palette/findItems';
 import { exportGaps, leftToDo, type LeftToDoAction } from './filmLeft';
 import { shotStatus } from './shotStatus';
 import { useScriptCards } from './useScriptCards';
@@ -109,6 +111,8 @@ interface WritingWorkspaceProps {
   onOpenNode?: (nodeId: string) => void;
   onMediaDrop?: (nodeId: string, file: File) => void;
   projectJobs?: readonly ProjectJob[];
+  /** Where the page puts what Find can list of this film. */
+  findRef?: React.RefObject<(() => FindItem[]) | null>;
 }
 
 const PlaceViewer = lazy(() => import('../places/PlaceViewer'));
@@ -121,6 +125,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   onOpenNode,
   onMediaDrop,
   projectJobs,
+  findRef,
 }) => {
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -1691,6 +1696,33 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         break;
     }
   };
+
+  useEffect(() => {
+    if (!findRef) return;
+    findRef.current = () => [
+      ...(upNext ? [{ id: 'film:next', group: 'Do' as const, title: upNext.label, note: 'Next in this film', suggested: true, run: goNext }] : []),
+      ...filmFinds(project, flowModel, {
+        shot: (sceneIndex, planId) => {
+          const shot = flowModel.scenes[sceneIndex]?.shots.find((entry) => entry.plan?.id === planId);
+          if (shot) void openRoom({ sceneIndex, planId, step: shotStatus(shot).step });
+        },
+        scene: (sceneIndex) => (steps.scene ? void jump('scene', () => stage.current?.showScene(sceneIndex)) : jumpToScript(sceneIndex)),
+        asset: openAssetPanel,
+        line: (sceneIndex, beatId) => {
+          setScriptSceneIdx(sceneIndex);
+          void jump('script', () => {
+            const line = scroll.current?.querySelector<HTMLElement>(`[data-beat-id="${CSS.escape(beatId)}"]`);
+            line?.scrollIntoView({ block: 'center' });
+            line?.querySelector<HTMLElement>('textarea, input, [contenteditable="true"]')?.focus({ preventScroll: true });
+          });
+        },
+      }),
+      ...outline.map((step) => ({ id: `step:${step.id}`, group: 'Steps' as const, title: step.title, note: step.need, suggested: true, run: () => void jumpToSection(step.id) })),
+      { id: 'film:cast', group: 'Do', title: 'Cast and places', words: 'people characters props assets', picture: { icon: Users }, suggested: true, run: () => openAssetPanel(null) },
+      { id: 'film:ask', group: 'Do', title: 'Ask AI', words: 'writing partner chat', suggested: true, run: () => setPartnerExpanded(true) },
+    ];
+    return () => { findRef.current = null; };
+  });
 
   const gaps = exportGaps(flowModel, filmCast);
   const exportFixes: ExportFix[] = [

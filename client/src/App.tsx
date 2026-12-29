@@ -38,6 +38,8 @@ import { WorkspaceHeader, workspaceFromUrl, type WorkspaceHeaderShared, type Wor
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
 import { CommandPalette } from './components/palette/CommandPalette.js';
+import type { FindItem } from './components/palette/findItems.js';
+import { Cpu, Crop, Download, Folder, GitBranch, Images, Save, Settings, Waypoints, type LucideIcon } from 'lucide-react';
 import { ProjectHubModal } from './components/project/ProjectHubModal.js';
 import { StudioTheme } from './components/ui-ux/ThemeCustomizer.js';
 import { StudioErrorBoundary } from './components/common/StudioErrorBoundary.js';
@@ -186,6 +188,8 @@ function App() {
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
+  /** What the open page adds to Find. */
+  const filmItems = useRef<(() => FindItem[]) | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [trimmerData, setTrimmerData] = useState<{
     isOpen: boolean;
@@ -640,6 +644,15 @@ function App() {
       <SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} {...box('system')} />
     </>,
   };
+  const selectModel = async (engine: string) => {
+    if (!selectedNodeId) return toast.warning('Select a node first');
+    try {
+      const response=await apiFetch(`/api/projects/${project.id}/nodes/${selectedNodeId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({modelEngine:engine})});
+      const data=await response.json();updateProject(data.project);toast.success('Selected node model saved');
+    } catch(error) {toast.error((error as Error).message);}
+  };
+  const act = (id: string, title: string, run: () => void, more: { icon: LucideIcon; words?: string }): FindItem =>
+    ({ id: `app:${id}`, group: 'Do', title, run, words: more.words, picture: { icon: more.icon }, suggested: true });
   const statusBar = (
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
         checksControl={<ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} />}
@@ -661,6 +674,7 @@ function App() {
             onOpenNode={(nodeId) => openActivityNode(project.id, nodeId)}
             onMediaDrop={handleMediaDrop}
             projectJobs={projectJobs}
+            findRef={filmItems}
           />
         </Suspense>
       </div>
@@ -770,21 +784,24 @@ function App() {
         {/* Command Palette */}
 
       <CommandPalette
-        onSaveProject={() => { void saveProject(); }}
+        project={project}
         isOpen={isCmdPaletteOpen}
         onClose={() => setIsCmdPaletteOpen(false)}
-        onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-        onOpenExport={() => setIsExportOpen(true)}
-        onOpenGenerations={() => setGalleryRequest({})}
-        onBranchSelected={() => selectedNodeId && handleBranchNode(selectedNodeId)}
-        onSelectModel={async (engine) => {
-          if (!selectedNodeId) return toast.warning('Select a node first');
-          try {
-            const response=await apiFetch(`/api/projects/${project.id}/nodes/${selectedNodeId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({modelEngine:engine})});
-            const data=await response.json();updateProject(data.project);toast.success('Selected node model saved');
-          } catch(error) {toast.error((error as Error).message);}
-        }}
-        onToggleSafeAreas={() => setSafeAreas(prev=>!prev)}
+        items={() => [
+          ...(activeWorkspace === 'linear' ? filmItems.current?.() ?? [] : []),
+          act('export', 'Export', () => setIsExportOpen(true), { icon: Download, words: 'render video file' }),
+          act('generations', 'Open generations', () => setGalleryRequest({}), { icon: Images, words: 'gallery pictures takes' }),
+          act('settings', 'Project settings', () => setIsProjectSettingsOpen(true), { icon: Settings, words: 'format style fps' }),
+          act('save', 'Save now', () => void saveProject(), { icon: Save }),
+          act('projects', 'All projects', () => void requestNavigation(handleExitToProjects), { icon: Folder, words: 'close leave' }),
+          ...(activeWorkspace === 'linear' ? [act('nodes', 'Switch to Nodes', () => void requestNavigation(() => setActiveWorkspace('nodes')), { icon: Waypoints, words: 'canvas graph' })] : [
+            act('linear', 'Switch to Linear', () => void requestNavigation(() => setActiveWorkspace('linear')), { icon: Waypoints, words: 'write page' }),
+            act('branch', 'Branch the selected node', () => { if (selectedNodeId) void handleBranchNode(selectedNodeId); }, { icon: GitBranch }),
+            act('safe-areas', safeAreas ? 'Hide the 9:16 safe area' : 'Show the 9:16 safe area', () => setSafeAreas((shown) => !shown), { icon: Crop }),
+            ...([['antigravity-cli', 'Antigravity CLI'], ['claude-cli', 'Claude Code CLI'], ['ollama', 'local Ollama']] as const).map(([engine, name]) =>
+              act(`model-${engine}`, `Use ${name} for the selected node`, () => void selectModel(engine), { icon: Cpu, words: 'model switch' })),
+          ]),
+        ]}
       />
 
       <Dialog open={Boolean(blockedNavigation)} onOpenChange={open => { if (!open) setBlockedNavigation(null); }}>

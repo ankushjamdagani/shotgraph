@@ -1,159 +1,109 @@
-import { useDialog } from '../common/useDialog';
-import React, { useEffect } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
-import { Film, GitBranch, Cpu, ShieldAlert, Sparkles, Settings, Images } from 'lucide-react';
+import { Dialog as Primitive } from 'radix-ui';
+import { ArrowRight, PenLine, Search, Sparkles } from 'lucide-react';
+import type { FilmProject } from '../../types';
+import { AssetFace } from '../cast/AssetFace';
+import { Dialog } from '../ui/dialog';
+import { ShotPicture } from '../writing/ShotFrame';
+import { findItems, markWords, type FindGroup, type FindItem } from './findItems';
 
-interface CommandPaletteProps {
+const ICON: Partial<Record<FindGroup, typeof PenLine>> = { Script: PenLine, Steps: ArrowRight, Do: Sparkles };
+
+/** Finds anything in the film by its name or words, and what can be done, from everywhere (⌘K). */
+export function CommandPalette({ project, isOpen, onClose, items }: {
+  project: FilmProject;
   isOpen: boolean;
   onClose: () => void;
-  onSaveProject?: () => void;
-  onOpenProjectSettings?: () => void;
-  onOpenExport: () => void;
-  onOpenGenerations?: () => void;
-  onBranchSelected: () => void;
-  onSelectModel: (engine: any) => void;
-  onToggleSafeAreas: () => void;
+  /** Asked for once it opens. */
+  items: () => FindItem[];
+}) {
+  const chosen = useRef<FindItem | null>(null);
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Primitive.Portal>
+        <Primitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-enter motion-reduce:animate-none" />
+        <Primitive.Content
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-3 z-50 w-[calc(100%-24px)] max-w-[680px] -translate-x-1/2 overflow-hidden rounded-dialog border border-control bg-surface text-text-primary shadow-dialog outline-none sm:top-[104px]"
+          onCloseAutoFocus={(event) => {
+            // What was chosen puts the focus where it leads.
+            const item = chosen.current;
+            chosen.current = null;
+            if (!item) return;
+            event.preventDefault();
+            item.run();
+          }}
+        >
+          <Primitive.Title className="sr-only">Find</Primitive.Title>
+          <FindList project={project} items={items} onChoose={(item) => {
+            chosen.current = item;
+            onClose();
+          }} />
+        </Primitive.Content>
+      </Primitive.Portal>
+    </Dialog>
+  );
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  isOpen,
-  onClose,
-  onSaveProject,
-  onOpenProjectSettings,
-  onOpenExport,
-  onOpenGenerations,
-  onBranchSelected,
-  onSelectModel,
-  onToggleSafeAreas,
-}) => {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  const dialogRef = useDialog(isOpen, onClose);
-  if (!isOpen) return null;
-
+function FindList({ project, items, onChoose }: { project: FilmProject; items: () => FindItem[]; onChoose: (item: FindItem) => void }) {
+  const [query, setQuery] = useState('');
+  // The film as it was on opening, so rows do not move under the pointer while something is being made.
+  const [all] = useState(items);
+  const groups = useMemo(() => findItems(all, query), [all, query]);
   return (
-    <div ref={dialogRef} aria-label="Studio commands" className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-lg rounded-lg bg-surface border border-subtle shadow-2xl overflow-hidden animate-scale-up text-text-primary">
-        <Command label="Global Command Menu" className="w-full">
-          <div className="flex items-center px-4 border-b border-subtle bg-surface">
-            <Sparkles className="w-4 h-4 text-accent-primary mr-2" />
-            <Command.Input
-              autoFocus
-              placeholder="Type a command or search action (Cmd+K)..."
-              className="w-full py-3 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
-            />
-          </div>
-
-          <Command.List className="p-2 max-h-72 overflow-y-auto space-y-1 text-xs bg-surface">
-            <Command.Empty className="py-6 text-center text-text-muted text-xs">
-              No matching actions found.
-            </Command.Empty>
-
-            <Command.Group heading="Studio Actions" className="text-[10px] font-bold text-text-muted px-2 py-1 font-mono uppercase">
-              {onSaveProject && <Command.Item onSelect={() => { onSaveProject(); onClose(); }}
-                className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-text-primary hover:bg-card">
-                Save project
-              </Command.Item>}
-              {onOpenGenerations && <Command.Item onSelect={() => { onOpenGenerations(); onClose(); }}
-                className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-text-primary hover:bg-card">
-                <Images className="w-4 h-4 text-accent-primary" />
-                Open generations gallery
-              </Command.Item>}
-              {onOpenProjectSettings && (
-                <Command.Item
-                  onSelect={() => {
-                    onOpenProjectSettings();
-                    onClose();
-                  }}
-                  className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-                >
-                  <Settings className="w-4 h-4 text-accent-primary" />
-                  <div className="flex-1 flex items-center justify-between">
-                    <span>Project Settings (Format, Style, FPS)</span>
-                    <span className="text-[10px] font-mono text-text-muted">Cmd+,</span>
-                  </div>
-                </Command.Item>
-              )}
-
-              <Command.Item
-                onSelect={() => {
-                  onBranchSelected();
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <GitBranch className="w-4 h-4 text-accent-primary" />
-                <span>Branch Current Node</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onOpenExport();
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <Film className="w-4 h-4 text-accent-primary" />
-                <span>Export…</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onToggleSafeAreas();
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <ShieldAlert className="w-4 h-4 text-amber-400" />
-                <span>Toggle 9:16 Safe Area Overlay</span>
-              </Command.Item>
-            </Command.Group>
-
-            <Command.Group heading="Selected Node AI Model" className="text-[10px] font-bold text-text-muted px-2 py-1 pt-2 font-mono uppercase">
-              <Command.Item
-                onSelect={() => {
-                  onSelectModel('antigravity-cli');
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <Cpu className="w-4 h-4 text-accent-primary" />
-                <span>Switch to Antigravity CLI</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onSelectModel('claude-cli');
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <Cpu className="w-4 h-4 text-sky-400" />
-                <span>Switch to Claude Code CLI</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onSelectModel('ollama');
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <Cpu className="w-4 h-4 text-emerald-400" />
-                <span>Switch to Local Ollama</span>
-              </Command.Item>
-            </Command.Group>
-          </Command.List>
-        </Command>
+    <Command label="Find" shouldFilter={false} loop>
+      <div className="flex h-[60px] items-center gap-3 border-b border-subtle px-5">
+        <Search className="size-[18px] shrink-0 text-text-muted" aria-hidden="true" />
+        <Command.Input
+          autoFocus
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Find a shot, scene, person, place or line, or something to do"
+          className="h-full min-w-0 flex-1 bg-transparent text-writing text-text-primary placeholder:text-text-muted focus:outline-none"
+        />
       </div>
-    </div>
+      <Command.List className="max-h-[min(60vh,520px)] overflow-y-auto overscroll-contain p-2">
+        <Command.Empty className="px-3 py-10 text-center text-sm text-text-muted">Nothing in this film is called that.</Command.Empty>
+        {groups.map(({ group, items: rows, total }) => (
+          <Command.Group
+            key={group}
+            heading={total > rows.length ? `${group}, ${rows.length} of ${total}` : group}
+            className="[&>[cmdk-group-heading]]:px-3 [&>[cmdk-group-heading]]:pb-1 [&>[cmdk-group-heading]]:pt-3 [&>[cmdk-group-heading]]:text-sm [&>[cmdk-group-heading]]:text-text-muted"
+          >
+            {rows.map((item) => (
+              <Command.Item
+                key={item.id}
+                value={item.id}
+                onSelect={() => onChoose(item)}
+                className="flex min-h-[52px] cursor-pointer items-center gap-3.5 rounded-lg px-3 py-1.5 data-[selected=true]:bg-hover"
+              >
+                <Picture project={project} item={item} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">
+                    {markWords(item.title, query).map((part, i) => (part.hit ? <b key={i} className="font-bold">{part.text}</b> : <span key={i}>{part.text}</span>))}
+                  </span>
+                  {item.note && <span className="block truncate text-sm text-text-muted">{item.note}</span>}
+                </span>
+                {item.state && <span className="max-w-[40%] shrink-0 truncate text-sm text-text-muted">{item.state}</span>}
+              </Command.Item>
+            ))}
+          </Command.Group>
+        ))}
+      </Command.List>
+      <div aria-hidden="true" className="hidden h-10 items-center gap-5 border-t border-subtle px-5 text-sm text-text-muted sm:flex">
+        <span>↑↓ choose</span><span>Enter opens</span><span>Esc closes</span>
+      </div>
+    </Command>
   );
-};
+}
+
+function Picture({ project, item: { group, picture } }: { project: FilmProject; item: FindItem }) {
+  const box = 'relative grid h-9 w-16 shrink-0 place-items-center overflow-hidden rounded text-text-muted';
+  if (picture && 'asset' in picture) return <AssetFace project={project} asset={picture.asset} className="h-9 w-16 rounded border-0 text-xs" />;
+  if (picture && 'shot' in picture) {
+    return <span aria-hidden="true" className={`${box} bg-black`}><ShotPicture project={project} shot={picture.shot} className="absolute inset-0 size-full object-cover" /></span>;
+  }
+  const Icon = (picture && 'icon' in picture ? picture.icon : ICON[group]) ?? Sparkles;
+  return <span aria-hidden="true" className={box}><Icon className="size-[18px]" /></span>;
+}

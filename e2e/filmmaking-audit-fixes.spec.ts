@@ -44,9 +44,9 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   expect(saved.colorSpace).toBe('rec709');
   expect(saved.layers.find((l: { id: string }) => l.id === 'blend_test_layer')?.blendMode).toBe('additive');
 
-  // 3. The command palette opens the Export popover; DaVinci offers the master conform handoff (stand-ins off).
+  // 3. Find opens the Export popover; DaVinci offers the master conform handoff (stand-ins off).
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
-  await page.getByRole('option', { name: 'Export…' }).click();
+  await page.getByRole('option', { name: 'Export', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export' });
   await exportDialog.getByRole('button', { name: 'Change', exact: true }).click();
   await exportDialog.getByRole('radio', { name: 'DaVinci Resolve' }).click();

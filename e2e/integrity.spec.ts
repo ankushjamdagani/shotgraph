@@ -45,8 +45,8 @@ test('settings trap focus, close with Escape, and persist model commands', async
     await expect(page.getByTitle(/Project options$/)).toBeFocused();
     await page.locator(`.react-flow__node[data-id="${Object.keys(project.nodes)[0]}"]`).click();
     await page.keyboard.press('Control+k');
-    await expect(page.getByPlaceholder(/Type a command/)).toBeVisible();
-    await page.getByText('Switch to Local Ollama', { exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Find' })).toBeVisible();
+    await page.getByRole('option', { name: 'Use local Ollama for the selected node' }).click();
     await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[Object.keys(project.nodes)[0]].modelEngine).toBe('ollama');
 });
 test('mobile has a reachable review flow', async ({ page, project }) => {

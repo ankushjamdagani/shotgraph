@@ -177,3 +177,38 @@ test('Export says how much of the film is there and leads to what is missing', a
   await panel.getByRole('button', { name: 'Choose: Mara has no voice' }).click();
   await expect(page.getByRole('region', { name: 'Mara', exact: true })).toBeVisible();
 });
+
+test('Find reaches a shot, a scene, a person, a line and an action by their words', async ({ page, request, project }) => {
+  test.setTimeout(150_000);
+  await seedEditFilm(caller(request), project);
+  await open(page, project.id);
+  const find = page.getByRole('dialog', { name: 'Find' });
+  await expect(page.getByRole('main', { name: 'Writing document' })).toBeVisible();
+  const search = async (text: string) => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await find.getByRole('combobox').fill(text);
+  };
+  await search('lantern');
+  await expect(find.getByRole('group', { name: 'Shots' }).getByRole('option')).toHaveText(['The lantern goes outScene 1, shot 3Needs a frame']);
+  await expect(find.getByRole('group', { name: 'Do' }).getByRole('option')).toHaveText([/^Make a frame of The lantern goes out/]);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Shot room' }).getByRole('button', { name: 'The lantern goes out, shot menu' })).toBeVisible();
+
+  await search('unties');
+  await find.getByRole('option', { name: /She unties the boat/ }).click();
+  await expect(page.getByRole('region', { name: 'Shot room' })).toHaveCount(0);
+  await expect(page.locator('[data-beat-id="boat_1"]')).toBeInViewport();
+
+  await search('mara');
+  await find.getByRole('group', { name: 'Cast and places' }).getByRole('option', { name: /^Mara/ }).click();
+  await expect(page.getByRole('region', { name: 'Mara', exact: true })).toBeVisible();
+
+  await search('scene 2');
+  await find.getByRole('group', { name: 'Scenes' }).getByRole('option').click();
+  await expect(page.locator('[data-lane-index="1"]')).toBeInViewport();
+
+  await search('nothing like it');
+  await expect(find.getByText('Nothing in this film is called that.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(find).toHaveCount(0);
+});
