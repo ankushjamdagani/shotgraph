@@ -16,8 +16,27 @@ components in the shot room on a layout that Plan, Frame and Take will share; th
 
 ## Task 0: Refresh
 
-- [ ] Correct the canvas (roadmap, "The screens"); the user looks at it.
-- [ ] Check every file and signature below against the code after phase 2, write out the steps with code, commit the plan.
+- [x] Correct the canvas (roadmap, "The screens"). The corrected screens are a page of their own, "With one 3D set per place" (`Set*.dc.html`); the first two pages are unchanged. Where a screen exists on both, the new page wins.
+- [ ] The user looks at the page. No code before that.
+- [x] Export the screens to `.design/` (HTML and PNG).
+- [x] Check Part A against the code after phase 2: "What the code says" below. It wins over the task texts.
+- [ ] Before each task, write out its steps with code. Check Part B the same way once Part A is reviewed.
+
+### What the code says (checked 2026-12-30 at `cbf2a88`)
+
+| Task | The plan assumed | The code | So |
+|---|---|---|---|
+| 1 | A prop has a kind | `kind` is optional on an object, and `normalizeGeneratedPrevis` turns some kinds into others | `shotThings` runs after `normalizeGeneratedPrevis`; an object without a kind counts as a prop |
+| 1 | `attachedTo` on an object | The object schema is strict | Add it to `layoutFields`; `parts()` in `shotSet.ts` then carries it by itself |
+| 1b | Targets are never saved | The client and the approved snapshot solve the camera again from the saved layout (`planPrevisCamera`, `rehearsalCameraFrames`), without the set | Code saves the things the camera aims at in the camera: `camera.targets?: { name, position, size, facingDeg }[]`, at most 4. `resolvePrevisCameraSubjects` and the lookups by name in `previsLayout.ts` read them. They stay out of `objects`, so they are not drawn, listed or inherited |
+| 1b | | `applyChanges` drops a subject that is not among the objects and puts people in its place | It must also accept a name in `camera.targets`, or a close-up of a door becomes one of a person after the first save |
+| 2 | Five functions to move | All five are private in `placePlan/check.ts` (lines 151-215). `isStandingOn` allows 3 cm and the shot check 5 cm | Move them unchanged, with the tolerance as an argument that defaults to 0.03 |
+| 2 | One frame of reference | A set's marks are feet; a stand-in's `position` is its centre (`feetToCenter`) | The check takes the feet from `position[1] - size[1] / 2`, and from the pose for sitting and lying |
+| 4 | `planShotCamera` replaces the copy | `startCameraJob` and `runPrevisBatchJob` each call `stageShotInPlace`, and phase 2 fills a camera made for the job | Both call `planShotCamera` outside the project write, and fill the camera inside it, as today's generated path does |
+| 4 | "No camera here" | A click adds the camera first, marked `making` | `ifNone` counts a camera that is being made as one, inside the same project write that would add it |
+| 5 | People and movable props are inherited | `inheritedLayout` starts from the scene's old stage, whose chairs and tables are also in the set | For a camera with `stagedIn`, only performers are inherited. Props of earlier shots go to the model as continuity, not into the layout |
+| 5 | `hideSet` is a user's choice | `stageShotInPlace` also writes `hideSet: true` on every placed camera | Whether the old scenery shows follows from `stagedIn` alone; the field goes |
+| 6 | The frame takes light from the scene | `storyboardFramePrompt.ts:423` describes the scene's rig, seen from the approved camera | Both must come from the approved snapshot, or the direction is right and the light is another shot's |
 
 ## Part A: the camera and its rules (server)
 

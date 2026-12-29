@@ -203,6 +203,8 @@ In Linear, **3D set** replaces 3D place, previs, blocking, staging and rehearsal
 
 ### Changes to the canvas
 
+Done on the canvas page "With one 3D set per place". The phone screens follow in phase 8.
+
 | Screen | Change |
 |---|---|
 | Plan | The diagram takes the place of the empty "Want a sketch?", and is added to "Every Plan control" |
