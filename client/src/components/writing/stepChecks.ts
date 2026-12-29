@@ -1,6 +1,6 @@
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from './pipelineFlowModel';
-import { cameraSettled, sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
+import { needsCamera, needsTake, sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
 export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
@@ -122,16 +122,16 @@ export function toMakeItems(open: Record<LockableStep, boolean>, model: Pipeline
   if (unplanned.length) {
     items.push({ step: 'scene', label: `Plan ${several(unplanned.length, 'scene', 'scenes')}`, scene: unplanned[0] });
   }
-  const left = (step: 'previs' | 'takes', done: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
-    const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter((shot) => !done(shot)).length, 0);
-    const scene = model.scenes.find((entry) => entry.shots.some((shot) => !done(shot)));
+  const left = (step: 'previs' | 'takes', needs: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
+    const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter(needs).length, 0);
+    const scene = model.scenes.find((entry) => entry.shots.some(needs));
     return scene && { step, count, scene, planId: sceneGap(scene, step)?.planId };
   };
-  const cameras = left('previs', cameraSettled);
+  const cameras = left('previs', needsCamera);
   if (cameras) {
     items.push({ step: cameras.step, scene: cameras.scene, planId: cameras.planId, label: `Approve ${several(cameras.count, 'camera', 'cameras')}` });
   }
-  const takes = left('takes', (shot) => shot.bestLayer === 'take');
+  const takes = left('takes', needsTake);
   if (takes) {
     items.push({ step: takes.step, scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` });
   }

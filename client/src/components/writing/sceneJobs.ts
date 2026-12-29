@@ -1,0 +1,41 @@
+import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
+import { cameraSettled, needsCamera, needsTake } from './sceneSteps';
+
+type ShotJob = 'describe' | 'set-up-cameras' | 'approve-cameras' | 'make-frames' | 'approve-frames' | 'make-takes' | 'pick-takes';
+
+export type SceneJob =
+  | { kind: 'plan'; planIds: [] }
+  | { kind: 'cover'; planIds: []; lines: number }
+  | { [K in ShotJob]: { kind: K; planIds: string[] } }[ShotJob];
+
+export function needsFrame(shot: SceneShotEntry): boolean {
+  return Boolean(shot.plan) && cameraSettled(shot) && !shot.hasFrames && !shot.dots.keyframe && !shot.dots.take && shot.frameJob?.state !== 'working';
+}
+
+export function sceneJobs(scene: SceneFlowEntry): SceneJob[] {
+  const { shots, uncoveredBeats } = scene;
+  if (!shots.length) return [{ kind: 'plan', planIds: [] }];
+
+  const jobs: SceneJob[] = [];
+  const add = (kind: ShotJob, matches: (shot: SceneShotEntry) => boolean) => {
+    const planIds = shots.flatMap((shot) => shot.plan && matches(shot) ? [shot.plan.id] : []);
+    if (planIds.length) jobs.push({ kind, planIds });
+  };
+
+  add('describe', (shot) => !shot.plan?.action.trim());
+  if (uncoveredBeats.length) jobs.push({ kind: 'cover', planIds: [], lines: uncoveredBeats.length });
+  add('set-up-cameras', (shot) => needsCamera(shot) && shot.rehearsalState === 'none' && shot.cameraJob?.state !== 'working');
+  add('approve-cameras', (shot) => needsCamera(shot) && shot.rehearsalState === 'draft' && Boolean(shot.plan?.action.trim()));
+  add('make-frames', needsFrame);
+  add('approve-frames', (shot) => shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
+  add('make-takes', (shot) => shot.dots.keyframe && !shot.dots.take && shot.takeJob?.state !== 'working');
+  add('pick-takes', (shot) => shot.dots.take && needsTake(shot));
+  return jobs;
+}
+
+export function runningWork(scene: SceneFlowEntry): { kind: 'cameras' | 'frames' | 'takes'; jobId?: string } | undefined {
+  for (const [kind, field] of [['cameras', 'cameraJob'], ['frames', 'frameJob'], ['takes', 'takeJob']] as const) {
+    const job = scene.shots.find((shot) => shot[field]?.state === 'working')?.[field];
+    if (job) return { kind, jobId: job.jobId };
+  }
+}

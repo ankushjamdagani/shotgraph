@@ -15,7 +15,8 @@ import { workingFrame, type PipelineFlowModel, type SceneFlowEntry, type SceneSh
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/rehearsalApproval';
 import { captureMoveClips } from '../../services/moveClips';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
-import { cameraSettled, sceneGap, sceneReach, type SceneStep } from './sceneSteps';
+import { needsFrame } from './sceneJobs';
+import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
 
 const post = (body: unknown): RequestInit => ({
   method: 'POST',
@@ -275,9 +276,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     if (refused && wanted.length > 1) toast.info(`${refused} of ${wanted.length} cameras still need a look.`);
   };
 
-  /** Shots whose camera is settled and that have no frame yet. */
-  const frameless = (scene: SceneFlowEntry) =>
-    scene.shots.filter((shot) => shot.plan && cameraSettled(shot) && !shot.hasFrames && !shot.dots.keyframe && !shot.dots.take && shot.frameJob?.state !== 'working');
+  const frameless = (scene: SceneFlowEntry) => scene.shots.filter(needsFrame);
 
   /** Without a model there is still a way on: a picture or video of one's own. */
   const offerImport = (scene: SceneFlowEntry, planId: string, reason: string) =>

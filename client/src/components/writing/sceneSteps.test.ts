@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { sceneGap, sceneOpens, sceneReach } from './sceneSteps';
+import { needsCamera, needsTake, sceneGap, sceneOpens, sceneReach, shotMarks, shotNow } from './sceneSteps';
 
 const shot = (id: string, over: Record<string, unknown> = {}) =>
   ({ id, plan: { id, action: 'Door opens', notes: '' }, rehearsalState: 'none', bestLayer: 'slate', hasFrames: false, ...over,
@@ -56,5 +56,43 @@ describe('sceneGap', () => {
     expect(sceneGap(scene([shot('a', { rehearsalState: 'approved' })]), 'previs')).toBeUndefined();
     expect(sceneGap(scene([shot('a', { plan: { id: 'a', action: 'Ring', noCamera: true } })]), 'previs')).toBeUndefined();
     expect(sceneGap(scene([shot('a', { bestLayer: 'take' })]), 'takes')).toBeUndefined();
+  });
+});
+
+describe('shotNow', () => {
+  it.each([
+    ['shots', shot('a', { plan: { id: 'a', action: '  ' }, bestLayer: 'take' })],
+    ['previs', shot('a')],
+    ['previs', shot('a', { rehearsalState: 'draft', hasFrames: true })],
+    ['previs', shot('a', { rehearsalState: 'stale', dots: { take: true } })],
+    ['takes', shot('a', { rehearsalState: 'draft', bestLayer: 'take' })],
+    ['takes', shot('a', { rehearsalState: 'approved' })],
+    ['takes', shot('a', { plan: { id: 'a', action: 'Ring', noCamera: true } })],
+    ['takes', shot('a', { hasFrames: true })],
+    ['takes', shot('a', { dots: { keyframe: true } })],
+    ['takes', shot('a', { dots: { take: true } })],
+  ])('places the shot in %s', (step, entry) => {
+    expect(shotNow(entry)).toBe(step);
+  });
+});
+
+describe('shotMarks', () => {
+  it.each([
+    [shot('a', { plan: { id: 'a', action: ' ' } }), false, false, false],
+    [shot('a', { rehearsalState: 'draft' }), true, false, false],
+    [shot('a', { rehearsalState: 'approved' }), true, true, false],
+    [shot('a', { plan: { id: 'a', action: 'Ring', noCamera: true } }), true, true, false],
+    [shot('a', { dots: { take: true } }), true, false, false],
+  ])('marks the completed work for %j', (entry, described, camera, take) => {
+    expect(shotMarks(entry)).toEqual({ described, camera, take });
+    expect(needsCamera(entry)).toBe(!camera);
+    expect(needsTake(entry)).toBe(!take);
+  });
+
+  it('asks nothing more of a chosen import whose camera was never set up', () => {
+    const entry = shot('a', { plan: { id: 'a', action: '' }, bestLayer: 'take', dots: { take: true } });
+    expect(shotMarks(entry)).toEqual({ described: true, camera: true, take: true });
+    expect(needsCamera(entry)).toBe(false);
+    expect(needsTake(entry)).toBe(false);
   });
 });
