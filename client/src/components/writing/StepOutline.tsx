@@ -27,9 +27,6 @@ interface Drag {
   moved: boolean;
 }
 
-/** The steps the pinned film stage turns to, after the one it starts on. */
-const STAGE = 'scene';
-
 /**
  * The steps of the film along the header's lower edge. It turns with the page: a step gets wider the more of the
  * screen it fills. Drawn straight into the DOM, because it moves on every frame of a scroll.
@@ -55,20 +52,20 @@ export function StepOutline<Id extends string>({ scrollRef, hidden, active, step
     if (!scroller) return null;
     const top = scroller.getBoundingClientRect().top;
     const list = ids.split(' ');
+    const anchor = scroller.querySelector<HTMLElement>('[data-step-anchor="edit"]');
+    const turn = anchor?.getClientRects().length
+      ? { top: anchor.getBoundingClientRect().top - top, length: Number(anchor.dataset.turn) || 1 }
+      : undefined;
     const places: StepPlace[] = list.map((id) => {
       const section = scroller.querySelector<HTMLElement>(`[data-section="${id}"]`);
       if (!section || section.getClientRects().length === 0) return undefined;
-      // Edit lies over the stage, which turns to it as to its own steps.
-      if (id !== STAGE && scroller.querySelector(`[data-step-anchor="${id}"]`)?.getClientRects().length) return undefined;
+      // Edit lies over the stage, so its section starts before the frames land.
+      if (id === 'edit' && turn) return undefined;
       const box = section.getBoundingClientRect();
       return { top: box.top - top, bottom: box.bottom - top };
     });
-    const at = list.indexOf(STAGE);
-    const turns = places[at] ? list.slice(at + 1).map((id) => {
-      const anchor = scroller.querySelector<HTMLElement>(`[data-step-anchor="${id}"]`);
-      return anchor ? { top: anchor.getBoundingClientRect().top - top, length: Number(anchor.dataset.turn) || 1 } : undefined;
-    }) : [];
-    return { scroller, places, at, turns };
+    const at = list.indexOf('scene');
+    return { scroller, places, at, turn };
   };
 
   // Not a layout effect: the page under it is attached after it.
@@ -81,10 +78,8 @@ export function StepOutline<Id extends string>({ scrollRef, hidden, active, step
       raf = 0;
       const found = findPlaces();
       if (!found) return;
-      const shares = screenShares(found.places, scroller.clientHeight, found.at < 0 ? undefined : {
-        at: found.at,
-        turned: found.turns.map((turn) => (turn ? 1 - turn.top / turn.length : 0)),
-      });
+      const { places, at, turn } = found;
+      const shares = screenShares(places, scroller.clientHeight, turn && at >= 0 ? { at, turned: 1 - turn.top / turn.length } : undefined);
       const ring = ringLayout(shares, strip.clientWidth / 2, turnTo.current);
       scale.current?.setAttribute('d', ring.ticks);
       strip.querySelectorAll<HTMLElement>('[data-outline-step]').forEach((element, i) => {
@@ -126,9 +121,9 @@ export function StepOutline<Id extends string>({ scrollRef, hidden, active, step
     if (drag.current && !drag.current.moved) drag.current = null;
     const found = findPlaces();
     if (event.button !== 0 || !event.isPrimary || !found) return;
-    const { scroller, places, turns, at } = found;
+    const { scroller, places, turn, at } = found;
     const end = scroller.scrollHeight - scroller.clientHeight;
-    const all = places.map((place, i) => place ?? (at >= 0 && i > at ? turns[i - at - 1] : undefined));
+    const all = places.map((place, i) => place ?? (at >= 0 && i === at + 1 ? turn : undefined));
     const stops = [...all.flatMap((place) => (place ? [Math.round(place.top + scroller.scrollTop)] : [])), end, 0]
       .map((stop) => Math.min(end, Math.max(0, stop)))
       .sort((a, b) => a - b)

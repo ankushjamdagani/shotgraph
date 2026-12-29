@@ -1,9 +1,9 @@
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from './pipelineFlowModel';
-import { needsCamera, needsTake, sceneGap, sceneOpens, type SceneStep } from './sceneSteps';
+import { hasShots, needsCamera, needsTake, sceneGap, type SceneStep } from './sceneSteps';
 
 /** The steps of the Linear page after the Idea, in the order they open. */
-export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'previs' | 'takes' | 'edit';
+export type LockableStep = 'treatment' | 'story' | 'script' | 'scene' | 'edit';
 
 export const PREMISE_WORDS = 8;
 export const SYNOPSIS_WORDS = 25;
@@ -44,8 +44,6 @@ export const STEP_NEEDS: Record<LockableStep, { short: string; todo: string }> =
   treatment: { short: 'Needs a premise', todo: 'Write a full sentence first: who it is about and what happens.' },
   script: { short: 'Needs a story', todo: 'Write the story first: how it starts, what gets harder and how it ends.' },
   scene: { short: 'Needs a written script', todo: 'Write one scene first, with a location and a line.' },
-  previs: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
-  takes: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
   edit: { short: 'Needs a planned scene', todo: 'Describe every shot of a scene first.' },
 };
 
@@ -53,8 +51,7 @@ export interface StepFacts {
   hasStory: boolean;
   hasTreatment: boolean;
   hasScript: boolean;
-  /** The furthest step each scene is open in. */
-  reach: ReadonlyArray<SceneStep | null>;
+  hasShots: boolean;
   /** At least one scene has every shot described and every line covered. */
   hasPlannedScene: boolean;
   hasCut: boolean;
@@ -69,9 +66,7 @@ export function openSteps(facts: StepFacts): Record<LockableStep, boolean> {
     treatment: facts.hasTreatment,
     story: facts.hasStory,
     script: facts.hasScript,
-    scene: facts.hasScript && facts.reach.some(Boolean),
-    previs: facts.reach.some((step) => step === 'previs' || step === 'takes'),
-    takes: facts.reach.includes('takes'),
+    scene: facts.hasScript && facts.hasShots,
     edit: facts.hasPlannedScene || facts.hasCut,
   };
 }
@@ -83,8 +78,6 @@ export function firstClosed(step: LockableStep, open: Record<LockableStep, boole
     treatment: [],
     script: ['story'],
     scene: ['story', 'script'],
-    previs: ['story', 'script', 'scene'],
-    takes: ['story', 'script', 'scene', 'previs'],
     edit: ['story', 'script', 'scene'],
   };
   // A step that was never needed, such as the story of an imported script, does not hold up what follows it.
@@ -96,7 +89,7 @@ export function firstClosed(step: LockableStep, open: Record<LockableStep, boole
 export function filmFacts(project: FilmProject, model: PipelineFlowModel) {
   const cut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   return {
-    reach: model.scenes.map(sceneOpens),
+    hasShots: model.scenes.some(hasShots),
     hasPlannedScene: model.scenes.some((scene) => !sceneGap(scene, 'shots')),
     hasCut: Boolean(cut && (cut.sequence.length || cut.layers.length)),
   };
@@ -106,6 +99,7 @@ export interface UpNext {
   step: LockableStep;
   label: string;
   scene?: SceneFlowEntry;
+  work?: SceneStep;
   planId?: string;
 }
 
@@ -125,15 +119,15 @@ export function toMakeItems(open: Record<LockableStep, boolean>, model: Pipeline
   const left = (step: 'previs' | 'takes', needs: (shot: SceneFlowEntry['shots'][number]) => boolean) => {
     const count = model.scenes.reduce((sum, scene) => sum + scene.shots.filter(needs).length, 0);
     const scene = model.scenes.find((entry) => entry.shots.some(needs));
-    return scene && { step, count, scene, planId: sceneGap(scene, step)?.planId };
+    return scene && { count, scene, planId: sceneGap(scene, step)?.planId };
   };
   const cameras = left('previs', needsCamera);
   if (cameras) {
-    items.push({ step: cameras.step, scene: cameras.scene, planId: cameras.planId, label: `Approve ${several(cameras.count, 'camera', 'cameras')}` });
+    items.push({ step: 'scene', work: 'previs', scene: cameras.scene, planId: cameras.planId, label: `${several(cameras.count, 'camera', 'cameras')} to finish` });
   }
   const takes = left('takes', needsTake);
   if (takes) {
-    items.push({ step: takes.step, scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` });
+    items.push({ step: 'scene', work: 'takes', scene: takes.scene, planId: takes.planId, label: `${several(takes.count, 'take', 'takes')} to make` });
   }
   return items;
 }

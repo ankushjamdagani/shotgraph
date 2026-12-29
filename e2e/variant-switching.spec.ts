@@ -113,7 +113,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   const taken = (await picks()).take;
 
   // A new previs is in use at once, with no shots or takes, and the first one comes back as it was.
-  await linear('Previs');
+  await linear('Shots');
   await newVariant(page, 'Previs', 'scene 1');
   await expect(variantPill(page, 'Previs', 'scene 1')).toHaveAccessibleName('Previs variant of scene 1: Previs 2');
   await expect(variantPill(page, 'Previs', 'scene 2')).toHaveAccessibleName('Previs variant of scene 2: Previs 1');
@@ -128,7 +128,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   expect(await clips()).toEqual(before);
 
   // Takes, from the shot's own title.
-  await linear('Takes');
+  await linear('Shots');
   const shot = 'shot 1 of scene 1';
   await expect(variantPill(page, 'Take', shot)).toHaveAccessibleDescription(/ of 2$/);
   const nextTake = taken === firstTake ? secondTake : firstTake;
@@ -142,7 +142,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await openShotTake(page, film.shots['p-wait'], name(taken));
   await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: /^(Use in cut|Prefer take)$/ }).click();
   await expect.poll(async () => (await picks()).take).toBe(taken);
-  await linear('Takes');
+  await linear('Shots');
   await expect(variantPill(page, 'Take', shot)).toHaveAccessibleName(`Take variant of ${shot}: ${name(taken)}`);
 
   // In the shot room, the take that was just chosen is the one shown.
@@ -157,14 +157,14 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await expect.poll(async () => (await picks()).take).toBe(taken);
 
   // A scene, with its own previs. Deleting the one in use says what comes back.
-  await linear('Scenes');
+  await linear('Shots');
   await newVariant(page, 'Scene', 'scene 1');
   await expect(variantPill(page, 'Scene', 'scene 1')).toHaveAccessibleName('Scene variant of scene 1: Scene 2');
   await openNodes(page, project.id);
   const scenes = Object.values((await read()).nodes).filter((node: any) => node.stage === 'scene' && node.artifacts.scriptSceneId === 'sc_pier').map((node: any) => node.id);
   expect(scenes).toHaveLength(2);
   await expect(inUse(scenes.find((id) => id !== film.pier.id)!)).toBeAttached();
-  await linear('Scenes');
+  await linear('Shots');
   await actOnVariant(page, 'Scene', 'Delete', 'scene 1');
   await expect(page.getByRole('alertdialog')).toContainText('The film will switch to “Scene 1”.');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();

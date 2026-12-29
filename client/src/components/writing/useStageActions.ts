@@ -16,7 +16,7 @@ import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/re
 import { captureMoveClips } from '../../services/moveClips';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
 import { sceneJobs } from './sceneJobs';
-import { sceneGap, sceneReach, type SceneStep } from './sceneSteps';
+import { sceneGap, hasShots, type GapTarget, type SceneStep } from './sceneSteps';
 
 type Batch = 'plan' | 'cameras' | 'frames' | 'takes';
 
@@ -48,20 +48,19 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   const [busy, setBusy] = useState<ReadonlyMap<number, Batch>>(new Map());
   const [planError, setPlanError] = useState<string>();
   /** Where to go as soon as the page has it. */
-  const next = useRef<{ scene: string; step: SceneStep; planId?: string } | null>(null);
+  const next = useRef<{ scene: string; planId?: string } | null>(null);
 
   useEffect(() => {
     const target = next.current;
     const scene = target && flowModel.scenes.find((entry) => entry.scriptScene.id === target.scene);
     if (!target || !scene) return;
-    const reach = sceneReach(scene);
     const there = target.planId
       ? scene.shots.some((shot) => shot.plan?.id === target.planId)
-      : reach === target.step || (target.step === 'shots' && reach !== null);
+      : hasShots(scene);
     if (!there) return;
     next.current = null;
-    // The stage first has to measure itself with the new step or shot on it.
-    requestAnimationFrame(() => requestAnimationFrame(() => stage.current?.showShot(scene.index, target.step, target.planId)));
+    // The stage first has to measure itself with the new scene or shot on it.
+    requestAnimationFrame(() => requestAnimationFrame(() => stage.current?.showShot(scene.index, target.planId)));
   });
 
   const during = async (kind: Batch, scenes: readonly SceneFlowEntry[], work: () => Promise<void>) => {
@@ -146,7 +145,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
         : plans.length;
       return [...plans.slice(0, after), plan, ...plans.slice(after)];
     });
-    if (added) next.current = { scene: scene.scriptScene.id, step: 'shots', planId: plan.id };
+    if (added) next.current = { scene: scene.scriptScene.id, planId: plan.id };
   };
 
   const describe = (scene: SceneFlowEntry, planId: string, action: string) =>
@@ -161,7 +160,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     if (!planning.ready || !engine) {
       const reason = planning.unavailableReason || 'Choose a text model to plan the shots.';
       setPlanError(reason);
-      if (flowModel.scenes.some(sceneReach)) toast.error(reason);
+      if (flowModel.scenes.some(hasShots)) toast.error(reason);
       return;
     }
     await during('plan', empty, async () => {
@@ -170,16 +169,16 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           ...post({ nodeIds: empty.map((scene) => scene.sceneNode!.id), modelEngine: engine, modelName: planning.model?.modelName }),
           errorToast: false,
         });
-        if (!scenes.some(sceneReach)) next.current = { scene: empty[0].scriptScene.id, step: 'shots' };
+        if (!scenes.some(hasShots)) next.current = { scene: empty[0].scriptScene.id };
       } catch (error) {
         const reason = reasonOf(error, 'Could not plan the shots.');
         setPlanError(reason);
-        if (flowModel.scenes.some(sceneReach)) toast.error(reason);
+        if (flowModel.scenes.some(hasShots)) toast.error(reason);
       }
     });
   };
 
-  /** Sets up a camera for each of the scene's shots that has none, and brings the scene into Previs. */
+  /** Sets up a camera for each of the scene's shots that has none. */
   const setUpCameras = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
     if (!scene.sceneNode || !(await onFlush())) return;
     const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'set-up-cameras')?.planIds ?? [];
@@ -190,7 +189,6 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           ...post({ revision: projectRevision(project.id), planIds: wanted }),
           errorToast: false,
         });
-        next.current = { scene: scene.scriptScene.id, step: 'previs' };
       } catch (error) {
         toast.error(reasonOf(error, 'Could not set up the cameras.'));
       }
@@ -280,7 +278,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   const offerImport = (scene: SceneFlowEntry, planId: string, reason: string) =>
     toast.show(reason, 'error', undefined, 8000, { label: 'Import instead', onClick: () => onOpenShot(scene, planId) });
 
-  /** Draws a frame for each given shot, or for every one that has none, and brings the scene into Takes. */
+  /** Draws a frame for each given shot, or for every one that has none. */
   const makeFrames = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
     const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'make-frames')?.planIds ?? [];
     if (!scene.sceneNode || !wanted.length) return;
@@ -293,7 +291,6 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
           ...post({ scope: 'selected', planIds: wanted, onlyMissing: true, ...model }),
           errorToast: false,
         });
-        next.current = { scene: scene.scriptScene.id, step: 'takes' };
       } catch (error) {
         toast.error(reasonOf(error, 'Could not make the frames.'));
       }
@@ -402,18 +399,16 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
   const reviewCut = () => {
     const behind = flowModel.scenes.find((scene) => sceneGap(scene, 'takes'));
     if (!behind) return onEdit();
-    const step = sceneReach(behind) ?? 'shots';
-    const gap = sceneGap(behind, step) ?? sceneGap(behind, 'takes')!;
-    toast.info(gap.todo);
-    stage.current?.showShot(behind.index, step, gap.planId);
+    const step = sceneGap(behind, 'shots') ? 'shots' : sceneGap(behind, 'previs') ? 'previs' : 'takes';
+    showGap(behind, step);
   };
 
   /** Says what a scene still needs in a step, and goes to it. */
-  const showGap = (scene: SceneFlowEntry, step: SceneStep, target?: 'cover' | 'pick-takes') => {
+  const showGap = (scene: SceneFlowEntry, step: SceneStep, target?: GapTarget) => {
     const gap = sceneGap(scene, step, target);
     if (!gap) return;
     toast.info(gap.todo);
-    stage.current?.showShot(scene.index, step, gap.planId, step === 'shots' && !gap.planId && scene.shots.length > 0);
+    stage.current?.showShot(scene.index, gap.planId, step === 'shots' && !gap.planId && scene.shots.length > 0);
   };
 
   return {
@@ -442,7 +437,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     reviewCut,
     project,
     showGap,
-    showScene: (scene: SceneFlowEntry, step: SceneStep) => stage.current?.showShot(scene.index, step),
+    showScene: (scene: SceneFlowEntry) => stage.current?.showShot(scene.index),
     openShots: (scene: SceneFlowEntry) => stage.current?.openScene(scene.index, { panel: 'shots', focusDirection: true }),
   };
 }

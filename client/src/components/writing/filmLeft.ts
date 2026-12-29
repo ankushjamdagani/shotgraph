@@ -97,7 +97,7 @@ export function leftToDo({
   }
 
   const makeRows: LeftToDoRow[] = toMakeItems(open, model).map((item, index) => ({
-    id: `make:${item.step}:${item.scene?.index ?? 'film'}:${item.planId ?? ''}`,
+    id: `make:${item.work ?? item.step}:${item.scene?.index ?? 'film'}:${item.planId ?? ''}`,
     text: item.label,
     isNext: index === 0,
     action: {

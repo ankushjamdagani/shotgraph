@@ -1,7 +1,7 @@
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { cameraSettled, needsCamera, needsTake } from './sceneSteps';
+import { cameraSettled, needsCamera, needsTake, outdatedCamera } from './sceneSteps';
 
-type ShotJob = 'describe' | 'set-up-cameras' | 'approve-cameras' | 'make-frames' | 'approve-frames' | 'make-takes' | 'pick-takes';
+type ShotJob = 'describe' | 'set-up-cameras' | 'approve-cameras' | 'check-cameras' | 'make-frames' | 'approve-frames' | 'make-takes' | 'pick-takes';
 
 export type SceneJob =
   | { kind: 'plan'; planIds: [] }
@@ -26,6 +26,7 @@ export function sceneJobs(scene: SceneFlowEntry): SceneJob[] {
   if (uncoveredBeats.length) jobs.push({ kind: 'cover', planIds: [], lines: uncoveredBeats.length });
   add('set-up-cameras', (shot) => needsCamera(shot) && shot.rehearsalState === 'none' && shot.cameraJob?.state !== 'working');
   add('approve-cameras', (shot) => needsCamera(shot) && shot.rehearsalState === 'draft' && Boolean(shot.plan?.action.trim()));
+  add('check-cameras', outdatedCamera);
   add('make-frames', needsFrame);
   add('approve-frames', (shot) => shot.hasFrames && !shot.dots.keyframe && !shot.dots.take);
   add('make-takes', (shot) => shot.dots.keyframe && !shot.dots.take && shot.takeJob?.state !== 'working');
@@ -56,6 +57,7 @@ export function jobLabel(job: SceneJob, scene: SceneFlowEntry) {
     cover: ['Cover', 'script line', 'of'],
     'set-up-cameras': ['Set up', 'camera', 'for'],
     'approve-cameras': ['Approve', 'camera', 'of'],
+    'check-cameras': ['Check', 'camera', 'of'],
     'make-frames': ['Make', 'frame', 'for'],
     'approve-frames': ['Approve', 'frame', 'of'],
     'make-takes': ['Make', 'take', 'for'],

@@ -2,7 +2,7 @@ import { evaluateProjectReadiness } from '../../../../server/src/domain/readines
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
-import { activePrevis, activeShot, shotInPrevis } from '../../../../server/src/domain/activeChoices';
+import { activePrevis, shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
@@ -71,8 +71,6 @@ export interface SceneShotEntry {
   previewPath?: string;
   /** Drawn from the shot plan when no picture has been made yet. */
   schematicUrl?: string;
-  /** What each production step shows in this shot's frame; a missing step has no picture. */
-  layers: Record<'shot' | 'previs' | 'take', { previewPath?: string; schematicUrl?: string } | undefined>;
   /** At least one start or end frame has been made, approved or not. */
   hasFrames: boolean;
   /** Its camera is being set up in the background, or that failed. */
@@ -161,26 +159,6 @@ function resolveBestLayer(
   const sketch = layerPicture(project, sceneNode, plan, 'sketch');
   if (sketch) return { bestLayer: 'sketch', previewPath: sketch.file };
   return { bestLayer: 'slate' };
-}
-
-function resolveLayers(
-  project: FilmProject,
-  sceneNode: VersionNode,
-  plan: ShotPlan,
-  previsNode: VersionNode | undefined,
-): SceneShotEntry['layers'] {
-  // Without its shot or previs, the plan resolves to its own sketch, reference or schematic.
-  const planned = planPreviewPicture({ nodes: {} }, sceneNode, plan, project.aspectRatio);
-  const camera = previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
-  const shoot =
-    layerPicture(project, sceneNode, plan, 'take') ?? layerPicture(project, sceneNode, plan, 'keyframe');
-  // A frame nobody has approved still shows, so that it can be approved where it is.
-  const waiting = workingFrame(activeShot(project, sceneNode.id, plan.id))?.mediaUrl;
-  return {
-    shot: planned.kind === 'schematic' ? { schematicUrl: planned.url } : { previewPath: planned.file },
-    previs: camera ? { previewPath: camera } : undefined,
-    take: shoot ? { previewPath: shoot.file } : waiting ? { previewPath: waiting } : undefined,
-  };
 }
 
 function resolveRehearsalState(
@@ -272,7 +250,6 @@ export function buildPipelineFlowModel(
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
-            layers: resolveLayers(project, sceneNode, plan, previsNode),
             hasFrames: Boolean(workingFrame(shotNode)),
             beats: beatsForPanel(plan, scriptScene.elements ?? []),
             dots: {

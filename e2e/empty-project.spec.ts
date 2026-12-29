@@ -150,7 +150,7 @@ test('each step opens only once the one before it is written', async ({ page, re
   await writeStory(page, SYNOPSIS);
   await startScript(page);
   const names = await nav.locator('[data-outline-step]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.outlineStep));
-  expect(names).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'previs', 'takes', 'edit']);
+  expect(names).toEqual(['idea', 'treatment', 'story', 'script', 'scene', 'edit']);
   expect(await stages()).toEqual(['ideation', 'story', 'treatment']);
 
   // A new scene is not scolded for being empty until its fields are left.
@@ -164,17 +164,17 @@ test('each step opens only once the one before it is written', async ({ page, re
   // Coming back to it takes the warning away until it is left again.
   await heading.click();
   await expect(page.getByText(/Replace the placeholder location/)).toHaveCount(0);
-  await expect(step('Scenes')).toHaveAccessibleDescription('Needs a written script');
+  await expect(step('Shots')).toHaveAccessibleDescription('Needs a written script');
   // Too early to plan it: the script says what it still needs.
   await click('Finish the script first');
   await expect(page.locator('[data-section="script"]').getByRole('alert').last()).toBeVisible();
   await heading.fill('EXT. LIGHTHOUSE - NIGHT');
   await page.getByLabel('Action line 1', { exact: true }).fill('The lamp turns. Far out, a light answers.');
   await expect.poll(async () => (await stages()).includes('scene')).toBe(true);
-  // Scenes needs nothing more than the button, but stays off the page until it has a shot.
-  await expect(step('Scenes')).toHaveAccessibleDescription('');
+  // Shots needs nothing more than the button, but stays off the page until it has a shot.
+  await expect(step('Shots')).toHaveAccessibleDescription('');
   await expect(page.locator('[data-film-stage]')).toBeHidden();
-  await expect(step('Previs')).toHaveAccessibleDescription('Needs a planned scene');
+  for (const name of ['Previs', 'Takes']) await expect(step(name)).toHaveCount(0);
   await expect(step('Edit')).toHaveAccessibleDescription('Needs a planned scene');
 
   // Reaching the end of the page doesn't open an editor or save a cut for it.
@@ -202,7 +202,7 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   const step = (name: string) => nav.getByRole('button', { name, exact: true });
 
   // Asking for a later step goes to the action that opens the next one.
-  await step('Takes').click();
+  await step('Edit').click();
   await expect(page.getByRole('button', { name: 'Plan the shots', exact: true })).toBeInViewport();
 
   // Written by hand, the first shot is described in its own frame.

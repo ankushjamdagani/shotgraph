@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
-import { clickOnStage, goToScenes, openShot } from './steps';
+import { clickOnStage, goToShots, openShot } from './steps';
 
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -126,7 +126,7 @@ test('Scene settings are one strip, opened from the film page and from the room'
   test.setTimeout(90_000);
   const { alley, node, room } = await setUp(page, request, project);
   const lane = page.locator(`[data-lane-index="${ALLEY}"]`);
-  await goToScenes(page);
+  await goToShots(page);
   const open = lane.getByRole('button', { name: 'Scene settings for scene 5' });
   await clickOnStage(open);
   const settings = page.getByRole('region', { name: 'Scene settings' });
@@ -154,7 +154,7 @@ test('Scene settings are one strip, opened from the film page and from the room'
 test('An empty scene is planned on the film page', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   const { roof, node, room } = await setUp(page, request, project);
-  await goToScenes(page);
+  await goToShots(page);
   await clickOnStage(page.getByRole('button', { name: 'Direct the shots of scene 6' }));
   await expect(room).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Shots of scene 6' })).toBeVisible();

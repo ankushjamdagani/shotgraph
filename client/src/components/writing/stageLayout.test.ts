@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LANDED, STAGE, arrivalAt, blend, captionHeight, cardsBesideScript, coverRect, frameRect, frameView, landAt, planStage, rowLimit, shotArrival, stageAt, stageRows, stripRects, sweepAt } from './stageLayout';
+import { LANDED, STAGE, arrivalAt, blend, captionHeight, cardsBesideScript, coverRect, frameRect, frameView, landAt, needsWalk, planStage, rowLimit, shotArrival, stageAt, stageRows, stripRects, walkTo } from './stageLayout';
 
 const H = 700;
-const every = (count: number) => Array.from({ length: count }, (_, i) => i);
-const made = { previs: every(20), takes: every(20), cut: true };
 
 describe('stageRows', () => {
   it.each([1, 4, 8, 20, 60])('keeps %i scenes on the stage at every focus', (count) => {
@@ -49,7 +47,7 @@ describe('rows of a short film', () => {
     expect(fourth.x + fourth.w).toBeLessThanOrEqual(976);
     expect(fourth.x + fourth.w).toBeGreaterThan(970);
     // A frame that would miss by more keeps the others at their size.
-    expect(frameRect({ y: 0, h: 180 }, 0, { ...view, viewWidth: 850 }).h).toBe(STAGE.maxFrame);
+    expect(frameRect({ y: 0, h: rowLimit(view.aspect, true, 850) }, 0, { ...view, viewWidth: 850 }).h).toBe(STAGE.maxFrame);
   });
 
   it('are taller for a portrait film, whose frames would be too narrow to work in', () => {
@@ -68,9 +66,8 @@ describe('rows of a short film', () => {
 });
 
 describe('stageAt', () => {
-  const plan = planStage(20, made, H);
-
-  it('never jumps between scenes as the page scrolls', () => {
+  it.each([true, false])('never jumps between scenes as the page scrolls (walk %s)', (walk) => {
+    const plan = planStage(20, { walk, cut: true }, H);
     let previous = stageAt(plan, -H).focus;
     expect(previous).toBe(19);
     for (let scroll = -H; scroll <= plan.length; scroll += 5) {
@@ -80,48 +77,47 @@ describe('stageAt', () => {
     }
   });
 
-  it('runs the steps in order and finishes each before the next starts', () => {
-    const { spans } = plan;
-    expect(stageAt(plan, spans.shots.to)).toMatchObject({ step: 'shots', progress: { shots: 1, previs: 0 } });
-    expect(stageAt(plan, spans.previs.to)).toMatchObject({ step: 'previs', progress: { previs: 1, takes: 0 } });
-    expect(stageAt(plan, spans.takes.to)).toMatchObject({ step: 'takes', progress: { takes: 1, cut: 0 } });
-    expect(stageAt(plan, plan.length)).toMatchObject({ step: 'cut', progress: { cut: 1 } });
+  it('visits every scene in order and holds the last through Edit', () => {
+    const plan = planStage(20, { walk: true, cut: true }, H);
+    const { shots, walk, cut } = plan.spans;
+    expect(walk.from).toBe(shots.to + 2 * STAGE.hold);
+    expect(walk.to - walk.from).toBe(1800);
+    for (let i = 0; i < 20; i++) expect(stageAt(plan, walkTo(plan, i)).focus).toBeCloseTo(i);
+    expect(cut.from).toBe(walk.to + 2 * STAGE.hold);
+    expect(stageAt(plan, cut.from + 320).step).toBe('shots');
+    expect(stageAt(plan, plan.length)).toEqual({ progress: { shots: 1, cut: 1 }, focus: 19, step: 'cut' });
   });
 
-  it('takes no scroll for a step the film has not reached', () => {
-    const early = planStage(3, { previs: [], takes: [], cut: true }, H);
-    expect(early.spans.cut.from - early.spans.shots.to).toBe(2 * STAGE.hold);
-    for (let scroll = -H; scroll <= early.length; scroll += 20) {
-      expect(['shots', 'cut']).toContain(stageAt(early, scroll).step);
-      expect(stageAt(early, scroll).progress).toMatchObject({ previs: 0, takes: 0 });
+  it('rests after loading when there is no walk or cut', () => {
+    for (const count of [1, 4]) {
+      const plan = planStage(count, { walk: count === 1, cut: false }, H);
+      const end = plan.spans.shots.to;
+      expect(walkTo(plan, count - 1)).toBe(end + STAGE.hold / 2);
+      expect(plan.length).toBe(end + STAGE.hold);
+      expect(stageAt(plan, plan.length).progress.cut).toBe(0);
     }
-    const only = planStage(3, { previs: [], takes: [], cut: false }, H);
-    expect(stageAt(only, only.length)).toMatchObject({ step: 'shots', progress: { shots: 1, cut: 0 } });
   });
 
-  it('leaves scenes that have not come this far out of a step, and brings them back for the timeline', () => {
-    const some = planStage(4, { previs: [1, 3], takes: [3], cut: true }, H);
-    const { spans } = some;
-    expect(stageAt(some, spans.shots.to).presence).toEqual([1, 1, 1, 1]);
-    expect(stageAt(some, spans.previs.to).presence).toEqual([0, 1, 0, 1]);
-    expect(stageAt(some, spans.takes.to).presence).toEqual([0, 0, 0, 1]);
-    expect(stageAt(some, some.length).presence).toEqual([1, 1, 1, 1]);
-    expect(stageAt(some, spans.previs.from + 1).focus).toBe(1);
-    expect(stageAt(some, spans.previs.to - 1).focus).toBe(3);
+  it('goes straight from the resting board into Edit when all rows fit', () => {
+    const plan = planStage(4, { walk: false, cut: true }, H);
+    const { shots, walk, cut } = plan.spans;
+    expect(walk).toEqual({ from: shots.to, to: shots.to });
+    expect(walkTo(plan, 3)).toBe(shots.to + STAGE.hold / 2);
+    expect(cut.from).toBe(shots.to + 2 * STAGE.hold);
+    expect(plan.length).toBe(cut.to + 60);
+  });
+
+  it('walks only below the minimum equal row height', () => {
+    const height = STAGE.titledTop + STAGE.bottom + 4 * STAGE.minRow;
+    const limit = rowLimit(16 / 9, true, 900);
+    expect(needsWalk(4, height, limit, STAGE.titledTop)).toBe(false);
+    expect(needsWalk(4, height - 1, limit, STAGE.titledTop)).toBe(true);
+    expect(needsWalk(4, 900, limit, STAGE.titledTop)).toBe(false);
+  });
+
+  it('shares space between the rows still present', () => {
     const rows = stageRows(4, H, 1, [], [0, 1, 0, 1]);
     expect(rows.map((row) => Math.round(row.h))).toEqual([0, 332, 0, 332]);
-  });
-});
-
-describe('sweepAt', () => {
-  it('starts empty, ends full, and runs from the first scene to the last', () => {
-    for (const scene of [0, 3]) {
-      for (const shot of [0, 12]) {
-        expect(sweepAt(0, scene, shot, 4)).toBe(0);
-        expect(sweepAt(1, scene, shot, 4)).toBe(1);
-      }
-    }
-    expect(sweepAt(0.3, 0, 0, 4)).toBeGreaterThan(sweepAt(0.3, 3, 0, 4));
   });
 });
 

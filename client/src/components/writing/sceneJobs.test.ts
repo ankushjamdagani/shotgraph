@@ -29,6 +29,9 @@ describe('sceneJobs', () => {
     [scene([shot('a', { action: '' })]), [{ kind: 'describe', planIds: ['a'] }, { kind: 'set-up-cameras', planIds: ['a'] }]],
     [scene([shot('a', { take: true, bestLayer: 'take' })]), []],
     [scene([shot('a', { rehearsalState: 'draft', take: true, bestLayer: 'take' })]), []],
+    // Only outdated cameras are left: the card must not say the scene is finished.
+    [scene([shot('a', { rehearsalState: 'stale', hasFrames: true, keyframe: true, takeJob: working })]), [{ kind: 'check-cameras', planIds: ['a'] }]],
+    [scene([shot('a', { rehearsalState: 'stale', take: true, bestLayer: 'take' })]), []],
     [scene([shot('a', { take: true })]), [{ kind: 'set-up-cameras', planIds: ['a'] }, { kind: 'pick-takes', planIds: ['a'] }]],
     [scene([shot('a', { cameraJob: working }), shot('b', { ...approved, frameJob: working }),
       shot('c', { ...approved, keyframe: true, takeJob: working })]), []],

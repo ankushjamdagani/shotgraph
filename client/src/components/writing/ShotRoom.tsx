@@ -35,7 +35,6 @@ import { UndoButtons } from "../project/UndoButtons";
 import type { ToolHistory } from "./FloatingTools";
 
 interface ShotRoomProps {
-  /** Whether the Previs and Takes steps are open yet. */
   sceneStrip?: React.ReactNode;
   onPlanScene?: (sceneIndex: number) => void;
   project: FilmProject;

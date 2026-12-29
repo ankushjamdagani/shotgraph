@@ -132,7 +132,7 @@ test('undo switches a version and a take back, with the clips of the cut', async
   const before = await clips();
   await open(page, project.id, 'linear');
   const sections = page.getByRole('navigation', { name: 'Writing sections' });
-  await sections.getByRole('button', { name: 'Previs', exact: true }).click();
+  await sections.getByRole('button', { name: 'Shots', exact: true }).click();
   await newVariant(page, 'Previs', 'scene 1');
   const pill = variantPill(page, 'Previs', 'scene 1');
   await expect(pill).toHaveAccessibleName('Previs variant of scene 1: Previs 2');
@@ -150,7 +150,7 @@ test('undo switches a version and a take back, with the clips of the cut', async
   await expect(pill).toHaveAccessibleName('Previs variant of scene 1: Previs 1');
   await stays(page, clips, before);
 
-  await sections.getByRole('button', { name: 'Takes', exact: true }).click();
+  await sections.getByRole('button', { name: 'Shots', exact: true }).click();
   const take = async () => (await film.read()).timelines[film.timelineId].takes[film.shots['p-wait']];
   const shot = 'shot 1 of scene 1';
   await switchTo(page, 'Take', 'Take 2', shot);

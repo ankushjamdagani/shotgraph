@@ -120,7 +120,7 @@ function takeTools({ scene, shot, name, actions, onOpen }: {
     <Button size="sm" variant="secondary" className={NARROW} aria-label={`Make a frame for ${name}`}
       onClick={() => void actions.makeFrames(scene, [planId])}>
       <Image aria-hidden="true" />
-      <span className="group-data-[narrow]/tools:hidden">Make a frame</span>
+      <span className="group-data-[narrow]/tools:hidden">Make<span className="group-data-[short]/tools:hidden"> a frame</span></span>
     </Button>
   );
 }

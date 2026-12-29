@@ -72,19 +72,13 @@ export function ringLayout(shares: readonly number[], half: number, turnTo?: num
 /** What one step has on the page, from the top of what is seen: its box, or how far the pinned stage turns to it. */
 export type StepPlace = { top: number; bottom: number } | undefined;
 
-/** How much of the screen each step fills; together 1. `turned` splits the stage's part between its own steps. */
-export function screenShares(places: readonly StepPlace[], height: number, stage?: { at: number; turned: readonly number[] }): number[] {
+/** How much of the screen each step fills; together 1. `turned` splits the stage's part between Shots and Edit. */
+export function screenShares(places: readonly StepPlace[], height: number, stage?: { at: number; turned: number }): number[] {
   const seen = places.map((place) => (place ? Math.max(0, Math.min(height, place.bottom) - Math.max(0, place.top)) : 0));
   if (stage) {
-    const whole = seen[stage.at];
-    let left = 1;
-    // The last one turned to has the screen; each before it keeps what that one has not taken.
-    for (let k = stage.turned.length - 1; k >= 0; k--) {
-      const part = left * clamp(stage.turned[k], 0, 1);
-      seen[stage.at + 1 + k] += whole * part;
-      left -= part;
-    }
-    seen[stage.at] = whole * left;
+    const edit = seen[stage.at] * clamp(stage.turned, 0, 1);
+    seen[stage.at] -= edit;
+    seen[stage.at + 1] += edit;
   }
   const total = seen.reduce((sum, value) => sum + value, 0);
   return total > 0 ? seen.map((value) => value / total) : places.map((_, i) => (i === 0 ? 1 : 0));

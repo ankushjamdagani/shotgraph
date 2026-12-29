@@ -108,7 +108,7 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByRole('tablist')).toBeVisible();
 });
 
-test('the frames of Takes land in the one timeline, which opens around them', async ({ page, request, project }) => {
+test('the frames of Shots land in the one timeline, which opens around them', async ({ page, request, project }) => {
   test.setTimeout(120_000);
   await seedEditFilm(caller(request), project);
   // With reduced motion the frames would go straight to their clips.
@@ -130,7 +130,7 @@ test('the frames of Takes land in the one timeline, which opens around them', as
   // Before they leave, the stage has the page to itself and can be worked on.
   await scrollTo(-0.1);
   await expect(edit).toBeHidden();
-  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
+  await expect(stage).toHaveAttribute('data-film-stage', 'shots');
   await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click({ trial: true });
 
   // Landed, every frame covers its own clip.
@@ -152,9 +152,9 @@ test('the frames of Takes land in the one timeline, which opens around them', as
   const top = () => edit.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top));
   expect(await top()).toBe(0);
 
-  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Takes', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
   await expect(edit).toBeHidden();
-  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
+  await expect(stage).toHaveAttribute('data-film-stage', 'shots');
 });
 
 test('a shot is looked at level by level, and gets another take without leaving the cut', async ({ page, request, project, ports }) => {
@@ -249,7 +249,7 @@ test('Edit plays the cut, moves tools to its header without Cast, and lets anoth
   await edit.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(edit.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
-  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Takes', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
   await expect(page.getByRole('toolbar', { name: 'Cast and places' })).toBeVisible();
   await expect(tools).toHaveCount(1);
   await tools.getByRole('button', { name: 'Pause the cut' }).click();

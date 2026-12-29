@@ -30,9 +30,9 @@ test('the outline turns with the page, by click, drag and keyboard', async ({ pa
   const width = async (id: string) => (await box(outline.locator(`[data-outline-step="${id}"]`))).width;
   const top = () => main.evaluate((el) => el.scrollTop);
   const names = await outline.getByRole('button').all();
-  expect(names).toHaveLength(8);
+  expect(names).toHaveLength(6);
 
-  for (const [name, id] of [['Script', 'script'], ['Previs', 'previs'], ['Takes', 'takes'], ['Edit', 'edit'], ['Idea', 'idea']]) {
+  for (const [name, id] of [['Script', 'script'], ['Shots', 'scene'], ['Edit', 'edit'], ['Idea', 'idea']]) {
     await step(name).click();
     await expect(step(name)).toHaveAttribute('aria-current', 'location');
     // The step on screen is the wide one, and every other name can still be read and pressed.

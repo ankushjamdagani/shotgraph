@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { activePrevis } from '../server/src/domain/activeChoices';
+import type { FilmProject } from '../client/src/types';
+import { resolveMediaPreviewSrc } from '../client/src/utils/storyboardPreview';
 import { test, expect, writeScriptScenes } from './fixtures';
 
 test.use({ actionTimeout: 15_000 });
@@ -94,15 +97,15 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(blocks.locator(`[data-scene-card="${alleyIdx}"]`)).toBeInViewport();
   const lane = page.locator(`[data-lane-index="${alleyIdx}"]`);
   const stage = page.locator('[data-film-stage]');
-  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
   await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
   await expect(lane.getByRole('button', { name: /^Scene 5:/ })).toBeInViewport();
   // Reloading comes back to the same workspace.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Linear', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
   await lane.getByRole('button', { name: /^Scene 5:/ }).scrollIntoViewIfNeeded();
-  await expect(stage.getByRole('heading', { name: 'Scenes', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(stage.getByRole('heading', { name: 'Shots', exact: true })).toBeInViewport({ ratio: 1 });
   await capture('01-shots');
 
   // 2. A frame opens into the shot room, on the step where its next work is.
@@ -152,21 +155,21 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(card).toBeFocused();
   await expect(card).toHaveAccessibleName(/Make a frame/);
 
-  // 6. The same frame walks through the steps, and opens on the step it is showing.
+  // 6. The same frame now shows the saved camera and opens where the frame can be made.
   const sections = page.getByRole('navigation', { name: 'Writing sections' });
-  await sections.getByRole('button', { name: 'Previs', exact: true }).click();
-  await expect(stage).toHaveAttribute('data-film-stage', 'previs');
-  await expect(stage.getByRole('heading', { name: 'Previs', exact: true })).toBeInViewport({ ratio: 1 });
-  await capture('05-previs');
+  await expect(stage).toHaveAttribute('data-film-stage', 'shots');
+  await expect(stage.getByRole('heading', { name: 'Shots', exact: true })).toBeInViewport({ ratio: 1 });
+  const saved: FilmProject = await (await request.get(base)).json();
+  const start = activePrevis(saved, alleyScene.id)?.previsShots?.['plan-alley-wide']?.approvedRehearsal?.frames?.startUrl;
+  expect(start).toBeTruthy();
+  await expect(card.locator('img')).toHaveAttribute('src', resolveMediaPreviewSrc(project.id, start)!);
+  await expect(card).toHaveAccessibleName(/camera ready, take missing/);
+  await capture('05-shots');
   await card.click();
-  await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
+  await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
-  await expect(stage).toHaveAttribute('data-film-stage', 'previs');
-  // Its scene is planned, so Takes is open before any frame has been made.
-  await sections.getByRole('button', { name: 'Takes', exact: true }).click();
-  await expect(stage).toHaveAttribute('data-film-stage', 'takes');
-  await expect(stage.getByRole('heading', { name: 'Takes', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(stage).toHaveAttribute('data-film-stage', 'shots');
   await expect(card).toHaveAccessibleName(/Make a frame/);
 
   // A card opens onto its scene's script, and leads back to it.

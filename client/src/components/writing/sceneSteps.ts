@@ -1,6 +1,6 @@
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
 
-/** The steps a scene goes through on the film stage, in order. */
+/** The kinds of work a scene can still need. */
 export type SceneStep = 'shots' | 'previs' | 'takes';
 
 /** Its camera is approved, or it was decided that it needs none. */
@@ -9,6 +9,9 @@ export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === '
 export const needsTake = (shot: SceneShotEntry) => shot.bestLayer !== 'take';
 /** A shot that already plays a take, such as an imported one, needs no camera any more. */
 export const needsCamera = (shot: SceneShotEntry) => needsTake(shot) && !cameraSettled(shot);
+
+/** It was approved, and something it was made from has changed since. */
+export const outdatedCamera = (shot: SceneShotEntry) => needsCamera(shot) && shot.rehearsalState === 'stale';
 
 const described = (shot: SceneShotEntry) => Boolean(shot.plan?.action?.trim());
 
@@ -24,21 +27,7 @@ export function shotMarks(shot: SceneShotEntry) {
   return { described: take || described(shot), camera: !needsCamera(shot), take };
 }
 
-/** The furthest step a scene has work in, or is having it made for. `null` while it has no shots. */
-export function sceneReach(scene: SceneFlowEntry): SceneStep | null {
-  const { shots } = scene;
-  if (shots.some((shot) => shot.hasFrames || shot.frameJob || shot.dots.keyframe || shot.dots.take)) return 'takes';
-  if (shots.some((shot) => shot.rehearsalState !== 'none' || shot.plan?.noCamera || shot.cameraJob?.state === 'working')) return 'previs';
-  return shots.length > 0 || scene.planning?.state === 'working' ? 'shots' : null;
-}
-
-/**
- * The furthest step a scene can be worked on in. Once its shots are planned it is in Previs and Takes too, ready to
- * be set up there. The page, the stage and the navigation all read this, so they cannot disagree.
- */
-export function sceneOpens(scene: SceneFlowEntry): SceneStep | null {
-  return scene.shots.length > 0 && !sceneGap(scene, 'shots') ? 'takes' : sceneReach(scene);
-}
+export const hasShots = (scene: SceneFlowEntry) => scene.shots.length > 0 || scene.planning?.state === 'working';
 
 /** The first thing a scene still needs in a step, and the shot to do it on. Nothing once the step is finished. */
 export interface SceneGap {
@@ -46,7 +35,10 @@ export interface SceneGap {
   todo: string;
 }
 
-export function sceneGap(scene: SceneFlowEntry, step: SceneStep, target?: 'cover' | 'pick-takes'): SceneGap | undefined {
+/** One kind of gap to look for, when a step has several. */
+export type GapTarget = 'cover' | 'check-cameras' | 'pick-takes';
+
+export function sceneGap(scene: SceneFlowEntry, step: SceneStep, target?: GapTarget): SceneGap | undefined {
   const { shots, uncoveredBeats } = scene;
   const name = `Scene ${scene.index + 1}`;
   if (shots.length === 0) return { todo: `${name} has no shots yet.` };
@@ -61,6 +53,7 @@ export function sceneGap(scene: SceneFlowEntry, step: SceneStep, target?: 'cover
       (lines > 0 ? { todo: `${name}: ${lines} script ${lines === 1 ? 'line has' : 'lines have'} no shot.` } : undefined)
     );
   }
+  if (target === 'check-cameras') return first(outdatedCamera, (shot) => `Check the camera of ${shot}. Something it was made from has changed.`);
   if (step === 'previs') return first(needsCamera, (shot) => `Approve the camera of ${shot}.`);
   const missing = (shot: (typeof shots)[number]) =>
     shot.dots.take ? 'Pick a take for' : shot.dots.keyframe ? 'Make a take for' : shot.hasFrames ? 'Approve the frame of' : 'Make a frame for';

@@ -10,6 +10,7 @@ import { BranchPill, TakePill } from '../variants/BranchPill';
 import { customLabel, variantsOf } from '../../services/variants';
 import { StepTitle } from '../variants/VariantPill';
 import {
+  workingFrame,
   type PipelineFlowModel,
   type SceneFlowEntry,
   type SceneRailStation,
@@ -21,13 +22,13 @@ import { measureCut, showArrival } from './cutArrival';
 import { DescribeShot } from './DescribeShot';
 import { CardTool, CardTools, sceneActions, type CardParts } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
-import { sceneOpens, type SceneStep } from './sceneSteps';
+import { shotMarks } from './sceneSteps';
 import type { StageActions } from './useStageActions';
 import { PICTURE_GAP, fitSceneCard } from './cardFit';
 import { ScenePlace } from '../cast/ScenePlace';
 import { CARD, CARD_ACTION, CARD_ACTIONS, CARD_NOTE, CARD_TITLE, SCREENPLAY_FONT } from './sceneCard';
 import { ShotPicture } from './ShotFrame';
-import { shotStatus } from './shotStatus';
+import { shotBadge, shotStatus } from './shotStatus';
 import { useDraftStills } from './useDraftStills';
 import {
   STAGE,
@@ -41,13 +42,14 @@ import {
   frameView,
   landAt,
   mix,
+  needsWalk,
   planStage,
   rowLimit,
   shotArrival,
   stageAt,
   stageRows,
   stripRects,
-  sweepAt,
+  walkTo,
   type Rect,
   type StagePlan,
   type StageStep,
@@ -67,11 +69,11 @@ interface OpenScene {
 }
 
 export interface FilmStageHandle {
-  /** Brings one scene into focus, on the step already showing when the stage is on screen. */
+  /** Brings one scene into focus. */
   showScene: (index: number, behavior?: ScrollBehavior) => void;
   openScene: (index: number, options?: OpenScene) => void;
-  /** Brings one shot into view in a step, ready to work on. Without a shot, the scene. */
-  showShot: (index: number, step: SceneStep, planId?: string, cover?: boolean) => void;
+  /** Brings a shot into view, ready to work on. Without a shot, the scene. */
+  showShot: (index: number, planId?: string, cover?: boolean) => void;
   goTo: (step: StageStep, behavior?: ScrollBehavior) => void;
 }
 
@@ -103,13 +105,8 @@ interface FilmStageProps {
   ) => React.ReactNode;
 }
 
-/** Room under the rows for the line about scenes that are not in this step yet. */
-const WAITING_LINE = 28;
-
 /** Page left under the stage. */
 const FOOT = 20;
-
-const TITLE: Record<Exclude<StageStep, 'cut'>, string> = { shots: 'Scenes', previs: 'Previs', takes: 'Takes' };
 
 const TONE = {
   idle: 'text-text-muted',
@@ -345,9 +342,6 @@ const SCRIPT_TAIL = 144;
 
 interface FrameParts {
   frame?: HTMLElement | null;
-  previs?: HTMLElement | null;
-  take?: HTMLElement | null;
-  best?: HTMLElement | null;
   caption?: HTMLElement | null;
   describe?: HTMLElement | null;
   tools?: HTMLElement | null;
@@ -355,9 +349,8 @@ interface FrameParts {
 }
 
 /**
- * The film as one pinned stage. Scene cards collect on the left as the script is read, then each production step arrives
- * beside them in place as the page scrolls, and the frames finally land in the timeline of the editor, which opens around them. Everything on
- * it is positioned from the scroll offset, so scrolling back rewinds it.
+ * Scene cards collect beside the script, shots load beside them, then land in the editor's timeline.
+ * Everything is positioned from the scroll offset, so scrolling back rewinds it.
  */
 export function FilmStage({
   project,
@@ -389,7 +382,6 @@ export function FilmStage({
   const pagers = useRef<Array<HTMLElement | null>>([]);
   const pans = useRef<number[]>([]);
   const frames = useRef<FrameParts[]>([]);
-  const waitingRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
   const magnified = useRef<{ scene: number; at: number; arrived: boolean } | null>(null);
   const drawRef = useRef<() => void>(() => {});
@@ -426,17 +418,10 @@ export function FilmStage({
   }, [scenes, combinedCut]);
 
   const drafts = useDraftStills(project, flowModel, active);
-  const reach = useMemo(() => scenes.map(sceneOpens), [scenes]);
   const { width, height, beside } = size;
   // The stage pins under the last screen of the script, so shots fill the space as it leaves.
   const overlap = beside ? height : 0;
   const lead = beside ? height : Math.round(height * 0.5);
-  const plan = useMemo(() => {
-    const among = (...steps: SceneStep[]) => reach.flatMap((step, i) => (step && steps.includes(step) ? [i] : []));
-    return planStage(scenes.length, { previs: among('previs', 'takes'), takes: among('takes'), cut: withEdit }, lead);
-  }, [scenes.length, reach, withEdit, lead]);
-  /** Scenes that have not come as far as the step on screen. */
-  const waiting = step === 'previs' || step === 'takes' ? scenes.filter((_, i) => !plan.scenes[step].includes(i)) : [];
   const strip = useMemo(() => stripRects(clips, { width, stageHeight: height }), [clips, width, height]);
   const boxWidth = railWidth(width) || (width >= 520 ? 120 : 72);
   const aspect = aspectNumber(project);
@@ -445,6 +430,8 @@ export function FilmStage({
   const captioned = useMemo(() => scenes.some((scene) => scene.shots.length > 0), [scenes]);
   const view = useMemo(() => frameView(width, boxWidth, hasNotes ? STAGE.endWidth : 0), [width, boxWidth, hasNotes]);
   const limit = rowLimit(aspect, captioned, view.w);
+  const walk = needsWalk(scenes.length, height, limit, STAGE.titledTop);
+  const plan = useMemo(() => planStage(scenes.length, { walk, cut: withEdit }, lead), [scenes.length, walk, withEdit, lead]);
 
   useEffect(() => onStep(step), [step, onStep]);
 
@@ -480,11 +467,8 @@ export function FilmStage({
       // Distance of the stage below the top of the page; zero or less once it is pinned.
       const offset = onPage ? outer.getBoundingClientRect().top - top : Number.POSITIVE_INFINITY;
       const moment = stageAt(plan, -offset);
-      const { progress, presence } = moment;
-      // The line about scenes still on their way has the foot of the stage to itself.
-      const kept = presence.reduce((sum, p) => sum + p, 0) / Math.max(1, scenes.length);
-      const foot = WAITING_LINE * clamp01((1 - kept) * scenes.length) * (1 - clamp01(progress.cut * 5));
-      const rowsHeight = height - foot;
+      const { progress } = moment;
+      const presence = scenes.map(() => 1);
 
       // The script's own cards stay until it has left; the stage's take over in the same places.
       const handed = !beside || offset <= -overlap;
@@ -540,7 +524,7 @@ export function FilmStage({
       const covered = leaving === 1 || (known && arrived.tracks === 1);
 
       if (!settled) schedule();
-      const rows = stageRows(scenes.length, rowsHeight, focus, opened.current.map(ease), presence, limit, rowsTop);
+      const rows = stageRows(scenes.length, height, focus, opened.current.map(ease), presence, limit, rowsTop);
       // One unbroken list, so neighbours share a border.
       const slots = rows.map((row, i): Rect => ({
         x: 0,
@@ -548,14 +532,6 @@ export function FilmStage({
         w: boxWidth,
         h: row.h + (i < rows.length - 1 ? 1 : 0),
       }));
-      const sweep = (name: 'previs' | 'takes', clip: Clip) => {
-        const inStep = plan.scenes[name];
-        const rank = inStep.indexOf(clip.scene.index);
-        if (rank < 0) return 0;
-        const t = sweepAt(progress[name], rank, clip.order, inStep.length);
-        return still ? Math.round(t) : t;
-      };
-
       // Beside the script the browser itself scrolls and holds the cards, so they never trail the page.
       if (beside && script && railHost) {
         const bottom = height - STAGE.bottom;
@@ -672,7 +648,7 @@ export function FilmStage({
         const after = clamp01((slot.x + slot.w - seen - view.w) / slot.w) * hidden;
         parts.frame.style.clipPath =
           before + after > 0 ? `inset(0 ${(after * 100).toFixed(1)}% 0 ${(before * 100).toFixed(1)}%)` : '';
-        parts.frame.toggleAttribute('data-tiny', rect.w < 56);
+        parts.frame.toggleAttribute('data-tiny', rect.w < 56 || rect.h < 28 || leaving > 0);
         show(parts.frame, covered ? 0 : shown * presence[i] * (target ? 1 : 1 - away));
         // A portrait frame is narrow, so its field is taller.
         const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
@@ -684,15 +660,9 @@ export function FilmStage({
           w: besideField ? 28 : rect.w - 12, h: 0,
         });
         parts.tools?.toggleAttribute('data-narrow', besideField || rect.w < 96 || rect.h < 90);
+        parts.tools?.toggleAttribute('data-short', rect.w < 130);
         show(parts.tools, rect.w < 40 || rect.h < 70 || leaving > 0 ? 0 : shown * presence[i]);
         show(parts.describe, rect.w < 96 || rect.h < 90 || leaving > 0 ? 0 : shown * presence[i]);
-        const wipe = (el: HTMLElement | null | undefined, t: number) => {
-          if (el) el.style.clipPath = `inset(0 ${((1 - t) * 100).toFixed(1)}% 0 0)`;
-        };
-        wipe(parts.previs, sweep('previs', clip));
-        wipe(parts.take, sweep('takes', clip));
-        // The timeline plays the best picture a shot has.
-        if (parts.best) parts.best.style.opacity = away.toFixed(3);
         const room = captionHeight(row.h, captioned);
         place(parts.caption, { x: rect.x, y: rect.y + rect.h + 4, w: rect.w, h: Math.max(0, room - 4) });
         parts.caption?.toggleAttribute('data-wide', rect.w > 180);
@@ -703,9 +673,6 @@ export function FilmStage({
           show(end, Math.min(arrived, clamp01((slot.h - 40) / 12), 1 - clamp01(leaving * 5), presence[i]));
         }
       });
-      const foremost = rows[rows.length - 1];
-      place(waitingRef.current, { x: view.x, y: Math.min(rowsHeight, foremost ? foremost.y + foremost.h : 0), w: view.w, h: WAITING_LINE });
-      show(waitingRef.current, foot > WAITING_LINE * 0.9 ? 1 : 0);
       if (lap) showArrival(lap, leaving, arrived, cut, inHand);
 
       setStep(moment.step);
@@ -772,7 +739,7 @@ export function FilmStage({
 
   const goTo = useCallback(
     (target: StageStep, behavior?: ScrollBehavior) => {
-      scrollToStage(target === 'cut' ? plan.length : plan.spans[target].to + STAGE.hold / 2, behavior);
+      scrollToStage(target === 'cut' ? plan.length : walkTo(plan, 0), behavior);
     },
     [plan, scrollToStage],
   );
@@ -785,8 +752,8 @@ export function FilmStage({
       const now = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
       const { shots, cut } = plan.spans;
       const last = withEdit ? cut.from : plan.length;
-      const here = now >= shots.to && now <= last && stageAt(plan, now).presence[index] > 0.9;
-      const at = here ? now : shots.to + STAGE.hold / 2;
+      const here = now >= shots.to && now <= last && plan.spans.walk.from === plan.spans.walk.to;
+      const at = here ? now : walkTo(plan, index);
       magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
       drawRef.current();
     },
@@ -794,34 +761,36 @@ export function FilmStage({
   );
 
   const showShot = useCallback(
-    (index: number, target: SceneStep, planId?: string, cover = false) => {
-      const { to } = plan.spans[target];
-      const present = target === 'shots' || plan.scenes[target].includes(index);
-      const at = present ? to + STAGE.hold / 2 : plan.spans.shots.to + STAGE.hold / 2;
+    (index: number, planId?: string, cover = false) => {
+      const at = walkTo(plan, index);
       magnified.current = { scene: index, at: scrollToStage(at, still ? 'instant' : 'smooth'), arrived: false };
       drawRef.current();
       if (!planId && !cover) return;
       const lane = shelves.current[index];
       if (!lane) return;
       const frame = planId && lane.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(planId)}"]`)?.closest<HTMLElement>('button');
-      if (frame) {
+      const reveal = () => {
+        if (!frame) return;
         const seen = lane.getBoundingClientRect();
         const box = frame.getBoundingClientRect();
         lane.scrollLeft += Math.min(0, box.left - seen.left - GUTTER) + Math.max(0, box.right - seen.right + BLEED);
-      }
-      // A hidden field cannot take focus, so wait until its step has arrived.
+      };
+      // A long film changes the width of the frames as their scene comes into focus.
+      reveal();
       const until = performance.now() + 1500;
       const settle = () => {
         const field = planId && lane.querySelector<HTMLElement>(`[data-describe="${CSS.escape(planId)}"] textarea`);
         const wanted = cover ? ends.current[index]?.querySelector('button')
-          : field && target === 'shots' && getComputedStyle(field).visibility === 'visible' ? field : frame;
+          : field && getComputedStyle(field).visibility === 'visible' ? field : frame;
         if (!wanted) {
           if (performance.now() < until) requestAnimationFrame(settle);
           return;
         }
         const arrived = getComputedStyle(wanted).visibility === 'visible' && magnified.current?.arrived !== false;
-        if (arrived || performance.now() > until) wanted.focus({ preventScroll: true });
-        else requestAnimationFrame(settle);
+        if (arrived || performance.now() > until) {
+          reveal();
+          wanted.focus({ preventScroll: true });
+        } else requestAnimationFrame(settle);
       };
       requestAnimationFrame(settle);
     },
@@ -956,20 +925,18 @@ export function FilmStage({
       className="pointer-events-none relative"
       style={{ height: height + plan.length, marginTop: -overlap }}
     >
-      {/* Where each step has fully arrived, for the outline to follow. */}
-      {([['previs', 'previs'], ['takes', 'takes'], ['cut', 'edit']] as const).map(([id, section]) => plan.spans[id].to > plan.spans[id].from && (
+      {withEdit && (
         <div
-          key={id}
-          data-step-anchor={section}
-          data-turn={plan.spans[id].to - plan.spans[id].from}
+          data-step-anchor="edit"
+          data-turn={plan.spans.cut.to - plan.spans.cut.from}
           aria-hidden="true"
           className="absolute"
-          style={{ top: plan.spans[id].to }}
+          style={{ top: plan.spans.cut.to }}
         />
-      ))}
+      )}
       <div ref={stageRef} className="sticky top-0" style={{ height }}>
         <div ref={titleRef} className="absolute left-0 top-6">
-          <StepTitle>{TITLE[step === 'cut' ? 'takes' : step]}</StepTitle>
+          <StepTitle>Shots</StepTitle>
         </div>
         <ol>
           {scenes.map((scene, i) => {
@@ -1006,7 +973,7 @@ export function FilmStage({
                         project={project}
                         clip={clip}
                         draftStill={drafts[clip.shot?.plan?.id ?? '']}
-                        stacked={step === 'previs' && versions.length > 1}
+                        stacked={step !== 'cut' && versions.length > 1}
                         dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
                         parts={(frames.current[k] ??= {})}
                         take={step !== 'cut' && clip.shot?.shotNode && (
@@ -1079,22 +1046,6 @@ export function FilmStage({
           })}
         </ol>
 
-        <div ref={waitingRef} className="pointer-events-auto absolute left-0 top-0 flex items-center">
-          {waiting.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const first = waiting[0].index;
-                showShot(first, step === 'takes' && reach[first] === 'previs' ? 'previs' : 'shots');
-              }}
-              className="rounded text-xs text-text-muted transition-colors duration-fast hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
-            >
-              {waiting.length} more {waiting.length === 1 ? 'scene is' : 'scenes are'} still{' '}
-              {step === 'takes' && waiting.every((scene) => reach[scene.index] === 'previs') ? 'in Previs' : 'being planned'}
-            </button>
-          )}
-        </div>
-
         {openSceneState !== null && renderScene && scenes[openSceneState.index] && (() => {
           const activeScene = scenes[openSceneState.index];
           const readableCards = boxWidth >= 190 && step !== 'cut';
@@ -1144,15 +1095,7 @@ export function FilmStage({
   );
 }
 
-const BADGE = 'absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white';
-
-function NoPicture({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md border border-dashed border-control bg-[var(--project-body-background)] px-1 text-center text-xs leading-[1.35] text-text-muted">
-      <span className="group-data-[tiny]:hidden">{children}</span>
-    </span>
-  );
-}
+const BADGE = 'absolute left-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white group-data-[tiny]:hidden';
 
 function ClipFrame({
   project,
@@ -1179,7 +1122,7 @@ function ClipFrame({
   take?: React.ReactNode;
   /** A shot without a description can be described right here. */
   describing: boolean;
-  /** What can be done to the shot in this step, over the foot of its frame. */
+  /** Tools at the foot of the frame. */
   tools: React.ReactNode;
   onDescribe: (planId: string, text: string) => Promise<boolean>;
   onOpen: (from: HTMLElement | null) => void;
@@ -1214,15 +1157,25 @@ function ClipFrame({
           ) : (
             <Plus className="size-3.5 shrink-0" aria-hidden="true" />
           )}
-          <span className="truncate group-data-[tiny]:hidden">{working ? 'Planning the shots…' : again}</span>
+          <span className="line-clamp-2 group-data-[tiny]:hidden">{working ? 'Planning the shots…' : again}</span>
         </span>
       </button>
     );
   }
   const progress = shotStatus(shot);
   const heard = shot.beats.filter(isHeard);
-  const { previs, take } = shot.layers;
-  const layer = 'absolute inset-0 size-full bg-black object-cover';
+  const badge = shotBadge(shot, Boolean(draftStill));
+  const marks = shotMarks(shot);
+  const summary = [
+    marks.described ? 'Described' : 'Description missing',
+    marks.camera ? 'camera ready' : 'camera missing',
+    marks.take ? 'take ready' : 'take missing',
+  ];
+  // A frame awaiting approval precedes the camera, but the cut still uses the approved picture.
+  const waitingFrame = shot.hasFrames && shot.bestLayer !== 'take' && shot.bestLayer !== 'keyframe'
+    ? workingFrame(shot.shotNode)?.mediaUrl : undefined;
+  const picture = waitingFrame ? { previewPath: waitingFrame }
+    : draftStill && (shot.bestLayer === 'sketch' || shot.bestLayer === 'slate') ? { schematicUrl: draftStill } : shot;
   return (
     <>
       <button
@@ -1230,7 +1183,7 @@ function ClipFrame({
           parts.frame = el;
         }}
         type="button"
-        aria-label={`Open shot ${order + 1}, ${shot.label}. ${progress.label}`}
+        aria-label={`Open shot ${order + 1}, ${shot.label}. ${progress.label}. ${summary.join(', ')}`}
         title={[`${shot.label} (${shot.durationSec.toFixed(1)}s). ${progress.label}`, ...heard.map(beatText)].join('\n')}
         onClick={(e) => onOpen(e.currentTarget.querySelector<HTMLElement>('[data-shot-frame]'))}
         className={cn(
@@ -1243,48 +1196,10 @@ function ClipFrame({
           data-shot-frame={shot.plan?.id ?? shot.id}
           className={cn('absolute inset-0 block overflow-hidden rounded-md bg-black transition-opacity duration-normal', dimmed && 'opacity-25')}
         >
-          <ShotPicture project={project} shot={shot.layers.shot ?? shot} className={layer} />
-          {/* Each step covers the one before with its own work, or says what comes next. */}
-          <span
-            ref={(el) => {
-              parts.previs = el;
-            }}
-            data-layer="previs"
-            className="absolute inset-0 block"
-          >
-            {previs ? (
-              <ShotPicture project={project} shot={previs} className={layer} />
-            ) : draftStill ? (
-              <>
-                <ShotPicture project={project} shot={{ schematicUrl: draftStill }} className={layer} />
-                <span className={BADGE}>Draft</span>
-              </>
-            ) : (
-              <NoPicture>{progress.label}</NoPicture>
-            )}
-          </span>
-          <span
-            ref={(el) => {
-              parts.take = el;
-            }}
-            data-layer="take"
-            className="absolute inset-0 block"
-          >
-            {take ? <ShotPicture project={project} shot={take} className={layer} /> : <NoPicture>{progress.label}</NoPicture>}
-            {take && !shot.dots.take && (
-              <span className={BADGE}>
-                {shot.dots.keyframe ? 'Keyframe' : 'Not approved'}
-              </span>
-            )}
-          </span>
-          {!take && (
-            <span
-              ref={(el) => {
-                parts.best = el;
-              }}
-              className="absolute inset-0 block opacity-0"
-            >
-              <ShotPicture project={project} shot={shot} className={layer} />
+          <ShotPicture project={project} shot={picture} className="absolute inset-0 size-full bg-black object-cover" />
+          {badge && (
+            <span className={cn(BADGE, progress.tone === 'warning' && 'text-warning')}>
+              {badge}
             </span>
           )}
           <span className="absolute inset-0 rounded-md ring-1 ring-inset ring-white/15 transition-shadow duration-normal group-hover:ring-white/50" />
@@ -1324,7 +1239,7 @@ function ClipFrame({
         }}
         className="group/caption pointer-events-none absolute left-0 top-0 block overflow-hidden text-xs leading-[18px] peer-hover:[&_[data-status]]:opacity-100 peer-focus-visible:[&_[data-status]]:opacity-100"
       >
-        <span className={cn('flex items-center gap-1.5 transition-opacity duration-normal', dimmed && 'opacity-25')}>
+        <span className={cn('flex h-[18px] items-center gap-1.5 transition-opacity duration-normal', dimmed && 'opacity-25')}>
           <span className="font-mono tabular-nums text-text-muted">{order + 1}</span>
           <span className="min-w-0 truncate text-text-primary">{shot.label}</span>
           {takePill && (
@@ -1344,6 +1259,11 @@ function ClipFrame({
           >
             {progress.label}
           </span>
+        </span>
+        <span aria-hidden="true" className="mt-1 flex gap-1">
+          {[marks.described, marks.camera, marks.take].map((done, i) => (
+            <span key={i} className={cn('h-[3px] flex-1', done ? 'bg-text-primary' : 'bg-control')} />
+          ))}
         </span>
       </span>
     </>

@@ -10,7 +10,7 @@ const emptyFacts: StepFacts = {
   hasStory: false,
   hasTreatment: false,
   hasScript: false,
-  reach: [],
+  hasShots: false,
   hasPlannedScene: false,
   hasCut: false,
 };
@@ -96,7 +96,7 @@ describe('leftToDo', () => {
       hasStory: true,
       hasTreatment: true,
       hasScript: true,
-      reach: ['takes'],
+      hasShots: true,
       hasPlannedScene: true,
       hasCut: true,
     });
@@ -115,7 +115,7 @@ describe('leftToDo', () => {
       hasStory: true,
       hasTreatment: true,
       hasScript: true,
-      reach: ['takes'],
+      hasShots: true,
       hasPlannedScene: true,
       hasCut: true,
     });
@@ -170,7 +170,8 @@ describe('leftToDo', () => {
     });
 
     // To make: all three that apply, only the first has isNext: true.
-    expect(groups[1].rows.map((r) => r.text)).toEqual(['Plan 1 scene', 'Approve 1 camera', '1 take to make']);
+    expect(groups[1].rows.map((r) => r.text)).toEqual(['Plan 1 scene', '1 camera to finish', '1 take to make']);
+    expect(new Set(groups[1].rows.map((r) => r.id)).size).toBe(3);
     expect(groups[1].rows.map((r) => Boolean(r.isNext))).toEqual([true, false, false]);
 
     // Before export: blockers first, then warnings, excluding stale.
@@ -184,7 +185,7 @@ describe('leftToDo', () => {
       hasStory: true,
       hasTreatment: true,
       hasScript: true,
-      reach: ['takes'],
+      hasShots: true,
       hasPlannedScene: true,
       hasCut: true,
     });

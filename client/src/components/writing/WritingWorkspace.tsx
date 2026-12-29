@@ -62,7 +62,7 @@ import {
   type StoryParts,
 } from './stepChecks';
 import { collectScriptDraftIssues } from './scriptDraftValidation';
-import { sceneGap, sceneOpens } from './sceneSteps';
+import { sceneGap } from './sceneSteps';
 import { useStageActions } from './useStageActions';
 import { SceneShotTools } from './scene/SceneShotTools';
 import { SceneStrip } from './scene/SceneStrip';
@@ -343,20 +343,15 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           if (!showScriptGap()) showEnd('scene');
         });
       }
-      // The first scene that could move on says what it still needs, or offers its next step.
-      const step = first === 'takes' ? 'previs' : 'shots';
-      const behind = flowModel.scenes.filter((scene) => step === 'shots' || sceneOpens(scene) !== 'shots');
-      const scene = behind.find((entry) => sceneGap(entry, step)) ?? behind[0];
+      const scene = flowModel.scenes.find((entry) => sceneGap(entry, 'shots'));
       return void jump('scene', () => {
-        if (scene && sceneGap(scene, step)) stageActions.showGap(scene, step);
-        else if (scene) stageActions.showScene(scene, step);
+        if (scene) stageActions.showGap(scene, 'shots');
+        else if (flowModel.scenes.length) stageActions.showScene(flowModel.scenes[0]);
       });
     }
-    // Scenes, Previs and Takes are steps of the one film stage, and Edit starts where its frames land.
     const step = PANEL_STEPS[id];
-    const section = id === 'previs' || id === 'takes' ? 'scene' : id;
     const onStage = step && flowModel.scenes.length > 0;
-    return jump(section, onStage ? () => stage.current?.goTo(step) : undefined);
+    return jump(id, onStage ? () => stage.current?.goTo(step) : undefined);
   };
   /** The clip of a shot in the Edit step, or the one the playhead is on. */
   const clipInHand = (planId?: string | null) => {
@@ -1429,7 +1424,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     else void stageActions.addShot(flowModel.scenes[0]);
   });
   const planningFilm = startShots === 'plan' || stageActions.busy.size > 0;
-  /** Planning failed for every scene, so there is still no Scenes step to say so in. */
+  /** Planning failed for every scene, so there is still no Shots step to say so in. */
   const planFailed = stageActions.planError ?? flowModel.scenes.find((scene) => scene.planning?.state === 'failed')?.planning?.error;
   /** Why a closed step is closed. One that only waits for its button needs nothing. */
   const need = (step: LockableStep) => {
@@ -1623,7 +1618,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   );
   const outline: OutlineStep<PanelSectionId>[] = [
     { id: 'idea', title: 'Idea' },
-    ...(['treatment', 'story', 'script', 'scene', 'previs', 'takes', 'edit'] as const).map((id) => ({
+    ...(['treatment', 'story', 'script', 'scene', 'edit'] as const).map((id) => ({
       id,
       title: STEP_NAMES[id],
       need: need(id),
@@ -1634,9 +1629,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const upNext = nextUp(steps, flowModel);
   const goToStep = (target: { step: LockableStep; scene?: SceneFlowEntry; planId?: string }) => {
     const { step, scene, planId } = target;
-    if (!scene || step === 'edit') return void jumpToSection(step);
-    if (step === 'scene') return void jump('scene', () => stageActions.showGap(scene, 'shots'));
-    if (step === 'previs' || step === 'takes') void jump('scene', () => stage.current?.showShot(scene.index, step, planId));
+    if (!scene || step !== 'scene') return void jumpToSection(step);
+    void jump('scene', () => {
+      if (planId) stage.current?.showShot(scene.index, planId);
+      else stageActions.showGap(scene, 'shots');
+    });
   };
   const goNext = () => {
     if (upNext) goToStep(upNext);
@@ -1738,7 +1735,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <StepOutline
         scrollRef={scroll}
         hidden={Boolean(room)}
-        active={inCut ? 'edit' : activeSection === 'scene' && stageStep !== 'shots' ? (stageStep as PanelSectionId) : activeSection}
+        active={inCut ? 'edit' : activeSection}
         steps={outline}
         onSelect={(section) => void jumpToSection(section)}
       />
@@ -1934,7 +1931,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 <StepEnd
                   onShown={setBarShown}
                   to="scene"
-                  next="Scenes"
+                  next="Shots"
                   readyTitle="This script is ready for its shots"
                   todo={'Finish the script first'}
                   ready={scriptReady}
@@ -1955,11 +1952,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               )}
             </section>
 
-            {/* 05 · SCENES: one pinned stage; scrolling walks it from shots to previs to takes and into the cut .
+            {/* 05 · SHOTS: the frames land in the cut.
                 The section starts where the script ends, though its stage reaches up behind the script. */}
             <section
               data-section="scene"
-              aria-label="Scenes"
+              aria-label="Shots"
               hidden={!steps.scene}
               onFocusCapture={() => setActiveSection('scene')}
               onPointerDownCapture={() => setActiveSection('scene')}
@@ -2187,16 +2184,13 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   );
 };
 
-/** The outline splits the film stage into its steps. */
-type PanelSectionId = PageSection | 'previs' | 'takes';
+type PanelSectionId = PageSection;
 const PANEL_STEPS: Partial<Record<PanelSectionId, StageStep>> = {
   scene: 'shots',
-  previs: 'previs',
-  takes: 'takes',
   edit: 'cut',
 };
 const STEP_NAMES: Record<Exclude<PanelSectionId, 'idea'>, string> = {
-  treatment: 'Look', story: 'Story', script: 'Script', scene: 'Scenes', previs: 'Previs', takes: 'Takes', edit: 'Edit',
+  treatment: 'Look', story: 'Story', script: 'Script', scene: 'Shots', edit: 'Edit',
 };
 /** Height of the tools in the corner (54px bar + 12px bottom + 8px gap), which the cast stops above. */
 const TOOLS_SPACE = 74;

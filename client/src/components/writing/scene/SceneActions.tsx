@@ -66,6 +66,9 @@ function currentWork({ scene, actions }: SceneProps) {
   return { label, stop: jobId ? { name: `${stop} of scene ${n}`, run: () => void actions.stopJob(jobId) } : undefined };
 }
 
+/** These only lead to a shot, so they can be used while other work runs. */
+const LEADS = new Set<SceneJob['kind']>(['describe', 'cover', 'check-cameras', 'pick-takes']);
+
 function jobAction({ scene, actions }: SceneProps, job: SceneJob) {
   switch (job.kind) {
     case 'plan': return () => void actions.planShots([scene]);
@@ -73,6 +76,7 @@ function jobAction({ scene, actions }: SceneProps, job: SceneJob) {
     case 'cover': return () => actions.showGap(scene, 'shots', 'cover');
     case 'set-up-cameras': return () => void actions.setUpCameras(scene);
     case 'approve-cameras': return () => void actions.approveCameras(scene);
+    case 'check-cameras': return () => actions.showGap(scene, 'previs', 'check-cameras');
     case 'make-frames': return () => void actions.makeFrames(scene);
     case 'approve-frames': return () => void actions.approveFrames(scene);
     case 'make-takes': return undefined;
@@ -103,7 +107,7 @@ function MoreJobs({ scene, actions, jobs, disabled }: SceneProps & {
           const run = jobAction({ scene, actions }, job) ?? review;
           return (
             <DropdownMenuItem key={job.kind} aria-label={label.name} disabled={disabled(job)} onSelect={() => {
-              if (job.kind === 'make-takes' || job.kind === 'describe' || job.kind === 'cover' || job.kind === 'pick-takes') {
+              if (job.kind === 'make-takes' || LEADS.has(job.kind)) {
                 afterClose.current = run;
               } else run?.();
             }}>
@@ -126,7 +130,7 @@ export function sceneActions({ scene, actions, primary }: SceneProps & { primary
   const first = work ? undefined : jobs[0];
   const more = first ? jobs.slice(1) : jobs.filter((job) => job.kind !== 'plan');
   const disabled = (job: SceneJob) => {
-    if (job.kind === 'describe' || job.kind === 'cover' || job.kind === 'pick-takes') return false;
+    if (LEADS.has(job.kind)) return false;
     if (job.kind === 'approve-cameras' && actions.approving) return true;
     if (job.kind === 'approve-frames' && actions.approvingFrames.size) return true;
     return Boolean(work);

@@ -12,7 +12,6 @@ function shot(rehearsalState: SceneShotEntry['rehearsalState']): SceneShotEntry 
     rehearsalState,
     hasFrames: false,
     bestLayer: 'slate',
-    layers: { shot: undefined, previs: undefined, take: undefined },
     beats: [],
     dots: { sketch: false, previs: false, keyframe: false, take: false },
   };

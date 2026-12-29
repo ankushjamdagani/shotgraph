@@ -58,21 +58,21 @@ export async function renameVariant(page: Page, kind: Kind, name: string, of = '
 
 /**
  * Clicks a button on the film stage once it stands still. When Playwright retries a click it scrolls the button to an
- * edge of the page, and on the pinned stage that turns the page to another step.
+ * edge of the page, which can move a pinned frame out from under the pointer.
  */
-export async function clickOnStage(button: Locator) {
+export async function clickOnStage(button: Locator, position?: { x: number; y: number }) {
   let last = '';
   await expect.poll(async () => {
     const before = last;
     last = JSON.stringify(await button.boundingBox({ timeout: 1000 }).catch(() => null));
     return last !== 'null' && last === before;
   }, { intervals: [150], timeout: 30_000 }).toBe(true);
-  await button.click();
+  await button.click({ position });
 }
 
 /** Turns the page to the film stage, whose scenes are only drawn there. */
-export const goToScenes = (page: Page) =>
-  page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Scenes', exact: true }).click();
+export const goToShots = (page: Page) =>
+  page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Shots', exact: true }).click();
 
 /** Opens a shot's room from the film stage (1-based scene and shot). Leaves an open room first. */
 export async function openShot(page: Page, scene: number, shot: number) {
@@ -81,12 +81,9 @@ export async function openShot(page: Page, scene: number, shot: number) {
     await page.getByRole('button', { name: 'Back to film' }).click();
     await room.waitFor({ state: 'hidden' });
   }
-  await goToScenes(page);
+  await goToShots(page);
   const button = page.locator(`[data-lane-index="${scene - 1}"]`).getByRole('button', { name: new RegExp(`^Open shot ${shot},`) });
-  // A shot without a description has a field over its frame in Scenes, so a click would land in that.
-  if (await page.locator('[data-film-stage]').getByRole('textbox', { name: `Describe shot ${shot} of scene ${scene}` }).count()) {
-    await page.getByRole('navigation', { name: 'Writing sections' }).getByRole('button', { name: 'Previs', exact: true }).click();
-  }
-  await clickOnStage(button);
+  // The description field covers the lower part of an undescribed shot.
+  await clickOnStage(button, { x: 12, y: 10 });
   await room.waitFor();
 }
