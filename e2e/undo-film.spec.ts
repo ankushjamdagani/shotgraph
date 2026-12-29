@@ -53,7 +53,7 @@ test('a camera is taken back in the room of its shot, and stays back', async ({ 
   await move.click();
   await expect.poll(async () => (await camera())?.cameraMovement).toBe('push_in');
   const after = await camera();
-  await expect(undoIn(page)).toHaveAccessibleName(/^Undo: changed the camera of /);
+  await expect(undoIn(page)).toHaveAccessibleName(/^Undo: changed camera 1 of /);
   await undoIn(page).click();
   await expect(move).toHaveAttribute('aria-pressed', 'false');
   await stays(page, camera, before);

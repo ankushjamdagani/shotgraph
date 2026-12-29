@@ -1,3 +1,4 @@
+import { effectivePlan } from '../domain/reframe.js';
 import { approvedCameraOf, shotCameraOf } from '../domain/shotCameras.js';
 import { previsAt } from '../domain/shotSet.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
@@ -137,7 +138,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const counting = shotCameraOf(project, previs, panel.id);
   const approvedRehearsalId = approvedCameraOf(project, previs, panel.id)?.approvedRehearsal?.id;
   const words = rehearsal && rehearsalCameraWords(rehearsal);
-  const spec = shotSpecFromPanel({ ...panel, movement: rehearsal?.camera.cameraMovement ?? panel.movement }, {
+  const spec = shotSpecFromPanel(effectivePlan(panel, rehearsal?.camera, rehearsal?.durationSec), {
     lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, panel) });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);

@@ -270,13 +270,13 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
 
     const planId = shot.artifacts.metadata.planId;
     const beforeRetime = await (await request.get(api)).json();
-    const changedPrevis = await request.patch(`${api}/nodes/${shot.parentId}/shots/${planId}`, {
+    const changedPrevis = await request.patch(`${api}/nodes/${shot.parentId}/shots/${planId}/cameras/in-use`, {
       data: { revision: beforeRetime.revision, plannedDurationSec: shot.sourceRehearsal.durationSec + 1 },
     });
     expect(changedPrevis.ok(), await changedPrevis.text()).toBeTruthy();
     const stalePrevis = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(stalePrevis.status(), await stalePrevis.text()).toBe(409);
-    const approved = await request.post(`${api}/nodes/${shot.parentId}/shots/${planId}/approve`);
+    const approved = await request.post(`${api}/nodes/${shot.parentId}/shots/${planId}/cameras/in-use/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
     const newRehearsal = cameraOf((await approved.json()).project.nodes[shot.parentId].previsShots[planId]).approvedRehearsal;
     const unlinked = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });

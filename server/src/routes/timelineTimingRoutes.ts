@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { timingPlan } from '../domain/panelTiming.js';
+import { followPlans } from '../services/scenePrevisNode.js';
 import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 
@@ -23,6 +24,7 @@ export function registerTimelineTimingRoutes(server: FastifyInstance,
       const panel = project.nodes[change.ownerId].shotList!.find(entry => entry.id === change.planId)!;
       panel.duration = change.toSec;
     }
+    for (const id of new Set(changed.map(change => change.ownerId))) followPlans(project, project.nodes[id]);
     if (changed.length) await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Took the shot lengths from the cut' }));
     return { changed: changed.map(({ planId, fromSec, toSec, needsReapproval }) =>
       ({ planId, fromSec, toSec, needsReapproval })), ambiguous };

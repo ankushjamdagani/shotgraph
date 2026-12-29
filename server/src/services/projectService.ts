@@ -79,6 +79,9 @@ export interface RehearsalSnapshot {
   ownCamera?: VersionNode['shotContextOverrides'];
   keptFor?: string;
   id: string;
+  /** The camera that was approved, and its number for when it is gone. */
+  cameraId?: string;
+  cameraNumber?: number;
   durationSec: number;
   camera: NonNullable<VersionNode['shotContextOverrides']>;
   referenceUrl?: string;
@@ -128,6 +131,8 @@ export interface ShotCamera {
   lightRig?: import('../domain/scene.js').LightRig;
   /** The job that still has to fill it. Until then it cannot be used, approved or counted. */
   making?: string;
+  /** `madeSignature` when its job filled it. While it still matches, undoing the click takes the whole camera away. */
+  asMade?: string;
   /** The plan it was made from, or was last kept against. */
   madeFor: import('../domain/shotCameras.js').PlanFacts;
   /** What was approved. Kept when another camera is approved, so that going back costs nothing. */
@@ -163,8 +168,8 @@ export interface VersionNode {
   /** Previs only: the set and light of each other place its shots use, by environment Asset. */
   places?: Record<string, import('../domain/shotSet.js').PrevisPlace>;
   keyframes?: import('../domain/storyboard.js').ShotKeyframes;
-  generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
-  keptAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
+  generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string; cameraId?: string; cameraNumber?: number };
+  keptAgainst?: VersionNode['generatedAgainst'];
   /** Take: its shot has since moved to another place. */
   movedPlace?: boolean;
   extraDirection?: string;

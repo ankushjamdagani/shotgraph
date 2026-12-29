@@ -27,7 +27,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const set = { objects: [{ name: 'Actor', shape: 'box', color: '#94a3b8', position: [0, 1, 0], size: [1, 2, 1] }] };
   const staged = await request.put(`${root}/nodes/${previsId}/previs-blocking`, { data: { blocking: set, revision: withRecord.revision } });
   expect(staged.ok(), await staged.text()).toBeTruthy();
-  const approve = () => request.post(`${root}/nodes/${previsId}/shots/${plan.id}/approve`);
+  const approve = () => request.post(`${root}/nodes/${previsId}/shots/${plan.id}/cameras/in-use/approve`);
   const approval = await approve();
   expect(approval.ok(), await approval.text()).toBeTruthy();
   const { project: approved, shotId } = await approval.json();
@@ -38,7 +38,7 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   expect(activeShot(approved, scene.id, plan.id)?.id).toBe(shotId);
 
   const shotBlocking = { objects: [{ ...set.objects[0], endPosition: [1.5, 1, 0] }] };
-  const marked = await request.put(`${root}/nodes/${previsId}/previs-blocking`, { data: { blocking: shotBlocking, planId: plan.id, revision: approved.revision } });
+  const marked = await request.put(`${root}/nodes/${previsId}/shots/${plan.id}/cameras/in-use/blocking`, { data: { blocking: shotBlocking, revision: approved.revision } });
   expect(marked.ok(), await marked.text()).toBeTruthy();
   const afterMarks = (await marked.json()).project;
   expect(afterMarks.nodes[previsId].previsBlocking).toMatchObject(set);
@@ -46,13 +46,14 @@ test('one Previs per Scene holds each shot’s camera, and approving a shot crea
   const [change, ...others] = Object.values(cameraOf(afterMarks.nodes[previsId].previsShots[plan.id]).changes.items) as any[];
   expect(change.place.endPosition).toEqual([1.5, 1, 0]);
   expect(others).toHaveLength(0);
-  const timed = await request.patch(`${root}/nodes/${previsId}/shots/${plan.id}`, { data: { revision: afterMarks.revision, plannedDurationSec: 5 } });
+  const timed = await request.patch(`${root}/nodes/${previsId}/shots/${plan.id}/cameras/in-use`, { data: { revision: afterMarks.revision, plannedDurationSec: 5 } });
   expect(timed.ok(), await timed.text()).toBeTruthy();
   const revisedResponse = await approve();
   const revised = (await revisedResponse.json()).project;
   expect(cameraOf(revised.nodes[previsId].previsShots[plan.id]).approvedRehearsal).toMatchObject({ durationSec: 5, blocking: shotBlocking });
-  // The Shot keeps the revision its keyframes were drawn over until it is updated from the new one.
-  expect(revised.nodes[shotId].sourceRehearsal).toEqual(first);
+  // The Shot follows its approved camera at once.
+  expect(revised.nodes[shotId].sourceRehearsal).toMatchObject({ durationSec: 5, blocking: shotBlocking });
+  expect(revised.nodes[shotId].sourceRehearsal.id).not.toBe(first.id);
 
   // Removing a plan with a Shot is refused; the shot's Previs record goes with a removed plan.
   expect((await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [] } })).status()).toBe(409);
@@ -118,7 +119,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   await expect(inspector.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(inspector).not.toHaveAttribute('data-expanded', 'true');
-  const approval = page.waitForResponse(response => response.url().endsWith(`/nodes/${previsId}/shots/${second.id}/approve`));
+  const approval = page.waitForResponse(response => new RegExp(`/nodes/${previsId}/shots/${second.id}/cameras/[^/]+/approve$`).test(response.url()));
   await inspector.getByRole('button', { name: 'Approve · create Shot' }).click();
   const response = await approval;
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -131,7 +132,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   expect(shotId).toBeTruthy();
   // The panel starts a new shot from the server's seed, so the editor's autosave has nothing to overwrite.
   await page.waitForTimeout(3000);
-  const settled = (await (await request.get(root)).json()).nodes[previsId].previsShots[second.id];
+  const settled = cameraOf((await (await request.get(root)).json()).nodes[previsId].previsShots[second.id]);
   expect(settled.camera.shotType).toBe('medium_shot');
   await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
 });
@@ -193,7 +194,7 @@ test('a Previs variant re-rehearses the Scene and gets its own Shot when a camer
   expect(cameraOf(variant.previsShots[planId]).approvedRehearsal).toBeUndefined();
   expect(afterBranch.nodes[shot.id].sourceRehearsal).toEqual(original);
 
-  const approved = await request.post(`${root}/nodes/${variant.id}/shots/${planId}/approve`);
+  const approved = await request.post(`${root}/nodes/${variant.id}/shots/${planId}/cameras/in-use/approve`);
   expect(approved.ok(), await approved.text()).toBeTruthy();
   const { project: withAlternative, shotId } = await approved.json();
   expect(shotId).not.toBe(shot.id);
@@ -274,14 +275,14 @@ test('virtual camera records a move, edits a key and approves the saved path', a
   await inspector.getByText('Delete beat').click();
   await expect(viewport.getByRole('button', { name: 'Edit key' })).toHaveCount(0);
   await inspector.getByLabel('Camera X').fill('1.25');
-  const read = async () => (await (await request.get(root)).json()).nodes.node_previs_1.previsShots[plan.id];
+  const read = async () => cameraOf((await (await request.get(root)).json()).nodes.node_previs_1.previsShots[plan.id]);
   await expect.poll(async () => (await read())?.camera?.path?.keys[4].position[0], { timeout: 15000 }).toBe(1.25);
   const path = (await read()).camera.path;
   expect(path.keys[0].position).not.toEqual(path.keys.at(-1).position);
   await page.reload();
   await open();
   await expect(keys).toHaveCount(11);
-  const approval = page.waitForResponse(res => res.url().endsWith('/shots/pilot-camera/approve'));
+  const approval = page.waitForResponse(res => /\/shots\/pilot-camera\/cameras\/[^/]+\/approve$/.test(res.url()));
   await inspector.getByRole('button', { name: 'Approve · create Shot' }).click();
   const result = await approval;
   expect(result.ok(), await result.text()).toBeTruthy();

@@ -37,8 +37,8 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
     data: { stage: 'previs', parentId: alley.id, planId: 'p-wide' },
   }));
   const read = async () => (await request.get(base)).json();
-  const setBlocking = async (objects: object[], planId?: string) => ok(await request.put(`${base}/nodes/${previs.id}/previs-blocking`, {
-    data: { blocking: { objects }, revision: (await read()).revision, ...(planId ? { planId } : {}) },
+  const setBlocking = async (objects: object[], planId?: string) => ok(await request.put(`${base}/nodes/${previs.id}/${planId ? `shots/${planId}/cameras/in-use/blocking` : 'previs-blocking'}`, {
+    data: { blocking: { objects }, revision: (await read()).revision },
   }));
   await setBlocking([box('Mara', 'actor', 0), box('Crate', 'prop', 2)]);
   const room = page.getByRole('region', { name: 'Shot room' });
@@ -93,7 +93,7 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   await expect(tab(room, 'Camera')).toHaveAccessibleDescription('Needs a look');
   await room.getByRole('button', { name: 'Keep camera' }).click();
   await expect(shoot).toBeVisible();
-  const after = (await stored()).previsShots['p-wide'];
+  const after = cameraOf((await stored()).previsShots['p-wide']);
   expect(after.approvedRehearsal.id).toBe(approvedId);
   expect(Object.keys(after.changes.items)).toHaveLength(1);
 
@@ -143,7 +143,7 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     await ok(await request.patch(`${base}/ai/action-models`, {
       data: { revision: (await read()).revision, action: 'take.generate', modelId: `workflow:${workflow.id}` },
     }));
-    const approveCamera = async () => ok(await request.post(`${base}/nodes/${previs.id}/shots/p-wide/approve`));
+    const approveCamera = async () => ok(await request.post(`${base}/nodes/${previs.id}/shots/p-wide/cameras/in-use/approve`));
     const { shotId } = await approveCamera();
     const shot = async () => (await read()).nodes[shotId];
     const takes = async () => Object.values((await read()).nodes).filter((n: any) => n.stage === 'footage' && n.parentId === shotId) as any[];
@@ -181,7 +181,7 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     expect(await takes()).toHaveLength(1);
 
     // A new camera flags the frame first, then the take made from it.
-    await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-wide`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
+    await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-wide/cameras/in-use`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
     const { project: revised } = await approveCamera();
     const newest = cameraOf(revised.nodes[previs.id].previsShots['p-wide']).approvedRehearsal.id;
     await open('Take');
@@ -201,12 +201,12 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
 
 test('Camera: a size, a height and a lens chosen in a row all stay, and undo brings back lens and framing together', async ({ page, request, project }) => {
   const { base, previs, read, room, open } = await setUp(page, request, project);
-  const put = await request.put(`${base}/nodes/${previs.id}/previs-blocking`, { data: {
+  const put = await request.put(`${base}/nodes/${previs.id}/shots/p-wide/cameras/in-use/blocking`, { data: {
     blocking: { objects: [box('Mara', 'actor', 0), box('Crate', 'prop', 2)],
       camera: { subjects: ['Mara'], angle: 'eye', side: 'left', lensMm: 24, fill: 0.3, anchor: 'center' } },
-    planId: 'p-wide', revision: (await read()).revision } });
+    revision: (await read()).revision } });
   expect(put.ok(), await put.text()).toBeTruthy();
-  const shot = async () => (await read()).nodes[previs.id].previsShots['p-wide'];
+  const shot = async () => cameraOf((await read()).nodes[previs.id].previsShots['p-wide']);
   await open('Camera');
   const choose = (group: string, name: string) => room.getByRole('group', { name: group }).getByRole('button', { name, exact: true }).click();
   await choose('Shot type', 'Close-up');

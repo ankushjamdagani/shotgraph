@@ -133,7 +133,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     ...(lineage ? { lineage } : {}),
     ...(shot ? { kind: 'keyframe' as const, which } : {}),
     ...(composition && which ? {
-      compositionSource: { kind: 'previs' as const, rehearsalId: composition.rehearsalId, previsNodeId: composition.previsNodeId, frameUrl: composition.path, which },
+      compositionSource: { kind: 'previs' as const, rehearsalId: composition.rehearsalId, ...(composition.cameraId ? { cameraId: composition.cameraId, cameraNumber: composition.cameraNumber } : {}), previsNodeId: composition.previsNodeId, frameUrl: composition.path, which },
     } : {}),
   }));
 }

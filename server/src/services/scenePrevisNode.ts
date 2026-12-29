@@ -5,10 +5,25 @@ import type { ShotPlan } from '../domain/storyboard.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { placeDirectorChild } from './directorSequence.js';
 import { getDefaultPortsForType } from './graphEngine.js';
-import { addCamera, cameraInUse, planFacts } from '../domain/shotCameras.js';
+import { addCamera, cameraInUse, isUntouched, planChanges, planFacts } from '../domain/shotCameras.js';
 import { shotPlaceId } from '../domain/assets.js';
 import type { FilmProject, PrevisShot, ShotCamera, VersionNode } from './projectService.js';
 import { bindPlanChild } from './shotCreation.js';
+
+/** Cameras nobody has touched follow the plan. The others are asked about, never changed. */
+export function followPlans(project: FilmProject, scene: VersionNode): void {
+  for (const previs of Object.values(project.nodes)) {
+    if (previs.stage !== 'previs' || previs.parentId !== scene.id) continue;
+    for (const plan of scene.shotList ?? []) {
+      for (const camera of previs.previsShots?.[plan.id]?.cameras ?? []) {
+        if (!planChanges(camera, plan).length || !isUntouched(camera, plan)) continue;
+        const seed = seedPrevisShot(plan, camera.camera?.aspectRatio, project.aspectRatio);
+        Object.assign(camera, seed, { camera: { ...seed.camera, aspectRatio: camera.camera?.aspectRatio ?? seed.camera.aspectRatio },
+          locationId: shotPlaceId(project, scene, plan) ?? '', madeFor: planFacts(plan) });
+      }
+    }
+  }
+}
 
 const nowIso = () => new Date().toISOString();
 
@@ -54,9 +69,7 @@ export function ensurePrevisShot(
   previs.previsShots ??= {};
   const shot = previs.previsShots[panel.id] ??= { cameras: [], lastNumber: 0 };
   const locationId = shotPlaceId(project, scene, panel) ?? '';
-  const camera = cameraInUse(shot, locationId) ?? addCamera(shot, {
-    ...seedPrevisShot(panel, options.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio),
-    locationId, madeFor: planFacts(panel),
-  });
+  const seed = seedPrevisShot(panel, options.aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio);
+  const camera = cameraInUse(shot, locationId) ?? addCamera(shot, { ...seed, locationId, madeFor: planFacts(panel) });
   return { shot, camera };
 }

@@ -1,3 +1,4 @@
+import { effectivePlan } from './reframe.js';
 import { previsAt } from './shotSet.js';
 import { inCut } from './storyboard.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
@@ -50,7 +51,7 @@ export function measuredDirections(sample: NonNullable<ReturnType<typeof planned
 export function screenFactsForPanel(
   panel: ShotPlan, rehearsal?: RehearsalSnapshot, leadName?: string, plan = rehearsalCameraFrames, stage?: VersionNode['previsBlocking'],
 ) {
-  const spec = shotSpecFromPanel(panel);
+  const spec = shotSpecFromPanel(effectivePlan(panel, rehearsal?.camera, rehearsal?.durationSec));
   const layout = rehearsal?.blocking;
   const lead = resolvePrevisCameraSubjects(layout)[0];
   const frames = rehearsal && plan(rehearsal);

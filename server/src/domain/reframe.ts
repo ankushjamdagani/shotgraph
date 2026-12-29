@@ -1,21 +1,32 @@
 import { constrainPrevisToSpec, type PrevisLayout } from '../services/previsLayout.js';
 import type { VersionNode } from '../services/projectService.js';
-import { planShotTypeForCamera } from './rehearsalIntent.js';
+import { activePrevis, type ChoiceProject } from './activeChoices.js';
+import type { PlanNode } from './shotPlan.js';
+import { parseRehearsalMove, planShotTypeForCamera } from './rehearsalIntent.js';
 import { stableStringify } from './shotBundle.js';
+import { shotCameraOf, type CameraOwner, type CameraProject } from './shotCameras.js';
 import { shotSpecFromPanel } from './shotSpec.js';
 import type { ShotPlan } from './storyboard.js';
 
 export type ShotCameraSettings = Pick<NonNullable<VersionNode['shotContextOverrides']>, 'shotType' | 'lensFocalLength' | 'cameraMovement'>;
 
-/** The plan as this camera films it. */
-export function effectivePlan(plan: ShotPlan, camera: ShotCameraSettings | undefined): ShotPlan {
-  if (!camera) return plan;
+/** The plan as this camera films it, for as long as it films. */
+export function effectivePlan(plan: ShotPlan, camera: ShotCameraSettings | undefined, durationSec?: number): ShotPlan {
+  if (!camera && durationSec === undefined) return plan;
   return {
     ...plan,
-    ...(camera.shotType ? { shotType: planShotTypeForCamera(plan, camera.shotType) } : {}),
-    ...(camera.lensFocalLength ? { lens: camera.lensFocalLength } : {}),
-    ...(camera.cameraMovement ? { movement: camera.cameraMovement } : {}),
+    ...(durationSec !== undefined ? { duration: durationSec } : {}),
+    ...(camera?.shotType ? { shotType: planShotTypeForCamera(plan, camera.shotType) } : {}),
+    ...(camera?.lensFocalLength ? { lens: camera.lensFocalLength } : {}),
+    // The plan's own words stay as long as they mean the same move.
+    ...(camera?.cameraMovement && !(plan.movement && parseRehearsalMove(plan.movement) === camera.cameraMovement) ? { movement: camera.cameraMovement } : {}),
   };
+}
+
+/** The plan as the camera that counts in the scene's active Previs films it. For whoever shows or times the shot; edits go to the plan itself. */
+export function filmedPlan(project: ChoiceProject<PlanNode & CameraOwner> & CameraProject, sceneId: string, plan: ShotPlan): ShotPlan {
+  const camera = shotCameraOf(project, activePrevis(project, sceneId), plan.id);
+  return effectivePlan(plan, camera?.camera, camera?.plannedDurationSec);
 }
 
 /** The layout's framing after a camera choice: whatever depends on size, lens or move is worked out again. */

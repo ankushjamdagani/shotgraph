@@ -1,6 +1,4 @@
-import { effectivePlan, reframe } from './domain/reframe.js';
-import { cameraInUseOf } from './domain/shotCameras.js';
-import { inheritedLayout, previsAt, shotChanges, shotLayout, withPlace } from './domain/shotSet.js';
+import { previsAt, withPlace } from './domain/shotSet.js';
 import { moveShotPlaces, normalizeShotPlaces } from './services/shotPlace.js';
 import { normalizeShotSubjects } from './domain/shotSubjects.js';
 import { adoptRehearsal, createShot } from './services/shotCreation.js';
@@ -9,7 +7,7 @@ import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './service
 import { generatedAgainst } from './domain/shotBundleReadiness.js';
 import { shotApprovalState } from './services/frameFreshness.js';
 import { registerShotKeyframeRoutes } from './routes/shotKeyframeRoutes.js';
-import { plansWithShots, shotInPrevis } from './domain/activeChoices.js';
+import { plansWithShots } from './domain/activeChoices.js';
 import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
 import { stableStringify } from './domain/shotBundle.js';
@@ -27,7 +25,7 @@ import { shotVideoProvider, type ShotVideoProvider } from './services/shotVideoP
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
 import {
-  actionAlignmentSchema, actionMarkSchema, alignedSourceStart, invalidActionMarks, resolveGeneratedActionMarks, sortActionMarks,
+  actionAlignmentSchema, actionMarkSchema, alignedSourceStart, resolveGeneratedActionMarks,
 } from './domain/generationTiming.js';
 import {
   compileScriptAction,
@@ -102,15 +100,16 @@ import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
 import { saveProjectPoint } from './services/projectSavePoints.js';
-import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio, seedPrevisShot } from './domain/rehearsalIntent.js';
-import { currentGenerationRehearsal, rehearsalAction, rehearsalCameraWords, resolveRehearsalContext } from './services/rehearsalContext.js';
+import { rehearsalPanelAspectRatio } from './domain/rehearsalIntent.js';
+import { currentGenerationRehearsal, rehearsalCameraWords } from './services/rehearsalContext.js';
 import { PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
-import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
-import { effectiveOptics, planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
-import { shotSpecFromPanel } from './domain/shotSpec.js';
+import { previsLayoutSchema, sceneStageSchema } from './services/previsLayout.js';
+import { effectiveOptics } from './domain/previs/camera.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
+import { CAMERA_BLOCKING_ROUTE, registerShotCameraRoutes } from './routes/shotCameraRoutes.js';
 import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
 import { buildAndStoreShotBundle } from './services/shotBundleBuilder.js';
+import { followPlans } from './services/scenePrevisNode.js';
 import {
   applyPrevisBlocking,
   ensurePrevisShot,
@@ -135,8 +134,8 @@ import { asStep } from './services/projectUndo.js';
 import { UNDO_ROUTE, registerUndoRoutes } from './routes/undoRoutes.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { HAZE_LEVELS, lookFieldsSchema, treatmentFieldsSchema } from './domain/treatment.js';
-import { keepCamera, sceneChangeReach, rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
-import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
+import { sceneChangeReach } from './domain/shotRehearsal.js';
+import { mergeAndNormalizePlans, shotPlanSchema } from './domain/storyboard.js';
 import { lightRigSchema, sceneNodeArtifactsSchema } from './domain/scene.js';
 import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
@@ -173,8 +172,7 @@ import {
   enrichPromptWithCreativeSkills,
   spotEarshotAudioPlan,
 } from './skills/index.js';
-import { pathFrames } from './domain/previs/camera.js';
-import { ProjectService, moodOf, projectEvents, FilmProject, type ShotCamera } from './services/projectService.js';
+import { ProjectService, moodOf, projectEvents, FilmProject } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
 import {
   preferredDialogueTake,
@@ -239,7 +237,7 @@ server.addHook('preHandler', async (req, reply) => {
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE,CAMERA_BLOCKING_ROUTE].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -1532,69 +1530,6 @@ server.post('/api/projects/:id/nodes/:previsId/set/suggest', async (req, reply) 
 });
 
 // A shot's camera, duration and action marks in the Previs. Changing them makes its approval stale.
-const pathPoint = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
-const cameraPathSchema = z.object({
-  easing: z.enum(['linear', 'smooth']),
-  keys: z.array(z.object({
-    at: z.number().min(0).max(1),
-    position: pathPoint,
-    target: pathPoint,
-    fov: z.number().positive().lt(180),
-    roll: z.number().finite().optional(),
-    near: z.number().positive().optional(),
-  })).min(1).max(4096).refine(keys => keys.every((key, i) => !i || key.at > keys[i - 1].at), 'Camera keys must be in increasing time order'),
-});
-
-server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, reply) => {
-  const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
-  const input = z.object({
-    revision: z.number().int().nonnegative(),
-    camera: z.object({ path: cameraPathSchema.optional(), cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
-    plannedDurationSec: z.number().finite().positive().max(300).optional(),
-    actionMarks: z.array(actionMarkSchema).max(40).optional(),
-    stagedIn: z.null().optional(),
-  }).strict().parse(req.body);
-  const { project } = await resolveProjectRoot(id);
-  const previs = project?.nodes[previsId];
-  const scene = project?.nodes[previs?.parentId ?? ''];
-  const plan = scene?.shotList?.find(entry => entry.id === planId);
-  if (!project || previs?.stage !== 'previs' || !scene || !plan) return reply.code(404).send({ error: 'Shot plan not found in this Previs.' });
-  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'The project changed. Reopen the Previs before saving.' });
-  const { camera: shot } = ensurePrevisShot(project, previs, scene, plan);
-  const duration = input.plannedDurationSec ?? shot.plannedDurationSec;
-  if (input.actionMarks && typeof duration === 'number' && invalidActionMarks(input.actionMarks, duration).length > 0) {
-    return reply.code(422).send({ error: `Action marks must fall within the ${duration.toFixed(2)}s shot.` });
-  }
-  if (input.camera) {
-    const { cameraBody, ...camera } = input.camera;
-    const before = shot.camera ?? seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio).camera;
-    shot.camera = { ...camera, ...(cameraBody ? { cameraBody } : {}) } as NonNullable<ShotCamera['camera']>;
-    const layout = shotLayout(project, previs, scene.shotList, planId, shot.id);
-    if (layout?.camera) {
-      const framing = reframe(layout, plan, before, shot.camera);
-      if (framing !== layout.camera) {
-        shot.changes = shotChanges(inheritedLayout(project, previs, scene.shotList, planId), { ...layout, camera: framing });
-      }
-    }
-    if (typeof camera.shotType === 'string') {
-      const shotType = planShotTypeForCamera(plan, camera.shotType);
-      if (shotType) plan.shotType = shotType;
-    }
-  }
-  if (input.plannedDurationSec !== undefined) {
-    shot.plannedDurationSec = input.plannedDurationSec;
-    plan.duration = input.plannedDurationSec;
-  }
-  if (input.actionMarks) shot.actionMarks = sortActionMarks(input.actionMarks);
-  if (input.stagedIn === null) {
-    delete shot.stagedIn;
-    if (shot.camera) delete shot.camera.path;
-    delete shot.changes;
-  }
-  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Changed the camera of ${plan.label || 'a shot'}`, detail: scene.title }));
-  return { success: true, project };
-});
-
 server.post('/api/projects/:id/nodes/:previsId/stage-in-place', async (req, reply) => {
   const { id, previsId } = req.params as { id: string; previsId: string };
   const input = z.object({
@@ -1658,147 +1593,33 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
   const input = z.object({
     blocking: previsLayoutSchema,
-    /** A shot's own blocking; without it the edit is the Previs set. */
-    planId: z.string().min(1).optional(),
     /** The place whose set is edited, when not the scene's own. */
     locationId: z.string().min(1).optional(),
     revision: z.number().int().nonnegative(),
     base: previsLayoutSchema.nullable().optional(),
     appliedDrafts: appliedDraftsSchema.optional(),
-  }).parse(req.body);
+  }).strict().parse(req.body);
   // Unrelated writes (storyboard frame renders, other nodes) bump the project revision. Only refuse when this
-  // node's stored blocking moved away from the layout the edit started from.
-  const scene = project.nodes[node.parentId ?? ''];
-  const plan = input.planId ? scene?.shotList?.find(entry => entry.id === input.planId) : undefined;
-  if (input.planId && (!scene || !plan)) return reply.code(404).send({ error: 'Shot plan not found in this Previs.' });
-  const stored = plan ? shotLayout(project, node, scene.shotList, plan.id, cameraInUseOf(project, node, plan.id)?.id) : previsAt(node, input.locationId).previsBlocking;
+  // node's stored set moved away from the layout the edit started from.
   if (input.locationId && project.assets?.[input.locationId]?.category !== 'environment') return reply.code(400).send({ error: 'Choose a place in this project.' });
+  const stored = previsAt(node, input.locationId).previsBlocking;
   const untouched = input.base !== undefined && stableStringify(stored ?? null) === stableStringify(input.base);
   if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
-  if (!plan && !sceneStageSchema.safeParse(input.blocking).success) {
+  if (!sceneStageSchema.safeParse(input.blocking).success) {
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
   }
-  if (plan && scene) ensurePrevisShot(project, node, scene, plan);
   const resolvedDrafts = input.appliedDrafts?.length
     ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout')
     : undefined;
   const before = { ...node };
   applyPrevisBlocking(project, nodeId, {
     blocking: input.blocking,
-    planId: plan?.id,
     locationId: input.locationId,
     appliedDrafts: resolvedDrafts,
     requestTraceId: currentTraceId(),
   });
-  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: plan ? `Moved people or things in ${plan.label || 'a shot'}` : 'Changed the set', detail: scene?.title }));
-  return { success: true, project, affectedPlanIds: plan ? undefined : sceneChangeReach(project, before, node) };
-});
-
-server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/set-visibility', async (req, reply) => {
-  const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
-  const { project } = await resolveProjectRoot(id);
-  const node = project?.nodes[nodeId];
-  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  const match = planById(project, nodeId, planId);
-  if (!match) return reply.code(404).send({ error: 'Shot plan not found.' });
-  const { hideSet } = z.object({ hideSet: z.boolean() }).parse(req.body);
-  const { camera: shot } = ensurePrevisShot(project, node, match.planOwner, match.plan);
-  const changes = { ...shot.changes };
-  if (hideSet) changes.hideSet = true;
-  else delete changes.hideSet;
-  shot.changes = Object.keys(changes).length ? changes : undefined;
-  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `${hideSet ? 'Hid' : 'Showed'} the set in ${match.plan.label || 'a shot'}` }));
-  return { success: true, project };
-});
-
-server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/keep-camera', async (req, reply) => {
-  const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
-  const { project } = await resolveProjectRoot(id);
-  const node = project?.nodes[nodeId];
-  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  if (!keepCamera(project, node, planId)) return reply.code(409).send({ error: 'Approve the camera again.' });
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Kept approved camera' });
-  return { success: true, project };
-});
-
-// Approving a shot locks its camera and timing; the first approval creates its Shot node.
-server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req, reply) => {
-  const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
-  const { project } = await resolveProjectRoot(id);
-  const node = project?.nodes[nodeId];
-  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  const { planOwner: board, plan: panel } = planById(project, node.id, planId) ?? {};
-  const cameras = board && panel ? ensurePrevisShot(project, node, board, panel) : undefined;
-  const shotRecord = cameras?.camera;
-  const durationSec = rehearsalDuration(panel, shotRecord);
-  if (!board || !panel || !durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
-    return reply.code(422).send({ error: 'A saved shot plan and positive rehearsal duration are required.' });
-  }
-  const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
-  const shotCamera = shotRecord!.camera;
-  const effective = effectivePlan(panel, shotCamera);
-  const spec = shotSpecFromPanel(effective, { aperture: shotCamera?.aperture,
-    viewpointSubject: shotViewpointSubject(project.assets, effective) });
-  const cameraDefaults = rehearsalCameraDefaults(panel, shotCamera);
-  const camera = z.object({
-    cameraBody: cameraBodySchema.optional(),
-    cameraMovement: z.enum(REHEARSAL_MOVES),
-    path: cameraPathSchema.optional(),
-    cameraOffset: offset.optional(),
-    targetOffset: offset.optional(),
-    lensFocalLength: z.string().optional(),
-    aperture: z.string().optional(),
-  }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: cameraDefaults.lens ?? '35mm Prime', aperture: cameraDefaults.aperture, ...shotCamera });
-  if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
-  const aspectRatio = rehearsalPanelAspectRatio(panel, camera.data.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  // Judge the camera that will actually be rendered, not only the layout's side: cutaways can move it across the line.
-  const layout = shotLayout(project, node, board.shotList, panel.id, shotRecord!.id);
-  const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
-  const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
-  const plannedFrames = camera.data.path ? pathFrames(camera.data.path, durationSec) : layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
-    shotCamera?.shotType, camera.data.cameraOffset, camera.data.targetOffset,
-    effectiveOptics(project.camera, camera.data.cameraBody, aspect, camera.data.lensFocalLength));
-  const specIssues = validatePrevisAgainstSpec(layout, spec, {
-    lensFocalLength: shotCamera?.lensFocalLength, aperture: shotCamera?.aperture,
-  }, layout && {
-    holdsDirection: previsHoldsScreenDirection(layout, camera.data.cameraMovement, shotCamera?.shotType),
-    ...plannedDirections(layout, plannedFrames),
-  });
-  const blockers = specIssues.filter(issue => issue.severity === 'block');
-  const warnings = specIssues.filter(issue => issue.severity === 'warn');
-  if (blockers.length) {
-    return reply.code(422).send({ error: 'The previs does not match the shot plan spec.', reasons: blockers.map(issue => issue.message), issues: blockers });
-  }
-  const outOfBoundsMarks = invalidActionMarks(shotRecord!.actionMarks, durationSec);
-  if (outOfBoundsMarks.length) {
-    return reply.code(422).send({
-      error: `Action marks must fall within the ${durationSec.toFixed(2)}s rehearsal duration.`,
-      reasons: outOfBoundsMarks.map(mark => `"${mark.label}" at ${mark.atSec.toFixed(2)}s exceeds ${durationSec.toFixed(2)}s.`),
-    });
-  }
-  const context = resolveRehearsalContext(project, board, panel, aspectRatio, node, shotRecord!.id);
-  const record = shotRecord!;
-  record.plannedDurationSec = durationSec;
-  record.approvedRehearsal = {
-    id: nanoid(12),
-    durationSec,
-    aspectRatio,
-    fps: project.fps,
-    camera: camera.data,
-    context,
-    action: rehearsalAction(context.panel),
-    referenceUrl: context.panel.referenceUrl,
-    detailLevel: 'look',
-    blocking: structuredClone(layout),
-    ownChanges: structuredClone(record.changes),
-    ownCamera: structuredClone(record.camera ?? {}),
-    ...(record.actionMarks?.length ? { actionMarks: structuredClone(sortActionMarks(record.actionMarks)) } : {}),
-  };
-  cameras!.shot.approved = record.id;
-  const firstApproval = !shotInPrevis(project, node.id, panel.id);
-  const shot = createShot(project, board, panel, { owner: node });
-  await ProjectService.saveProject(project, undefined, { historyLabel: firstApproval ? 'Approved shot and created its Shot' : 'Approved shot' });
-  return { success: true, project, warnings, shotId: shot.id };
+  await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Changed the set', detail: project.nodes[node.parentId ?? '']?.title }));
+  return { success: true, project, affectedPlanIds: sceneChangeReach(project, before, node) };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {
@@ -2891,6 +2712,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     nodePatch.shotList = mergeAndNormalizePlans(savedPanels, nodePatch.shotList ?? savedPanels, { frameSelections: sketchSelections, withShots: plansWithShots(project, nodeId) });
     nodePatch.shotList = normalizeShotSubjects(project, normalizeShotPlaces(project, existing, nodePatch.shotList));
     moveShotPlaces(project, existing, nodePatch.shotList);
+    followPlans(project, { ...existing, shotList: nodePatch.shotList });
     nodePatch.sketchSelections = Object.fromEntries(nodePatch.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
     // A removed shot plan takes its Previs camera with it.
     const kept = new Set(nodePatch.shotList.map(plan => plan.id));
@@ -3531,6 +3353,7 @@ registerBuiltPlaceRoutes(server, { resolveProjectRoot });
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
+registerShotCameraRoutes(server, { resolveProjectRoot });
 registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
 registerUndoRoutes(server, { resolveProjectRoot });
 

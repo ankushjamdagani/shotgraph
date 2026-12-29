@@ -17,6 +17,10 @@ const idsOf = (list: unknown[]): string[] | undefined =>
 const wordsOf = (list: unknown[]): string[] | undefined =>
   list.every((item) => typeof item === 'string') ? unique(list as string[]) : undefined;
 
+/** Approved cameras. Another one replaces the old as a whole: a mix of the two would show one camera's pictures for the other. */
+export const SNAPSHOTS = ['approvedRehearsal', 'sourceRehearsal'];
+const isOther = (before: unknown, after: unknown) => isRecord(before) && isRecord(after) && before.id !== after.id;
+
 /** What differs between two saved projects, per field and per list item. Both must be plain JSON. */
 export function diffProject(
   before: unknown, after: unknown, ignored: (path: ChangePath) => boolean = () => false,
@@ -26,7 +30,7 @@ export function diffProject(
   if (isRecord(before) && isRecord(after)) {
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       const next = [...path, key];
-      if (key in before && key in after) diffProject(before[key], after[key], ignored, next, out);
+      if (key in before && key in after && !(SNAPSHOTS.includes(key) && isOther(before[key], after[key]))) diffProject(before[key], after[key], ignored, next, out);
       else if (!ignored(next)) {
         const keys = Object.keys(key in before ? before : after);
         out.push({ kind: 'value', path: next, before: before[key], after: after[key], follows: keys[keys.indexOf(key) - 1] });
@@ -109,6 +113,8 @@ export interface RevertRules {
   yields: (change: ProjectChange) => boolean;
   /** Whether something the step added is still as it was, so it may be taken away. */
   untouched: (change: ValueChange, current: unknown) => boolean;
+  /** Whether something the step changed is still as it left it. */
+  same: (change: ValueChange, current: unknown) => boolean;
 }
 
 /** Undoes the changes in `target`, newest first. `skipped` were left as they are. With `conflicts`, throw the target away. */
@@ -123,7 +129,7 @@ export function revertChanges(target: unknown, commits: readonly (readonly Proje
         // Already gone: nothing left to take away.
         if (current === undefined) { skipped.push(change); continue; }
         if (rules.untouched(change, current)) write(target, change); else refuse(change);
-      } else if (readPath(target, change.path.slice(0, -1)) !== undefined && isDeepStrictEqual(current, change.after)) write(target, change);
+      } else if (readPath(target, change.path.slice(0, -1)) !== undefined && rules.same(change, current)) write(target, change);
       else refuse(change);
     }
     for (const change of commit) {

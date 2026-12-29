@@ -1,4 +1,4 @@
-import { approvedCameraOf, cameraInUseOf, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, cameraInUseOf, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './previs/useShotSet';
 import { PrevisTabs } from './previs/PrevisTabs';
@@ -139,9 +139,12 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     );
   }
   // Staging a shot in a 3D set, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
-  const { placeId, versionId } = cameraInUseOf(project, node, activePlanId)?.stagedIn ?? {};
+  const inUse = cameraInUseOf(project, node, activePlanId);
+  const { placeId, versionId } = inUse?.stagedIn ?? {};
+  // The first save makes a camera with the next number, so the editor that made it stays open.
+  const cameraKey = `${shotLocation(project, node, activePlanId)}#${inUse?.number ?? (node.previsShots?.[activePlanId]?.lastNumber ?? 0) + 1}`;
   const stagedIn = placeId ? `${placeId}@${versionId}` : '';
-  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
+  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${cameraKey}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
 
 const stateMark: Record<ShotState, string> = {
@@ -255,6 +258,8 @@ function PrevisShotWorkspace({
   const seed = useMemo(() => seedPrevisShot(panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio),
     [panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio]);
   const inUse = cameraInUseOf(project, node, planId);
+  // Every save goes to the camera this editor was opened for. Without one, the first save makes it.
+  const cameraId = inUse?.id ?? 'in-use';
   const record: Partial<ShotCamera> = inUse ?? seed;
   const detailFieldId = useId();
   const tab = tool === 'plan' ? 'spline' : tool;
@@ -347,7 +352,7 @@ function PrevisShotWorkspace({
   const post = async (action:string, body:object={}) => {
     setFailure(undefined); setPosting(true);
     try {
-      const response = await apiFetch('/api/projects/'+project.id+'/nodes/'+node.id+'/shots/'+encodeURIComponent(planId)+'/'+action,{
+      const response = await apiFetch('/api/projects/'+project.id+'/nodes/'+node.id+'/shots/'+encodeURIComponent(planId)+'/cameras/'+cameraId+'/'+action,{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
       });
       const result = await response.json();
@@ -381,7 +386,7 @@ function PrevisShotWorkspace({
       }
       if (shotDirty) {
         const { cameraBody: _savedBody, ...savedCamera } = initialOverrides;
-        const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}`, {
+        const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             revision,
@@ -432,7 +437,7 @@ function PrevisShotWorkspace({
     try {
       if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
       const updated = await approveRehearsalWithFrames({
-        projectId: project.id, previsId: node.id, planId,
+        projectId: project.id, previsId: node.id, planId, cameraId,
         existing: isCurrent && shot ? { project, shotId: shot.id } : undefined,
         apiFetch: async (url, init) => {
           const response = await apiFetch(url, init);
@@ -536,7 +541,7 @@ function PrevisShotWorkspace({
     }
   };
 
-  const effective = effectivePlan(panel, draftCamera);
+  const effective = effectivePlan(panel, draftCamera, plannedDuration);
   const panelSpec = shotSpecFromPanel(effective, { aperture, viewpointSubject: shotViewpointSubject(project.assets, effective) });
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
@@ -622,7 +627,7 @@ function PrevisShotWorkspace({
   const leaveBuiltPlace = async () => {
     setStagingBusy(true);
     try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}`, {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: project.revision ?? 0, stagedIn: null }),
@@ -761,7 +766,7 @@ function PrevisShotWorkspace({
       {failure && <p role="alert" className="text-danger">{failure.message} <button className="underline" onClick={failure.retry}>Retry</button></p>}
       {status==='scene' && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
         <span>The scene changed since you approved this camera.</span>
-        <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep-camera')}>Keep camera</Button>
+        <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep')}>Keep camera</Button>
       </div>}
       {(status==='shot' || (approvedRehearsal && shotDirty)) && <p className="text-xs text-warning">You changed this shot since approving it.</p>}
       {isCurrent && approvedRehearsal && (
@@ -1115,7 +1120,7 @@ function PrevisShotWorkspace({
         <div className="space-y-3 px-4 py-3">
           <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{String(plans.indexOf(panel)+1).padStart(2,'0')} · {panel.label || 'Untitled shot'}</h3><span className="shrink-0 text-text-secondary">{shotState}</span></div>
           {intent?.action && <p className="leading-5 text-text-secondary">{intent.action}</p>}
-          <p className="text-text-muted">{[panel.shotType,lens,path?'Custom path':moveType.replaceAll('_',' '),aspectRatio].filter(Boolean).join(' · ')}</p>
+          <p className="text-text-muted">{[effective.shotType,lens,path?'Custom path':moveType.replaceAll('_',' '),aspectRatio].filter(Boolean).join(' · ')}</p>
           {!!subjects.length && <div className="flex flex-wrap gap-2">{subjects.map(o=>{
             const asset=links.find(a=>a.id===o.subjectId);
             return <span key={o.name} className="flex items-center gap-1.5 rounded bg-card px-2 py-1">

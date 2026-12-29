@@ -76,9 +76,11 @@ export function useShotSet(
     setError('');
     try {
       const appliedDrafts = attribution.list();
-      const response = await apiFetch('/api/projects/' + project.id + '/nodes/' + node.id + '/previs-blocking', {
+      const response = await apiFetch('/api/projects/' + project.id + '/nodes/' + node.id + (draft.set ? '/previs-blocking' : `/shots/${encodeURIComponent(planId)}/cameras/${cameraId ?? 'in-use'}/blocking`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        // The server decides by `base`, so a refusal is about this edit only and the project is not in conflict.
+        rebases: true,
         // Made when its turn comes: a camera saved just before may have changed the framing. The server compares `base`.
         prepare: () => {
           const now = latestProject(project.id) as FilmProject | undefined;
@@ -91,7 +93,6 @@ export function useShotSet(
               blocking: carried ?? draft.layout,
               revision: draft.revision,
               base: carried ? stored : draft.base,
-              planId: draft.set ? undefined : planId,
               locationId: draft.set ? locationId : undefined,
               appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
             }),

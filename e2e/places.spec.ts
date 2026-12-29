@@ -307,8 +307,8 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
 
   // The open editor must take over the staged camera, not autosave its old one over it.
   await page.waitForTimeout(4000);
-  const stagedShot = (await load()).nodes[previsId].previsShots[shotPlanId];
-  expect(stagedShot.stagedIn).toBe(placeId);
+  const stagedShot = cameraOf((await load()).nodes[previsId].previsShots[shotPlanId]);
+  expect(stagedShot.stagedIn).toMatchObject({ placeId });
   expect(stagedShot.camera.path?.keys).toHaveLength(2);
 
   // Reload and verify still staged
@@ -358,7 +358,7 @@ test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the 
 
   await page.waitForTimeout(4000);
   const fresh = await load();
-  const shot = fresh.nodes[previsId].previsShots[shotPlanId];
+  const shot = cameraOf(fresh.nodes[previsId].previsShots[shotPlanId]);
   expect(shot.camera.path?.keys).toHaveLength(1);
   const optics = effectiveOptics(
     fresh.camera,
@@ -402,7 +402,7 @@ test("Set up cameras puts a scene's shots in its 3D set", async ({ page, request
   await page.waitForTimeout(4000);
   const previs = Object.values((await load()).nodes).filter((node: any) => node.stage === 'previs' && node.parentId === sceneId) as any[];
   expect(previs).toHaveLength(1);
-  expect(previs[0].previsShots[shotPlanId]).toMatchObject({ stagedIn: placeId, camera: { path: { keys: [{}, {}] } } });
+  expect(cameraOf(previs[0].previsShots[shotPlanId])).toMatchObject({ stagedIn: { placeId }, camera: { path: { keys: [{}, {}] } } });
   expect(previs[0].previsShots['shot-late']).toBeUndefined();
 });
 

@@ -18,6 +18,8 @@ export interface ApproveInput {
   previsId: string;
   /** The shot plan whose rehearsal is approved. */
   planId: string;
+  /** Without it the one in use is approved. */
+  cameraId?: string;
   /** Renders the approved rehearsal's start (t = 0) and end (t = duration) frames. Called only after approval succeeds. */
   existing?: { project: FilmProject; shotId: string };
   capture: (project: FilmProject) => Promise<CapturedFrames>;
@@ -26,9 +28,9 @@ export interface ApproveInput {
 const json = { 'Content-Type': 'application/json' };
 
 /** Approve (creating or updating the shot's Shot), capture, upload. Returns the project with the frames set, and the Shot id. */
-export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId, planId, capture, existing }: ApproveInput): Promise<{ project: FilmProject; shotId: string }> {
+export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId, planId, cameraId = 'in-use', capture, existing }: ApproveInput): Promise<{ project: FilmProject; shotId: string }> {
   const approved = existing ?? await (async () => {
-    const approve = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/approve`, { method: 'POST', errorToast: false });
+    const approve = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}/approve`, { method: 'POST', errorToast: false });
     const approved = await approve.json();
     if (!approve.ok) {
       const reasons: string[] = Array.isArray(approved.reasons) ? approved.reasons : [];

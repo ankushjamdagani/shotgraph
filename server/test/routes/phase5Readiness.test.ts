@@ -65,7 +65,7 @@ async function setupRehearsal(name: string) {
   const board = { node: { id: sceneId } };
   await request('PATCH', `/nodes/${board.node.id}`, { shotList: [panel] });
   const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
-  const approvalRoute = `/nodes/${previs.node.id}/shots/${panel.id}/approve`;
+  const approvalRoute = `/nodes/${previs.node.id}/shots/${panel.id}/cameras/in-use/approve`;
   await request('POST', approvalRoute);
   const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id, planId: panel.id });
   return { request, panel, board, previs, approvalRoute, shot };
@@ -163,7 +163,7 @@ describe('Phase 5 entry points', () => {
     });
   });
 
-  it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {
+  it('reports panel-to-rehearsal and Shot drift and keeps the length of the camera when it is approved again', async () => {
     const { request, panel, board, previs, approvalRoute, shot } = await setupRehearsal('duration');
     const { project: edited } = await request('PATCH', `/nodes/${board.node.id}`, { shotList: [{ ...panel, duration: 3 }] });
     expect(evaluateProjectReadiness(edited).items.find(item => item.category === 'duration')).toMatchObject({
@@ -172,10 +172,9 @@ describe('Phase 5 entry points', () => {
     });
     expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id], 'panel')).toBeUndefined();
     const { project: reapproved } = await request('POST', approvalRoute);
-    expect(cameraOf(reapproved.nodes[previs.node.id].previsShots!.panel).plannedDurationSec).toBe(3);
-    expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id], 'panel')?.durationSec).toBe(3);
-    expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')?.message)
-      .toContain('Shot rehearsal snapshot 2s');
+    expect(cameraOf(reapproved.nodes[previs.node.id].previsShots!.panel).plannedDurationSec).toBe(2);
+    expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id], 'panel')?.durationSec).toBe(2);
+    expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')).toBeUndefined();
   });
 
   it('reports a one-frame Shot plan edit and invalidates rehearsal approval', async () => {
@@ -298,7 +297,7 @@ describe('Phase 5 entry points', () => {
     const withLayout = previs.project as FilmProject;
     cameraOf(withLayout.nodes[previs.node.id]!.previsShots![panel.id]).changes = shotChanges(undefined, layout as never);
     await ProjectService.saveProject(withLayout);
-    const route = `/api/projects/${project.id}/nodes/${previs.node.id}/shots/${panel.id}/approve`;
+    const route = `/api/projects/${project.id}/nodes/${previs.node.id}/shots/${panel.id}/cameras/in-use/approve`;
     const accepted = await app.inject({ method: 'POST', url: route, headers });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json().warnings).toMatchObject([{ severity: 'warn', code: 'look_direction' }]);
@@ -309,7 +308,7 @@ describe('Phase 5 entry points', () => {
     const crossing = offsets.find(offset => (plannedScreenTravel(parsed, planPrevisCamera(parsed, 'static', 2, '35mm', 16 / 9, undefined, offset)) ?? 1) < 0);
     expect(crossing, 'some framing offset crosses the line').toBeDefined();
     const { revision } = (await ProjectService.loadProject(withLayout.projectRoot));
-    await request('PATCH', `/nodes/${previs.node.id}/shots/${panel.id}`, { revision: revision ?? 0, camera: { cameraMovement: 'static', lensFocalLength: '35mm', cameraOffset: crossing } });
+    await request('PATCH', `/nodes/${previs.node.id}/shots/${panel.id}/cameras/in-use`, { revision: revision ?? 0, camera: { cameraMovement: 'static', lensFocalLength: '35mm', cameraOffset: crossing } });
     const refused = await app.inject({ method: 'POST', url: route, headers });
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json().issues.map((issue: { code: string }) => issue.code)).toContain('screen_direction');

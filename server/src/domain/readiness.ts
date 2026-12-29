@@ -163,7 +163,8 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     });
     const approvedIntent = approved?.context?.panel;
     durationsByPrevis.set(previsShotKey(previs.id, planId), [
-      { label: 'Shot plan', duration: intent.durationSec },
+      // A camera may film longer or shorter than planned. Only a length planned after it was made is news.
+      ...(camera && sameRehearsalDuration(camera.madeFor.duration, panel.duration) ? [] : [{ label: 'Shot plan', duration: intent.durationSec }]),
       ...(approvedIntent && approvedIntent.signature !== intent.signature &&
         !sameRehearsalDuration(approvedIntent.durationSec, approved?.durationSec)
         ? [{ label: 'Shot plan at approval', duration: approvedIntent.durationSec }]

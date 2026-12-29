@@ -5,7 +5,7 @@ import { effectivePlan } from '../domain/reframe.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
-import { approvedCameraOf, cameraInUseOf } from '../domain/shotCameras.js';
+import { addCamera, approvedCameraOf, cameraInUseOf, isUntouched, planFacts, shotCameraOf } from '../domain/shotCameras.js';
 import type { CameraReason } from '../domain/cameraReasons.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { assetsAtPlace, castSignature, planCast, resolveNodeAssets, shotPlaceId } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
-import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
+import { rehearsalPanelAspectRatio, seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { needsNoCamera, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
@@ -97,6 +97,8 @@ export function applyPrevisBlocking(
   options: {
     blocking: PrevisLayout;
     planId?: string;
+    /** Which of the shot's cameras, when not the one in use. */
+    cameraId?: string;
     /** The place whose set this is, when not the scene's own. */
     locationId?: string;
     appliedDrafts?: ResolvedDraftAttribution[];
@@ -105,7 +107,8 @@ export function applyPrevisBlocking(
 ): VersionNode {
   const node = project.nodes[nodeId];
   if (node?.stage !== 'previs') throw Object.assign(new Error('Previs not found.'), { statusCode: 404 });
-  const shot = options.planId ? cameraInUseOf(project, node, options.planId) : undefined;
+  const shot = !options.planId ? undefined
+    : options.cameraId ? shotCameraOf(project, node, options.planId, options.cameraId) : cameraInUseOf(project, node, options.planId);
   if (options.planId && !shot) throw Object.assign(new Error('This shot is not in the Previs.'), { statusCode: 404 });
   const plans = project.nodes[node.parentId ?? '']?.shotList;
   const stored = options.planId ? shotLayout(project, node, plans, options.planId, shot?.id) : previsAt(node, options.locationId).previsBlocking;
@@ -772,9 +775,15 @@ async function runPrevisBatchJob(
                     commitOutcome = 'already.has_changes';
                     return false;
                   }
+                  // A camera somebody worked on is never replaced: making it again adds one.
+                  const camera = isUntouched(freshRecord, freshPanel) ? freshRecord : addCamera(freshPrevis.previsShots![freshPanel.id], {
+                    ...seedPrevisShot(freshPanel, options.aspectRatio ?? freshBoard.artifacts?.metadata?.aspectRatio, fresh.aspectRatio),
+                    locationId: freshRecord.locationId, madeFor: planFacts(freshPanel),
+                  });
                   applyPrevisBlocking(fresh, previsId!, {
                     blocking: generated.layout,
                     planId: freshPanel.id,
+                    cameraId: camera.id,
                     appliedDrafts: resolvedDrafts,
                     requestTraceId: generated.traceId ?? currentTraceId(),
                   });

@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import type { PrevisShot, ShotCamera } from '../services/projectService.js';
 import { shotPlaceId, type AssetNodeLike, type AssetProjectLike } from './assets.js';
+import { seedPrevisShot } from './rehearsalIntent.js';
 import { stableStringify } from './shotBundle.js';
 import type { ShotPlan } from './storyboard.js';
 
@@ -53,6 +54,16 @@ export function countingCamera(shot: PrevisShot | undefined, locationId: string)
   return approvedCamera(shot, locationId) ?? cameraInUse(shot, locationId);
 }
 
+/** Still as it was seeded from the plan: nobody framed it, placed it, moved anyone or approved it. */
+export function isUntouched(camera: ShotCamera, plan: ShotPlan): boolean {
+  if (camera.making || camera.approvedRehearsal || camera.changes || camera.stagedIn || camera.lightRig || camera.actionMarks?.length) return false;
+  const { shotType, lens, movement, duration } = camera.madeFor;
+  const seed = seedPrevisShot({ ...plan, shotType, lens, movement, duration }, undefined, undefined);
+  // A batch may have seeded it with an aspect ratio of its own.
+  const settings = (made: ShotCamera['camera']) => stableStringify({ ...made, aspectRatio: undefined });
+  return settings(camera.camera) === settings(seed.camera) && (camera.plannedDurationSec ?? seed.plannedDurationSec) === seed.plannedDurationSec;
+}
+
 /** Adds a camera and puts it in use, unless a job still has to fill it. */
 export function addCamera(shot: PrevisShot, camera: Omit<ShotCamera, 'id' | 'number'>): ShotCamera {
   shot.lastNumber += 1;
@@ -62,12 +73,16 @@ export function addCamera(shot: PrevisShot, camera: Omit<ShotCamera, 'id' | 'num
   return added;
 }
 
+/** What a camera consists of, to tell whether anyone has worked on it since its job made it. */
+export const madeSignature = ({ asMade: _asMade, ...camera }: ShotCamera): string => stableStringify(camera);
+
 /** Ends a reservation. The camera is put in use only if the user did not pick another one since the click. */
 export function fillCamera(shot: PrevisShot, cameraId: string, made: Partial<ShotCamera>, inUseAtClick: string | undefined): void {
   const camera = shot.cameras.find(({ id }) => id === cameraId);
   if (!camera) return;
   Object.assign(camera, made);
   delete camera.making;
+  camera.asMade = madeSignature(camera);
   if (shot.inUse === inUseAtClick) shot.inUse = camera.id;
 }
 

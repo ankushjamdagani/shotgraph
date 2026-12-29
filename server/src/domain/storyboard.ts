@@ -93,6 +93,8 @@ export const storyboardFrameSchema = z
       .object({
         kind: z.literal('previs'),
         rehearsalId: z.string().min(1),
+        cameraId: z.string().optional(),
+        cameraNumber: z.number().int().optional(),
         previsNodeId: z.string().min(1),
         frameUrl: z.string().min(1),
         which: z.enum(KEYFRAME_ENDS),
@@ -114,7 +116,7 @@ export const shotKeyframesSchema = z.object({
   selection: frameIds,
   approval: frameIds.extend({
     startFrameId: z.string().min(1), approvedAt: z.string().min(1), styleConflictFingerprint: z.string().optional(),
-    planSignature: z.string().optional(), rehearsalId: z.string().optional(), keptFor: z.string().optional(),
+    planSignature: z.string().optional(), rehearsalId: z.string().optional(), cameraId: z.string().optional(), cameraNumber: z.number().int().optional(), keptFor: z.string().optional(),
     /** `castSignature` of the shot when it was approved or kept. */
     castSignature: z.string().optional(),
   }).optional(),

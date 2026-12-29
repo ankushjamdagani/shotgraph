@@ -126,7 +126,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(
-    (res) => res.url().includes('/shots/plan-alley-wide/approve') && res.request().method() === 'POST',
+    (res) => /\/shots\/plan-alley-wide\/cameras\/[^/]+\/approve/.test(res.url()) && res.request().method() === 'POST',
   );
   await room.getByRole('button', { name: 'Approve camera' }).click();
   const approval = await approvalResponse;

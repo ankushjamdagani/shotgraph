@@ -101,7 +101,7 @@ export function isAuthoringWrite(url: string, method: string) {
     if (/\/move-clips\/(frames|encode)$/.test(url)) return false;
     if (/\/jobs\/[^/]+\/cancel$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
-    return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|previs-blocking|workflows)(?:\/|$)/.test(url)
+    return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
 

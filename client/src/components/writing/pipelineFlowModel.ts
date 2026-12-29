@@ -1,3 +1,4 @@
+import { filmedPlan } from '../../../../server/src/domain/reframe';
 import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
@@ -276,7 +277,7 @@ export function buildPipelineFlowModel(
           return {
             id: shotNode?.id ?? plan.id,
             label: plan.label || shotNode?.title || `Shot ${shotIdx + 1}`,
-            shotType: plan.shotType,
+            shotType: filmedPlan(project, sceneNode.id, plan).shotType,
             plan,
             shotNode,
             status,

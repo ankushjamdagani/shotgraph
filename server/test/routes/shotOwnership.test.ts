@@ -94,17 +94,15 @@ it('creates a Shot without a rehearsal in the active Previs, updates it from its
     const previsId = (await post({ parentId: board.id, planId: plan.id, stage: 'previs' })).json().node.id;
     expect(previsId).toBe(other.id);
     expect((await post({ stage: 'shot', parentId: previsId, planId: plan.id })).json().node.id).toBe(id);
-    const approval = await post({}, '/' + previsId + '/shots/' + plan.id + '/approve');
+    const approval = await post({}, '/' + previsId + '/shots/' + plan.id + '/cameras/in-use/approve');
     expect(approval.statusCode, approval.body).toBe(200);
     expect(approval.json().shotId).toBe(id);
     const ready: FilmProject = approval.json().project;
     const rehearsalId = cameraOf(ready.nodes[previsId].previsShots![plan.id]).approvedRehearsal!.id;
-    expect(shotRehearsalState(ready, ready.nodes[id])).toEqual({ kind: 'update_available', rehearsalId });
-    const adopted = await post({ rehearsalId }, pull);
-    expect(adopted.statusCode, adopted.body).toBe(200);
+    expect(shotRehearsalState(ready, ready.nodes[id])).toEqual({ kind: 'adopted', rehearsalId });
     // A variant starts without Shots, and approving the same plan in it leaves this Shot alone.
     const variant = await ProjectService.branchVersionNode(await ProjectService.loadProject(root), previsId, 'B', '');
-    const inVariant = (await post({}, '/' + variant.id + '/shots/' + plan.id + '/approve')).json();
+    const inVariant = (await post({}, '/' + variant.id + '/shots/' + plan.id + '/cameras/in-use/approve')).json();
     expect(inVariant.shotId).not.toBe(id);
     expect(inVariant.project.nodes[inVariant.shotId]).toMatchObject({ parentId: variant.id });
     expect(activeShot(inVariant.project, board.id, plan.id)?.id).toBe(id);

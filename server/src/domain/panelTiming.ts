@@ -3,6 +3,7 @@ import { framesToSeconds, type TimelineDocument, type TimelineClip } from './tim
 import { planPreviewPicture } from './planPicture.js';
 import type { ShotPlan } from './storyboard.js';
 
+import { filmedPlan } from './reframe.js';
 import { approvedCameraOf, type CameraProject } from './shotCameras.js';
 
 interface PanelProject extends Omit<ChoiceProject, 'nodes'> {
@@ -52,8 +53,9 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
       ambiguous.push({ planId, placementIds: clips.map(clip => clip.id) });
       continue;
     }
-    const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
-    if (Math.abs(fromSec - toSec) < 1e-8) continue;
+    const fromSec = filmedPlan(project, ownerId, panel).duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
+    // Filmed at this length, or already asked for in the plan.
+    if ([fromSec, panel.duration].some(sec => sec !== undefined && Math.abs(sec - toSec) < 1e-8)) continue;
     const needsReapproval = !!(activeShot(project, ownerId, planId)?.keyframes?.approval || approvedCameraOf(project, activePrevis(project, ownerId), planId));
     changed.push({ ownerId, planId, fromSec, toSec, needsReapproval });
   }

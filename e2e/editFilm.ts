@@ -85,7 +85,7 @@ export async function seedEditFilm(call: Call, project: any) {
   const film: [string, number[], number][] = [['p-wait', [0, 60], 6], ['p-face', [200], 4], ['p-lantern', [], 0]];
   for (const [planId, hues, seconds] of film) {
     if (planId !== 'p-wait') await call('POST', `${base}/nodes`, { stage: 'previs', parentId: pier.id, planId });
-    const { shotId } = await call('POST', `${base}/nodes/${previs.id}/shots/${planId}/approve`);
+    const { shotId } = await call('POST', `${base}/nodes/${previs.id}/shots/${planId}/cameras/in-use/approve`);
     shots[planId] = shotId;
     takes[planId] = [];
     if (!hues.length) continue;

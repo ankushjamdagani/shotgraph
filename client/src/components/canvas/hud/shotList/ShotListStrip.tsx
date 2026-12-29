@@ -1,3 +1,4 @@
+import { filmedPlan } from '../../../../../../server/src/domain/reframe';
 import { shotCameraOf } from '../../../../../../server/src/domain/shotCameras';
 import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { planCast } from '../../../../../../server/src/domain/assets';
@@ -94,7 +95,7 @@ export function ShotListStrip({
 
   const stacks = useMemo(() => coverageStacks(plans), [plans]);
   const cutPlans = useMemo(() => stacks.map((stack) => stack[0]), [stacks]);
-  const totalDuration = useMemo(() => planDuration(plans), [plans]);
+  const totalDuration = useMemo(() => planDuration(plans.map((plan) => filmedPlan(project, scene.id, plan))), [plans, project, scene.id]);
 
   const cameraFrames = useMemo(() => {
     const cache = new WeakMap<object, ReturnType<typeof rehearsalCameraFrames>>();
@@ -384,7 +385,7 @@ export function ShotListStrip({
                               <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
                                 {number}
                               </span>
-                              <span className="absolute bottom-1 right-1 rounded bg-surface/90 px-1 font-mono text-[10px] text-text-primary">{plan.duration ?? 4}s</span>
+                              <span className="absolute bottom-1 right-1 rounded bg-surface/90 px-1 font-mono text-[10px] text-text-primary">{filmedPlan(project, scene.id, plan).duration ?? 4}s</span>
                               {(isKeyframe || isSketch) && (
                                 <span className="absolute bottom-1 left-1 rounded bg-surface/90 px-1 text-[9px] font-medium text-text-primary">
                                   {isKeyframe ? 'Keyframe' : 'Sketch'}

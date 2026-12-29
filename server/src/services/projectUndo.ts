@@ -5,9 +5,11 @@ import { nameConflict } from '../domain/assetMentions.js';
 import { assetReferenceUses } from '../domain/assetReferences.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
-import { diffProject, isRecord, readPath, revertChanges, type ChangePath, type ProjectChange, type ValueChange } from './projectChanges.js';
+import { diffProject, isRecord, readPath, revertChanges, SNAPSHOTS, type ChangePath, type ProjectChange, type ValueChange } from './projectChanges.js';
+import { countingCamera, madeSignature, shotLocation } from '../domain/shotCameras.js';
+import { bindShot } from './shotCreation.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
-import { markShotTakes, markStoryReaders, ProjectService, propagateBriefChange, propagateIdeaStaleness, type FilmProject, type SaveOptions } from './projectService.js';
+import { markShotTakes, markStoryReaders, ProjectService, propagateBriefChange, propagateIdeaStaleness, type FilmProject, type SaveOptions, type ShotCamera } from './projectService.js';
 import { validateProject } from './projectValidation.js';
 import { scriptSceneContentSignature } from './scriptSceneSync.js';
 
@@ -22,6 +24,8 @@ export interface StepInfo {
   /** The cut the step edited or picked for. */
   cutId?: string;
   owns?: readonly StepOwns[];
+  /** The Shots it made stay when something was made for them since. Everything else is still undone. */
+  keepsShots?: boolean;
 }
 interface UndoStep extends StepInfo {
   id: string;
@@ -135,6 +139,7 @@ export function typingTarget(changes: readonly ProjectChange[]): string | undefi
   return targets.size === 1 ? [...targets][0] : undefined;
 }
 
+type Json = Record<string, unknown>;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** What a save changed. Notes that only one side has would count as one change with everything in them. */
@@ -224,15 +229,48 @@ function isCutWork(project: FilmProject, cutId: string, itemId: string): boolean
   return !doc?.filmSources?.includes(itemId) || Boolean(doc.filmEdited?.includes(itemId));
 }
 
-function untouched(project: FilmProject, change: ValueChange, current: unknown): boolean {
+function untouched(project: FilmProject, step: StepInfo, change: ValueChange, current: unknown): boolean {
   const { path, after } = change;
+  if (isShotCameras(change)) return sameApartFromPictures(change, asClicked(current, after), after);
+  if (step.keepsShots && isShotNode(change) && Object.values(project.nodes).some((node) => node.parentId === path[1] || node.shotId === path[1])) return false;
   if (path[0] === 'timelines') {
     if (!isCutItem(path)) return isDeepStrictEqual(current, after);
     return isDeepStrictEqual(current, after) || !isCutWork(project, path[1] as string, (path[3] as { id: string }).id);
   }
   const skip = path[0] === 'scenes' ? ['order', 'name']
     : path.length === 2 ? ['isStale', 'staleReason', 'updatedAt', 'position', 'width', 'metadata'] : [];
-  return isDeepStrictEqual(without(current, skip), without(after, skip));
+  return sameApartFromPictures(change, without(current, skip), without(after, skip));
+}
+
+const isShotNode = ({ path, ...change }: ProjectChange) => path[0] === 'nodes' && path.length === 2 && change.kind === 'value'
+  && isRecord(change.after) && change.after.stage === 'shot';
+
+/** Pictures and clips of an approved camera arrive after it was approved. They come and go with it, and are nobody's edit. */
+function withoutPictures(value: unknown, key?: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => withoutPictures(item));
+  if (!isRecord(value)) return value;
+  const kept = SNAPSHOTS.includes(key ?? '') ? without(value, ['frames', 'clips']) as Record<string, unknown> : value;
+  return Object.fromEntries(Object.entries(kept).map(([name, entry]) => [name, withoutPictures(entry, name)]));
+}
+const sameApartFromPictures = ({ path }: ValueChange, a: unknown, b: unknown) => {
+  const key = path.at(-1);
+  const clean = (value: unknown) => withoutPictures(value, typeof key === 'string' ? key : undefined);
+  return isDeepStrictEqual(clean(a), clean(b));
+};
+
+const isShotCameras = ({ path }: ProjectChange) => path[0] === 'nodes' && path[2] === 'previsShots' && path.length > 3;
+/** Which camera is on screen, and the last number given out. Looking at another camera since is not in the way of an undo. */
+const isCameraPointer = (change: ProjectChange) => isShotCameras(change) && change.path.length === 5 && ['inUse', 'lastNumber'].includes(change.path[4] as string);
+
+/** A camera only its job has worked on is still as the click that asked for it left it. */
+function asClicked(value: unknown, after: unknown): unknown {
+  if (!isRecord(value) || !isRecord(after)) return value;
+  if (Array.isArray(value.cameras) && Array.isArray(after.cameras)) {
+    const was = after.cameras as Json[];
+    return { ...value, inUse: after.inUse, cameras: (value.cameras as Json[]).map((camera) => asClicked(camera, was.find(({ id }) => id === camera.id))) };
+  }
+  const byItsJob = value.making || (value.asMade && value.asMade === madeSignature(value as unknown as ShotCamera));
+  return after.making && byItsJob ? after : value;
 }
 
 /** What a refusal is about, in the user's words. */
@@ -298,6 +336,8 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
   sessionId: string; direction: UndoDirection; stepId: string;
   /** Jobs that have not finished. */
   running: (project: FilmProject) => Promise<RunningWork[]>;
+  /** Stops the job that was filling a camera the undo took away. */
+  stopJob?: (jobId: string) => void;
 }): Promise<FilmProject> {
   const { sessionId, direction, stepId } = input;
   const stack = stackFor(projectId, sessionId);
@@ -323,10 +363,20 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     }
     const looks = captureShotTreatment(project);
     const { conflicts, skipped } = revertChanges(project, step.commits, {
-      yields: (change) => follows(change, step.owns) && !(isCutItem(change.path) && change.kind === 'value' && change.before === undefined),
-      untouched: (change, current) => untouched(project, change, current),
+      yields: (change) => isCameraPointer(change) || (Boolean(step.keepsShots) && isShotNode(change)) || (follows(change, step.owns) && !(isCutItem(change.path) && change.kind === 'value' && change.before === undefined)),
+      untouched: (change, current) => untouched(project, step, change, current),
+      same: (change, current) => sameApartFromPictures(change, current, change.after),
     });
     if (conflicts.length) throw stop(`${nameOf(before, conflicts[0])} was changed since.`);
+    if (step.keepsShots) for (const change of skipped) {
+      const shot = isShotNode(change) && project.nodes[change.path[1] as string];
+      if (shot) bindShot(project, shot);
+    }
+    for (const previs of Object.values(project.nodes)) for (const [planId, shot] of Object.entries(previs.previsShots ?? {})) {
+      if (!shot.inUse || shot.cameras.some((camera) => camera.id === shot.inUse)) continue;
+      const next = countingCamera({ ...shot, inUse: undefined }, shotLocation(project, previs, planId));
+      if (next) shot.inUse = next.id; else delete shot.inUse;
+    }
     // A clip that someone edited after this step stays theirs. Without its mark the film would fill it again.
     for (const { cutId, id, key, item } of editedSince(project, before)) {
       if (step.firstEdits?.[key] !== item) project.timelines[cutId].filmEdited = [...project.timelines[cutId].filmEdited ?? [], id];
@@ -380,11 +430,15 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       if (lost) throw stop(`${lost.title} was added since.`);
     },
     onCommitted: (_existing, saved) => {
+      const making = (project: FilmProject) => Object.values(project.nodes).flatMap((node) => Object.values(node.previsShots ?? {}))
+        .flatMap((shot) => shot.cameras).flatMap((camera) => camera.making ?? []);
+      const left = making(saved);
+      for (const jobId of making(before)) if (!left.includes(jobId)) input.stopJob?.(jobId);
       const changes = changesBetween(before, saved, step.owns);
       stack[direction].pop();
       const now = Date.now();
       stack[direction === 'undo' ? 'redo' : 'undo'].push({
-        label: step.label, detail: step.detail, scriptId: step.scriptId, cutId: step.cutId, owns: step.owns,
+        label: step.label, detail: step.detail, scriptId: step.scriptId, cutId: step.cutId, owns: step.owns, keepsShots: step.keepsShots,
         id: nanoid(10), startedAt: now, at: now, bytes: JSON.stringify(changes).length, commits: [changes], firstEdits: firstEditsOf(before, saved),
       });
     },

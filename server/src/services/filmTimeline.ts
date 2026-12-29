@@ -1,3 +1,4 @@
+import { filmedPlan } from '../domain/reframe.js';
 import { planPreviewPicture } from '../domain/planPicture.js';
 import { activeScenes, activeShot } from '../domain/activeChoices.js';
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
@@ -61,7 +62,7 @@ export function panelPicture(project: FilmProject, board: VersionNode, panel: Sh
   return {
     key, origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle,
       placeholder: picture.kind !== 'frame', reference: picture.kind === 'reference' },
-    file, duration: panel.duration ?? duration, title: panel.label || `Panel ${index + 1}`, shotId: activeShot(project, board.id, panel.id)?.id,
+    file, duration: filmedPlan(project, board.id, panel).duration ?? duration, title: panel.label || `Panel ${index + 1}`, shotId: activeShot(project, board.id, panel.id)?.id,
   };
 }
 

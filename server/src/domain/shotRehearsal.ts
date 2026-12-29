@@ -39,8 +39,9 @@ function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: Rehea
   };
 }
 
+/** A camera keeps its own length. The plan's only starts a new camera. */
 export function rehearsalDuration(panel: ShotPlan | undefined, camera: Pick<ShotCamera, 'plannedDurationSec'> | undefined) {
-  return panel?.duration ?? camera?.plannedDurationSec;
+  return camera?.plannedDurationSec ?? panel?.duration;
 }
 
 export function sameRehearsalDuration(left: number | undefined, right: number | undefined): boolean {

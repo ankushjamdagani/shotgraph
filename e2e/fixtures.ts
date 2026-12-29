@@ -125,7 +125,7 @@ export async function createShotFromPanel(request: APIRequestContext, base: stri
     const opened = await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: sceneId, planId } });
     expect(opened.ok(), await opened.text()).toBeTruthy();
     const previs = (await opened.json()).node;
-    const approved = await request.post(`${base}/nodes/${previs.id}/shots/${planId}/approve`);
+    const approved = await request.post(`${base}/nodes/${previs.id}/shots/${planId}/cameras/in-use/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
     const { project, shotId } = await approved.json();
     return project.nodes[shotId];

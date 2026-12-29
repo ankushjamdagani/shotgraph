@@ -4,6 +4,8 @@ import { stageShotInPlace, type PlaceShotReason } from '../domain/placeStaging.j
 import type { ShotPlan } from '../domain/storyboard.js';
 import { readPlacePlan } from './placePlan/store.js';
 import type { FilmProject, VersionNode } from './projectService.js';
+import { addCamera, isUntouched, planFacts } from '../domain/shotCameras.js';
+import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { ensurePrevisShot } from './scenePrevisNode.js';
 
 export type { PlaceShotReason };
@@ -32,10 +34,14 @@ export function placeShotInSet(
 ): { placed: true } | { placed: false; reason: PlaceShotReason } {
   const result = stageShotInPlace({ project, scene, previs, plan, placeId: set.placeId, placePlan: set.plan, replace });
   if (result.status === 'skipped') return { placed: false, reason: result.reason };
-  const { shot, camera } = ensurePrevisShot(project, previs, scene, plan, { aspectRatio });
+  const inUse = ensurePrevisShot(project, previs, scene, plan, { aspectRatio });
+  // A camera somebody worked on is never replaced: placing it again adds one.
+  const camera = isUntouched(inUse.camera, plan) ? inUse.camera : addCamera(inUse.shot, {
+    ...seedPrevisShot(plan, aspectRatio ?? scene.artifacts?.metadata?.aspectRatio, project.aspectRatio),
+    locationId: inUse.camera.locationId, madeFor: planFacts(plan),
+  });
   camera.stagedIn = { placeId: set.placeId, versionId: set.versionId };
   camera.changes = result.changes;
   camera.camera = { ...camera.camera, path: result.path };
-  if (replace && shot.approved === camera.id) delete shot.approved;
   return { placed: true };
 }

@@ -1,3 +1,4 @@
+import { filmedPlan } from './reframe.js';
 import { inCut } from './storyboard.js';
 import { beatsForPanel, DIALOGUE_TRAILING_PAUSE_SEC, lineLengthSec } from './beatTiming.js';
 import { frameRate, framesToSeconds } from './timeline.js';
@@ -32,7 +33,7 @@ export function dialogueFit(project: Pick<FilmProject, 'nodes' | 'assets' | 'fps
       needSec += pause + lineLengthSec(beat, take);
       pause = DIALOGUE_TRAILING_PAUSE_SEC;
     }
-    const haveSec = panel.duration ?? 4;
+    const haveSec = filmedPlan(project, sceneNodeId, panel).duration ?? 4;
     return needSec - haveSec > 1 / frameRate(project.fps) + 1e-8
       ? [{ planId: panel.id, needSec, haveSec, source }] : [];
   });

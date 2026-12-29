@@ -3,6 +3,7 @@ import { resolveNodeAssets } from '../../../../../server/src/domain/assets';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Camera, ChevronRight, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
+import { filmedPlan } from '../../../../../server/src/domain/reframe';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
 import { motionTakeInfo } from '../../../../../server/src/domain/motionTakeInfo';
@@ -187,6 +188,7 @@ export function ShotFloatingHud({
   };
 
   const plan = resolvedPlan?.plan;
+  const filmed = resolvedPlan && filmedPlan(project, resolvedPlan.planOwner.id, resolvedPlan.plan);
   const status = rehearsalStatus(rehearsalState.kind);
   const newer =
     rehearsalState.kind === 'update_available'
@@ -240,9 +242,9 @@ export function ShotFloatingHud({
               {node.title}
             </h2>
           </div>
-          {plan && (
+          {filmed && (
             <span className="max-w-[40%] truncate font-mono text-xs tabular-nums text-text-secondary">
-              {[plan.shotType, plan.lens, plan.duration !== undefined ? `${plan.duration}s` : undefined]
+              {[filmed.shotType, filmed.lens, filmed.duration !== undefined ? `${filmed.duration}s` : undefined]
                 .filter(Boolean)
                 .join(' · ')}
             </span>

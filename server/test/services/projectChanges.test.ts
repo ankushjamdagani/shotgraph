@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { diffProject, mergeOrder, revertChanges, type RevertRules } from '../../src/services/projectChanges.js';
 
-const strict: RevertRules = { yields: () => false, untouched: (change, current) => JSON.stringify(current) === JSON.stringify(change.after) };
+const isLeft: RevertRules['same'] = (change, current) => JSON.stringify(current) === JSON.stringify(change.after);
+const strict: RevertRules = { yields: () => false, untouched: isLeft, same: isLeft };
 const line = (id: string, text: string) => ({ id, text });
 const doc = (...lines: ReturnType<typeof line>[]) => ({ scene: { lines } });
 /** Undoes `before → after` in `now`. */

@@ -38,10 +38,15 @@ it('protects handmade layouts and gives approval priority over prior placement',
   expect(place()).toEqual({ placed: false, reason: 'already.has_changes' });
   expect(place(true)).toEqual({ placed: true });
   const shot = previs.previsShots![plan.id];
-  cameraOf(shot).approvedRehearsal = { id: 'approved' } as never;
-  shot.approved = shot.inUse;
+  // The camera made by hand stays; the placed one stands beside it.
+  expect(shot.cameras.map(({ number, changes, stagedIn }) => [number, changes?.hidden?.includes('lamp') ?? false, Boolean(stagedIn)])).toEqual([[1, true, false], [2, false, true]]);
+  expect(shot.inUse).toBe(shot.cameras[1].id);
+  shot.cameras[1].approvedRehearsal = { id: 'approved' } as never;
+  const approved = shot.approved = shot.inUse;
   expect(place()).toEqual({ placed: false, reason: 'camera.approved' });
   expect(shot.approved).toBeDefined();
   expect(place(true)).toEqual({ placed: true });
-  expect(shot.approved).toBeUndefined();
+  expect(shot.approved).toBe(approved);
+  expect(shot.cameras).toHaveLength(3);
+  expect(shot.inUse).toBe(shot.cameras[2].id);
 });

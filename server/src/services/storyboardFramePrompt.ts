@@ -1,3 +1,5 @@
+import { effectivePlan } from '../domain/reframe.js';
+import { madeWithCamera } from '../domain/shotBundleReadiness.js';
 import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { describeLightRig } from '../domain/lightingRig.js';
@@ -44,6 +46,8 @@ export interface KeyframeComposition {
   /** Project-relative path of the previs frame. */
   path: string;
   rehearsalId: string;
+  cameraId?: string;
+  cameraNumber?: number;
   previsNodeId: string;
   which: KeyframeEnd;
   /** The frame shows a finished 3D place, whose buildings and signs are the design and not stand-in shapes. */
@@ -66,7 +70,7 @@ export function resolveShotComposition(project: FilmProject, shot: VersionNode, 
   if (!rehearsal || !url || !isLocalProjectPath(url)) return undefined;
   const staged = rehearsal.context?.builtPlace;
   const detailedPlace = staged && project.builtPlaces?.[staged.placeId]?.versions.find(version => version.id === staged.versionId)?.kind === 'detail';
-  return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, previsNodeId: previs.id, which, ...(detailedPlace ? { detailedPlace } : {}) };
+  return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, ...madeWithCamera(rehearsal), previsNodeId: previs.id, which, ...(detailedPlace ? { detailedPlace } : {}) };
 }
 
 export interface StoryboardFramePrompt {
@@ -405,7 +409,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       source: { stage: 'shot', nodeId: directionNode.id, path: `sourceRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
-    { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
+    { key: 'framing', text: `Framing: ${formatStoryboardCamera(composition ? effectivePlan(panel, directionNode.sourceRehearsal?.camera) : panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
     { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'frame_direction', text: keyframe && frameDirection?.trim() ? `Frame direction: ${frameDirection.trim()}` : '', source:{stage:'request',path:'direction'} },

@@ -92,7 +92,7 @@ describe('undo of the story, scenes and shot plans', () => {
     const plan = planOf(await made.load());
     await thereAndBack(made, /^Added the shot Close in INT/, () => ok(made.me.send('PATCH', `/nodes/${SCENE}`, { shotList: [plan, { id: 'p2', label: 'Close', action: '', shotType: 'CU', notes: '', duration: 2 }] })));
     await ok(made.me.send('PATCH', `/nodes/${SCENE}`, { shotList: [plan, { id: 'p2', label: 'Close', action: '', shotType: 'CU', notes: '', duration: 2 }] }));
-    await ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/p2`, { revision: await revision(made), camera: { cameraMovement: 'dolly_in', shotType: 'CU' } }));
+    await ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/p2/cameras/in-use`, { revision: await revision(made), camera: { cameraMovement: 'dolly_in', shotType: 'CU' } }));
     await thereAndBack(made, /^Deleted the shot Close/, () => ok(made.me.send('PATCH', `/nodes/${SCENE}`, { shotList: [plan] })));
     expect(cameraOf((await made.load()).nodes[PREVIS].previsShots?.p2)?.camera?.cameraMovement).toBe('dolly_in');
   });
@@ -100,9 +100,9 @@ describe('undo of the story, scenes and shot plans', () => {
   it('takes back a camera, the direction of a shot and what stands in the set', async () => {
     const made = await film();
     const { id: planId } = planOf(await made.load());
-    await thereAndBack(made, /^Changed the camera of/, async () => ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/${planId}`, { revision: await revision(made), camera: { cameraMovement: 'orbit' }, plannedDurationSec: 7 })));
+    await thereAndBack(made, /^Changed camera 1 of/, async () => ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/${planId}/cameras/in-use`, { revision: await revision(made), camera: { cameraMovement: 'orbit' }, plannedDurationSec: 7 })));
     await thereAndBack(made, /^Edited the direction of Shot 1$/, () => ok(made.me.send('PATCH', `/nodes/${SHOT}/shot-brief`, { extraDirection: 'Slower.', performanceBeatIds: [] })));
-    await thereAndBack(made, /^Hid the set/, () => ok(made.me.send('POST', `/nodes/${PREVIS}/shots/${planId}/set-visibility`, { hideSet: true })));
+    await thereAndBack(made, /^Hid the set/, () => ok(made.me.send('POST', `/nodes/${PREVIS}/shots/${planId}/cameras/in-use/set-visibility`, { hideSet: true })));
     await thereAndBack(made, /^Changed the set$/, async () => ok(made.me.send('PUT', `/nodes/${PREVIS}/previs-blocking`, {
       revision: await revision(made), blocking: { objects: [{ id: 'box', name: 'Box', shape: 'box', position: [0, 0, 0], size: [1, 1, 1], color: '#888888' }] },
     })));

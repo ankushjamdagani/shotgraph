@@ -16,7 +16,7 @@ describe('approveRehearsalWithFrames', () => {
     const capture = vi.fn(async () => { calls.push('capture'); return { startBase64: 'data:image/png;base64,AA', endBase64: 'data:image/png;base64,BB' }; });
     const result = await approveRehearsalWithFrames({ apiFetch, projectId: 'p', previsId: 'pv', planId: 'plan', capture });
     expect(calls).toEqual(['approve', 'capture', 'rehearsal-frames']);
-    expect(apiFetch.mock.calls[0][0]).toBe('/api/projects/p/nodes/pv/shots/plan/approve');
+    expect(apiFetch.mock.calls[0][0]).toBe('/api/projects/p/nodes/pv/shots/plan/cameras/in-use/approve');
     expect(JSON.parse(apiFetch.mock.calls[1][1]!.body as string)).toEqual({ rehearsalId: 'r1', startBase64: 'data:image/png;base64,AA', endBase64: 'data:image/png;base64,BB' });
     expect((result.project as { revision?: number }).revision).toBe(2);
     expect(result.shotId).toBe('shot');

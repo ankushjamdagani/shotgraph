@@ -1,3 +1,4 @@
+import { filmedPlan } from './reframe.js';
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
@@ -27,7 +28,7 @@ export function planPreviewPicture(
   if (reference?.startsWith('assets/') && !reference.split('/').includes('..')) {
     return { kind: 'reference', file: reference };
   }
-  const svg = renderSchematicSvg(shotSpecFromPanel(plan), owner.artifacts.metadata?.aspectRatio ?? projectAspectRatio);
+  const svg = renderSchematicSvg(shotSpecFromPanel(filmedPlan(project, owner.id, plan)), owner.artifacts.metadata?.aspectRatio ?? projectAspectRatio);
   return { kind: 'schematic', url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
 }
 

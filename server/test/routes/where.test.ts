@@ -130,8 +130,8 @@ it('changing Where leaves the camera at its place, flags the take and brings the
   await setBlocking();
   const blocking = shotLayout(await load(), (await load()).nodes[previsId], (await load()).nodes[sceneId].shotList, 'b')!;
   const turned = { ...blocking, objects: blocking.objects.map(item => item.name === 'Desk' ? { ...item, position: [4, 0.9, 1] } : item) };
-  await request('PUT', `/nodes/${previsId}/previs-blocking`, { blocking: turned, planId: 'b', revision: (await load()).revision ?? 0 });
-  for (const id of ['a', 'b']) await request('POST', `/nodes/${previsId}/shots/${id}/approve`);
+  await request('PUT', `/nodes/${previsId}/shots/b/cameras/in-use/blocking`, { blocking: turned, revision: (await load()).revision ?? 0 });
+  for (const id of ['a', 'b']) await request('POST', `/nodes/${previsId}/shots/${id}/cameras/in-use/approve`);
   let project = await load();
   const changes = cameraOf(project.nodes[previsId].previsShots!.b).changes;
   expect(changes?.items?.desk).toBeTruthy();

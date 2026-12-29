@@ -51,15 +51,21 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   };
   project.nodes[nodeId] = shot;
   initializeVariantIdentity(project.nodes, nodeId);
-  bindPlanChild(project, nodeId, owner.id);
+  bindShot(project, shot);
+  return shot;
+}
+
+/** Ties a Shot to its Previs and to the clips of its plan in every cut that uses this Previs. */
+export function bindShot(project: FilmProject, shot: VersionNode) {
+  const owner = project.nodes[shot.parentId!], planId = shot.artifacts.metadata?.planId;
+  bindPlanChild(project, shot.id, owner.id);
   for (const [cutId, timeline] of Object.entries(project.timelines ?? {})) {
-    if (activePrevis({ ...project, activeWorkingCutId: cutId }, board.id)?.id !== owner.id) continue;
+    if (activePrevis({ ...project, activeWorkingCutId: cutId }, owner.parentId!)?.id !== owner.id) continue;
     for (const clip of timeline.sequence) {
       const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
-      if (origin?.ownerId === board.id && origin?.itemId === sourcePanel.id) clip.shotId = nodeId;
+      if (origin?.ownerId === owner.parentId && origin?.itemId === planId) clip.shotId = shot.id;
     }
   }
-  return shot;
 }
 
 /** Brings a Shot up to the approved camera of its own Previs. */
@@ -67,10 +73,17 @@ export function adoptRehearsal(project: FilmProject, shot: VersionNode) {
   const { previs, plan } = resolvePlan(project, shot.id) ?? {};
   const approved = currentGenerationRehearsal(project, previs, plan?.id);
   if (!approved) return undefined;
-  if (approved.action !== undefined) shot.prompt = approved.action;
+  // Words the user gave this Shot stay.
+  const followed = shot.sourceRehearsal ? shot.sourceRehearsal.action : plan?.action;
+  if (approved.action !== undefined && (!shot.prompt || shot.prompt === followed)) shot.prompt = approved.action;
   shot.sourceRehearsal = structuredClone(approved);
   shot.plannedDurationSec = approved.durationSec;
-  shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
+  // Everything a camera sets comes from this one, also what it leaves out. The rest is the Shot's own.
+  const { lightingStyle, haze, continuityNotes } = shot.shotContextOverrides ?? {};
+  shot.shotContextOverrides = structuredClone({
+    ...(lightingStyle !== undefined ? { lightingStyle } : {}), ...(haze !== undefined ? { haze } : {}),
+    ...(continuityNotes !== undefined ? { continuityNotes } : {}), ...approved.camera,
+  });
   shot.artifacts.metadata = { ...shot.artifacts.metadata, referenceUrl: approved.referenceUrl };
   syncDownstreamAssetStaleness(project);
   return approved;

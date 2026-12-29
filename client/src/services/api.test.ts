@@ -249,5 +249,8 @@ describe('project mutation transport', () => {
     expect(isAuthoringWrite(`${base}/frames`, 'POST')).toBe(false);
     expect(isAuthoringWrite(`${base}/encode`, 'POST')).toBe(false);
     expect(isAuthoringWrite(`${base}/attach`, 'POST')).toBe(true);
+    // Where people stand waits for the camera saved just before it: both write the framing.
+    expect(isAuthoringWrite('/api/projects/p/nodes/previs/shots/s/cameras/c/blocking', 'PUT')).toBe(true);
+    expect(isAuthoringWrite('/api/projects/p/nodes/previs/previs-blocking', 'PUT')).toBe(true);
   });
 });

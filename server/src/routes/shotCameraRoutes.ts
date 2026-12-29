@@ -1,0 +1,201 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { cameraBodySchema } from '../domain/cameraPackage.js';
+import { actionMarkSchema, invalidActionMarks, sortActionMarks } from '../domain/generationTiming.js';
+import { reframe } from '../domain/reframe.js';
+import { seedPrevisShot } from '../domain/rehearsalIntent.js';
+import { stableStringify } from '../domain/shotBundle.js';
+import { addCamera, camerasHere, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
+import { keepCamera } from '../domain/shotRehearsal.js';
+import { inheritedLayout, shotChanges, shotLayout } from '../domain/shotSet.js';
+import { approveCamera, cameraPathSchema, type ApprovalRefusal } from '../services/cameraApproval.js';
+import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
+import { applyPrevisBlocking } from '../services/previsBatch.js';
+import { previsLayoutSchema } from '../services/previsLayout.js';
+import { ProjectService, type FilmProject, type ShotCamera } from '../services/projectService.js';
+import { asStep, type StepInfo } from '../services/projectUndo.js';
+import { ensurePrevisShot } from '../services/scenePrevisNode.js';
+import { currentTraceId } from '../observability/trace.js';
+
+export interface ShotCameraRouteDeps {
+  resolveProjectRoot: (projectId?: string) => Promise<{ projectRoot: string; project?: FilmProject }>;
+}
+
+/** Stands for the camera in use, or for the first one, which is then made from the plan. */
+export const IN_USE = 'in-use';
+
+const BASE = '/api/projects/:id/nodes/:previsId/shots/:planId';
+/** It decides by the layout an edit started from, so the general check of the project's revision leaves it out. */
+export const CAMERA_BLOCKING_ROUTE = `${BASE}/cameras/:cameraId/blocking`;
+
+const fail = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
+const revision = z.number().int().nonnegative();
+
+type Params = { id: string; previsId: string; planId: string; cameraId?: string };
+
+export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCameraRouteDeps): void {
+  async function find(req: FastifyRequest, asked?: number) {
+    const { id, previsId, planId, cameraId } = req.params as Params;
+    const { project } = await deps.resolveProjectRoot(id);
+    const previs = project?.nodes[previsId];
+    const scene = project?.nodes[previs?.parentId ?? ''];
+    const plan = scene?.shotList?.find(entry => entry.id === planId);
+    if (!project || previs?.stage !== 'previs' || !scene || !plan) throw fail('Shot plan not found in this Previs.', 404);
+    if (asked !== undefined && asked !== (project.revision ?? 0)) throw fail('The project changed. Reopen the camera before saving.', 409);
+    const shot = previs.previsShots?.[planId];
+    const locationId = shotLocation(project, previs, planId);
+    const placeName = (place: string) => project.assets?.[place]?.name ?? 'another place';
+    const name = plan.label || 'a shot';
+    const save = (label: string, info: Partial<StepInfo> = {}) =>
+      ProjectService.saveProject(project, undefined, asStep(req.headers, { label, detail: scene.title, ...info }));
+    return { project, previs, scene, plan, planId, cameraId, shot, locationId, placeName, name, save };
+  }
+
+  /** A camera of the shot that can be worked on now: not one still being made, and not one of another place. */
+  async function findCamera(req: FastifyRequest, asked?: number) {
+    const found = await find(req, asked);
+    const { project, previs, scene, plan, cameraId, locationId, placeName } = found;
+    if (cameraId === IN_USE) return { ...found, ...ensurePrevisShot(project, previs, scene, plan) };
+    const { shot } = found;
+    const camera = shot?.cameras.find(entry => entry.id === cameraId);
+    if (!shot || !camera) throw fail('This camera is gone.', 404);
+    if (camera.making) throw fail(`Camera ${camera.number} is still being made.`, 422);
+    if (!camerasHere(shot, locationId).includes(camera)) {
+      throw fail(`Camera ${camera.number} was made for ${placeName(camera.locationId)}. Move the shot back there to use it.`, 422);
+    }
+    return { ...found, shot, camera };
+  }
+
+  const cameraName = (camera: ShotCamera, name: string) => `camera ${camera.number} of ${name}`;
+
+  server.post(`${BASE}/cameras`, async (req) => {
+    const input = z.object({ copyOf: z.string().min(1), revision: revision.optional() }).strict().parse(req.body);
+    (req.params as Params).cameraId = input.copyOf;
+    const { project, shot, camera: source, name, save } = await findCamera(req, input.revision);
+    const { id: _id, number: _number, approvedRehearsal: _approved, asMade: _asMade, ...settings } = structuredClone(source);
+    const camera = addCamera(shot, settings);
+    await save(`Added ${cameraName(camera, name)}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  server.post(`${BASE}/cameras/:cameraId/use`, async (req) => {
+    const { project, shot, camera, name, save } = await findCamera(req);
+    if (shot.inUse !== camera.id) {
+      shot.inUse = camera.id;
+      await save(`Changed to ${cameraName(camera, name)}`);
+    }
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  server.patch(`${BASE}/cameras/:cameraId`, async (req, reply) => {
+    const input = z.object({
+      revision,
+      camera: z.object({ path: cameraPathSchema.optional(), cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
+      plannedDurationSec: z.number().finite().positive().max(300).optional(),
+      actionMarks: z.array(actionMarkSchema).max(40).optional(),
+      stagedIn: z.null().optional(),
+    }).strict().parse(req.body);
+    const { project, previs, scene, plan, planId, camera, name, save } = await findCamera(req, input.revision);
+    const duration = input.plannedDurationSec ?? camera.plannedDurationSec;
+    if (input.actionMarks && typeof duration === 'number' && invalidActionMarks(input.actionMarks, duration).length > 0) {
+      return reply.code(422).send({ error: `Action marks must fall within the ${duration.toFixed(2)}s shot.` });
+    }
+    if (input.camera) {
+      const { cameraBody, ...settings } = input.camera;
+      const before = camera.camera ?? seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio).camera;
+      camera.camera = { ...settings, ...(cameraBody ? { cameraBody } : {}) } as NonNullable<ShotCamera['camera']>;
+      const layout = shotLayout(project, previs, scene.shotList, planId, camera.id);
+      if (layout?.camera) {
+        const framing = reframe(layout, plan, before, camera.camera);
+        if (framing !== layout.camera) {
+          camera.changes = shotChanges(inheritedLayout(project, previs, scene.shotList, planId), { ...layout, camera: framing });
+        }
+      }
+    }
+    if (input.plannedDurationSec !== undefined) camera.plannedDurationSec = input.plannedDurationSec;
+    if (input.actionMarks) camera.actionMarks = sortActionMarks(input.actionMarks);
+    if (input.stagedIn === null) {
+      delete camera.stagedIn;
+      if (camera.camera) delete camera.camera.path;
+      delete camera.changes;
+    }
+    await save(`Changed ${cameraName(camera, name)}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  server.put(CAMERA_BLOCKING_ROUTE, async (req, reply) => {
+    const input = z.object({
+      blocking: previsLayoutSchema,
+      revision,
+      /** The layout the edit started from. Other writes raise the revision too, so this decides whether it still fits. */
+      base: previsLayoutSchema.nullable().optional(),
+      appliedDrafts: appliedDraftsSchema.optional(),
+    }).strict().parse(req.body);
+    const { project, previs, scene, planId, camera, name, save } = await findCamera(req);
+    const stored = shotLayout(project, previs, scene.shotList, planId, camera.id);
+    const untouched = input.base !== undefined && stableStringify(stored ?? null) === stableStringify(input.base);
+    if (input.revision !== (project.revision ?? 0) && !untouched) {
+      return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
+    }
+    const appliedDrafts = input.appliedDrafts?.length
+      ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout') : undefined;
+    applyPrevisBlocking(project, previs.id, { blocking: input.blocking, planId, cameraId: camera.id, appliedDrafts, requestTraceId: currentTraceId() });
+    await save(`Moved people or things in ${name}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  server.post(`${BASE}/cameras/:cameraId/set-visibility`, async (req) => {
+    const { hideSet } = z.object({ hideSet: z.boolean() }).parse(req.body);
+    const { project, camera, name, save } = await findCamera(req);
+    const changes = { ...camera.changes };
+    if (hideSet) changes.hideSet = true;
+    else delete changes.hideSet;
+    camera.changes = Object.keys(changes).length ? changes : undefined;
+    await save(`${hideSet ? 'Hid' : 'Showed'} the set in ${name}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  server.delete(`${BASE}/cameras/:cameraId`, async (req, reply) => {
+    const { project, shot, locationId, cameraId, name, save } = await find(req);
+    const camera = shot?.cameras.find(entry => entry.id === cameraId);
+    if (!shot || !camera) return reply.code(404).send({ error: 'This camera is gone.' });
+    if (camera.making) return reply.code(422).send({ error: `Camera ${camera.number} is still being made. Cancel it first.` });
+    if (shot.approved === camera.id) return reply.code(422).send({ error: 'Take back approval first.' });
+    removeCamera(shot, camera.id, locationId);
+    await save(`Deleted ${cameraName(camera, name)}`);
+    return { success: true, project };
+  });
+
+  // Approving a camera locks its framing and timing. The first approval of a shot creates its Shot node.
+  server.post(`${BASE}/cameras/:cameraId/approve`, async (req, reply) => {
+    const found = await findCamera(req);
+    const { project, camera, name, save } = found;
+    try {
+      const { shotId, warnings, first } = approveCamera(project, found);
+      await save(first ? `Approved ${cameraName(camera, name)} and created its Shot` : `Approved ${cameraName(camera, name)}`, { keepsShots: true });
+      return { success: true, project, warnings, shotId, cameraId: camera.id };
+    } catch (error) {
+      const { details } = error as ApprovalRefusal;
+      if (!details) throw error;
+      return reply.code(422).send(details);
+    }
+  });
+
+  /** The snapshot, frames and takes stay, but nothing new is made from them until a camera is approved again. */
+  server.post(`${BASE}/unapprove`, async (req) => {
+    const { project, shot, name, save } = await find(req);
+    if (shot?.approved) {
+      delete shot.approved;
+      await save(`Took back the approval of ${name}`);
+    }
+    return { success: true, project };
+  });
+
+  server.post(`${BASE}/cameras/:cameraId/keep`, async (req, reply) => {
+    const { project, previs, plan, planId, camera, name, save } = await findCamera(req);
+    if (!keepCamera(project, previs, planId)) return reply.code(422).send({ error: 'Approve the camera again.' });
+    camera.madeFor = planFacts(plan);
+    await save(`Kept ${cameraName(camera, name)}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+}

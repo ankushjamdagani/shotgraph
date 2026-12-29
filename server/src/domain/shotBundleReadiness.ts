@@ -6,7 +6,7 @@ import { storyboardAspectRatio } from './aspectRatio.js';
 import { computeStyleHash } from './styleTreatment.js';
 import { isFrameStale, shotPlanSignature } from './storyboard.js';
 
-import type { FilmProject, VersionNode } from '../services/projectService.js';
+import type { FilmProject, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
 import { ADAPTER_CAPABILITIES } from '../services/videoAdapters/capabilities.js';
 import { maxDuration } from '../services/videoAdapters/types.js';
 import type { StoryboardFrame, ShotPlan } from './storyboard.js';
@@ -22,9 +22,14 @@ export function approvedKeyframes(shot?: Pick<VersionNode, 'keyframes'>): { star
   if (start) return { start, end };
 }
 
+/** Which camera a picture or take was made with, for the words "Made from camera 1". The number outlives the camera. */
+export function madeWithCamera(rehearsal: Pick<RehearsalSnapshot, 'cameraId' | 'cameraNumber'> | undefined) {
+  return rehearsal?.cameraId ? { cameraId: rehearsal.cameraId, cameraNumber: rehearsal.cameraNumber } : {};
+}
+
 export function generatedAgainst(shot: VersionNode) {
   const approval = shot.keyframes?.approval;
-  if (approval) return { startFrameId: approval.startFrameId, endFrameId: approval.endFrameId, rehearsalId: shot.sourceRehearsal?.id };
+  if (approval) return { startFrameId: approval.startFrameId, endFrameId: approval.endFrameId, rehearsalId: shot.sourceRehearsal?.id, ...madeWithCamera(shot.sourceRehearsal) };
 }
 
 export function shotCutDurationSec(project: FilmProject, shot: VersionNode, panel?: ShotPlan): number | undefined {

@@ -104,8 +104,8 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
       expect(made.ok(), await made.text()).toBeTruthy();
       const { node } = await made.json();
       const { revision } = await (await request.get(film.base)).json();
-      const saved = await request.put(`${film.base}/nodes/${node.id}/previs-blocking`, {
-        data: { planId, revision, blocking: { objects: [{ name: `Keeper ${i + 1}`, shape: 'cylinder', kind: 'actor', color: '#3366ff', position: [i, 0.9, 0], size: [0.5, 1.8, 0.35] }] } },
+      const saved = await request.put(`${film.base}/nodes/${node.id}/shots/${planId}/cameras/in-use/blocking`, {
+        data: { revision, blocking: { objects: [{ name: `Keeper ${i + 1}`, shape: 'cylinder', kind: 'actor', color: '#3366ff', position: [i, 0.9, 0], size: [0.5, 1.8, 0.35] }] } },
       });
       expect(saved.ok(), await saved.text()).toBeTruthy();
     }

@@ -1,3 +1,4 @@
+import { madeWithCamera } from '../domain/shotBundleReadiness.js';
 import { planSignature, shotCastSignature } from '../domain/shotBundleReadiness.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
@@ -144,7 +145,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       if (gate.conflicts.length && !input.acknowledgeStyleConflict) { conflict = gate; return false; }
       keys.approval = {
         startFrameId, endFrameId, approvedAt: new Date().toISOString(), planSignature: planSignature(fresh, planOwner, plan),
-        rehearsalId: shot.sourceRehearsal?.id, styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
+        rehearsalId: shot.sourceRehearsal?.id, ...madeWithCamera(shot.sourceRehearsal), styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
         castSignature: shotCastSignature(fresh, shot),
       };
     }, { historyLabel: `${input.approved ? 'Approved the frame' : 'Withdrew the approval'} of ${name}` });

@@ -56,7 +56,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   const { base, alley, previs, diner, read, ok, room, where, step, fineTune } = await setUp(page, request, project);
   const stored = async () => (await read()).nodes[previs.id];
   const callPlan = async () => (await read()).nodes[alley.id].shotList[1];
-  await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/approve`));
+  await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/cameras/in-use/approve`));
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await openShot(page, 5, 2);
   await step('Plan');
@@ -66,7 +66,13 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await expect.poll(async () => (await callPlan()).locationId).toBe(diner.id);
   await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Diner');
   await expect(room.getByText('Changing this clears the approved camera.')).toHaveCount(0);
-  expect(cameraOf((await stored()).previsShots['p-call']).approvedRehearsal).toBeUndefined();
+  // The camera made for the first place stays with its approval, but it does not count here.
+  expect(cameraOf((await stored()).previsShots['p-call'])).toMatchObject({ number: 1, approvedRehearsal: {} });
+  expect(cameraOf((await stored()).previsShots['p-call']).locationId).not.toBe(diner.id);
+
+  // There is no camera at the diner yet. Setting one up from the plan asks a real model, so it is made here.
+  await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAccessibleDescription('Set up the camera from the plan first');
+  await ok(await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: alley.id, planId: 'p-call' } }));
 
   // The diner starts with the people of the scene and none of its things.
   await step('Camera');

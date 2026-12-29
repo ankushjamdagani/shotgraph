@@ -135,10 +135,12 @@ it('names what changed in the plan', () => {
 | `POST /cameras/:cameraId/approve` | Sets `approved`; reuses the snapshot when it is still current; adopts it in the Shot, in the same write |
 | `POST /unapprove` | Clears `approved`. The snapshot, frames and takes stay |
 
-- [ ] **Step 1: Failing route tests:** approve 1, add and approve 2 → `approved` is 2, one approved in all, the frame made from 1 is outdated; approve 1 again → same rehearsal id as before and its frame is current; after each approval the Shot's `sourceRehearsal`, a single frame and a batch frame all use that camera; in a test of its own: approve 2, add 3, edit 3's lens, and 2 stays `current` and the plan untouched; approving another lens and length in a second Previs variant leaves the first variant's approval current; each action is one undo step, undo restores both pointers, and undo and redo of a first approval work after its pictures and clips have arrived.
-- [ ] **Step 2:** Write the routes. `RehearsalSnapshot` gains `cameraId`; `generatedAgainst`, frame `compositionSource` and keyframe approval carry it.
-- [ ] **Step 3:** Previs batch with `overwrite` adds a camera and never replaces one. Making a camera again anywhere does the same.
-- [ ] **Step 4:** Commit "Add, choose and approve cameras of a shot".
+- [x] **Step 1: Failing route tests:** approve 1, add and approve 2 → `approved` is 2, one approved in all, the frame made from 1 is outdated; approve 1 again → same rehearsal id as before and its frame is current; after each approval the Shot's `sourceRehearsal`, a single frame and a batch frame all use that camera; in a test of its own: approve 2, add 3, edit 3's lens, and 2 stays `current` and the plan untouched; approving another lens and length in a second Previs variant leaves the first variant's approval current; each action is one undo step, undo restores both pointers, and undo and redo of a first approval work after its pictures and clips have arrived.
+- [x] **Step 2:** Write the routes. `RehearsalSnapshot` gains `cameraId`; `generatedAgainst`, frame `compositionSource` and keyframe approval carry it.
+- [x] **Step 3:** Previs batch with `overwrite` adds a camera and never replaces one. Making a camera again anywhere does the same.
+- [x] **Step 4:** Commit "Add, choose and approve cameras of a shot".
+
+> **As built.** The routes live in `server/src/routes/shotCameraRoutes.ts`, approval in `services/cameraApproval.ts`. `in-use` stands for the camera in use, or for the first one, made from the plan. Hiding the set and Keep moved under the camera too. An untouched camera follows its plan (`followPlans`); one somebody worked on does not. `filmedPlan` gives a plan as its counting camera films it. Both blocking saves now wait in the client's save queue: sent beside a camera save, they were refused and the edit was lost. A reservation (`making`) is only used by `fromPlan` (Task 4); a batch adds its camera when it is ready.
 
 ## Task 4: When the plan or a sketch changes
 
