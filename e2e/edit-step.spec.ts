@@ -1,14 +1,8 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { clip, fakeVideoProvider, seedEditFilm, useFakeProvider, type Call } from './editFilm';
+import { clip, fakeVideoProvider, seedEditFilm, useFakeProvider, caller, cutScroller, expectFramesLanded } from './editFilm';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
-
-const caller = (request: APIRequestContext): Call => async (method, path, body) => {
-  const response = await request.fetch(path, { method, ...(Buffer.isBuffer(body) ? { data: body, headers: { 'Content-Type': 'application/octet-stream' } } : { data: body }) });
-  expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBeTruthy();
-  return response.json();
-};
 
 async function openEdit(page: Page, projectId: string, reducedMotion: 'reduce' | 'no-preference' = 'reduce') {
   await page.emulateMedia({ reducedMotion });
@@ -117,15 +111,8 @@ test('the frames of Shots land in the one timeline, which opens around them', as
   await edit.getByRole('button', { name: /^Shot 1, Mara waits/ }).press('Alt+ArrowRight');
   await expect(edit.getByRole('button', { name: /^Shot 2, Mara waits/ })).toBeVisible();
 
-  const main = page.getByRole('main', { name: 'Writing document' });
   const stage = page.locator('[data-film-stage]');
-  const end = await main.evaluate((el) => el.scrollHeight - el.clientHeight);
-  const anchor = await page.locator('[data-step-anchor="edit"]').evaluate((el) => ({
-    top: el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top + el.closest('main')!.scrollTop,
-    turn: Number((el as HTMLElement).dataset.turn),
-  }));
-  expect(end).toBeGreaterThanOrEqual(anchor.top);
-  const scrollTo = (progress: number) => main.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), anchor.top - anchor.turn * (1 - progress));
+  const scrollTo = await cutScroller(page);
 
   // Before they leave, the stage has the page to itself and can be worked on.
   await scrollTo(-0.1);
@@ -134,16 +121,7 @@ test('the frames of Shots land in the one timeline, which opens around them', as
   await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click({ trial: true });
 
   // Landed, every frame covers its own clip.
-  await scrollTo(0.74);
-  await expect.poll(() => page.evaluate(() => {
-    const clips = [...document.querySelectorAll<HTMLElement>('[data-clip-plan]')];
-    const far = clips.map((clip) => {
-      const frame = document.querySelector(`[data-shot-frame="${clip.dataset.clipPlan}"]`)!.closest('button')!.getBoundingClientRect();
-      const to = clip.getBoundingClientRect();
-      return Math.max(Math.abs(frame.x - to.x), Math.abs(frame.y - to.y), Math.abs(frame.width - to.width), Math.abs(frame.height - to.height));
-    });
-    return clips.length === 5 ? Math.max(...far) : Infinity;
-  })).toBeLessThan(1.5);
+  await expectFramesLanded(page, scrollTo);
 
   // At the end only the editor is left, and it is where it was all along.
   await scrollTo(1);

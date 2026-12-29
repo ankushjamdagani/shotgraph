@@ -115,6 +115,13 @@ describe('stageAt', () => {
     expect(needsWalk(4, 900, limit, STAGE.titledTop)).toBe(false);
   });
 
+  it('walks the remaining scenes as neighbours and gives them the folded rows’ space', () => {
+    const presence = Array.from({ length: 24 }, (_, i) => Number(i % 3 === 0));
+    const rows = stageRows(24, H, 3, [], presence);
+    expect(rows.filter((_, i) => presence[i])).toEqual(stageRows(8, H, 3));
+    expect(rows[0].h).toBeGreaterThan(stageRows(24, H, 9)[0].h);
+  });
+
   it('shares space between the rows still present', () => {
     const rows = stageRows(4, H, 1, [], [0, 1, 0, 1]);
     expect(rows.map((row) => Math.round(row.h))).toEqual([0, 332, 0, 332]);

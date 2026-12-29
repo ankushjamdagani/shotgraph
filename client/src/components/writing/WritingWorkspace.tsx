@@ -383,7 +383,10 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   };
   const closeRoom = async () => {
     if (!room || !(await flushBeforeSwitch())) return;
-    await morphRoom(() => setRoom(null), {
+    await morphRoom(() => {
+      if (!roomFromEdit.current) stage.current?.revealShot(room.sceneIndex, room.planId);
+      setRoom(null);
+    }, {
       // Fold back into the frame of the shot that was open last, wherever the user went meanwhile.
       after: () => {
         if (roomFromEdit.current) {

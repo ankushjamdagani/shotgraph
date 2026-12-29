@@ -127,7 +127,13 @@ export function stageRows(
     heights = kept.map((p) => p * equal);
   } else {
     const big = Math.max(equal, Math.min(170, height * 0.3));
-    const weights = Array.from({ length: sceneCount }, (_, i) => clamp01(1 - Math.abs(i - focus) / 1.8));
+    // A folded row takes no space in the walk, even between two distant scenes.
+    let rank = 0;
+    const weights = kept.map((p) => {
+      const weight = clamp01(1 - Math.abs(rank - focus) / 1.8);
+      rank += p;
+      return weight;
+    });
     const total = weights.reduce((sum, w, i) => sum + w * kept[i], 0);
     const thin = (height - big * total) / (count - total);
     heights = weights.map((w, i) => kept[i] * (thin > 0 ? mix(thin, big, w) : equal));

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquareQuote, PenLine, Plus, Settings2, Volume2, X } from 'lucide-react';
+import { Camera, Clapperboard, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquareQuote, PenLine, Plus, Settings2, Volume2, X } from 'lucide-react';
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import type { FilmProject } from '../../types';
@@ -22,6 +22,8 @@ import { measureCut, showArrival } from './cutArrival';
 import { DescribeShot } from './DescribeShot';
 import { CardTool, CardTools, sceneActions, type CardParts } from './scene/SceneActions';
 import { shotTools } from './scene/ShotActions';
+import { SegmentedControl } from '../ui/segmented-control';
+import { filterCounts, matches, scenesShown, type ShotFilter } from './shotFilter';
 import { shotMarks } from './sceneSteps';
 import type { StageActions } from './useStageActions';
 import { PICTURE_GAP, fitSceneCard } from './cardFit';
@@ -69,6 +71,8 @@ interface OpenScene {
 }
 
 export interface FilmStageHandle {
+  /** Lets go of the filter if it hides or dims this shot. */
+  revealShot: (index: number, planId?: string | null) => void;
   /** Brings one scene into focus. */
   showScene: (index: number, behavior?: ScrollBehavior) => void;
   openScene: (index: number, options?: OpenScene) => void;
@@ -393,6 +397,14 @@ export function FilmStage({
   const suppressCutCloseRef = useRef(false);
   const openingRef = useRef(0);
   const expandedRef = useRef(expanded);
+  const counts = useMemo(() => filterCounts(scenes), [scenes]);
+  const [filter, setFilter] = useState<ShotFilter>('all');
+  if (filter !== 'all' && !counts[filter]) setFilter('all');
+  const shownScenes = useMemo(() => scenesShown(scenes, filter), [scenes, filter]);
+  const shownCount = shownScenes.filter(Boolean).length;
+  const [leavingStage, setLeavingStage] = useState(false);
+  const visibility = useRef<number[]>([]);
+  const panToMatch = useRef(false);
   const opened = useRef<number[]>([]);
   /** How far the frames have turned from the place the timeline was expected in to where it is. */
   const found = useRef(0);
@@ -468,7 +480,7 @@ export function FilmStage({
       const offset = onPage ? outer.getBoundingClientRect().top - top : Number.POSITIVE_INFINITY;
       const moment = stageAt(plan, -offset);
       const { progress } = moment;
-      const presence = scenes.map(() => 1);
+      setLeavingStage(progress.cut > 0);
 
       // The script's own cards stay until it has left; the stage's take over in the same places.
       const handed = !beside || offset <= -overlap;
@@ -483,31 +495,38 @@ export function FilmStage({
       const rowsTop = mix(STAGE.top, STAGE.titledTop, ease(titled));
       show(titleRef.current, clamp01((titled - 0.7) / 0.3) * (1 - clamp01(progress.cut * 5)));
 
+      const now = performance.now();
+      const moved = still ? 1 : Math.min(32, now - drawnAt.current) / 240;
+      drawnAt.current = now;
+      let settled = true;
+      const approach = (value: number, target: number) => {
+        const next = target > value ? Math.min(target, value + moved) : Math.max(target, value - moved);
+        if (next !== target) settled = false;
+        return next;
+      };
+      visibility.current = shownScenes.map((shown, i) => approach(visibility.current[i] ?? 1, shown ? 1 : 0));
+      const restore = still && progress.cut > 0 ? 1 : ease(progress.cut / 0.3);
+      const presence = visibility.current.map((value) => mix(1, ease(value), titled * (1 - restore)));
+      opened.current = scenes.map((_, i) =>
+        approach(opened.current[i] ?? 0, expandedRef.current === i && shownScenes[i] && handed && progress.cut === 0 ? 1 : 0),
+      );
+
       // The scene being read, until the shots take the focus back up to the top.
       const read = sceneTops.reduce(
         (sum, y, i) => (i === 0 ? 0 : sum + clamp01((height * 0.6 - (y + scriptTop - top)) / (height * 0.4))),
         0,
       );
-      let focus = beside ? mix(read, moment.focus, ease(-offset / (height * 0.3))) : moment.focus;
+      // The walk keeps its original length, but shares it between the rows still on screen.
+      const count = presence.reduce((sum, p) => sum + p, 0);
+      const walking = moment.focus * Math.max(0, count - 1) / Math.max(1, scenes.length - 1);
+      let focus = beside ? mix(read, walking, ease(-offset / (height * 0.3))) : walking;
       const pick = magnified.current;
       if (pick) {
         const away = Math.abs(scroller.scrollTop - pick.at);
         if (away < 4) pick.arrived = true;
         if (pick.arrived && away >= 240) magnified.current = null;
-        else focus = mix(pick.scene, focus, clamp01(away / 240));
+        else focus = mix(presence.slice(0, pick.scene).reduce((sum, p) => sum + p, 0), focus, clamp01(away / 240));
       }
-
-      const now = performance.now();
-      const moved = still ? 1 : Math.min(32, now - drawnAt.current) / 240;
-      drawnAt.current = now;
-      let settled = true;
-      opened.current = scenes.map((_, i) => {
-        const target = expandedRef.current === i && handed && progress.cut === 0 ? 1 : 0;
-        const value = opened.current[i] ?? 0;
-        const next = target > value ? Math.min(target, value + moved) : Math.max(target, value - moved);
-        if (next !== target) settled = false;
-        return next;
-      });
 
       const leaving = still ? Math.round(progress.cut) : progress.cut;
       const lap = withEdit ? scroller.querySelector<HTMLElement>('[data-edit-lap]') : null;
@@ -560,6 +579,8 @@ export function FilmStage({
       }
 
       scenes.forEach((scene, i) => {
+        const lane = boxes.current[i]?.parentElement;
+        if (lane) lane.inert = presence[i] === 0;
         const t = landAt(leaving, i, scenes.length, 0);
         const own = strip.filter((_, k) => clips[k].scene === scene);
         const last = own[own.length - 1];
@@ -600,6 +621,13 @@ export function FilmStage({
           shelf.toggleAttribute('data-loose', loose);
           shelf.scrollLeft = loose ? 0 : (pans.current[i] ?? 0);
         }
+        // Wait for the final frame widths, then leave the shelf to the user.
+        if (panToMatch.current && filter !== 'all' && settled && shelf && !loose && shownScenes[i]) {
+          const order = scene.shots.findIndex((shot) => matches(shot, filter));
+          const slot = frameRect(rows[i], order, { viewWidth: view.w, aspect, captioned });
+          shelf.scrollLeft = Math.max(slot.x + slot.w - view.w, Math.min(slot.x, shelf.scrollLeft));
+          pans.current[i] = shelf.scrollLeft;
+        }
         const pan = Math.min(pans.current[i] ?? 0, Math.max(0, content - view.w));
         const pitch = last.x / Math.max(1, scene.shots.length - 1) || last.w;
         const first = Math.floor((pan + STAGE.frameGap) / pitch);
@@ -609,7 +637,7 @@ export function FilmStage({
           return still ? Math.round(t) : t;
         };
         const arrived = arrival(first + visible - 1);
-        if (shelf) shelf.style.visibility = arrival(first) > 0 ? 'visible' : 'hidden';
+        if (shelf) shelf.style.visibility = presence[i] > 0 && arrival(first) > 0 ? 'visible' : 'hidden';
         const pager = pagers.current[i];
         place(pager, { x: view.x, y: rows[i].y, w: view.w, h: last.h });
         show(pager, loose || rows[i].h < Math.min(STAGE.minRow, 84) || content <= view.w + 1 ? 0 : arrived * presence[i]);
@@ -617,6 +645,8 @@ export function FilmStage({
         pager?.toggleAttribute('data-after', content - view.w - pan > 4);
         return { origin, pan: loose ? pan : 0, seen: pan, end: Math.min(content - pan, view.w), arrived, arrival };
       });
+
+      if (settled || progress.cut > 0) panToMatch.current = false;
 
       let inHand: Rect | undefined;
       clips.forEach((clip, k) => {
@@ -649,6 +679,7 @@ export function FilmStage({
         parts.frame.style.clipPath =
           before + after > 0 ? `inset(0 ${(after * 100).toFixed(1)}% 0 ${(before * 100).toFixed(1)}%)` : '';
         parts.frame.toggleAttribute('data-tiny', rect.w < 56 || rect.h < 28 || leaving > 0);
+        parts.frame.toggleAttribute('data-small', rect.w < 56 || rect.h < 60 || leaving > 0);
         show(parts.frame, covered ? 0 : shown * presence[i] * (target ? 1 : 1 - away));
         // A portrait frame is narrow, so its field is taller.
         const field = rect.w < 180 ? rect.h * 0.6 - 6 : Math.min(96, rect.h * 0.6 - 6);
@@ -705,7 +736,7 @@ export function FilmStage({
       script?.removeEventListener('focusout', schedule);
       observer.disconnect();
     };
-  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, captioned, limit, still, withEdit]);
+  }, [scrollRef, railHost, plan, clips, scenes, strip, width, height, beside, overlap, lead, boxWidth, view, aspect, captioned, limit, still, withEdit, shownScenes, filter]);
 
   useLayoutEffect(() => {
     expandedRef.current = expanded;
@@ -744,6 +775,25 @@ export function FilmStage({
     [plan, scrollToStage],
   );
 
+  const revealShot = useCallback((index: number, planId?: string | null) => {
+    const shot = planId && scenes[index]?.shots.find((entry) => entry.plan?.id === planId);
+    if (!shownScenes[index] || (shot && !matches(shot, filter))) {
+      // The room transition measures its destination immediately after the update.
+      panToMatch.current = false;
+      visibility.current = [];
+      setFilter('all');
+      return true;
+    }
+    return false;
+  }, [scenes, shownScenes, filter]);
+
+  const positionFor = useCallback((index: number, planId?: string) => {
+    panToMatch.current = false;
+    if (revealShot(index, planId) || filter === 'all') return walkTo(plan, index);
+    const rank = shownScenes.slice(0, index).filter(Boolean).length;
+    return walkTo({ ...plan, sceneCount: shownCount }, rank);
+  }, [filter, plan, revealShot, shownCount, shownScenes]);
+
   const showScene = useCallback(
     (index: number, behavior?: ScrollBehavior) => {
       const scroller = scrollRef.current;
@@ -753,16 +803,17 @@ export function FilmStage({
       const { shots, cut } = plan.spans;
       const last = withEdit ? cut.from : plan.length;
       const here = now >= shots.to && now <= last && plan.spans.walk.from === plan.spans.walk.to;
-      const at = here ? now : walkTo(plan, index);
+      const position = positionFor(index);
+      const at = here ? now : position;
       magnified.current = { scene: index, at: scrollToStage(at, behavior), arrived: false };
       drawRef.current();
     },
-    [plan, withEdit, scrollRef, scrollToStage],
+    [plan, withEdit, scrollRef, scrollToStage, positionFor],
   );
 
   const showShot = useCallback(
     (index: number, planId?: string, cover = false) => {
-      const at = walkTo(plan, index);
+      const at = positionFor(index, planId);
       magnified.current = { scene: index, at: scrollToStage(at, still ? 'instant' : 'smooth'), arrived: false };
       drawRef.current();
       if (!planId && !cover) return;
@@ -794,15 +845,19 @@ export function FilmStage({
       };
       requestAnimationFrame(settle);
     },
-    [plan, scrollToStage, still],
+    [positionFor, scrollToStage, still],
   );
 
+  const foldedPanel = openSceneState !== null && !shownScenes[openSceneState.index];
   const closeScene = useCallback(
     async (returnFocus = false) => {
       if (openSceneState === null) return;
-      if (onFlushScene && !(await onFlushScene())) return;
+      if (onFlushScene && !(await onFlushScene())) {
+        if (foldedPanel) setFilter('all');
+        return;
+      }
       const closedIndex = openSceneState.index;
-      setOpenSceneState(null);
+      setOpenSceneState((current) => current === openSceneState ? null : current);
       if (returnFocus) {
         requestAnimationFrame(() => {
           boxes.current[closedIndex]
@@ -811,8 +866,12 @@ export function FilmStage({
         });
       }
     },
-    [openSceneState, onFlushScene],
+    [openSceneState, onFlushScene, foldedPanel],
   );
+
+  useEffect(() => {
+    if (foldedPanel) void closeScene();
+  }, [foldedPanel, closeScene]);
 
   const openScene = useCallback(
     async (index: number, options?: OpenScene) => {
@@ -847,6 +906,7 @@ export function FilmStage({
   useImperativeHandle(
     ref,
     () => ({
+      revealShot,
       showScene,
       openScene: (index, options) => {
         void openScene(index, options);
@@ -854,7 +914,7 @@ export function FilmStage({
       showShot,
       goTo,
     }),
-    [showScene, openScene, showShot, goTo],
+    [revealShot, showScene, openScene, showShot, goTo],
   );
 
   const open = (clip: Clip, from: HTMLElement | null) => {
@@ -871,6 +931,14 @@ export function FilmStage({
       from,
     );
   };
+
+  const shotsLabel = (n: number) => `${n} ${n === 1 ? 'shot' : 'shots'}`;
+  const choice = (value: 'camera' | 'take', label: string, icon: React.ReactNode) => ({
+    value,
+    label: `${label}, ${shotsLabel(counts[value])}`,
+    disabled: counts[value] === 0,
+    content: <>{width < 520 ? icon : label} {counts[value]}</>,
+  });
 
   const card = (i: number) => {
     const readable = boxWidth >= 190 && step !== 'cut';
@@ -935,8 +1003,27 @@ export function FilmStage({
         />
       )}
       <div ref={stageRef} className="sticky top-0" style={{ height }}>
-        <div ref={titleRef} className="absolute left-0 top-6">
+        <div ref={titleRef} className="absolute inset-x-0 top-6 flex items-center justify-between">
           <StepTitle>Shots</StepTitle>
+          <SegmentedControl
+            label="Show shots"
+            className={cn('pointer-events-auto flex-nowrap whitespace-nowrap', width < 520 && '[&_button]:px-2')}
+            variant="inset"
+            value={filter}
+            options={[
+              { value: 'all', label: 'All' },
+              choice('camera', 'Needs a camera', <Camera aria-hidden="true" />),
+              choice('take', 'Needs a take', <Clapperboard aria-hidden="true" />),
+            ]}
+            onValueChange={(value) => {
+              magnified.current = null;
+              panToMatch.current = value !== 'all';
+              setFilter(value as ShotFilter);
+            }}
+          />
+        </div>
+        <div className="sr-only" role="status">
+          {shotsLabel(counts[filter])} in {shownCount} {shownCount === 1 ? 'scene' : 'scenes'}
         </div>
         <ol>
           {scenes.map((scene, i) => {
@@ -974,7 +1061,10 @@ export function FilmStage({
                         clip={clip}
                         draftStill={drafts[clip.shot?.plan?.id ?? '']}
                         stacked={step !== 'cut' && versions.length > 1}
-                        dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? ''))}
+                        dimmed={
+                          dimmed?.has(planKey(scene.sceneNode?.id ?? '', clip.shot?.plan?.id ?? '')) ||
+                          (!leavingStage && !!clip.shot && !matches(clip.shot, filter))
+                        }
                         parts={(frames.current[k] ??= {})}
                         take={step !== 'cut' && clip.shot?.shotNode && (
                           <TakePill project={project} shot={clip.shot.shotNode} of={`shot ${clip.order + 1} of scene ${i + 1}`}
@@ -1069,9 +1159,10 @@ export function FilmStage({
               style={{
                 left: readableCards ? boxWidth + GUTTER : 0,
                 right: 0,
-                maxHeight: height,
+                top: STAGE.titledTop,
+                maxHeight: height - STAGE.titledTop,
               }}
-              className="pointer-events-auto absolute top-0 z-30 overflow-y-auto rounded-xl border border-subtle bg-surface p-5 shadow-2xl"
+              className="pointer-events-auto absolute z-30 overflow-y-auto rounded-xl border border-subtle bg-surface p-5 shadow-2xl"
             >
               <div className="mb-4 flex items-center justify-between gap-3 border-b border-subtle pb-3">
                 <h3 className="min-w-0 truncate text-heading font-semibold text-text-primary">
@@ -1095,7 +1186,7 @@ export function FilmStage({
   );
 }
 
-const BADGE = 'absolute left-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white group-data-[tiny]:hidden';
+const BADGE = 'absolute left-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded bg-black/70 px-1.5 text-xs leading-[18px] text-white group-data-[small]:hidden';
 
 function ClipFrame({
   project,

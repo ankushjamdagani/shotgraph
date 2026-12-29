@@ -1,3 +1,4 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -5,6 +6,36 @@ import { replaceTimelineScenes } from '../server/src/domain/timeline';
 
 /** Sends a request to the API, which must succeed. A buffer is sent as a file. */
 export type Call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: object | Buffer) => Promise<any>;
+
+export const caller = (request: APIRequestContext): Call => async (method, path, body) => {
+  const response = await request.fetch(path, { method, ...(Buffer.isBuffer(body) ? { data: body, headers: { 'Content-Type': 'application/octet-stream' } } : { data: body }) });
+  expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBeTruthy();
+  return response.json();
+};
+
+export async function cutScroller(page: Page) {
+  const main = page.getByRole('main', { name: 'Writing document' });
+  const end = await main.evaluate((el) => el.scrollHeight - el.clientHeight);
+  const anchor = await page.locator('[data-step-anchor="edit"]').evaluate((el) => ({
+    top: el.getBoundingClientRect().top - el.closest('main')!.getBoundingClientRect().top + el.closest('main')!.scrollTop,
+    turn: Number((el as HTMLElement).dataset.turn),
+  }));
+  expect(end).toBeGreaterThanOrEqual(anchor.top);
+  return (progress: number) => main.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), anchor.top - anchor.turn * (1 - progress));
+}
+
+export async function expectFramesLanded(page: Page, scrollTo: (progress: number) => Promise<void>) {
+  await scrollTo(0.74);
+  await expect.poll(() => page.evaluate(() => {
+    const clips = [...document.querySelectorAll<HTMLElement>('[data-clip-plan]')];
+    const far = clips.map((clip) => {
+      const frame = document.querySelector(`[data-shot-frame="${clip.dataset.clipPlan}"]`)!.closest('button')!.getBoundingClientRect();
+      const to = clip.getBoundingClientRect();
+      return Math.max(Math.abs(frame.x - to.x), Math.abs(frame.y - to.y), Math.abs(frame.width - to.width), Math.abs(frame.height - to.height));
+    });
+    return clips.length === 5 ? Math.max(...far) : Infinity;
+  })).toBeLessThan(1.5);
+}
 
 const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-v', 'error', ...args, 'pipe:1'], { maxBuffer: 64 * 1024 * 1024 });
 /** A moving test picture with a tone, tinted by `hue`. */
