@@ -1,3 +1,4 @@
+import { planFacts } from './planFacts.js';
 import { effectivePlan } from './reframe.js';
 import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
@@ -63,9 +64,12 @@ export function actionMarksFreshnessReasons(
   return reasons;
 }
 
-/** A changed cast or look asks for the frame's approval again (`castChanged`), not the camera's. */
-function withoutAssets({ assets: _assets, ...context }: NonNullable<RehearsalSnapshot['context']>) {
-  return context;
+/**
+ * What of its surroundings a camera depends on. A changed cast or look asks for the frame's approval again (`castChanged`),
+ * not the camera's, and a sketch or reference is no part of it.
+ */
+function cameraContext({ assets: _assets, panel, ...context }: NonNullable<RehearsalSnapshot['context']>) {
+  return { ...context, panel: panel.signature };
 }
 
 function sceneInputs(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera) {
@@ -74,7 +78,7 @@ function sceneInputs(project: FilmProject, previs: VersionNode, planId: string, 
   const { planOwner: board, plan } = match;
   const ratio = rehearsalPanelAspectRatio(plan, camera.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return {
-    context: withoutAssets(resolveRehearsalContext(project, board, plan, ratio, previs, camera.id)),
+    context: cameraContext(resolveRehearsalContext(project, board, plan, ratio, previs, camera.id)),
     blocking: shotLayout(project, previs, board.shotList, planId, camera.id),
     duration: rehearsalDuration(plan, camera),
     fps: project.fps, ratio,
@@ -115,17 +119,22 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
       || stableStringify(current.blocking ?? {objects:[]}) !== stableStringify(approved.blocking ?? {objects:[]})) return 'scene';
   if (approved.context) {
     if (current.fps !== approved.fps || current.ratio !== approved.aspectRatio ||
-        stableStringify(current.context) !== stableStringify(withoutAssets(approved.context))) return 'scene';
-  } else if (panel?.frame?.mediaUrl !== approved.referenceUrl) return 'scene';
+        stableStringify(current.context) !== stableStringify(cameraContext(approved.context))) return 'scene';
+  }
   return 'current';
 }
 
-export function keepCamera(project: FilmProject, previs: VersionNode, planId: string) {
-  const camera = approvedCameraOf(project, previs, planId);
-  if (!camera?.approvedRehearsal || snapshotChange(project, previs, planId, camera) !== 'scene') return false;
-  const inputs = sceneInputs(project, previs, planId, camera);
-  if (!inputs) return false;
-  camera.approvedRehearsal.keptFor = fingerprint(inputs);
+/**
+ * The user looked: this camera still suits the plan and the set as they are now. An approval stays the same one.
+ * False when the approved camera itself was changed, which only approving it again settles.
+ */
+export function keepCamera(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): boolean {
+  const plan = planById(project, previs.id, planId)?.plan;
+  if (!plan) return false;
+  const change = snapshotChange(project, previs, planId, camera);
+  if (change === 'shot' && approvedCameraOf(project, previs, planId)?.id === camera.id) return false;
+  if (change === 'scene') camera.approvedRehearsal!.keptFor = fingerprint(sceneInputs(project, previs, planId, camera));
+  camera.madeFor = planFacts(plan);
   return true;
 }
 

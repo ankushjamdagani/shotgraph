@@ -1,3 +1,4 @@
+import { planFacts } from '../../../../server/src/domain/shotCameras';
 import { oneCamera } from '../../../../server/test/helpers/cameras';
 import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
 import { emptyTimeline } from '../../../../server/src/domain/timeline';
@@ -226,7 +227,7 @@ describe('a camera that was not set up', () => {
   }] as never;
   const first = ({ project, script }: ReturnType<typeof film>, jobs?: never) => buildPipelineFlowModel(project, script, jobs).scenes[0].shots[0];
   const seed = seedPrevisShot(plan as never, undefined, '16:9');
-  const seeded = () => ({ 'plan-1': oneCamera(seed) });
+  const seeded = () => ({ 'plan-1': oneCamera({ ...seed, madeFor: planFacts(plan as never) }) });
 
   it('says why its set could not take it', () => {
     const shot = first(film(undefined), job({ status: 'skipped', reason: 'set.shot_missing' }));

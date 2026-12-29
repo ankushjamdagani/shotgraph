@@ -46,7 +46,7 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, effectivePlan(panel, camera).lens?.trim()),
     ...(builtPlace ? { builtPlace } : {}),
     // Approval compares the written plan, including fields the camera overrides.
-    panel: rehearsalPanelIntent(panel, aspectRatio, {
+    panel: rehearsalPanelIntent(panel, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),
     scene: {

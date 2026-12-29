@@ -26,10 +26,10 @@ it('parses independent travel and gaze and tracks only visual edits', () => {
   for (const field of ['look', 'lookTarget', 'travel']) {
     const edit = { ...a, [field]: 'different' };
     expect(shotPlanSignature(edit)).not.toBe(shotPlanSignature(a));
-    expect(rehearsalPanelIntent(edit, '16:9')).not.toEqual(rehearsalPanelIntent(a, '16:9'));
+    expect(rehearsalPanelIntent(edit)).not.toEqual(rehearsalPanelIntent(a));
   }
   const edit = { ...a, beatIds: ['x'], continuityBreaks: [] };
-  expect(rehearsalPanelIntent(edit, '16:9')).toEqual(rehearsalPanelIntent(a, '16:9'));
+  expect(rehearsalPanelIntent(edit)).toEqual(rehearsalPanelIntent(a));
 });
 
 it.each(['L->R', 'R->L', 'toward_camera', 'away_from_camera'])('solves a backwards runner in world space for %s', travel => {

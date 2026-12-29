@@ -3353,7 +3353,7 @@ registerBuiltPlaceRoutes(server, { resolveProjectRoot });
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
-registerShotCameraRoutes(server, { resolveProjectRoot });
+registerShotCameraRoutes(server, { resolveProjectRoot, generateLayout: (opts) => generatePrevisLayout({ ...opts, generationCache }) });
 registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
 registerUndoRoutes(server, { resolveProjectRoot });
 

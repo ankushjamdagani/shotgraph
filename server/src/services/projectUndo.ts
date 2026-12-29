@@ -258,6 +258,9 @@ const sameApartFromPictures = ({ path }: ValueChange, a: unknown, b: unknown) =>
   return isDeepStrictEqual(clean(a), clean(b));
 };
 
+const camerasOf = (project: FilmProject) =>
+  Object.values(project.nodes).flatMap((node) => Object.values(node.previsShots ?? {})).flatMap((shot) => shot.cameras);
+
 const isShotCameras = ({ path }: ProjectChange) => path[0] === 'nodes' && path[2] === 'previsShots' && path.length > 3;
 /** Which camera is on screen, and the last number given out. Looking at another camera since is not in the way of an undo. */
 const isCameraPointer = (change: ProjectChange) => isShotCameras(change) && change.path.length === 5 && ['inUse', 'lastNumber'].includes(change.path[4] as string);
@@ -377,6 +380,10 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       const next = countingCamera({ ...shot, inUse: undefined }, shotLocation(project, previs, planId));
       if (next) shot.inUse = next.id; else delete shot.inUse;
     }
+    // Doing the click again would bring back a camera whose job is gone.
+    if (camerasOf(project).some((camera) => camera.making && !camerasOf(before).some(({ id }) => id === camera.id))) {
+      throw stop('the camera was not finished. Make it again from the plan.');
+    }
     // A clip that someone edited after this step stays theirs. Without its mark the film would fill it again.
     for (const { cutId, id, key, item } of editedSince(project, before)) {
       if (step.firstEdits?.[key] !== item) project.timelines[cutId].filmEdited = [...project.timelines[cutId].filmEdited ?? [], id];
@@ -430,8 +437,7 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
       if (lost) throw stop(`${lost.title} was added since.`);
     },
     onCommitted: (_existing, saved) => {
-      const making = (project: FilmProject) => Object.values(project.nodes).flatMap((node) => Object.values(node.previsShots ?? {}))
-        .flatMap((shot) => shot.cameras).flatMap((camera) => camera.making ?? []);
+      const making = (project: FilmProject) => camerasOf(project).flatMap((camera) => camera.making ?? []);
       const left = making(saved);
       for (const jobId of making(before)) if (!left.includes(jobId)) input.stopJob?.(jobId);
       const changes = changesBetween(before, saved, step.owns);

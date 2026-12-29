@@ -5,12 +5,12 @@ import { actionMarkSchema, invalidActionMarks, sortActionMarks } from '../domain
 import { reframe } from '../domain/reframe.js';
 import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
-import { addCamera, camerasHere, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
+import { addCamera, camerasBeingMade, camerasHere, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
 import { keepCamera } from '../domain/shotRehearsal.js';
 import { inheritedLayout, shotChanges, shotLayout } from '../domain/shotSet.js';
 import { approveCamera, cameraPathSchema, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
-import { applyPrevisBlocking } from '../services/previsBatch.js';
+import { applyPrevisBlocking, isPrevisJobRunning, newPrevisJobId, startCameraJob, type PrevisLayoutGenerator } from '../services/previsBatch.js';
 import { previsLayoutSchema } from '../services/previsLayout.js';
 import { ProjectService, type FilmProject, type ShotCamera } from '../services/projectService.js';
 import { asStep, type StepInfo } from '../services/projectUndo.js';
@@ -18,6 +18,7 @@ import { ensurePrevisShot } from '../services/scenePrevisNode.js';
 import { currentTraceId } from '../observability/trace.js';
 
 export interface ShotCameraRouteDeps {
+  generateLayout: PrevisLayoutGenerator;
   resolveProjectRoot: (projectId?: string) => Promise<{ projectRoot: string; project?: FilmProject }>;
 }
 
@@ -36,19 +37,23 @@ type Params = { id: string; previsId: string; planId: string; cameraId?: string 
 export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCameraRouteDeps): void {
   async function find(req: FastifyRequest, asked?: number) {
     const { id, previsId, planId, cameraId } = req.params as Params;
-    const { project } = await deps.resolveProjectRoot(id);
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
     const previs = project?.nodes[previsId];
     const scene = project?.nodes[previs?.parentId ?? ''];
     const plan = scene?.shotList?.find(entry => entry.id === planId);
     if (!project || previs?.stage !== 'previs' || !scene || !plan) throw fail('Shot plan not found in this Previs.', 404);
     if (asked !== undefined && asked !== (project.revision ?? 0)) throw fail('The project changed. Reopen the camera before saving.', 409);
     const shot = previs.previsShots?.[planId];
+    // Left behind when the server stopped before its job was done.
+    for (const { id: lost, making } of shot?.cameras ?? []) {
+      if (making && !isPrevisJobRunning(making)) removeCamera(shot!, lost, shotLocation(project, previs, planId));
+    }
     const locationId = shotLocation(project, previs, planId);
     const placeName = (place: string) => project.assets?.[place]?.name ?? 'another place';
     const name = plan.label || 'a shot';
     const save = (label: string, info: Partial<StepInfo> = {}) =>
       ProjectService.saveProject(project, undefined, asStep(req.headers, { label, detail: scene.title, ...info }));
-    return { project, previs, scene, plan, planId, cameraId, shot, locationId, placeName, name, save };
+    return { project, projectRoot, previs, scene, plan, planId, cameraId, shot, locationId, placeName, name, save };
   }
 
   /** A camera of the shot that can be worked on now: not one still being made, and not one of another place. */
@@ -69,7 +74,23 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
   const cameraName = (camera: ShotCamera, name: string) => `camera ${camera.number} of ${name}`;
 
   server.post(`${BASE}/cameras`, async (req) => {
-    const input = z.object({ copyOf: z.string().min(1), revision: revision.optional() }).strict().parse(req.body);
+    const input = z.union([
+      z.object({ copyOf: z.string().min(1), revision: revision.optional() }).strict(),
+      z.object({ fromPlan: z.literal(true), revision: revision.optional() }).strict(),
+    ]).parse(req.body);
+    if ('fromPlan' in input) {
+      const { project, projectRoot, previs, scene, plan, planId, locationId, name, save } = await find(req, input.revision);
+      const shot = (previs.previsShots ??= {})[planId] ??= { cameras: [], lastNumber: 0 };
+      if (camerasBeingMade(shot, locationId).length) throw fail('A camera is already being made for this shot.', 422);
+      const jobId = newPrevisJobId(), inUseAtClick = shot.inUse;
+      const camera = addCamera(shot, {
+        ...seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio), locationId, madeFor: planFacts(plan), making: jobId,
+      });
+      plan.noCamera = false;
+      await save(`Made ${cameraName(camera, name)} from the plan`);
+      const job = startCameraJob({ project, projectRoot, jobId, previsId: previs.id, planId, cameraId: camera.id, inUseAtClick, generateLayout: deps.generateLayout });
+      return { success: true, project, cameraId: camera.id, job };
+    }
     (req.params as Params).cameraId = input.copyOf;
     const { project, shot, camera: source, name, save } = await findCamera(req, input.revision);
     const { id: _id, number: _number, approvedRehearsal: _approved, asMade: _asMade, ...settings } = structuredClone(source);
@@ -192,9 +213,8 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
   });
 
   server.post(`${BASE}/cameras/:cameraId/keep`, async (req, reply) => {
-    const { project, previs, plan, planId, camera, name, save } = await findCamera(req);
-    if (!keepCamera(project, previs, planId)) return reply.code(422).send({ error: 'Approve the camera again.' });
-    camera.madeFor = planFacts(plan);
+    const { project, previs, planId, camera, name, save } = await findCamera(req);
+    if (!keepCamera(project, previs, planId, camera)) return reply.code(422).send({ error: 'Approve the camera again.' });
     await save(`Kept ${cameraName(camera, name)}`);
     return { success: true, project, cameraId: camera.id };
   });

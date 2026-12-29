@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activeShot } from '../../src/domain/activeChoices.js';
 import { approvedKeyframes, currentInputs, generatedAgainst, planSignature } from '../../src/domain/shotBundleReadiness.js';
+import { planChanges } from '../../src/domain/shotCameras.js';
 import { rehearsalChange } from '../../src/domain/shotRehearsal.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
@@ -169,6 +170,42 @@ describe('cameras of a shot', () => {
     expect(project.nodes[PREVIS].previsShots?.[planId]?.approved).toBeUndefined();
     expect(Object.values(project.edges ?? {}).some((edge) => edge.targetNodeId === shotId)).toBe(true);
     validateProject(project);
+  });
+
+  it('does not mind sketches, asks when the plan changes, and Keep settles it with the same approval', async () => {
+    const { load, change, approve, send, shotOf, planId } = await setUp({ withoutShot: true });
+    const { cameraId } = await approve('in-use');
+    const plan = (project: FilmProject) => project.nodes[SCENE].shotList!.find(({ id }) => id === planId)!;
+    const state = async () => {
+      const project = await load();
+      return { change: rehearsalChange(project, project.nodes[PREVIS], planId), plan: planChanges(shotOf(project).cameras[0], plan(project)) };
+    };
+    const { id } = shotOf(await load()).cameras[0].approvedRehearsal!;
+    await change((project) => { plan(project).reference = 'assets/reference.png'; });
+    expect(await state()).toEqual({ change: 'current', plan: [] });
+    await change((project) => {
+      const sketch = { id: 'sketch-1', mediaUrl: 'assets/sketch.png', contentHash: 'one', source: 'imported', createdAt: '2026-12-30T00:00:00.000Z' } as never;
+      Object.assign(plan(project), { frame: sketch, frameTakes: [sketch] });
+    });
+    expect(await state()).toEqual({ change: 'current', plan: [] });
+    for (const action of ['She waits.', 'She leaves.']) {
+      await change((project) => { plan(project).action = action; });
+      expect(await state()).toEqual({ change: 'scene', plan: ['action'] });
+      await send('POST', `/cameras/${cameraId}/keep`);
+      expect(await state()).toEqual({ change: 'current', plan: [] });
+      expect(shotOf(await load()).cameras[0].approvedRehearsal!.id).toBe(id);
+    }
+  });
+
+  it('keeps a draft too, without approving it', async () => {
+    const { load, change, send, shotOf, planId, edit } = await setUp({ withoutShot: true });
+    const { cameraId } = await send('PATCH', '/cameras/in-use', { revision: (await load()).revision ?? 0, camera: { cameraMovement: 'orbit' } });
+    await edit(cameraId, { lensFocalLength: '85mm' });
+    await change((project) => { project.nodes[SCENE].shotList!.find(({ id }) => id === planId)!.action = 'She waits.'; });
+    await send('POST', `/cameras/${cameraId}/keep`);
+    const shot = shotOf(await load());
+    expect(shot.cameras[0].madeFor.action).toBe('She waits.');
+    expect(shot.approved).toBeUndefined();
   });
 
   it('saves where people stand although something else was saved since, as long as nobody moved them', async () => {

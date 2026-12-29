@@ -1,3 +1,4 @@
+import { isUntouched } from '../../../../server/src/domain/shotCameras';
 import { filmedPlan } from '../../../../server/src/domain/reframe';
 import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
@@ -6,8 +7,6 @@ import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../..
 import type { ScreenplayScene, ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { shotPlaceId } from '../../../../server/src/domain/assets';
 import { cameraReasonWords } from '../../../../server/src/domain/cameraReasons';
-import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
-import { stableStringify } from '../../../../server/src/domain/shotBundle';
 import { shotLayout } from '../../../../server/src/domain/shotSet';
 import { activePrevis, activeTake, shotInPrevis } from '../../../../server/src/domain/activeChoices';
 import { rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
@@ -202,11 +201,7 @@ function resolveRehearsalState(
 /** A camera as it was seeded, with nobody in front of it or not yet in the 3D set of its location. */
 function isEmptyCamera(project: FilmProject, scene: VersionNode, previs: VersionNode | undefined, plan: ShotPlan, setName: string | undefined): boolean {
   const record = shotCameraOf(project, previs, plan.id);
-  if (!previs || !record || record.approvedRehearsal || record.changes || record.stagedIn || record.actionMarks?.length) return false;
-  const seed = seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  // A batch may have seeded it with an aspect ratio of its own.
-  const same = stableStringify({ ...record.camera, aspectRatio: undefined }) === stableStringify({ ...seed.camera, aspectRatio: undefined });
-  if (!same || (record.plannedDurationSec ?? seed.plannedDurationSec) !== seed.plannedDurationSec) return false;
+  if (!previs || !record || !isUntouched(record, plan)) return false;
   return Boolean(setName) || !shotLayout(project, previs, scene.shotList, plan.id)?.objects.length;
 }
 

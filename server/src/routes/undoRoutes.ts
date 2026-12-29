@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { isTerminalJobStatus, listProjectJobs } from '../services/projectJobs.js';
+import { cancelPrevisBatchJob } from '../services/previsBatch.js';
 import type { FilmProject } from '../services/projectService.js';
 import { revertStep, undoSession, undoState } from '../services/projectUndo.js';
 
@@ -27,6 +28,7 @@ export function registerUndoRoutes(server: FastifyInstance, deps: {
       sessionId, direction, stepId,
       running: async (current) => (await listProjectJobs(current)).filter((job) => !isTerminalJobStatus(job.status))
         .flatMap((job) => [job, ...(job.items ?? []).map((item) => ({ nodeId: item.nodeId }))]),
+      stopJob: (jobId) => void cancelPrevisBatchJob(id, jobId),
     });
     return { success: true, project: saved, history: undoState(id, sessionId) };
   });

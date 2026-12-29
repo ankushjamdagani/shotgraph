@@ -35,7 +35,7 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   const rehearsal = currentGenerationRehearsal(project, owner, sourcePanel.id);
   const nodeId = options.id ?? 'shot_' + nanoid(12);
   const aspectRatio = rehearsalPanelAspectRatio(sourcePanel, options.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  const intent = rehearsalPanelIntent(sourcePanel, aspectRatio, { boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens });
+  const intent = rehearsalPanelIntent(sourcePanel, { boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens });
   const shot: VersionNode = {
     id: nodeId, stage: 'shot', parentId: owner.id, sceneId: owner.sceneId,
     ...getDefaultPortsForType('shot'),

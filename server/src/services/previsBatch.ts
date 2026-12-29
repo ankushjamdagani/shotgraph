@@ -5,8 +5,9 @@ import { effectivePlan } from '../domain/reframe.js';
 import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
-import { addCamera, approvedCameraOf, cameraInUseOf, isUntouched, planFacts, shotCameraOf } from '../domain/shotCameras.js';
-import type { CameraReason } from '../domain/cameraReasons.js';
+import { addCamera, approvedCameraOf, cameraInUseOf, fillCamera, isUntouched, planFacts, removeCamera, shotCameraOf, shotLocation } from '../domain/shotCameras.js';
+import { skippedShotWords, type CameraReason } from '../domain/cameraReasons.js';
+import { stageShotInPlace } from '../domain/placeStaging.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
@@ -59,6 +60,8 @@ export interface PrevisBatchPanelState {
   status: PrevisBatchPanelStatus;
   reason?: string;
   previsId?: string;
+  /** The camera this job was asked to fill. */
+  cameraId?: string;
 }
 
 export type PrevisBatchJobStatus = 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
@@ -80,6 +83,8 @@ export type PrevisLayoutGenerator = (options: {
   projectRoot: string;
   nodeId: string;
   planId?: string;
+  /** The camera to make, when not the one in use. */
+  cameraId?: string;
 }) => Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }>;
 
 const activePrevisBatchJobs = new Map<string, PrevisBatchJob>();
@@ -192,6 +197,8 @@ export async function generatePrevisLayout(options: {
   nodeId: string;
   /** The shot to block. Without it the layout is the Previs set (static stand-ins and marks). */
   planId?: string;
+  /** The camera to make, when not the one in use. */
+  cameraId?: string;
   /** The place to set up, when not the scene's own. */
   locationId?: string;
   generationCache: GenerationCache;
@@ -244,7 +251,7 @@ export async function generatePrevisLayout(options: {
     });
   }
   // The shot's camera, duration and own blocking; the set and model settings come from the Previs.
-  const shotRecord = cameraInUseOf(project, previsNode, panel.id);
+  const shotRecord = options.cameraId ? shotCameraOf(project, previsNode, panel.id, options.cameraId) : cameraInUseOf(project, previsNode, panel.id);
   const node = {
     ...previsNode,
     shotContextOverrides: shotRecord?.camera,
@@ -289,7 +296,7 @@ export async function generatePrevisLayout(options: {
     coreDescription,
     variantDescription,
   }));
-  const effective = effectivePlan(panel, shotRecord?.camera);
+  const effective = effectivePlan(panel, shotRecord?.camera, node.plannedDurationSec);
   const spec = shotSpecFromPanel(effective, {
     aperture: node.shotContextOverrides?.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, effective),
@@ -826,6 +833,115 @@ async function runPrevisBatchJob(
   );
 }
 
+export const newPrevisJobId = () => `pbj_${nanoid(10)}`;
+
+/** Whether a camera that waits for its job still has one. After a restart of the server it has not. */
+export function isPrevisJobRunning(jobId: string): boolean {
+  const status = activePrevisBatchJobs.get(jobId)?.status;
+  return status === 'queued' || status === 'running';
+}
+
+/**
+ * Makes one camera from its plan. The click has already added it, marked with this job (`making`). It is filled when
+ * the job is done, and taken out again when the job fails or is cancelled.
+ */
+export function startCameraJob(options: {
+  project: FilmProject;
+  projectRoot: string;
+  jobId: string;
+  previsId: string;
+  planId: string;
+  cameraId: string;
+  /** Another pick made meanwhile stays in use. */
+  inUseAtClick: string | undefined;
+  generateLayout: PrevisLayoutGenerator;
+}): PrevisBatchJob {
+  const { project, projectRoot, jobId, previsId, planId, cameraId } = options;
+  const job: PrevisBatchJob = {
+    id: jobId, projectId: project.id, nodeId: project.nodes[previsId].parentId!, status: 'running',
+    panels: [{ planId, previsId, cameraId, status: 'running' }],
+    traceId: currentTraceId(), createdAt: nowIso(), updatedAt: nowIso(),
+  };
+  const controller = new AbortController();
+  activePrevisBatchJobs.set(jobId, job);
+  jobControllers.set(jobId, controller);
+  emitJobChange(job.projectId);
+  const cancelled = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
+  cancelled.catch(() => {});
+  /** The camera, while it still waits for this job. */
+  const waiting = (fresh: FilmProject) => {
+    const previs = fresh.nodes[previsId], shot = previs?.previsShots?.[planId];
+    const camera = shot?.cameras.find(({ id, making }) => id === cameraId && making === jobId);
+    return camera && shot ? { previs, shot, camera } : undefined;
+  };
+
+  const make = async () => {
+    const start = await ProjectService.loadProject(projectRoot, { trackOpened: false });
+    const { planOwner: scene, plan } = planById(start, previsId, planId) ?? {};
+    if (!scene || !plan) throw new Error('The shot was removed.');
+    const set = locatedSet(start, scene, plan) && await setOfShot(start, scene, plan);
+    if (set) {
+      return (fresh: FilmProject, { previs, shot }: NonNullable<ReturnType<typeof waiting>>) => {
+        const staged = stageShotInPlace({ project: fresh, scene: fresh.nodes[scene.id], previs, plan, placeId: set.placeId, placePlan: set.plan, replace: true });
+        if (staged.status === 'skipped') throw new Error(skippedShotWords(staged.reason));
+        const seed = shot.cameras.find(({ id }) => id === cameraId)!.camera;
+        fillCamera(shot, cameraId, {
+          stagedIn: { placeId: set.placeId, versionId: set.versionId }, changes: staged.changes, camera: { ...seed!, path: staged.path },
+        }, options.inUseAtClick);
+      };
+    }
+    const generated = await options.generateLayout({ project: start, projectRoot, nodeId: previsId, planId, cameraId });
+    const draftId = generated.draftId ?? generated.traceId;
+    const appliedDrafts = draftId ? await resolveAppliedDraftEntries(projectRoot, [draftId], 'previs-layout') : undefined;
+    return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {
+      applyPrevisBlocking(fresh, previsId, { blocking: generated.layout, planId, cameraId, appliedDrafts, requestTraceId: generated.traceId ?? currentTraceId() });
+      fillCamera(shot, cameraId, {}, options.inUseAtClick);
+    };
+  };
+
+  const run = withSpan('previs.camera', 'job', { [ATTR.nodeId]: previsId, [ATTR.planId]: planId, 'studio.job.id': jobId }, async () => {
+    const [panel] = job.panels;
+    try {
+      const fill = await Promise.race([make(), cancelled]);
+      let filled = false;
+      await ProjectService.mutateProject(projectRoot, (fresh) => {
+        const found = waiting(fresh);
+        if (!found || controller.signal.aborted) return false;
+        fill(fresh, found);
+        filled = true;
+      }, { historyLabel: 'Made a camera from the plan' });
+      if (!filled) throw new Error('cancelled');
+      panel.status = 'done';
+      job.status = 'complete';
+    } catch (error) {
+      await ProjectService.mutateProject(projectRoot, (fresh) => {
+        const found = waiting(fresh);
+        if (!found) return false;
+        removeCamera(found.shot, cameraId, shotLocation(fresh, found.previs, planId));
+      }, { historyLabel: 'Took out a camera that was not made' }).catch((failure) => recordError(failure));
+      if (controller.signal.aborted || (error instanceof Error && error.message === 'cancelled')) {
+        panel.status = 'skipped';
+        panel.reason = 'cancelled';
+        job.status = 'cancelled';
+      } else {
+        recordError(error);
+        panel.status = 'failed';
+        panel.reason = job.error = error instanceof Error ? error.message : 'Could not make the camera.';
+        job.status = 'failed';
+      }
+    } finally {
+      job.updatedAt = nowIso();
+      emitJobChange(job.projectId);
+    }
+  });
+  jobPromises.set(jobId, run);
+  void run.finally(() => {
+    jobPromises.delete(jobId);
+    jobControllers.delete(jobId);
+  });
+  return job;
+}
+
 export function startPrevisBatchJob(options: {
   project: FilmProject;
   projectRoot: string;
@@ -846,7 +962,7 @@ export function startPrevisBatchJob(options: {
     : savedPanels.map((p) => p.id);
 
   const job: PrevisBatchJob = {
-    id: `pbj_${nanoid(10)}`,
+    id: newPrevisJobId(),
     projectId: options.project.id,
     nodeId: options.nodeId,
     status: 'queued',

@@ -7,7 +7,7 @@ import type { FilmProject } from '../services/projectService.js';
 import { timelineIssues, timelineFrames, framesToSeconds } from './timeline.js';
 import { evaluateVideoDelivery } from './timelineSummary.js';
 import { classifyTimelineSource } from './videoSources.js';
-import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
+import { rehearsalPanelIntent } from './rehearsalIntent.js';
 import { sameRehearsalDuration } from './shotRehearsal.js';
 import { validateScreenplayTiming } from './screenplay.js';
 import { shotBundleGaps, type ApprovalStatus } from './shotBundleReadiness.js';
@@ -157,8 +157,7 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     const approved = approvedCameraOf(project, previs, planId)?.approvedRehearsal;
     const { planOwner: board, plan: panel } = planById(project, previs.id, planId) ?? {};
     if (!panel || !inCut(panel)) continue;
-    const ratio = rehearsalPanelAspectRatio(panel, camera?.camera?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
-    const intent = rehearsalPanelIntent(panel, ratio, {
+    const intent = rehearsalPanelIntent(panel, {
       boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     });
     const approvedIntent = approved?.context?.panel;

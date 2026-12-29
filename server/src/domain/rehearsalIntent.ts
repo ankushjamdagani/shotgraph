@@ -1,6 +1,7 @@
+import { planFactsSignature } from './planFacts.js';
 import { computeStyleHash } from './styleTreatment.js';
 import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
-import { isStoryboardFrameStale, shotFraming, shotPlanSignature, type ShotPlan, type ShotType } from './storyboard.js';
+import { isStoryboardFrameStale, shotFraming, type ShotPlan, type ShotType } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
   'static', 'push_in', 'pull_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'tracking',
@@ -92,7 +93,6 @@ export function seedPrevisShot(panel: ShotPlan, boardRatio: unknown, projectRati
 
 export function rehearsalPanelIntent(
   panel: ShotPlan,
-  aspectRatio: string,
   frameContext?: { boardRatio?: unknown; projectRatio?: unknown; styleTokens?: Record<string, unknown> },
 ) {
   const staleFrame = isStoryboardFrameStale(panel, {
@@ -102,7 +102,7 @@ export function rehearsalPanelIntent(
   return {
     id: panel.id,
     durationSec: panel.duration,
-    signature: JSON.stringify([shotPlanSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
+    signature: planFactsSignature(panel),
     viewpoint: shotFraming(panel.shotType).viewpoint,
     action: panel.action,
     composition: panel.notes,

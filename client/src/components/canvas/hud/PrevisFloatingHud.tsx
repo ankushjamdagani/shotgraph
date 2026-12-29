@@ -1,4 +1,4 @@
-import { approvedCameraOf, cameraInUseOf, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, cameraInUseOf, planChanges, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './previs/useShotSet';
 import { PrevisTabs } from './previs/PrevisTabs';
@@ -505,12 +505,11 @@ function PrevisShotWorkspace({
     });
   };
   const report = useMemo(() => approvedRehearsal && cameraReport(approvedRehearsal), [approvedRehearsal]);
-  const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
+  const intent = panel && rehearsalPanelIntent(panel);
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
   const status = useMemo(()=>rehearsalChange(project,node,planId,record.id),[project,node,planId,record.id]);
   const isCurrent = status === 'current' && !shotDirty;
-  const approvedIntent = approvedRehearsal?.context?.panel;
-  const planChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
+  const planChanged = Boolean(inUse && planChanges(inUse, panel).length);
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
   const resetCameraFromPanel = () => {
     const camera = storyboardRehearsalCamera(panel);
@@ -942,7 +941,7 @@ function PrevisShotWorkspace({
               </div>
             )}
             {intent?.staleFrame && <p className="text-text-secondary">The generated scene frame is out of date. Refresh it in Shots to use it for this rehearsal.</p>}
-            {planChanged && <p className="text-text-secondary">The shot plan changed after approval. Review the plan and approve a new revision.</p>}
+            {planChanged && <p className="text-text-secondary">The plan changed after this camera was made.</p>}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {panelFields.filter(([label])=>!wide || label==="Composition").map(([label, value]) => value && <div key={label} className="contents">
                 <dt className="text-text-muted">{label}</dt><dd className="whitespace-pre-wrap">{value}</dd>

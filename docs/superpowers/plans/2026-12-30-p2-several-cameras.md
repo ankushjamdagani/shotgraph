@@ -146,10 +146,12 @@ it('names what changed in the plan', () => {
 
 **Files:** `shotRehearsal.ts`, `rehearsalIntent.ts`, `keep-camera` route, `client/src/components/writing/shotStatus.ts`. Test `server/test/domain/shotRehearsal.test.ts` (new), `previsShotSync.test.ts`.
 
-- [ ] **Step 1: Failing tests:** picking, making or removing a sketch, or changing `plan.reference`, leaves an approved camera `current`; changing the action gives `scene` and `planChanges` names `action`; Keep makes it `current` with the same approval; changing the plan again asks again.
-- [ ] **Step 2:** Leave `referenceUrl` and `staleFrame` out of the compared context. `rehearsalPanelIntent.signature` also hashes `reference`, `referenceAssetId` and `referenceVariantId` through `shotPlanSignature`: give cameras a signature of their own from `planFacts`, used in the context, in `keptFor` and in `PrevisFloatingHud.tsx:497,936`; frames keep `shotPlanSignature`. Drop the old comparison `panel.frame.mediaUrl !== approved.referenceUrl`. The snapshot may still record the address.
-- [ ] **Step 3:** Keep works on drafts too: it sets `madeFor` to the present plan, and `keptFor` when approved.
-- [ ] **Step 4:** `POST /cameras` also takes `{ fromPlan: true }`: starts a job for exactly this Previs, shot and empty camera, and answers with it. It does not go through the batch's rules for what to skip or which angles are in the cut. This is "Update the camera". Commit "Ask before a changed plan replaces a camera, and leave sketches out of it".
+- [x] **Step 1: Failing tests:** picking, making or removing a sketch, or changing `plan.reference`, leaves an approved camera `current`; changing the action gives `scene` and `planChanges` names `action`; Keep makes it `current` with the same approval; changing the plan again asks again.
+- [x] **Step 2:** Leave `referenceUrl` and `staleFrame` out of the compared context. `rehearsalPanelIntent.signature` also hashes `reference`, `referenceAssetId` and `referenceVariantId` through `shotPlanSignature`: give cameras a signature of their own from `planFacts`, used in the context, in `keptFor` and in `PrevisFloatingHud.tsx:497,936`; frames keep `shotPlanSignature`. Drop the old comparison `panel.frame.mediaUrl !== approved.referenceUrl`. The snapshot may still record the address.
+- [x] **Step 3:** Keep works on drafts too: it sets `madeFor` to the present plan, and `keptFor` when approved.
+- [x] **Step 4:** `POST /cameras` also takes `{ fromPlan: true }`: starts a job for exactly this Previs, shot and empty camera, and answers with it. It does not go through the batch's rules for what to skip or which angles are in the cut. This is "Update the camera". Commit "Ask before a changed plan replaces a camera, and leave sketches out of it".
+
+> **As built.** `domain/planFacts.ts` holds what a camera depends on. `startCameraJob` fills the camera the click added; a failed or cancelled job takes it out. Undoing the click stops the job. Doing it again is refused while the camera was never finished, because its job is gone. A camera whose job ended with the server is dropped at the next change to the shot.
 
 ## Task 5: When Where changes
 
