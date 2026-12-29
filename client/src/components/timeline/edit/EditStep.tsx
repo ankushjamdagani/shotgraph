@@ -25,7 +25,7 @@ import { holdsScene, levelPicture, openingLevel, playsTake, shotOfClip, standIn,
 export interface EditStepHost {
   flowModel: PipelineFlowModel;
   actions: StageActions;
-  onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots' }) => void;
+  onOpenRoom: (target: { sceneIndex: number; planId: string | null; step: 'previs' | 'shots'; view?: 'frame' | 'take' }) => void;
   onOpenScript: (sceneIndex: number) => void;
   onPlayChange?: (play: ToolPlay | undefined) => void;
   onToolsHost?: (el: HTMLElement | null) => void;
@@ -292,7 +292,7 @@ export function EditStep({
               }}
               note={notes.current.get(key) ?? ''} onNote={(note) => { notes.current.set(key, note); redraw((count) => count + 1); }}
               onAngle={(planId) => onAngle(current.id, planId)}
-              onOpenRoom={(step) => { setPlaying(false); onOpenRoom({ sceneIndex: found.scene.index, planId: found.shot.plan?.id ?? null, step }); }}
+              onOpenRoom={(level) => { setPlaying(false); onOpenRoom({ sceneIndex: found.scene.index, planId: found.shot.plan?.id ?? null, ...(level === 'camera' ? { step: 'previs' as const } : { step: 'shots' as const, view: level }) }); }}
               onOpenScript={() => { setPlaying(false); onOpenScript(found.scene.index); }} />
           ) : current && (
             <p className="pt-2 text-sm text-text-muted">{holdsScene(project, current) ? 'This scene has no shots yet.' : 'This clip was added by hand, so it has no shot behind it.'}</p>

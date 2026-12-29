@@ -377,7 +377,7 @@ export function useShotFrames({
     }
   };
 
-  const handleKeep = async () => {
+  const handleKeep = async (): Promise<boolean> => {
     setKeeping(true);
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframe-approval/keep`, {
@@ -388,8 +388,10 @@ export function useShotFrames({
       if (!response.ok) throw new Error(result.error || 'Could not keep frame.');
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not keep frame.');
+      return false;
     } finally {
       if (mountedRef.current) setKeeping(false);
     }

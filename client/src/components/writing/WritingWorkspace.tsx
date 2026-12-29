@@ -1730,7 +1730,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           <StepOutline
             scrollRef={scroll}
             inRoom={Boolean(room)}
-            active={inCut ? 'edit' : activeSection}
+            active={room ? 'scene' : inCut ? 'edit' : activeSection}
             steps={outline}
             onSelect={(section) => void jumpToSection(section)}
           />

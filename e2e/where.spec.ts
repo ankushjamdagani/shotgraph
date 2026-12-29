@@ -68,7 +68,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   expect((await stored()).previsShots['p-call'].approvedRehearsal).toBeUndefined();
 
   // The diner starts with the people of the scene and none of its things.
-  await step('Previs');
+  await step('Camera');
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await fineTune();
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
@@ -88,7 +88,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
 
   // The scene's own shots keep their set and light.
   await openShot(page, 5, 1);
-  await step('Previs');
+  await step('Camera');
   await fineTune();
   await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();

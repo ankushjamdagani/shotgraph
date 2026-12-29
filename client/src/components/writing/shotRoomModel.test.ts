@@ -1,26 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { addAngle, makeDefault, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, shotAngles, stepDot } from './shotRoomModel';
+import { addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, roomTab, shotAngles, tabState } from './shotRoomModel';
 
 const shot: ShotPlan = { id: 'a', action: 'Door opens', notes: '', shotType: 'MS' };
 const stack = addAngle([shot, { ...shot, id: 'b' }], shot, 'reaction', 'c');
 const ids = (plans: ShotPlan[]) => plans.map((plan) => plan.id);
 
 describe('shot room', () => {
-  it('uses the draft for Plan and prioritizes review over an existing take', () => {
-    const entry = { rehearsalState: 'stale', dots: { take: true }, status: { state: 'failed' }, shotNode: { sourceRehearsal: {} } } as unknown as SceneShotEntry;
-    expect(stepDot('plan', undefined, shot)).toBe('done');
-    expect(stepDot('plan', entry, { ...shot, action: ' ' })).toBe('empty');
-    expect(stepDot('plan', entry, { ...shot, shotType: undefined })).toBe('empty');
-    expect(stepDot('previs', entry, shot)).toBe('review');
-    expect(stepDot('shots', entry, shot)).toBe('review');
-    entry.status.state = 'stale';
-    expect(stepDot('shots', entry, shot)).toBe('review');
-    entry.status.state = 'draft';
-    entry.rehearsalState = 'approved';
-    expect(stepDot('shots', entry, shot)).toBe('done');
-    expect(stepDot('previs', entry, shot)).toBe('done');
+  it('reads Plan from the draft and the rest from the shot', () => {
+    const entry = { rehearsalState: 'stale', bestLayer: 'take', dots: { take: true, keyframe: true }, status: { state: 'draft' }, shotNode: { sourceRehearsal: {} } } as unknown as SceneShotEntry;
+    expect(tabState('plan', undefined, shot)).toBe('done');
+    expect(tabState('plan', entry, { ...shot, action: ' ' })).toBe('empty');
+    expect(tabState('plan', entry, { ...shot, shotType: undefined })).toBe('empty');
+    expect(tabState('camera', entry, shot)).toBe('review');
+    expect(tabState('take', entry, shot)).toBe('done');
+    expect(tabState('take', { ...entry, status: { state: 'failed' } } as SceneShotEntry, shot)).toBe('review');
+    expect(tabState('camera', { ...entry, rehearsalState: 'approved' }, shot)).toBe('done');
+  });
+
+  it('opens on the take once a frame is approved, unless one was chosen', () => {
+    const entry = (dots: object) => ({ dots }) as unknown as SceneShotEntry;
+    expect(roomTab('shots', undefined, entry({}))).toBe('frame');
+    expect(roomTab('shots', undefined, entry({ keyframe: true }))).toBe('take');
+    expect(roomTab('shots', 'frame', entry({ take: true }))).toBe('frame');
+    expect(roomTab('previs', undefined, entry({}))).toBe('camera');
   });
 
   it('skips empty scenes and alternates', () => {

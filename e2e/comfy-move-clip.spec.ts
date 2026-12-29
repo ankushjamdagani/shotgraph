@@ -169,8 +169,8 @@ test('sends end frame and move clips to ComfyUI, and warns when a workflow has n
     await page.goto(`/?projectId=${projectId}&workspace=linear`);
     await openShot(page, 1, 1);
     const room = page.getByRole('region', { name: 'Shot room' });
-    await room.getByRole('tab', { name: 'Shoot', exact: true }).click();
-    await expect(room.getByRole('button', { name: /^Generate/ }).last()).toBeVisible();
+    await room.getByRole('tab', { name: 'Take', exact: true }).click();
+    await expect(room.getByRole('button', { name: /^Make (the|another) take/ }).last()).toBeVisible();
     await expect(room.getByText('This workflow has no move clip input; the model gets the move in words only.')).toBeVisible();
     await expect(room.getByText('This workflow has no end frame input; the approved end frame is not sent.')).toBeVisible();
     expect(submittedPrompt).toBeUndefined();

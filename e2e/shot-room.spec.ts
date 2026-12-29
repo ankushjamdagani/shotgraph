@@ -39,7 +39,7 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   const step = (name: string) => room.getByRole('tab', { name, exact: true });
   await expect(step('Plan')).toHaveAttribute('aria-selected', 'true');
   await expect(step('Plan')).toHaveAccessibleDescription('Done');
-  await expect(step('Previs')).toHaveCount(0);
+  await expect(step('Camera')).toHaveAttribute('aria-disabled', 'true');
 
   // Covered script lines are shown as text, not ids.
   await expect(room.getByText('A courier pauses beneath a flickering streetlamp.')).toBeVisible();
@@ -118,7 +118,7 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
   await expect(paper).toHaveCount(0);
 
   await room.getByRole('button', { name: 'Set up the camera' }).click();
-  await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
 });
 

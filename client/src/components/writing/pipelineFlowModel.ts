@@ -165,9 +165,10 @@ function resolveBestLayer(
   return { bestLayer: 'slate' };
 }
 
-function madeFromOld(project: FilmProject, sceneNode: VersionNode, plan: ShotPlan, shot: VersionNode | undefined): SceneShotEntry['behind'] {
+function madeFromOld(project: FilmProject, sceneNode: VersionNode, plan: ShotPlan, shot: VersionNode | undefined, camera: string | undefined): SceneShotEntry['behind'] {
   if (!shot) return undefined;
-  if (shot.keyframes?.approval && !currentInputs(project, shot, sceneNode, plan)) return 'frame';
+  // The server calls a frame old by the same two things: its plan, and the camera it was made with.
+  if (shot.keyframes?.approval && (!currentInputs(project, shot, sceneNode, plan) || (camera && shot.sourceRehearsal && shot.sourceRehearsal.id !== camera))) return 'frame';
   const take = activeTake(project, shot.id);
   return take && ['frame_changed', 'camera_changed'].includes(takeFlag(shot, take)) ? 'take' : undefined;
 }
@@ -258,7 +259,7 @@ export function buildPipelineFlowModel(
             cameraJob: rehearsalState === 'none' ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),
             takeJob: partWork(jobs, 'take-batch', sceneNode.id, plan.id),
-            behind: madeFromOld(project, sceneNode, plan, shotNode),
+            behind: madeFromOld(project, sceneNode, plan, shotNode, rehearsalState === 'approved' ? previsNode?.previsShots?.[plan.id]?.approvedRehearsal?.id : undefined),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
             schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,

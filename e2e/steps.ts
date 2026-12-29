@@ -87,7 +87,7 @@ export const goToShots = (page: Page) =>
 export async function openShot(page: Page, scene: number, shot: number) {
   const room = page.getByRole('region', { name: 'Shot room' });
   if (await room.isVisible()) {
-    await page.getByRole('button', { name: 'Back to film' }).click();
+    await page.getByRole('button', { name: 'All shots' }).click();
     await room.waitFor({ state: 'hidden' });
   }
   await goToShots(page);

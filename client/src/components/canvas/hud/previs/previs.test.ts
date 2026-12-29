@@ -79,7 +79,7 @@ it('renders the room without the Nodes picker and exposes all three tools', () =
         node: project.nodes.previs,
         planId: 'a',
         initialTab,
-        onGoToShoot: vi.fn(),
+        onGoToFrame: vi.fn(),
         onNoCamera: vi.fn(),
         onPlanChange: vi.fn(),
         onUpdateProject: vi.fn(),

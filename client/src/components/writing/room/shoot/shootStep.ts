@@ -1,32 +1,25 @@
-export type ShootSource = 'ai' | 'code' | 'import';
-
 export type ShootFlag =
-  | { kind: 'rehearsal_outdated'; message: string; actionLabel: 'Open Previs' }
+  | { kind: 'rehearsal_outdated'; message: string; actionLabel: 'Open the camera' }
   | { kind: 'frame_camera'; message: string; canKeep: true; redoKind: 'frame' }
   | { kind: 'frame_plan'; message: string; canKeep: true; redoKind: 'frame' }
   | { kind: 'take_frame'; message: string; canKeep: true; redoKind: 'take' }
   | { kind: 'take_camera'; message: string; canKeep: true; redoKind: 'take' };
 
 export type ShootMainAction =
-  | { kind: 'generate_frame'; which: 'start' | 'end'; label: 'Generate frame'; secondaryLabel: 'Import a frame'; useModelPicker: 'image' }
-  | { kind: 'approve_frame'; which: 'start' | 'end'; label: 'Approve frame' | 'Approve frames'; secondaryLabel: 'Generate another frame'; useModelPicker: 'image' }
-  | { kind: 'generate_take'; label: 'Generate take'; fresh: false; useModelPicker: 'video' }
-  | { kind: 'generate_another_take'; label: 'Generate another take'; fresh: true; useModelPicker: 'video' }
-  | { kind: 'working_frame'; label: 'Generating frame…'; canCancel: false }
-  | { kind: 'working_take'; label: string; canCancel: boolean }
-  | { kind: 'create_code'; label: 'Create code animation' }
-  | { kind: 'open_code'; label: 'Open code animation' }
-  | { kind: 'choose_file'; label: 'Choose a file' };
+  | { kind: 'generate_frame'; which: 'start' | 'end'; label: 'Make the frame'; secondaryLabel: 'Import a frame'; useModelPicker: 'image' }
+  | { kind: 'approve_frame'; which: 'start' | 'end'; label: 'Approve frame' | 'Approve frames'; secondaryLabel: 'Make another frame'; useModelPicker: 'image' }
+  | { kind: 'generate_take'; label: 'Make the take'; fresh: false; useModelPicker: 'video' }
+  | { kind: 'generate_another_take'; label: 'Make another take'; fresh: true; useModelPicker: 'video' }
+  | { kind: 'working_frame'; label: 'Making the frame…'; canCancel: false }
+  | { kind: 'working_take'; label: string; canCancel: boolean };
 
 export interface ShootStepInput {
-  source: ShootSource;
   hasStartFrame: boolean;
   startApproved: boolean;
   endWanted: boolean;
   hasEndFrame: boolean;
   endApproved: boolean;
   hasTakes: boolean;
-  selectedTakeIsCode: boolean;
   workingFrame: boolean;
   workingTake: boolean;
   takeElapsedSec?: number;
@@ -54,8 +47,8 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
   if (input.rehearsalKind === 'outdated') {
     return {
       kind: 'rehearsal_outdated',
-      message: 'The scene changed since this camera was approved.',
-      actionLabel: 'Open Previs',
+      message: 'The scene changed after the camera',
+      actionLabel: 'Open the camera',
     };
   }
 
@@ -67,14 +60,14 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
     if (cameraChanged) {
       return {
         kind: 'frame_camera',
-        message: 'The camera changed after this frame.',
+        message: 'The frame is older than the camera',
         canKeep: true,
         redoKind: 'frame',
       };
     }
     return {
       kind: 'frame_plan',
-      message: 'The plan changed after this frame.',
+      message: 'The frame is older than the plan',
       canKeep: true,
       redoKind: 'frame',
     };
@@ -83,7 +76,7 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
   if (input.takeFlag === 'frame_changed') {
     return {
       kind: 'take_frame',
-      message: 'The frame changed after this take.',
+      message: 'The take is older than the frame',
       canKeep: true,
       redoKind: 'take',
     };
@@ -92,7 +85,7 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
   if (input.takeFlag === 'camera_changed') {
     return {
       kind: 'take_camera',
-      message: 'The camera changed after this take.',
+      message: 'The take is older than the camera',
       canKeep: true,
       redoKind: 'take',
     };
@@ -104,26 +97,10 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
 export function shootStep(input: ShootStepInput): ShootStepResult {
   const flag = resolveShootFlag(input);
 
-  if (input.source === 'code') {
-    return {
-      flag,
-      action: input.selectedTakeIsCode
-        ? { kind: 'open_code', label: 'Open code animation' }
-        : { kind: 'create_code', label: 'Create code animation' },
-    };
-  }
-
-  if (input.source === 'import') {
-    return {
-      flag,
-      action: { kind: 'choose_file', label: 'Choose a file' },
-    };
-  }
-
   if (input.workingFrame) {
     return {
       flag,
-      action: { kind: 'working_frame', label: 'Generating frame…', canCancel: false },
+      action: { kind: 'working_frame', label: 'Making the frame…', canCancel: false },
     };
   }
 
@@ -132,7 +109,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
       flag,
       action: {
         kind: 'working_take',
-        label: `Generating take… ${formatElapsed(input.takeElapsedSec ?? 0)}`,
+        label: `Making the take… ${formatElapsed(input.takeElapsedSec ?? 0)}`,
         canCancel: Boolean(input.canCancelTake),
       },
     };
@@ -144,7 +121,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
       action: {
         kind: 'generate_frame',
         which: 'start',
-        label: 'Generate frame',
+        label: 'Make the frame',
         secondaryLabel: 'Import a frame',
         useModelPicker: 'image',
       },
@@ -158,7 +135,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
       action: {
         kind: 'generate_frame',
         which: 'end',
-        label: 'Generate frame',
+        label: 'Make the frame',
         secondaryLabel: 'Import a frame',
         useModelPicker: 'image',
       },
@@ -172,7 +149,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
         kind: 'approve_frame',
         which: input.startApproved ? 'end' : 'start',
         label: input.endWanted ? 'Approve frames' : 'Approve frame',
-        secondaryLabel: 'Generate another frame',
+        secondaryLabel: 'Make another frame',
         useModelPicker: 'image',
       },
     };
@@ -189,7 +166,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
       disabledByFlag: frameFlagActive,
       action: {
         kind: 'generate_another_take',
-        label: 'Generate another take',
+        label: 'Make another take',
         fresh: true,
         useModelPicker: 'video',
       },
@@ -201,7 +178,7 @@ export function shootStep(input: ShootStepInput): ShootStepResult {
     disabledByFlag: frameFlagActive,
     action: {
       kind: 'generate_take',
-      label: 'Generate take',
+      label: 'Make the take',
       fresh: false,
       useModelPicker: 'video',
     },

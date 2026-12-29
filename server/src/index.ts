@@ -2150,6 +2150,7 @@ const comfyJobInput = z.object({
 const shotVideoInput = comfyJobInput.omit({ workflowId: true, prompt: true }).extend({
   modelId: z.string().min(1),
   reviewId: z.string().optional(),
+  note: z.string().trim().max(1000).optional(),
 }).strict();
 
 server.post('/api/projects/:id/shot-video/:providerId/:action', async (req, reply) => {
@@ -2354,9 +2355,9 @@ async function saveGeneratedMedia(project: FilmProject, provider: ShotVideoProvi
       sceneId: source.sceneId,
       shotId: isVideo ? source.id : undefined,
       stage: 'footage',
-      title: source.title + ' · Take',
+      title: `Take ${Object.values(fresh.nodes).filter((node) => node.stage === 'footage' && node.parentId === source.id).length + 1}`,
       modelEngine: 'external',
-      versionLabel: provider.label,
+      versionLabel: 'v1',
       prompt: job.prompt,
       generatedAgainst: job.generatedAgainst,
       sourceRehearsal: job.rehearsal,

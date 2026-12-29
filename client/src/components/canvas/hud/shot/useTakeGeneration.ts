@@ -103,7 +103,7 @@ export function useTakeGeneration({
   const submitRequest = useCallback(
     async (
       action: 'review' | 'generate',
-      input: { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string },
+      input: { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string; note?: string },
     ) => {
       if (kind !== 'video') return request(action === 'review' ? '/jobs/review' : '/jobs', input);
       const { workflowId: modelId, prompt: _prompt, ...fields } = input;
@@ -270,8 +270,8 @@ export function useTakeGeneration({
     }
   };
 
-  /** Runs review and immediately starts generation (no dialog), reusing a cached result unless `fresh` is true. */
-  const startDirect = async (fresh: boolean) => {
+  /** Runs review and immediately starts generation (no dialog), reusing a cached result unless `fresh` is true. `note` is for this take only. */
+  const startDirect = async (fresh: boolean, note?: string) => {
     if (!takeAction.ready || !workflowId) {
       setError(takeAction.unavailableReason || 'Choose a model first.');
       return;
@@ -279,7 +279,7 @@ export function useTakeGeneration({
     setSubmitting(true);
     setError('');
     try {
-      const reviewed = (await submitRequest('review', inputs)).review as ComfyReview;
+      const reviewed = (await submitRequest('review', { ...inputs, note })).review as ComfyReview;
       setUnsupportedSettings(reviewed.unsupportedSettings ?? []);
       if (!fresh && reviewed.cachedJob) {
         if (autoAttach) {
@@ -297,6 +297,7 @@ export function useTakeGeneration({
         reference: reference || undefined,
         seed: workflow?.seed ? seed : undefined,
         fresh,
+        note,
         reviewId: reviewed.reviewId,
       });
       setJob(result.job);

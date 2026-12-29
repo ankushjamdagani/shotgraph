@@ -218,7 +218,7 @@ test('Deleting someone in a shot asks first, cleans the shot, and later edits st
   await expect.poll(async () => (await load()).nodes[one.id].shotList[0].subjectAssetIds).toEqual([finn.id]);
 
   await edit('Finn');
-  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('region', { name: 'Finn' }).getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove from 1 shot and delete' }).click();
   await expect.poll(async () => (await load()).assets[finn.id]).toBeUndefined();

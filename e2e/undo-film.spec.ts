@@ -44,7 +44,7 @@ test('a camera is taken back in the room of its shot, and stays back', async ({ 
   await open(page, project.id, 'linear');
   await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
-  await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+  await room.getByRole('tab', { name: 'Camera', exact: true }).click();
   const move = room.getByRole('button', { name: 'Push in', exact: true });
   await expect(move).toHaveAttribute('aria-pressed', 'false', { timeout: 40_000 });
   const camera = async () => (await film.read()).nodes[film.previs.id].previsShots['p-wait'].camera ?? null;

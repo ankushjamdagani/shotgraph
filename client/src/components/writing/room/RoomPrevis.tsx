@@ -9,7 +9,7 @@ export interface RoomPrevisProps {
   onPlanChange: (planId: string) => void;
   initialTab?: string;
   tabRequestId?: number;
-  onGoToShoot: () => void;
+  onGoToFrame: () => void;
   onNoCamera: () => void;
 }
 

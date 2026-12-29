@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState } from 'react';
 import { Film, Image as ImageIcon } from 'lucide-react';
 import { effectiveOptics } from '../../../../../../server/src/domain/previs/camera';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
@@ -23,10 +23,11 @@ export function ShootPicture({
   endApproved,
   composition,
   selectedTake,
+  nameOf,
   compare,
   onToggleCompare,
   otherTakes,
-  videoRef,
+  onVideo,
   onTime,
 }: {
   project: FilmProject;
@@ -38,22 +39,17 @@ export function ShootPicture({
   endApproved: boolean;
   composition?: { start?: string; end?: string };
   selectedTake?: VersionNode;
+  nameOf: (take: VersionNode) => string;
   compare: boolean;
   onToggleCompare: () => void;
   otherTakes: VersionNode[];
-  videoRef: RefObject<HTMLVideoElement | null>;
+  /** The take's player, for the controls under the picture. */
+  onVideo: (video: HTMLVideoElement | null) => void;
   onTime: (sec: number) => void;
 }) {
   const secondVideo = useRef<HTMLVideoElement | null>(null);
   const [otherId, setOtherId] = useState('');
   const other = otherTakes.find((take) => take.id === otherId);
-  const step = (frames: number) => {
-    const el = videoRef.current;
-    if (!el) return;
-    el.pause();
-    el.currentTime = Math.max(0, el.currentTime + frames / (project.fps || 24));
-  };
-
   const snapshot = node.sourceRehearsal;
   const camera = snapshot?.camera;
   const cameraStill = resolveMediaPreviewSrc(project.id, snapshot?.frames?.startUrl);
@@ -64,12 +60,11 @@ export function ShootPicture({
       <div className="absolute inset-0 flex items-center justify-center bg-black">
         {videoSrc ? (
           <video
-            ref={videoRef}
+            ref={onVideo}
             key={selectedTake.id}
             src={videoSrc}
-            controls
             playsInline
-            aria-label={selectedTake.title}
+            aria-label={nameOf(selectedTake)}
             className="size-full min-w-0 flex-1 object-contain"
             onTimeUpdate={(event) => onTime(event.currentTarget.currentTime)}
             onPlay={() => void secondVideo.current?.play().catch(() => {})}
@@ -91,13 +86,12 @@ export function ShootPicture({
             src={resolveMediaPreviewSrc(project.id, other.artifacts.mediaUrl)}
             muted
             playsInline
-            aria-label={`Compare ${other.title}`}
+            aria-label={`Compare ${nameOf(other)}`}
             className="size-full min-w-0 flex-1 border-l border-subtle object-contain"
           />
         )}
-        {/* Above the player: its own controls sit along the bottom. */}
         <div className="absolute left-3 top-3 flex items-center gap-2">
-          <span className="rounded bg-black/75 px-2 py-1 text-xs text-white">{selectedTake.title}</span>
+          <span className="rounded bg-black/75 px-2 py-1 text-xs text-white">{nameOf(selectedTake)}</span>
           {videoSrc && otherTakes.length > 0 && (
             <select
               aria-label="Compare with another take"
@@ -108,20 +102,10 @@ export function ShootPicture({
               <option value="">Compare with…</option>
               {otherTakes.map((take) => (
                 <option key={take.id} value={take.id}>
-                  {take.title}
+                  {nameOf(take)}
                 </option>
               ))}
             </select>
-          )}
-          {videoSrc && (
-            <div className="flex gap-1 rounded bg-black/75 p-0.5">
-              <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs text-white" onClick={() => step(-1)}>
-                -1f
-              </Button>
-              <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs text-white" onClick={() => step(1)}>
-                +1f
-              </Button>
-            </div>
           )}
         </div>
       </div>

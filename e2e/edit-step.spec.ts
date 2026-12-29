@@ -178,9 +178,9 @@ test('a shot is looked at level by level, and gets another take without leaving 
     // The room opens on this shot, and closing it comes back to the same place.
     await edit.getByLabel('Place in the film').fill('4');
     await level('Camera').click();
-    await edit.getByRole('button', { name: 'Open Previs' }).click();
+    await edit.getByRole('button', { name: 'Open the camera' }).click();
     const room = page.getByRole('region', { name: 'Shot room' });
-    await expect(room.getByRole('tab', { name: 'Previs', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(room.getByText('Her face').first()).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(room).toHaveCount(0);
@@ -209,7 +209,7 @@ test('a shot is looked at level by level, and gets another take without leaving 
     await edit.getByRole('button', { name: '3 shots need a take' }).click();
     await expect(edit.getByRole('heading', { name: '3 The lantern goes out' })).toBeVisible();
     await expect(level('Frame')).toHaveAttribute('aria-selected', 'true');
-    await expect(edit.getByRole('button', { name: 'Make a frame in Shoot' })).toBeVisible();
+    await expect(edit.getByRole('button', { name: 'Make a frame', exact: true })).toBeVisible();
   } finally {
     await provider.close();
   }

@@ -282,7 +282,7 @@ async function setupStagedShot({
     await page.goto(`/?projectId=${project.id}&workspace=linear`);
     await openShot(page, 5, 1);
     const room = page.getByRole('region', { name: 'Shot room' });
-    await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+    await room.getByRole('tab', { name: 'Camera', exact: true }).click();
     return room;
   };
 
@@ -308,7 +308,7 @@ test('A shot can be staged in a planned 3D place, survives reload, and approves 
   await page.reload();
   await openShot(page, 5, 1);
   room = page.getByRole('region', { name: 'Shot room' });
-  await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+  await room.getByRole('tab', { name: 'Camera', exact: true }).click();
   await expect(room.getByText('In Yard')).toBeVisible({ timeout: 20_000 });
 
   // Approve rehearsal and verify stored still is not blank
@@ -466,7 +466,7 @@ test('Two scenes staged in one place can have different times of day without aff
   const openShotPrevis = async (scene: number, shot: number) => {
     await openShot(page, scene, shot);
     const room = page.getByRole('region', { name: 'Shot room' });
-    await room.getByRole('tab', { name: 'Previs', exact: true }).click();
+    await room.getByRole('tab', { name: 'Camera', exact: true }).click();
     return room;
   };
 

@@ -58,7 +58,7 @@ export function shotBadge(shot: SceneShotEntry, hasDraftStill: boolean): string 
   if (status.tone === 'warning') return status.label;
   if (shot.bestLayer === 'take') return null;
   if (shot.dots.take) return 'Pick a take';
-  if (shot.bestLayer === 'keyframe' || shot.dots.keyframe) return 'Keyframe';
+  if (shot.bestLayer === 'keyframe' || shot.dots.keyframe) return 'Frame';
   if (shot.hasFrames) return 'Not approved';
   if (shot.bestLayer === 'previs' || shot.rehearsalState === 'approved') return 'Camera';
   if (hasDraftStill || shot.rehearsalState === 'draft') return 'Check camera';

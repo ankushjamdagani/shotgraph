@@ -51,7 +51,7 @@ describe('shotBadge', () => {
   it.each([
     [null, { bestLayer: 'take', dots: { take: true } }],
     ['Pick a take', { dots: { take: true, keyframe: true } }],
-    ['Keyframe', { bestLayer: 'keyframe', hasFrames: true }],
+    ['Frame', { bestLayer: 'keyframe', hasFrames: true }],
     ['Not approved', { hasFrames: true, rehearsalState: 'approved' }],
     ['Camera', { rehearsalState: 'approved' }],
     ['Check camera', { rehearsalState: 'draft' }],

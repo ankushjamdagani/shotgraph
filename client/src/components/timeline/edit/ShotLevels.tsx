@@ -45,7 +45,7 @@ export interface ShotLevelsProps {
   actions: StageActions;
   disabled: boolean;
   onAngle: (planId: string) => void;
-  onOpenRoom: (step: 'previs' | 'shots') => void;
+  onOpenRoom: (level: 'camera' | 'frame' | 'take') => void;
   onOpenScript: () => void;
 }
 
@@ -129,8 +129,8 @@ function Source({ project, found, clip, aspect, level, onOpenRoom }: ShotLevelsP
                 <div key={name} className="contents"><dt className="text-text-muted">{name}</dt><dd>{value}</dd></div>
               ))}
             </dl>
-            {set && !levelPicture(project, found, 'camera') && <p className="text-text-muted">Its picture is made when you open Previs.</p>}
-            <Button variant="secondary" onClick={() => onOpenRoom('previs')}>{set ? 'Open Previs' : 'Set up the camera'}</Button>
+            {set && !levelPicture(project, found, 'camera') && <p className="text-text-muted">Its picture is made when you open the camera.</p>}
+            <Button variant="secondary" onClick={() => onOpenRoom('camera')}>{set ? 'Open the camera' : 'Set up the camera'}</Button>
           </>
         ) : (
           <>
@@ -140,7 +140,7 @@ function Source({ project, found, clip, aspect, level, onOpenRoom }: ShotLevelsP
                 : note.warn ? 'Approve this frame to make takes from it.'
                 : 'Every take of this shot starts from this picture.'}
             </p>
-            <Button variant="secondary" onClick={() => onOpenRoom('shots')}>{shot.hasFrames ? 'Open Shoot' : 'Make a frame in Shoot'}</Button>
+            <Button variant="secondary" onClick={() => onOpenRoom('frame')}>{shot.hasFrames ? 'Open the frame' : 'Make a frame'}</Button>
           </>
         )}
       </div>
@@ -209,7 +209,7 @@ function Takes({ project, found: { scene, shot }, clip, aspect, trying, onTry, o
             <div className="flex flex-wrap items-center gap-2.5 text-sm">
               <span className="text-warning">The {behind} changed after this take.</span>
               {shot.rehearsalState !== 'stale' && <Button size="sm" variant="secondary" disabled={disabled} onClick={() => void actions.keepTake(clip.takeId!)}>Keep it</Button>}
-              <Button size="sm" variant="secondary" onClick={() => onOpenRoom('shots')}>Redo in Shoot</Button>
+              <Button size="sm" variant="secondary" onClick={() => onOpenRoom(behind === 'frame' ? 'take' : 'frame')}>Look at it</Button>
             </div>
           ) : length !== undefined && inCut > 0 ? (
             <p className="text-sm tabular-nums text-text-muted">Take is {length.toFixed(1)} s long, {left > 0.05 ? `${left.toFixed(1)} s left after the cut` : 'used to its end'}</p>
@@ -235,7 +235,7 @@ function Takes({ project, found: { scene, shot }, clip, aspect, trying, onTry, o
             <Input value={note} maxLength={1000} onChange={(event) => onNote(event.target.value)} aria-label="What should be different?" placeholder={takes.length ? 'What should be different?' : 'Anything to add for this take?'} />
             <Button type="submit" variant="secondary" disabled={disabled || working}>{takes.length ? 'Make another take' : 'Make a take'}</Button>
           </form>
-        )) : <Button variant="secondary" onClick={() => onOpenRoom('shots')}>{shot.hasFrames ? 'Approve a frame in Shoot' : 'Make a frame in Shoot'}</Button>}
+        )) : <Button variant="secondary" onClick={() => onOpenRoom('frame')}>{shot.hasFrames ? 'Approve a frame' : 'Make a frame'}</Button>}
     </div>
   );
 }

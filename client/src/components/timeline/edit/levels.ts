@@ -46,7 +46,7 @@ export function standIn(project: FilmProject, clip: AssemblyShot, found: ReturnT
   const { sceneNode } = found.scene;
   if (!sceneNode || !found.shot.plan) return 'Sketch';
   return layerPicture(project, sceneNode, found.shot.plan, 'keyframe') ? 'Frame'
-    : layerPicture(project, sceneNode, found.shot.plan, 'previs') ? 'Previs' : 'Sketch';
+    : layerPicture(project, sceneNode, found.shot.plan, 'previs') ? 'Camera' : 'Sketch';
 }
 
 /** The approved picture of a level, to look at beside the cut. */

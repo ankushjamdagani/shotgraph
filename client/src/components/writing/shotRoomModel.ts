@@ -1,19 +1,33 @@
 import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import { coverageStacks, validateCoverage, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { FilmProject } from '../../types';
-import { needsLook } from './shotStatus';
+import { shotStages, STAGE_NAME, type ShotStage } from './shotStages';
 import type { SceneFlowEntry, SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 
-export type StepDot = 'empty' | 'done' | 'review';
+/** The tabs of the room: the plan, then what the shot is made through. */
+export type RoomTab = 'plan' | ShotStage;
+export const TAB_NAME: Record<RoomTab, string> = { plan: 'Plan', ...STAGE_NAME };
 
-export function stepDot(step: SceneRailStation, shot: SceneShotEntry | undefined, plan: ShotPlan | undefined): StepDot {
-  if (step === 'plan') return plan?.shotType && plan.action.trim() ? 'done' : 'empty';
-  if (step === 'previs') {
-    if (shot?.rehearsalState === 'stale') return 'review';
-    return shot?.rehearsalState === 'approved' || plan?.noCamera ? 'done' : 'empty';
+export function tabState(tab: RoomTab, shot: SceneShotEntry | undefined, plan: ShotPlan | undefined): 'empty' | 'done' | 'review' {
+  if (tab === 'plan') return plan?.shotType && plan.action.trim() ? 'done' : 'empty';
+  if (!shot) return 'empty';
+  if (shot.status.state === 'failed' && tab === (shot.dots.keyframe ? 'take' : 'frame')) return 'review';
+  const state = shotStages(shot)[tab];
+  return state === 'done' || state === 'review' ? state : 'empty';
+}
+
+/** Frame and take are two views of one step. Without a choice it opens on the take, once there is a frame to make it from. */
+export const roomTab = (step: SceneRailStation, view: 'frame' | 'take' | undefined, shot: SceneShotEntry | undefined): RoomTab =>
+  step === 'plan' ? 'plan' : step === 'previs' ? 'camera' : view ?? (shot?.dots.take || shot?.dots.keyframe ? 'take' : 'frame');
+
+/** Why a tab cannot be opened yet. The step before it ends with the action that opens it. */
+export function closedTab(tab: RoomTab, shot: SceneShotEntry | undefined, plan = shot?.plan): string | undefined {
+  if (tab === 'plan') return undefined;
+  if (tab === 'camera') {
+    if (plan?.noCamera) return 'This shot needs no camera';
+    return shot && shot.rehearsalState !== 'none' ? undefined : 'Set up the camera from the plan first';
   }
-  if (shot && (shot.status.state === 'failed' || needsLook(shot))) return 'review';
-  return shot?.dots.take ? 'done' : 'empty';
+  return shot?.shotNode || plan?.noCamera || shot?.dots.take ? undefined : 'Approve the camera first';
 }
 
 export function filmStops(scenes: SceneFlowEntry[]) {

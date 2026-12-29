@@ -61,6 +61,8 @@ export interface RoomTarget {
   sceneIndex: number;
   planId: string | null;
   step: SceneRailStation;
+  /** In `shots`: the frame or the take. Left out, it opens on the one that is next. */
+  view?: 'frame' | 'take';
 }
 
 /** What opens over the frames: the scene's settings, or its shot list. */

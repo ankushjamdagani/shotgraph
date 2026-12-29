@@ -25,6 +25,7 @@ import {
 } from "../shotRoomModel";
 
 export function ShotTitleMenu({
+  number,
   plan,
   plans,
   rename,
@@ -34,6 +35,8 @@ export function ShotTitleMenu({
   onDelete,
   disabled,
 }: {
+  /** Its place in the scene. */
+  number?: number;
   plan: ShotPlan;
   plans: ShotPlan[];
   rename: (label: string) => void;
@@ -80,8 +83,9 @@ export function ShotTitleMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${plan.label || "Untitled shot"}, shot menu`}
-        className="flex max-w-full items-center gap-1 rounded px-2 py-1 text-sm hover:bg-hover"
+        className="flex max-w-full items-center gap-1 rounded px-2 py-1 text-heading font-semibold hover:bg-hover"
       >
+        {number && <span className="shrink-0 text-text-muted">{number}</span>}
         <span className="truncate">{plan.label || "Untitled shot"}</span>
         <ChevronDown className="size-4 shrink-0" />
       </DropdownMenuTrigger>

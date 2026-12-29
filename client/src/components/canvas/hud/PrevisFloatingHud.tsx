@@ -75,7 +75,7 @@ export interface PrevisFloatingHudProps {
   /** `workspace`: the full-screen layout, a large viewport over the scene's shot strip beside the controls. */
   onExpand?:()=>void;
   layout?: 'panel' | 'workspace' | 'room';
-  onGoToShoot?:()=>void;
+  onGoToFrame?:()=>void;
   /** The room only: shoot from the plan, without this camera. */
   onNoCamera?:()=>void;
 }
@@ -229,7 +229,7 @@ function PrevisShotWorkspace({
   node,
   project,
   onUpdateProject,
-  onGoToShoot, onNoCamera, onExpand, clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
+  onGoToFrame, onNoCamera, onExpand, clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
   onCreateVariant,
   onFocusNode,
   scene,
@@ -790,7 +790,7 @@ function PrevisShotWorkspace({
         </div>
       )}
       {room && !recording && (isCurrent && !dirty && !captureError ?
-        <Button className="w-full" disabled={locked || lightPreview!==null} onClick={onGoToShoot}>Go to shoot</Button> :
+        <Button className="w-full" disabled={locked || lightPreview!==null} onClick={onGoToFrame}>Go to the frame</Button> :
         <Button className="w-full" disabled={pending || failed || blockingDirty || lightPreview!==null || specBlocked || !!invalidActionMarks(actionMarks,plannedDuration).length} onClick={()=>void approve()}>{approving?'Approving…':'Approve camera'}</Button>)}
       {room && !recording && !approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={locked} onClick={onNoCamera}>No camera needed</Button>}
       {(room || recording || blockingDirty || sharedSet || lightPreview !== null) ? null :

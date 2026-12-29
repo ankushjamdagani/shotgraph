@@ -112,14 +112,14 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   const room = page.getByRole('region', { name: 'Shot room' });
   const step = (name: string) => room.getByRole('tab', { name, exact: true });
   await expect(step('Plan')).toHaveAttribute('aria-selected', 'true');
-  await expect(room.getByRole('button', { name: /Alley entrance/ })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Alley entrance, shot menu' })).toBeVisible();
   await capture('02-room-plan');
   await room.getByRole('button', { name: /^Scene \d/ }).click();
   await expect(room.getByRole('textbox', { name: 'Weather' })).toBeVisible();
   await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
-  await expect(step('Previs')).toHaveCount(0);
+  await expect(step('Camera')).toHaveAttribute('aria-disabled', 'true');
   await room.getByRole('button', { name: 'Set up the camera' }).click();
   await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
   await capture('03-room-previs');
@@ -129,13 +129,14 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await room.getByRole('button', { name: 'Approve camera' }).click();
   const approval = await approvalResponse;
   expect(approval.ok(), await approval.text()).toBeTruthy();
-  await room.getByRole('button', { name: 'Go to shoot' }).click();
-  await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
+  await room.getByRole('button', { name: 'Go to the frame' }).click();
+  await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
+  await room.getByText('What the model receives').click();
   await expect(room.getByRole('region', { name: 'Guided by' })).toContainText('Approved camera');
   await capture('04-room-shoot');
-  await step('Previs').click();
-  await expect(step('Previs')).toHaveAttribute('aria-selected', 'true');
-  await step('Previs').blur();
+  await step('Camera').click();
+  await expect(step('Camera')).toHaveAttribute('aria-selected', 'true');
+  await step('Camera').blur();
 
   // 4. The arrow keys run through the film, across the scene end.
   await page.keyboard.press('ArrowRight');
@@ -163,7 +164,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(card).toHaveAccessibleName(/camera ready, take missing/);
   await capture('05-shots');
   await card.click();
-  await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
+  await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await expect(room).toHaveCount(0);
   await expect(stage).toHaveAttribute('data-film-stage', 'shots');
@@ -184,8 +185,8 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await capture('06-cut');
   await cut.getByRole('button', { name: /^Shot \d+, Rooftop skyline/ }).click();
   await cut.getByRole('tab', { name: /^Frame/ }).click();
-  await cut.getByRole('button', { name: /in Shoot$/ }).click();
-  await expect(step('Shoot')).toHaveAttribute('aria-selected', 'true');
+  await cut.getByRole('button', { name: /^(Open the frame|Make a frame)$/ }).click();
+  await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
   await expect(room.getByText('Rooftop skyline').first()).toBeVisible();
 });
 
