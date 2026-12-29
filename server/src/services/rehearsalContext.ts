@@ -1,4 +1,6 @@
-import { pathFrames } from '../domain/previs/camera.js';
+import { cameraHeightWords, cameraMoveWords } from '../domain/previs/cameraWords.js';
+import { samplePrevisObject } from '../domain/previs/motion.js';
+import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
 import { currentApprovedRehearsal as currentGenerationRehearsal } from '../domain/shotRehearsal.js';
 export { currentGenerationRehearsal };
 import { shotBuiltPlace } from '../domain/placeStaging.js';
@@ -7,7 +9,7 @@ import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import { effectivePlan } from '../domain/reframe.js';
-import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
+import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, resolvePrevisCameraSubjects } from '../domain/previs/camera.js';
 import { parseRehearsalMove, rehearsalPanelIntent } from '../domain/rehearsalIntent.js';
 import { resolveStoryboardContext } from './storyboardContext.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from './projectService.js';
@@ -63,13 +65,34 @@ export function rehearsalAction(panel: ReturnType<typeof rehearsalPanelIntent>) 
   return [panel.action, panel.composition && `Composition: ${panel.composition}`].filter(Boolean).join('\n');
 }
 
+function rehearsalOptics({ camera, aspectRatio, context }: RehearsalSnapshot) {
+  return context?.gate ? context : effectiveOptics(undefined, camera.cameraBody, aspectRatio, camera.lensFocalLength);
+}
+
 export function rehearsalCameraFrames(rehearsal: RehearsalSnapshot) {
   const { camera, blocking, durationSec, aspectRatio } = rehearsal;
   const [width, height] = aspectRatio.split(':').map(Number);
   if (camera.path?.keys.length) return pathFrames(camera.path, durationSec);
   return blocking && planPrevisCamera(blocking, parseRehearsalMove(camera.cameraMovement),
     durationSec, camera.lensFocalLength, width && height ? width / height : 16 / 9,
-    camera.shotType, camera.cameraOffset, camera.targetOffset, rehearsal.context);
+    camera.shotType, camera.cameraOffset, camera.targetOffset, rehearsalOptics(rehearsal));
+}
+
+export function rehearsalCameraWords(rehearsal: RehearsalSnapshot) {
+  const { camera, durationSec, aspectRatio } = rehearsal;
+  const [width, height] = aspectRatio.split(':').map(Number);
+  const planned = rehearsalCameraFrames(rehearsal);
+  const frames = planned?.length ? planned : createRehearsalTrajectory(
+    parseRehearsalMove(camera.cameraMovement), durationSec, camera.lensFocalLength, camera.cameraOffset,
+    camera.targetOffset, camera.shotType, undefined, width && height ? width / height : 16 / 9, rehearsalOptics(rehearsal),
+  ).keyframes;
+  const cameraElevation = cameraHeightWords(frames);
+  if (!camera.path) return { cameraElevation };
+  const [lead] = resolvePrevisCameraSubjects(rehearsal.blocking);
+  return { cameraElevation, cameraMoveWords: cameraMoveWords(frames, lead && {
+    start: samplePrevisObject(lead, 0).position.toArray(),
+    end: samplePrevisObject(lead, 1).position.toArray(),
+  }) };
 }
 
 /**

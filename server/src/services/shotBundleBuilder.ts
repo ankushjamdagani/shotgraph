@@ -22,7 +22,7 @@ import { defaultApertureForLens, lookMeaning, travelMeaning, shotSpecFromPanel, 
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trace.js';
 import type { FilmProject } from './projectService.js';
-import { rehearsalCameraYawDeg, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
+import { rehearsalCameraWords, rehearsalCameraYawDeg, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { describeLightRig } from '../domain/lightingRig.js';
 import {
   formatActionMarkPromptLine, planGenerationTiming, resolveGeneratedActionMarks, resolveProjectHandles,
@@ -91,18 +91,19 @@ function cameraDirection(spec: ShotSpec, screenWords: string | undefined): Bundl
   }
 }
 
-function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], aperture: string): string {
+function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], aperture: string, words?: ReturnType<typeof rehearsalCameraWords>): string {
   const stop = Number(aperture.replace('f/', ''));
   // Ultra-wide lenses hold focus at any practical stop; never promise a shallow look there.
   const wide = spec.lensMm !== undefined && spec.lensMm <= 24;
   const depth = wide || stop >= 5.6 ? 'deep focus' : stop <= 2.8 ? 'shallow depth of field' : undefined;
-  const moveText = move.locked
+  const moveText = move.move === 'path' ? words?.cameraMoveWords : move.locked
     ? MOVE_WORDS.static
     : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction && !moveDirection(move.move) ? DIRECTION_WORDS[move.direction] : '']
       .filter(Boolean).join(' ');
   const base = [
     viewpointWords({ shotType: spec.viewpoint === 'ots' ? 'OTS' : spec.viewpoint === 'pov' ? 'POV' : undefined }, spec.viewpointSubject),
     spec.projection === 'fisheye' ? 'fisheye lens, strong barrel distortion' : undefined,
+    words?.cameraElevation.toLowerCase(),
     spec.shotSize ? SIZE_WORDS[spec.shotSize] : undefined,
     spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
     depth,
@@ -133,7 +134,9 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const rehearsal = shot.sourceRehearsal;
   const previs = found.previs;
   const previsShot = found.previsShot;
-  const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
+  const words = rehearsal && rehearsalCameraWords(rehearsal);
+  const spec = shotSpecFromPanel({ ...panel, movement: rehearsal?.camera.cameraMovement ?? panel.movement }, {
+    lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, panel) });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
   const scene = board;
@@ -222,15 +225,17 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;
   const speed = shot.shotContextOverrides?.motionSpeed;
-  const intensity: BundleIntensity | undefined = spec.movement === 'static' ? undefined
+  const intensity: BundleIntensity | undefined = words?.cameraMoveWords || spec.movement === 'static' ? undefined
     : speed && speed !== 'normal' ? SPEED_INTENSITY[speed] : DEFAULT_INTENSITY[spec.movement];
-  const camera: ShotBundle['motion']['camera'] = {
+  const camera: ShotBundle['motion']['camera'] = words?.cameraMoveWords ? { move: 'path', locked: false } : {
     move: spec.movement,
     ...(cameraDirection(spec, leadWords) ? { direction: cameraDirection(spec, leadWords) } : {}),
     ...(intensity ? { intensity } : {}),
     locked: spec.movement === 'static',
   };
-  provenance['motion.camera'] = panelSource('movement,look');
+  provenance['motion.camera'] = words?.cameraMoveWords
+    ? { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.camera.path' }
+    : panelSource('movement,look');
   const approvedBeat = rehearsal?.context?.panel.action ?? panel.action;
   const beatSentences = sentences(approvedBeat || shot.prompt || '');
   const performedActions = performance.filter(beat => beat.kind === 'action').map(beat => beat.text);
@@ -282,7 +287,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       motionWords.length ? `Screen direction: ${motionWords.join('; ')}` : undefined,
       ...actionMarks.map(mark => formatActionMarkPromptLine(mark)),
     ]).replace(/\s+/g, ' ') + '.'),
-    camera: cameraSentence(spec, camera, aperture),
+    camera: cameraSentence(spec, camera, aperture, words),
     environment: stripCoordinates(sentenceJoin([
       ...(environment?.location ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
       environment?.location, environment?.timeAndWeather, environment?.practicals && `Practical lights in the set: ${environment.practicals}`,
@@ -297,7 +302,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   provenance['text.sections.action'] = extraDirection
     ? { ...provenance['motion.action']!, note: 'Includes shot extraDirection' }
     : provenance['motion.action']!;
-  provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
+  provenance['text.sections.camera'] = words?.cameraMoveWords ? provenance['motion.camera'] : panelSource('shotSize,lens,movement,look,lookTarget,travel');
   provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment', note: lightRig ? `light rig from Previs ${previs?.id ?? ''}`.trim() : undefined };
   provenance['text.sections.style'] = { stage: 'treatment', path: 'effectiveTreatment(shot)' };
   const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.avoid ?? []),

@@ -18,7 +18,7 @@ export const higgsfieldAdapter: VideoAdapter = {
     dropped.push(...references.dropped);
 
     const hits = exclusionsHit(capabilities, bundle, references.kept.length);
-    const motionId = capabilities.cameraPresets[bundle.motion.camera.move];
+    const motionId = bundle.motion.camera.move === 'path' ? undefined : capabilities.cameraPresets[bundle.motion.camera.move];
     const presetBlocked = hits.some(hit => hit.drops === 'cameraPreset');
     const usePreset = Boolean(motionId) && !bundle.motion.camera.locked && !presetBlocked;
     if (motionId && !bundle.motion.camera.locked && presetBlocked) {

@@ -31,6 +31,7 @@ export const PromptSynthesizerInputSchema = z.object({
   cameraBody: cameraBodySchema.optional(),
   aperture: z.string().optional().default('f/2.8'),
   shutterAngle: z.string().optional(),
+  cameraMoveWords: z.string().optional(),
   cameraElevation: z.string().optional(),
   cameraMovement: z.string().optional().default('slow_dolly_in'),
   motionSpeed: z
@@ -129,6 +130,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       cameraBody: input.cameraBody,
       aperture: input.aperture,
       shutterAngle: input.shutterAngle,
+      cameraMoveWords: input.cameraMoveWords,
       cameraElevation: input.cameraElevation,
       cameraMovement: input.cameraMovement,
       motionSpeed: input.motionSpeed,

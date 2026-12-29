@@ -77,6 +77,7 @@ export interface CreativePlanInput {
   shutterAngle?: string;
   cameraElevation?: string;
   cameraMovement?: string;
+  cameraMoveWords?: string;
   motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
   lightingStyle?: string;
   haze?: TreatmentFields['haze'];
@@ -117,6 +118,7 @@ export interface ResolvedCreativePlan {
   shutterAngle: ResolvedField<string>;
   cameraElevation: ResolvedField<string>;
   cameraMovement: ResolvedField<string>;
+  cameraMoveWords?: string;
   motionSpeed: ResolvedField<'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse'>;
   lighting: ResolvedField<string | undefined>;
   allowRimLight: boolean;
@@ -341,7 +343,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const explicitDeepFocus = asksFor(styleText, /\bdeep\s+focus\b/i);
   const deepFocus = explicitDeepFocus || (apertureNum !== undefined && apertureNum >= 5.6);
 
-  const cameraMoveKey = normalizeCameraMovementKey(input.cameraMovement);
+  const cameraMoveWords = input.cameraMoveWords?.trim();
+  const cameraMoveKey = cameraMoveWords ? 'path' : normalizeCameraMovementKey(input.cameraMovement);
   const shutterAngle = input.shutterAngle?.trim() || '180° Cinema Standard';
   const cameraElevation = input.cameraElevation?.trim() || 'Eye Level';
   const shotType: ShotType = input.shotType ?? 'medium_shot';
@@ -432,9 +435,10 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       value: cameraElevation,
       source: src.cameraElevation ?? (input.cameraElevation ? 'shot' : 'default'),
     },
+    ...(cameraMoveWords ? { cameraMoveWords } : {}),
     cameraMovement: {
       value: cameraMoveKey,
-      source: src.cameraMovement ?? (input.cameraMovement ? 'shot' : 'default'),
+      source: src.cameraMovement ?? (cameraMoveWords || input.cameraMovement ? 'shot' : 'default'),
     },
     motionSpeed: {
       value: motionSpeed,
@@ -513,6 +517,8 @@ export function buildPlatformPromptsFromPlan(
 } {
   const moveDetails =
     CAMERA_MOVE_DESCRIPTORS[plan.cameraMovement.value] || CAMERA_MOVE_DESCRIPTORS.slow_dolly_in;
+  const path = plan.cameraMoveWords;
+  const narrative = path ?? moveDetails.narrative;
   const shotTypeLabel = SHOT_TYPE_LABELS[plan.shotType.value] || 'cinematic shot';
   const depthText = plan.deepFocus ? 'deep focus' : 'selective focus';
   // Pace guides cutting and avoid goes to the negative prompt.
@@ -526,10 +532,11 @@ export function buildPlatformPromptsFromPlan(
   });
   const assetPromptText = assetDescriptions.length ? `featuring ${assetDescriptions.join('; ')}. ` : '';
 
+  const elevation = plan.cameraElevation.value.toLowerCase();
   const opticsAndLighting = [
     `shot on ${plan.lensFocalLength.value} lens at ${plan.aperture.value} (${depthText})`,
     `${plan.shutterAngle.value} shutter`,
-    `${plan.cameraElevation.value.toLowerCase()} angle`,
+    elevation.endsWith(' angle') ? elevation : `${elevation} angle`,
     plan.allowRimLight ? '' : 'no rim light',
   ]
     .filter(Boolean)
@@ -541,7 +548,7 @@ export function buildPlatformPromptsFromPlan(
     ...plan.assets.map((anchor, index) => ({ key: `asset.${anchor.name}`, text: assetDescriptions[index], source: { stage: 'asset', path: 'creativePlan.assets', assetIds: [anchor.id] } })),
     { key: 'concept', text: enrichedConcept, source: { stage: enrichedConcept === plan.shotConcept ? 'shot' : 'mixed', path: 'creativePlan.shotConcept', ...(enrichedConcept !== plan.shotConcept ? { note: 'shot concept enriched by creative skills' } : {}) } },
     { key: 'shotType', text: shotTypeLabel, source: planSource(plan, 'shotType') },
-    { key: 'cameraMovement', text: moveDetails.narrative, source: planSource(plan, 'cameraMovement') },
+    { key: 'cameraMovement', text: narrative, source: planSource(plan, 'cameraMovement') },
     { key: 'opticsAndLighting', text: opticsAndLighting, source: planSource(plan, 'lensFocalLength', 'aperture', 'shutterAngle', 'cameraElevation') },
     ...lookPhrases.map(({ field, text }) => ({
       key: `treatment.${field}`, text, source: { stage: 'treatment' as const, path: `treatment.${field}` },
@@ -567,7 +574,7 @@ export function buildPlatformPromptsFromPlan(
   const allPlatformPrompts: Record<string, PlatformPromptDetail> = {};
 
   // Generic (exact requested parameters, no provider quantization)
-  const genericPrompt = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${opticsAndLighting}${directionClause}.${continuityText}`;
+  const genericPrompt = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${narrative}, ${opticsAndLighting}${directionClause}.${continuityText}`;
   allPlatformPrompts.generic = {
     platform: 'Generic Video / Storyboard',
     prompt: genericPrompt,
@@ -585,8 +592,8 @@ export function buildPlatformPromptsFromPlan(
   };
 
   // Runway Gen-3
-  const runwayCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${opticsAndLighting}${directionClause}.${continuityText}`;
-  const runwayParams = `${moveDetails.runwayTag}, motion: ${motionInfo.runwayMotion}, requested_duration: ${requestedDurationSec}s, provider_duration: ${runwayDurationLabel}, fps: ${plan.fps.value}, aspect: ${plan.aspectRatio.value}`;
+  const runwayCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${narrative}, ${opticsAndLighting}${directionClause}.${continuityText}`;
+  const runwayParams = `${path ? '' : moveDetails.runwayTag + ', '}motion: ${motionInfo.runwayMotion}, requested_duration: ${requestedDurationSec}s, provider_duration: ${runwayDurationLabel}, fps: ${plan.fps.value}, aspect: ${plan.aspectRatio.value}`;
   allPlatformPrompts.runway = {
     platform: 'Runway Gen-3',
     prompt: `${runwayCore} ${runwayParams}`,
@@ -601,19 +608,19 @@ export function buildPlatformPromptsFromPlan(
       providerDurationSec: runwayProviderDurationSec,
       duration: runwayDurationLabel,
       motion: motionInfo.runwayMotion,
-      cameraTag: moveDetails.runwayTag,
+      ...(path ? {} : { cameraTag: moveDetails.runwayTag }),
     },
   };
 
   // Kling
-  const klingCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${opticsAndLighting}${directionClause}.${spokenText}${continuityText}`;
-  const klingFull = `${klingCore}\n${moveDetails.klingTag}, Quality: Pro Mode, RequestedDuration: ${requestedDurationSec}s, ProviderDuration: ${runwayDurationLabel}\nNegative: ${negativeString}`;
+  const klingCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${narrative}, ${opticsAndLighting}${directionClause}.${spokenText}${continuityText}`;
+  const klingFull = `${klingCore}\n${path ? '' : moveDetails.klingTag + ', '}Quality: Pro Mode, RequestedDuration: ${requestedDurationSec}s, ProviderDuration: ${runwayDurationLabel}\nNegative: ${negativeString}`;
   allPlatformPrompts.kling = {
     platform: 'Kling 1.5 / Pro',
     prompt: klingCore,
     negativePrompt: negativeString,
     fullString: klingFull,
-    notes: durationDiverges
+    notes: path ? `Kling (${runwayDurationLabel}), camera path described in the prompt.` : durationDiverges
       ? `Requested ${requestedDurationSec}s; Kling supports ${runwayDurationLabel} clip length. Camera movement "${moveDetails.label}".`
       : `Kling (${runwayDurationLabel}), camera movement "${moveDetails.label}".`,
     referenceImageUrls: plan.referenceImageUrls,
@@ -622,17 +629,17 @@ export function buildPlatformPromptsFromPlan(
       providerDurationSec: runwayProviderDurationSec,
       duration: runwayDurationLabel,
       mode: 'pro',
-      camera: moveDetails.klingTag,
+      ...(path ? {} : { camera: moveDetails.klingTag }),
     },
   };
 
   // Luma
-  const lumaCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${opticsAndLighting}${directionClause}, seamless temporal continuity.${continuityText}`;
+  const lumaCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${narrative}, ${opticsAndLighting}${directionClause}, seamless temporal continuity.${continuityText}`;
   allPlatformPrompts.luma = {
     platform: 'Luma Dream Machine',
     prompt: lumaCore,
     negativePrompt: negativeString,
-    fullString: `${lumaCore} --trajectory "${moveDetails.label}" --duration ${requestedDurationSec}s`,
+    fullString: `${lumaCore}${path ? '' : ` --trajectory "${moveDetails.label}"`} --duration ${requestedDurationSec}s`,
     notes: `Paste into Luma Dream Machine (${requestedDurationSec}s requested). Attach reference image if anchoring subject/frame.`,
     referenceImageUrls: plan.referenceImageUrls,
     parameters: {
@@ -644,7 +651,7 @@ export function buildPlatformPromptsFromPlan(
   };
 
   // Minimax
-  const minimaxPrompt = `${assetPromptText}${enrichedConcept}. Framed as a ${shotTypeLabel} on ${plan.lensFocalLength.value} at ${plan.aperture.value} (${depthText}). ${moveDetails.narrative} with ${motionInfo.label}. ${opticsAndLighting}${directionClause}.${continuityText}`;
+  const minimaxPrompt = `${assetPromptText}${enrichedConcept}. Framed as a ${shotTypeLabel} on ${plan.lensFocalLength.value} at ${plan.aperture.value} (${depthText}). ${path ?? `${narrative} with ${motionInfo.label}`}. ${opticsAndLighting}${directionClause}.${continuityText}`;
   allPlatformPrompts.minimax = {
     platform: 'Minimax / Hailuo',
     prompt: minimaxPrompt,
@@ -659,7 +666,7 @@ export function buildPlatformPromptsFromPlan(
   };
 
   // Local ComfyUI
-  const comfyPositive = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.label}, ${opticsAndLighting}${directionClause}${continuityText ? `, ${continuityText}` : ''}`;
+  const comfyPositive = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${path ?? moveDetails.label}, ${opticsAndLighting}${directionClause}${continuityText ? `, ${continuityText}` : ''}`;
   const comfyFull = `Prompt: ${comfyPositive}\nNegative: ${negativeString}\n[ComfyUI Settings]: Width=${plan.dimensions.width}, Height=${plan.dimensions.height}, Frames=${plan.totalFrames}, FPS=${plan.fps.value}, RequestedDuration=${requestedDurationSec}s`;
   allPlatformPrompts.comfyui = {
     platform: 'Local ComfyUI',

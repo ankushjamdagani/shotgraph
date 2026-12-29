@@ -69,7 +69,7 @@ export const shotBundleSchema = z.object({
     /** One main action, then any follow-on beats in order. Words only. */
     action: z.object({ main: z.string(), then: z.array(z.string()) }).strict(),
     camera: z.object({
-      move: z.enum(SPEC_MOVES),
+      move: z.enum([...SPEC_MOVES, 'path']),
       direction: z.enum(BUNDLE_CAMERA_DIRECTIONS).optional(),
       intensity: z.enum(BUNDLE_INTENSITIES).optional(),
       locked: z.boolean(),

@@ -101,7 +101,7 @@ import { previewProjectHistory, restoreProjectHistory } from './services/project
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
 import { saveProjectPoint } from './services/projectSavePoints.js';
 import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio, seedPrevisShot } from './domain/rehearsalIntent.js';
-import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
+import { currentGenerationRehearsal, rehearsalAction, rehearsalCameraWords, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
 import { effectiveOptics, planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
@@ -3443,6 +3443,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     mediaUrl: variant.media?.mediaUrl,
   }));
 
+  const rehearsal = node.stage === 'shot' ? node.sourceRehearsal : undefined;
   const overrides = node.shotContextOverrides || {};
 
   const references = await promptReferences(project, node);
@@ -3464,8 +3465,8 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       cameraBody: overrides.cameraBody,
       aperture: overrides.aperture || 'f/2.8',
       shutterAngle: overrides.shutterAngle,
-      cameraElevation: overrides.elevation,
-      cameraMovement: overrides.cameraMovement || 'slow_dolly_in',
+      ...(rehearsal ? rehearsalCameraWords(rehearsal) : { cameraElevation: overrides.elevation }),
+      cameraMovement: (rehearsal ? rehearsal.camera.cameraMovement : overrides.cameraMovement) || 'slow_dolly_in',
       motionSpeed: overrides.motionSpeed || 'slow_cinematic',
       lightingStyle: overrides.lightingStyle,
       haze: body.haze ?? overrides.haze,

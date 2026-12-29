@@ -49,7 +49,7 @@ it.each([
   ['crane_up', 'up', 'vertical', 5], ['crane_down', 'down', 'vertical', -5],
 ] as const)('keeps %s in the bundle, prompt and provider controls', (move, direction, axis, strength) => {
   const project = shotProject();
-  project.nodes.board_1.shotList![0].movement = move;
+  project.nodes.shot_1.sourceRehearsal!.camera.cameraMovement = move;
   refreshFixtureFrames(project);
   const value = buildShotBundle(project, 'shot_1').bundle!;
   expect(value.motion.camera).toMatchObject({ move, direction });

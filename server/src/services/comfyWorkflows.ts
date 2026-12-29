@@ -15,7 +15,7 @@ import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSou
 import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
-import { rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
+import { rehearsalCameraWords, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveBrief } from '../domain/creativeBrief.js';
 import { effectiveTreatment } from './directorSequence.js';
 import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadiness.js';
@@ -202,7 +202,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     cameraBody: overrides.cameraBody,
     aperture: overrides.aperture,
     shutterAngle: overrides.shutterAngle,
-    cameraElevation: overrides.elevation,
+    ...(rehearsal ? rehearsalCameraWords(rehearsal) : { cameraElevation: overrides.elevation }),
     cameraMovement: overrides.cameraMovement,
     motionSpeed: overrides.motionSpeed,
     lightingStyle: overrides.lightingStyle,

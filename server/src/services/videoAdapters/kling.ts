@@ -11,7 +11,8 @@ const STRENGTH = { subtle: 3, moderate: 5, strong: 8 } as const;
 
 function cameraControl(preset: string, bundle: ShotBundle) {
   const strength = STRENGTH[bundle.motion.camera.intensity ?? 'moderate'];
-  const direction = moveDirection(bundle.motion.camera.move) ?? bundle.motion.camera.direction;
+  const { move, direction: fallback } = bundle.motion.camera;
+  const direction = move === 'path' ? undefined : moveDirection(move) ?? fallback;
   const sign = direction === 'left' || direction === 'down' || direction === 'out' || direction === 'counterclockwise' ? -1 : 1;
   const config = { horizontal: 0, vertical: 0, pan: 0, tilt: 0, roll: 0, zoom: 0 } as Record<string, number>;
   switch (preset) {
@@ -37,7 +38,7 @@ export const klingAdapter: VideoAdapter = {
     dropped.push(...references.dropped);
 
     const hits = exclusionsHit(capabilities, bundle, references.kept.length);
-    const presetName = capabilities.cameraPresets[bundle.motion.camera.move];
+    const presetName = bundle.motion.camera.move === 'path' ? undefined : capabilities.cameraPresets[bundle.motion.camera.move];
     const presetBlocked = hits.some(hit => hit.drops === 'cameraPreset');
     const usePreset = Boolean(presetName) && !bundle.motion.camera.locked && !presetBlocked;
     if (presetName && !bundle.motion.camera.locked && presetBlocked) {
