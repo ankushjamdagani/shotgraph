@@ -137,7 +137,8 @@ test('undo switches a version and a take back, with the clips of the cut', async
   const pill = variantPill(page, 'Previs', 'scene 1');
   await expect(pill).toHaveAccessibleName('Previs variant of scene 1: Previs 2');
   await undoIn(page).click();
-  await expect(pill).toHaveAccessibleName('Previs variant of scene 1: Previs 1');
+  // With only one left there is nothing to choose from.
+  await expect(pill).toHaveCount(0);
   expect((await film.read()).nodes[film.previs.id]).toBeDefined();
   await stays(page, clips, before);
   await redoIn(page).click();

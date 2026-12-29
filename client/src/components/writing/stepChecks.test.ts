@@ -61,14 +61,14 @@ describe('step checks', () => {
     expect(nextUp(openSteps({ ...nothing, hasTreatment: true }), film())).toMatchObject({ step: 'story' });
     expect(nextUp(openSteps({ ...nothing, hasStory: true }), film())).toMatchObject({ step: 'script' });
     expect(nextUp(openSteps({ ...nothing, hasStory: true, hasScript: true }), film([]))).toEqual({ step: 'scene', label: 'Plan the shots' });
-    expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', label: 'Plan 1 scene', scene: { index: 1 } });
-    // Worded like the scene's own button: a scene that has shots is not one to plan.
+    expect(nextUp(all, film([shot('a')], []))).toMatchObject({ step: 'scene', label: 'Plan the shots', scene: { index: 1 } });
+    // Next says what the button of the scene says; the list counts over the whole film.
     const uncovered = film([shot('a')], []);
     uncovered.scenes[0].uncoveredBeats = [{ id: 'line' }] as never;
     expect(toMakeItems(all, uncovered).map((item) => item.label)).toEqual(['Cover 1 script line', 'Plan 1 scene', '1 camera to finish', '1 take to make']);
     const settled = { rehearsalState: 'approved' };
-    expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'scene', label: '2 cameras to finish', planId: 'b' });
-    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' }), shot('b', settled)]))).toMatchObject({ step: 'scene', label: '1 take to make', planId: 'b' });
-    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take' })]))).toBeUndefined();
+    expect(nextUp(all, film([shot('a', settled)], [shot('b'), shot('c')]))).toMatchObject({ step: 'scene', label: 'Set up 2 cameras', planId: 'b' });
+    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take', dots: { take: true } }), shot('b', settled)]))).toMatchObject({ step: 'scene', label: 'Make 1 frame', planId: 'b' });
+    expect(nextUp(all, film([shot('a', { ...settled, bestLayer: 'take', dots: { take: true } })]))).toBeUndefined();
   });
 });

@@ -116,7 +116,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await linear('Shots');
   await newVariant(page, 'Previs', 'scene 1');
   await expect(variantPill(page, 'Previs', 'scene 1')).toHaveAccessibleName('Previs variant of scene 1: Previs 2');
-  await expect(variantPill(page, 'Previs', 'scene 2')).toHaveAccessibleName('Previs variant of scene 2: Previs 1');
+  await expect(variantPill(page, 'Previs', 'scene 2')).toHaveCount(0);
   const other = (await picks()).previs;
   expect(other).not.toBe(film.previs.id);
   expect((await clips()).some((clip: any) => clip.sourceId === taken)).toBe(false);
@@ -168,7 +168,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await actOnVariant(page, 'Scene', 'Delete', 'scene 1');
   await expect(page.getByRole('alertdialog')).toContainText('The film will switch to “Scene 1”.');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(variantPill(page, 'Scene', 'scene 1')).toHaveAccessibleName('Scene variant of scene 1: Scene 1');
+  await expect(variantPill(page, 'Scene', 'scene 1')).toHaveCount(0);
   expect(await clips()).toEqual(before);
 
   // Cuts.

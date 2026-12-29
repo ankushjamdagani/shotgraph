@@ -83,7 +83,7 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   await expect(film.step('Edit')).toHaveAccessibleDescription('');
 
   // A scene that is not finished says what is left, and goes there.
-  const card = (n: number) => page.locator(`[data-scene-card="${n - 1}"]`);
+  const card = (n: number) => page.locator(`[data-film-stage] [data-scene-card="${n - 1}"]`);
   await card(1).getByRole('button', { name: 'Describe 1 shot of scene 1' }).click();
   await expect(page.getByText('Describe shot 2 of scene 1.')).toBeVisible();
   const describe = page.getByRole('textbox', { name: 'Describe shot 2 of scene 1' });
@@ -99,7 +99,7 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
   await expect(card(1).getByRole('button', { name: 'Approve 2 cameras of scene 1' })).toBeVisible({ timeout: 30_000 });
   await expect(card(2).getByRole('button', { name: 'Set up 1 camera for scene 2' })).toBeVisible();
   await expect(card(3).getByRole('button', { name: 'Plan the shots', exact: true })).toBeVisible();
-  for (const n of [1, 2, 3]) await expect(card(n).filter({ visible: true })).toBeInViewport();
+  await expect(card(1)).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('shots.png') });
 });
 

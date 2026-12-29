@@ -8,14 +8,16 @@ import { previsLook, sceneLook, takeLook } from './variantLooks';
 import { VariantPill } from './VariantPill';
 
 /** The pill of a scene, a previs or a take. A new scene or previs starts from the one in use. */
-export function BranchPill({ project, node, picked = true, of, iconOnly = false, onUpdateProject, onMakeTake, className }: {
+export function BranchPill({ project, node, picked = true, of, startOpen, onClosed, onUpdateProject, onMakeTake, className }: {
   project: FilmProject;
   /** The one in use. */
   node: VersionNode;
   /** False for a take that shows because the film has picked none. */
   picked?: boolean;
   of: string;
-  iconOnly?: boolean;
+  /** Its list was asked for from a menu. */
+  startOpen?: boolean;
+  onClosed?: () => void;
   onUpdateProject: (project: FilmProject) => void;
   /** Leads to where takes are made. */
   onMakeTake?: () => void;
@@ -40,7 +42,8 @@ export function BranchPill({ project, node, picked = true, of, iconOnly = false,
   return (
     <VariantPill
       small
-      iconOnly={iconOnly}
+      startOpen={startOpen}
+      onClosed={onClosed}
       className={className}
       kind={take ? 'take' : node.stage}
       of={of}

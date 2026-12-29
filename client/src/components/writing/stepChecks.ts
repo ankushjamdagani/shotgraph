@@ -1,3 +1,4 @@
+import { cardJobs, jobLabel } from './sceneJobs';
 import type { FilmProject } from '../../types';
 import type { PipelineFlowModel, SceneFlowEntry } from './pipelineFlowModel';
 import { hasShots, needsCamera, needsTake, sceneGap, type SceneStep } from './sceneSteps';
@@ -140,7 +141,12 @@ export function toMakeItems(open: Record<LockableStep, boolean>, model: Pipeline
   return items;
 }
 
-/** The first thing the film still needs, on the way from its idea to its edit. Nothing once every shot has a take. */
+/**
+ * The first thing the film still needs, on the way from its idea to its edit. Nothing once every shot has a take.
+ * In Shots it says what the button of the scene it leads to says.
+ */
 export function nextUp(open: Record<LockableStep, boolean>, model: PipelineFlowModel): UpNext | undefined {
-  return toMakeItems(open, model)[0];
+  const next = toMakeItems(open, model)[0];
+  const job = next?.scene && cardJobs(next.scene)[0];
+  return job ? { ...next, label: jobLabel(job, next.scene!).label } : next;
 }

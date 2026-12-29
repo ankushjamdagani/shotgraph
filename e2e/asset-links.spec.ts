@@ -37,7 +37,7 @@ const FIRST_WORD = { position: { x: 20, y: 10 } };
 test('A scene shows its place on its card, and asks for a picture without starting one', async ({ page, request, project }) => {
   const { base, card } = await film(page, request, project);
   await card.getByRole('button', { name: 'Make a picture of Harbour' }).click();
-  await expect(page.getByRole('region', { name: 'Harbour' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Harbour', exact: true })).toBeVisible();
   const jobs = await (await request.get(`${base}/jobs`)).json();
   expect(jobs.jobs ?? jobs).toEqual([]);
 });

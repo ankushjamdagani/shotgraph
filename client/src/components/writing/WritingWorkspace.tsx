@@ -5,6 +5,7 @@ import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { LeftToDo } from './LeftToDo';
 import { exportGaps, leftToDo, type LeftToDoAction } from './filmLeft';
 import { shotStatus } from './shotStatus';
+import { useScriptCards } from './useScriptCards';
 import type { ExportFix } from '../export/ExportPopover';
 import { stopAudition } from '../../services/audioAudition';
 import { UndoButtons } from '../project/UndoButtons';
@@ -234,6 +235,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     if (before && before !== chain.activeStory?.id) setTyped((prev) => ({ ...prev, story: undefined }));
   }, [chain.activeStory?.id]);
   const scroll = useRef<HTMLElement>(null);
+  useScriptCards(scroll, railHost);
   /** Brings the action that makes `step` into view. */
   const showEnd = (step: string) => {
     const end = scroll.current?.querySelector(`[data-step-end~="${step}"]`);
@@ -404,18 +406,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           ? lane?.querySelector<HTMLElement>(`[data-shot-frame="${CSS.escape(room.planId)}"]`)
           : null;
         const button = frame?.closest('button') ?? lane?.querySelector('button');
-        const at = button?.getBoundingClientRect();
-        const page = main?.getBoundingClientRect();
-        const seen =
-          at && page && button && button.style.visibility !== 'hidden' && at.bottom > page.top && at.top < page.bottom;
-        if (!seen) stage.current?.showScene(room.sceneIndex, 'instant');
-        // Bring the frame into its row's view before the room lands on it.
-        const shelf = frame?.closest<HTMLElement>('[data-shot-shelf]');
-        if (shelf && button) {
-          const box = shelf.getBoundingClientRect();
-          const now = button.getBoundingClientRect();
-          shelf.scrollLeft += Math.min(0, now.left - box.left - 16) + Math.max(0, now.right - box.right + 6);
-        }
+        // Shows the frame itself before the room lands on it, and puts the focus there.
+        stage.current?.showShot(room.sceneIndex, room.planId ?? undefined, false, 'instant');
         button?.focus({ preventScroll: true });
         return frame;
       },
@@ -1913,8 +1905,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               className={cn('relative', ends(!showScriptStart && !steps.scene))}
             >
               <div className="border-t border-subtle" />
-              {/* The script puts its scenes' cards here, beside them; the film stage below takes them over. The page
-                  starts as far from the top as the cards stay when they stick. */}
+              {/* The script puts its scenes' cards here, beside them. The page starts as far from the top as the cards
+                  stay when they stick. */}
               <div ref={setRailHost} data-art-exclusion className="absolute inset-x-0 top-0 z-10 h-0" />
               {!showScriptStart && (
                 <div data-art-exclusion className={`${PAGE_COLUMN} pt-6`}>
@@ -1972,8 +1964,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               )}
             </section>
 
-            {/* 05 · SHOTS: the frames land in the cut.
-                The section starts where the script ends, though its stage reaches up behind the script. */}
+            {/* 05 · SHOTS: the frames land in the cut. */}
             <section
               data-section="scene"
               aria-label="Shots"
@@ -1993,7 +1984,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   active={!room}
                   flowModel={flowModel}
                   scrollRef={scroll}
-                  railHost={railHost}
                   onOpenRoom={(target, from) => void openRoom(target, from)}
                   onOpenScript={jumpToScript}
                   onStep={setStageStep}

@@ -1,43 +1,15 @@
-import { ListPlus, MoreHorizontal, Square, WandSparkles } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { MoreHorizontal, Square } from 'lucide-react';
+import { useRef } from 'react';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
-import { CARD_ACTION } from '../sceneCard';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
 import { cardJobs, jobLabel, runningWork, type SceneJob } from '../sceneJobs';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../ui/dropdown-menu';
 import type { StageActions } from '../useStageActions';
 import { MakeTakes } from './MakeTakes';
 
-/** One of a card's smaller actions. */
-export function CardTool({ icon, name, onClick, always }: {
-  icon: ReactNode;
-  /** What it is called to a screen reader, and as a tooltip. */
-  name: string;
-  onClick: () => void;
-  /** It cannot wait for the card to be pointed at: it stops work that is running. */
-  always?: boolean;
-}) {
-  return (
-    <button type="button" aria-label={name} title={name} onClick={onClick} className={cn(CARD_ACTION, !always && 'card-tool')}>
-      {icon}
-    </button>
-  );
-}
-
-/**
- * The tools that wait until the card is pointed at. In a closed card they lie over the end of the faces' row, so the
- * buttons keep their place and none is cut off by the card's height.
- */
-export function CardTools({ over, children }: { over: boolean; children: ReactNode }) {
-  return (
-    <div data-card-tools className={cn('flex items-center', over && 'absolute bottom-full right-2 rounded-md bg-[var(--project-body-background)] group-hover/card:bg-surface')}>
-      {children}
-    </div>
-  );
-}
-
-export interface CardParts { main: ReactNode; tools?: ReactNode }
+const MENU_BUTTON =
+  'grid size-control shrink-0 place-items-center rounded-md text-text-primary transition-colors duration-fast hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus data-[state=open]:bg-hover';
 
 type SceneProps = { scene: SceneFlowEntry; actions: StageActions };
 
@@ -84,19 +56,52 @@ function jobAction({ scene, actions }: SceneProps, job: SceneJob) {
   }
 }
 
-function MoreJobs({ scene, actions, jobs, disabled }: SceneProps & {
-  jobs: SceneJob[];
-  disabled: (job: SceneJob) => boolean;
-}) {
-  const name = `More to do in scene ${scene.index + 1}`;
+const isDisabled = ({ scene, actions }: SceneProps, job: SceneJob) => {
+  if (LEADS.has(job.kind)) return false;
+  if (job.kind === 'approve-cameras' && actions.approving) return true;
+  if (job.kind === 'approve-frames' && actions.approvingFrames.size) return true;
+  return Boolean(currentWork({ scene, actions }));
+};
+
+/** The one job a scene asks for now, or the work that is running in it. */
+export function SceneButton({ scene, actions, primary, className }: SceneProps & { primary: boolean; className?: string }) {
+  const work = currentWork({ scene, actions });
+  const first = work ? undefined : cardJobs(scene)[0];
+  const title = first && jobLabel(first, scene);
+  const button = (
+    <Button size="sm" className={cn('min-w-0 shrink', className)} variant={primary ? 'primary' : 'secondary'}
+      loading={Boolean(work)} disabled={first && isDisabled({ scene, actions }, first)} aria-label={title?.name} title={title?.name}
+      onClick={first ? jobAction({ scene, actions }, first) : actions.reviewCut}>
+      <span className="truncate">{work?.label ?? title?.label ?? 'Review the cut'}</span>
+    </Button>
+  );
+  return (
+    <>
+      {first?.kind === 'make-takes' ? <MakeTakes scene={scene} actions={actions}>{button}</MakeTakes> : button}
+      {work?.stop && (
+        <button type="button" aria-label={work.stop.name} title={work.stop.name} onClick={work.stop.run} className={MENU_BUTTON}>
+          <Square className="size-4" aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
+}
+
+export interface SceneTool { label: string; run: () => void }
+
+/** Everything else that can be done to a scene, by name: its later jobs, then its tools. */
+export function SceneMenu({ scene, actions, tools }: SceneProps & { tools: SceneTool[] }) {
+  const name = `Tools for scene ${scene.index + 1}`;
+  const working = Boolean(currentWork({ scene, actions }));
+  const jobs = cardJobs(scene).slice(working ? 0 : 1).filter((job) => job.kind !== 'plan');
   const afterClose = useRef<(() => void) | undefined>(undefined);
   const menu = (review?: () => void) => (
     <DropdownMenu>
-      <DropdownMenuTrigger className={CARD_ACTION} aria-label={name} title={name}>
-        <MoreHorizontal className="size-4" aria-hidden="true" />
+      <DropdownMenuTrigger data-scene-tools className={MENU_BUTTON} aria-label={name} title={name}>
+        <MoreHorizontal className="size-[18px]" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
-        // Hand focus from the menu to the cost review or the selected gap.
+        // Hand focus from the menu to what was opened with it.
         if (!afterClose.current) return;
         event.preventDefault();
         afterClose.current();
@@ -106,59 +111,22 @@ function MoreJobs({ scene, actions, jobs, disabled }: SceneProps & {
           const label = jobLabel(job, scene);
           const run = jobAction({ scene, actions }, job) ?? review;
           return (
-            <DropdownMenuItem key={job.kind} aria-label={label.name} disabled={disabled(job)} onSelect={() => {
-              if (job.kind === 'make-takes' || LEADS.has(job.kind)) {
-                afterClose.current = run;
-              } else run?.();
+            <DropdownMenuItem key={job.kind} aria-label={label.name} disabled={isDisabled({ scene, actions }, job)} onSelect={() => {
+              if (job.kind === 'make-takes' || LEADS.has(job.kind)) afterClose.current = run;
+              else run?.();
             }}>
               {label.label}
             </DropdownMenuItem>
           );
         })}
+        {jobs.length > 0 && <DropdownMenuSeparator />}
+        {tools.map((tool) => (
+          <DropdownMenuItem key={tool.label} onSelect={() => { afterClose.current = tool.run; }}>{tool.label}</DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
   return jobs.some((job) => job.kind === 'make-takes')
     ? <MakeTakes scene={scene} actions={actions}>{menu}</MakeTakes>
     : menu();
-}
-
-export function sceneActions({ scene, actions, primary }: SceneProps & { primary: boolean }): CardParts {
-  const n = scene.index + 1;
-  const jobs = cardJobs(scene);
-  const work = currentWork({ scene, actions });
-  const first = work ? undefined : jobs[0];
-  const more = first ? jobs.slice(1) : jobs.filter((job) => job.kind !== 'plan');
-  const disabled = (job: SceneJob) => {
-    if (LEADS.has(job.kind)) return false;
-    if (job.kind === 'approve-cameras' && actions.approving) return true;
-    if (job.kind === 'approve-frames' && actions.approvingFrames.size) return true;
-    return Boolean(work);
-  };
-  const title = first && jobLabel(first, scene);
-  const button = (
-    <Button size="sm" className="min-w-0 shrink" variant={primary ? 'primary' : 'secondary'}
-      loading={Boolean(work)} disabled={first && disabled(first)} aria-label={title?.name} title={title?.name}
-      onClick={first ? jobAction({ scene, actions }, first) : actions.reviewCut}>
-      <span className="truncate">{work?.label ?? title?.label ?? 'Review the cut'}</span>
-    </Button>
-  );
-  return {
-    main: (
-      <div className="flex min-w-0 max-w-full items-center gap-0.5">
-        {first?.kind === 'make-takes' ? <MakeTakes scene={scene} actions={actions}>{button}</MakeTakes> : button}
-        {work?.stop && <CardTool always icon={<Square className="size-4" aria-hidden="true" />}
-          name={work.stop.name} onClick={work.stop.run} />}
-        {more.length > 0 && <MoreJobs scene={scene} actions={actions} jobs={more} disabled={disabled} />}
-      </div>
-    ),
-    tools: (
-      <>
-        <CardTool icon={<WandSparkles className="size-4" aria-hidden="true" />}
-          name={`${scene.shots.length ? 'Refine the shot list' : 'Direct the shots'} of scene ${n}`} onClick={() => actions.openShots(scene)} />
-        <CardTool icon={<ListPlus className="size-4" aria-hidden="true" />}
-          name={`Add a shot to scene ${n}`} onClick={() => void actions.addShot(scene)} />
-      </>
-    ),
-  };
 }

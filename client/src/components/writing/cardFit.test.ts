@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { fitSceneCard, type CardNeeds } from './cardFit';
 
 const card = (over: Partial<CardNeeds> = {}) => fitSceneCard({
-  height: 180, width: 320, titleLength: 22, noteLength: 0, pill: false, faces: 'others', place: true, open: false, ...over,
+  height: 180, width: 320, titleLength: 22, noteLength: 0, faces: 'others', place: true, ...over,
 });
 
 describe('fitSceneCard', () => {
   it('shows the place wide where the script leaves a tall card', () => {
     expect(card({ height: 420, noteLength: 60 })).toMatchObject({ picture: 'wide', pictureWidth: 286, faces: true });
   });
-  it('shows it beside the text on a row of the stage', () => {
+  it('shows it beside the text on a shorter card', () => {
     expect(card()).toMatchObject({ picture: 'beside', pictureWidth: 64, pictureTop: 14, faces: true, noteLines: 1 });
   });
   it('keeps it beside an objective when the heading is short', () => {
@@ -28,8 +28,7 @@ describe('fitSceneCard', () => {
     expect(card({ height: 400, noteLength: 40 }).picture).toBe('wide');
     expect(card({ height: 400, noteLength: 240 }).picture).not.toBe('wide');
   });
-  it('gives way to an open script, and to a card too narrow to read', () => {
-    expect(card({ height: 420, open: true }).picture).toBe('beside');
+  it('gives way to a card too narrow to read', () => {
     expect(card({ height: 420, width: 120 }).picture).toBe('none');
   });
   it('gives a card without a place all its room', () => {
@@ -39,9 +38,5 @@ describe('fitSceneCard', () => {
   it('does not keep a row for a place that has left the faces', () => {
     expect(card({ faces: 'place', titleLength: 20 }).noteLines).toBe(4);
     expect(card({ faces: 'place', place: false, titleLength: 20 }).noteLines).toBe(3);
-  });
-  it('takes the pill off the height only where there is room for it', () => {
-    expect(card({ pill: true })).toMatchObject({ pill: true, faces: false });
-    expect(card({ pill: true, height: 50 }).pill).toBe(false);
   });
 });

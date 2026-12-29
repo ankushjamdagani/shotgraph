@@ -3,6 +3,7 @@ import path from 'node:path';
 import { activePrevis } from '../server/src/domain/activeChoices';
 import type { FilmProject } from '../client/src/types';
 import { resolveMediaPreviewSrc } from '../client/src/utils/storyboardPreview';
+import { sceneTool } from './steps';
 import { test, expect, writeScriptScenes } from './fixtures';
 
 test.use({ actionTimeout: 15_000 });
@@ -79,7 +80,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   // Retired Scroll tab is merged into Write.
   await expect(page.getByRole('button', { name: 'Scroll', exact: true })).toHaveCount(0);
 
-  // 1. A scene's card scrolls up beside its script and stays in the list; its row stands on the stage.
+  // 1. A scene's card scrolls up beside its script and stays in the list; its line stands on the board.
   const heading = page.locator(`[data-section="script"] [data-scene-index="${alleyIdx}"]`);
   const blocks = page.getByRole('navigation', { name: 'Scene blocks' });
   const gap = async () =>
@@ -89,7 +90,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await main.evaluate((el) => el.scrollBy(0, -el.clientHeight));
   // Its top edge runs on from the rule above the scene.
   await expect.poll(async () => Math.round(await gap())).toBe(-1);
-  await heading.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await heading.evaluate((el) => el.scrollIntoView({ block: 'end' }));
   await expect(blocks.locator('[data-scene-card="0"]')).toBeInViewport();
   await expect(blocks.locator(`[data-scene-card="${alleyIdx}"]`)).toBeInViewport();
   const lane = page.locator(`[data-lane-index="${alleyIdx}"]`);
@@ -174,7 +175,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await expect(lane.getByRole('region', { name: 'Script of scene 5' })).toHaveCount(0);
   await lane.getByRole('button', { name: /^Scene 5:/ }).click();
   await expect(lane.getByRole('region', { name: 'Script of scene 5' })).toContainText('A courier pauses');
-  await lane.getByRole('button', { name: 'Edit scene 5 in the script' }).click();
+  await sceneTool(page, 5, 'Edit in the script');
   await expect(heading).toBeInViewport();
 
   // 7. The cut: the frames close up into one strip, and the editor under it takes the page. A clip opens its shot.

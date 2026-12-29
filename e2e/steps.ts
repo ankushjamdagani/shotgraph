@@ -25,11 +25,18 @@ type Kind = 'Look' | 'Story' | 'Screenplay' | 'Scene' | 'Previs' | 'Take' | 'Cut
 /** The switcher names the variant in use. `of` is the scene or shot it belongs to. */
 export const variantPill = (page: Page, kind: Kind, of = '') =>
   page.getByRole('button', { name: new RegExp(`^${kind} variant${of && ` of ${of}`}: `) });
+/** Chooses from the menu on a scene's line in Shots (1-based). */
+export async function sceneTool(page: Page, scene: number, name: string | RegExp) {
+  await clickOnStage(page.getByRole('button', { name: `Tools for scene ${scene}`, exact: true }));
+  await page.getByRole('menuitem', { name }).click();
+}
 /** Opens the switcher or reuses it during a rename. */
 export async function openVariants(page: Page, kind: Kind, of = '') {
   const box = page.getByRole('group', { name: `${kind} variants${of && ` of ${of}`}`, exact: true });
   if (!(await box.isVisible())) {
-    await variantPill(page, kind, of).click();
+    // A scene or previs with nothing to choose from has no pill, only an item in the menu of its scene.
+    if (of.startsWith('scene') && !(await variantPill(page, kind, of).isVisible())) await sceneTool(page, Number(of.slice(6)), `Variants of the ${kind.toLowerCase()}`);
+    else await variantPill(page, kind, of).click();
     await expect(box).toBeVisible();
   }
   return box;

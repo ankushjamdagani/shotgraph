@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
-import { clickOnStage, goToShots, openShot } from './steps';
+import { goToShots, openShot, sceneTool } from './steps';
 
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -125,10 +125,8 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
 test('Scene settings are one strip, opened from the film page and from the room', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   const { alley, node, room } = await setUp(page, request, project);
-  const lane = page.locator(`[data-lane-index="${ALLEY}"]`);
   await goToShots(page);
-  const open = lane.getByRole('button', { name: 'Scene settings for scene 5' });
-  await clickOnStage(open);
+  await sceneTool(page, 5, 'Scene settings');
   const settings = page.getByRole('region', { name: 'Scene settings' });
   await expect(settings).toBeVisible();
   await settings.getByRole('textbox', { name: 'Ends with' }).fill('Coat soaked');
@@ -155,7 +153,7 @@ test('An empty scene is planned on the film page', async ({ page, request, proje
   test.setTimeout(90_000);
   const { roof, node, room } = await setUp(page, request, project);
   await goToShots(page);
-  await clickOnStage(page.getByRole('button', { name: 'Direct the shots of scene 6' }));
+  await sceneTool(page, 6, 'Direct the shots');
   await expect(room).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Shots of scene 6' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a blank shot' }).click();

@@ -1331,7 +1331,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                               title: scene.slugline,
                               className: cn(
                                 CARD_TITLE,
-                                // Wraps where the card on the stage does, which keeps room for its arrow.
                                 'mr-6 block max-h-[calc(var(--title-lines,3)*1.4em)] shrink-0 resize-none overflow-hidden bg-transparent p-0 group-hover/card:group-data-[tight]/card:max-h-[1.4em] group-data-[tight]/card:focus:!max-h-[calc(var(--title-lines,3)*1.4em)] placeholder:text-text-muted focus:outline-none focus-visible:bg-white/[0.04]',
                                 issue && 'underline decoration-amber-400 decoration-wavy',
                               ),
@@ -1349,7 +1348,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                           </div>
                           <SceneFaces sceneId={scene.id} placeId={placeId} className="mt-2 px-4 group-data-[faceless]/card:hidden" />
                           <ScenePlace sceneId={scene.id} placeId={placeId} />
-                          <div className={cn(CARD_ACTIONS, 'flex-wrap')}>{sceneActions(scene, i)}{sceneVoices(scene, i)}</div>
+                          <div data-card-actions className={cn(CARD_ACTIONS, 'flex-wrap')}>{sceneActions(scene, i)}{sceneVoices(scene, i)}</div>
                         </div>
                       </div>
                     </div>

@@ -12,22 +12,21 @@ export interface PickOption {
 }
 
 /** Everything made for a shot, large enough to judge, to pick one from where the shot stands. */
-export function PickMenu({ projectId, label, name, options, className, onPick }: {
+export function PickMenu({ projectId, label, name, options, onPick }: {
   projectId: string;
   label: string;
   /** What it is called to a screen reader. */
   name: string;
   options: PickOption[];
-  className?: string;
   onPick: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" className={className} aria-label={name} title={name}>
+        <Button size="sm" aria-label={name} title={name}>
           <GalleryHorizontalEnd aria-hidden="true" />
-          <span className="group-data-[narrow]/tools:hidden">{label}</span>
+          {label}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={name} className="flex max-w-[min(90vw,640px)] gap-2 overflow-x-auto p-3">

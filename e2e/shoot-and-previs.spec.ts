@@ -328,7 +328,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     await expect(again.filter({ visible: true })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Approve the frame of shot 1 of scene 5' })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('frames.png') });
-    await clickOnStage(card.getByRole('button', { name: 'More to do in scene 5' }));
+    await clickOnStage(card.getByRole('button', { name: 'Tools for scene 5' }));
     await expect(page.getByRole('menuitem', { name: 'Approve 1 frame of scene 5' })).toBeEnabled();
     await page.keyboard.press('Escape');
     expect(made).toEqual(['image', 'image']);
@@ -369,8 +369,7 @@ test('A scene goes from cameras to frames to takes on the film page, and says wh
     // The other scenes are not finished, so the last action says where to go on.
     await clickOnStage(card.getByRole('button', { name: 'Review the cut' }));
     await expect(page.getByText('Describe shot 1 of scene 1.')).toBeVisible();
-    // Its frame is too narrow for a field, so the shot itself has the focus.
-    await expect(page.locator('[data-lane-index="0"]').getByRole('button', { name: /^Open shot 1,/ })).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Describe shot 1 of scene 1' })).toBeFocused();
     await expect(stage).toHaveAttribute('data-film-stage', 'shots');
   } finally {
     await new Promise<void>((resolve) => provider.close(() => resolve()));

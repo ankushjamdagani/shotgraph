@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { caller, cutScroller, expectFramesLanded, seedEditFilm } from './editFilm';
-import { clickOnStage, goToShots } from './steps';
+import { clickOnStage, goToShots, sceneTool } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
 
@@ -11,7 +11,7 @@ async function board(page: Page, projectId: string, reducedMotion: 'reduce' | 'n
   await page.goto(`/?projectId=${projectId}&workspace=linear`);
   await goToShots(page);
   const group = page.getByRole('radiogroup', { name: 'Show shots' });
-  const all = group.getByRole('radio', { name: 'All', exact: true });
+  const all = group.getByRole('radio', { name: /^All, / });
   await expect(all).toBeInViewport();
   return {
     all,
@@ -20,12 +20,9 @@ async function board(page: Page, projectId: string, reducedMotion: 'reduce' | 'n
   };
 }
 
-test('filters count the whole film and fold rows without moving the page', async ({ page, request, project }) => {
+test('filters count the whole film and put away scenes that need nothing', async ({ page, request, project }) => {
   await seedEditFilm(caller(request), project);
   const { all, camera, take } = await board(page, project.id);
-  const main = page.getByRole('main', { name: 'Writing document' });
-  const position = () => main.evaluate((el) => [el.scrollTop, el.scrollHeight]);
-  const before = await position();
   const first = page.locator('[data-lane-index="0"]');
   const second = page.locator('[data-lane-index="1"]');
   await expect(all).toBeChecked();
@@ -35,9 +32,8 @@ test('filters count the whole film and fold rows without moving the page', async
   await expect(first.locator('[data-scene-card]')).toBeHidden();
   await expect(first.locator('[data-shot-frame]').first()).toBeHidden();
   await expect(second.getByRole('button', { name: /^Open shot/ })).toHaveCount(2);
-  await second.getByRole('button', { name: 'Scene settings for scene 2' }).click({ trial: true });
+  await second.getByRole('button', { name: 'Tools for scene 2' }).click({ trial: true });
   await expect(page.locator('[data-film-stage]').getByRole('status').filter({ hasText: '2 shots in 1 scene' })).toHaveCount(1);
-  expect(await position()).toEqual(before);
 
   await take.click();
   await expect(first.locator('[data-scene-card]')).toBeVisible();
@@ -45,7 +41,6 @@ test('filters count the whole film and fold rows without moving the page', async
   for (const id of ['p-wait', 'p-face', 'p-lantern', 'p-rope', 'p-away']) {
     await expect(page.locator(`[data-shot-frame="${id}"]`)).toHaveCSS('opacity', ['p-wait', 'p-face'].includes(id) ? '0.25' : '1');
   }
-  expect(await position()).toEqual(before);
   await camera.click();
   await clickOnStage(second.getByRole('button', { name: /^Open shot 1, Untying/ }), { x: 12, y: 10 });
   await expect(page.getByRole('region', { name: 'Shot room' })).toBeVisible();
@@ -55,7 +50,7 @@ test('folding a scene away saves its open settings, and a camera they make outda
   const { read, pier } = await seedEditFilm(caller(request), project);
   const { camera } = await board(page, project.id);
   const first = page.locator('[data-lane-index="0"]');
-  await clickOnStage(first.getByRole('button', { name: 'Scene settings for scene 1' }));
+  await sceneTool(page, 1, 'Scene settings');
   const panel = page.getByRole('group', { name: 'Scene 1 settings' });
   await panel.getByRole('textbox', { name: 'Ends with' }).fill('The pier is dark');
   await camera.click();
@@ -99,4 +94,20 @@ test('the filtered board restores every frame for its landing in Edit', async ({
   await expect(camera).toBeChecked();
   await expect(page.locator('[data-lane-index="0"]')).toHaveAttribute('inert', '');
   await expectFramesLanded(page, scrollTo);
+});
+
+test('a line no shot shows stands among the frames as one to make, and makes it', async ({ page, request, project }) => {
+  const call = caller(request);
+  const { base, read, pier } = await seedEditFilm(call, project);
+  const heard = (await read()).nodes[pier.id].shotList.map((plan: { beatIds?: string[] }) => ({ ...plan, beatIds: [] }));
+  await call('PATCH', `${base}/nodes/${pier.id}`, { shotList: heard });
+  await board(page, project.id);
+  const lane = page.locator('[data-lane-index="0"]');
+  await expect(page.getByRole('button', { name: 'Next: Cover 1 script line' })).toBeVisible();
+  await lane.getByRole('button', { name: 'Cover 1 script line of scene 1' }).click();
+  const missing = lane.getByRole('button', { name: 'Add a shot for “You came back.”' });
+  await expect(missing).toBeFocused();
+  await missing.click();
+  await expect(missing).toHaveCount(0);
+  await expect(lane.getByRole('button', { name: /^Open shot/ })).toHaveCount(4);
 });

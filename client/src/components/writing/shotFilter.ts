@@ -1,20 +1,25 @@
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
 import { needsCamera, needsTake } from './sceneSteps';
+import { shotStages, type ShotStage } from './shotStages';
 
-export type ShotFilter = 'all' | 'camera' | 'take';
+export type ShotFilter = 'all' | ShotStage;
 type Scene = Pick<SceneFlowEntry, 'shots'>;
 
 export function matches(shot: SceneShotEntry, filter: ShotFilter) {
-  return filter === 'camera' ? needsCamera(shot) : filter === 'take' ? needsTake(shot) : true;
+  switch (filter) {
+    case 'camera': return needsCamera(shot);
+    case 'frame': return shotStages(shot).frame !== 'done';
+    case 'take': return needsTake(shot);
+    default: return true;
+  }
 }
 
 export function filterCounts(scenes: readonly Scene[]) {
-  const counts = { all: 0, camera: 0, take: 0 };
+  const counts: Record<ShotFilter, number> = { all: 0, camera: 0, frame: 0, take: 0 };
+  const filters = Object.keys(counts) as ShotFilter[];
   for (const scene of scenes) {
     for (const shot of scene.shots) {
-      counts.all++;
-      if (needsCamera(shot)) counts.camera++;
-      if (needsTake(shot)) counts.take++;
+      for (const filter of filters) if (matches(shot, filter)) counts[filter]++;
     }
   }
   return counts;

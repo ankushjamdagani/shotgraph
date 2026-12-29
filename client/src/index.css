@@ -354,11 +354,6 @@ input, textarea { caret-color: var(--accent-primary); }
   .group\/block:is(:hover, :focus-within, :has([data-state=open])) .quiet-line-tool { opacity: 1; }
 }
 
-/* On its way into the timeline a scene card is only its heading. */
-[data-scene-card][data-flying] { border-color: transparent; background: transparent; }
-[data-scene-card] :is([data-card-pill], [data-scene-faces], [data-card-actions], svg) { transition-property: opacity, color, background-color, transform; transition-duration: var(--duration-fast); }
-[data-scene-card][data-flying] :is([data-card-pill], [data-scene-faces], [data-card-actions], svg) { opacity: 0; }
-
 /* Paper under the screenplay, drawn in the theme's own ink so it follows every theme. Subtle enough to read over. */
 [data-script-paper]::before {
   content: '';
