@@ -441,7 +441,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         success: false,
         error: blocking.length
           ? `Used by ${count} script lines, scenes or shots. Reassign them first.`
-          : `Shown in ${count} ${count === 1 ? 'shot' : 'shots'}.`,
+          : `${uses.every(({ kind }) => kind === 'camera') ? 'Cameras were made there for' : 'Shown in'} ${count} ${count === 1 ? 'shot' : 'shots'}.`,
         // The client treats any other 409 as a save conflict and locks the project.
         needsDecision: uses,
         canRemoveFromShots: !blocking.length,

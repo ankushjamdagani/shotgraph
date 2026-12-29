@@ -47,6 +47,7 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { markAtPlayhead } from './ActionMarksEditor';
 import { sortActionMarks, invalidActionMarks, type ActionMark } from '../../../../../server/src/domain/generationTiming';
 import { apiFetch } from '../../../services/api';
+import { rebasedWrite } from '../../../services/rebasedWrite';
 import type { FilmProject, VersionNode } from '../../../types';
 import type { ShotCamera } from '../../../../../server/src/services/projectService';
 import { toast } from '../../../services/toastService';
@@ -374,36 +375,39 @@ function PrevisShotWorkspace({
     setSaveError('');
     setSavingPlan(true);
     try {
-      let revision = project.revision ?? 0;
+      // What the draft was made from. Only a second try, after `unchanged` looked, may use the newest revision.
+      let draftRevision: number | undefined = project.revision ?? 0;
       if (detailLevel !== savedDetailLevel) {
-        const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        const response = await rebasedWrite(project.id, (_revision, rebases) => apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, rebases,
           body: JSON.stringify({ previsDetailLevel: detailLevel }),
-        });
+        }));
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save settings');
         onUpdateProject(result.project);
-        revision = result.project.revision ?? revision;
+        if (result.project.revision === draftRevision + 1) draftRevision = result.project.revision;
       }
       if (shotDirty) {
         const { cameraBody: _savedBody, ...savedCamera } = initialOverrides;
-        const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision,
-            plannedDurationSec: plannedDuration,
-            actionMarks,
-            camera: {
-              ...savedCamera,
-              path,
-              ...(cameraBody ? { cameraBody } : {}),
-              ...draftCamera,
-              aperture,
-              cameraOffset,
-              targetOffset,
-            },
-          }),
-        });
+        // A job may save another camera meanwhile. The draft still stands as long as this one is as it was.
+        const settings = (camera?: ShotCamera) => JSON.stringify([camera?.id, camera?.camera, camera?.plannedDurationSec, camera?.actionMarks]);
+        const unchanged = (fresh: FilmProject) => {
+          const previs = fresh.nodes[node.id];
+          return settings(inUse ? shotCameraOf(fresh, previs, planId, inUse.id) : cameraInUseOf(fresh, previs, planId)) === settings(inUse);
+        };
+        const settingsToSave = {
+          plannedDurationSec: plannedDuration,
+          actionMarks,
+          camera: { ...savedCamera, path, ...(cameraBody ? { cameraBody } : {}), ...draftCamera, aperture, cameraOffset, targetOffset },
+        };
+        const response = await rebasedWrite(project.id, (newest, rebases) => {
+          const revision = draftRevision ?? newest;
+          draftRevision = undefined;
+          return apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, rebases,
+            body: JSON.stringify({ revision, ...settingsToSave }),
+          });
+        }, unchanged);
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save the shot camera.');
         onUpdateProject(result.project);
@@ -420,6 +424,7 @@ function PrevisShotWorkspace({
   };
 
   useHudDraft(dirty, savePlan, {
+    rebases: true,
     signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
     valid: !invalidActionMarks(actionMarks, plannedDuration).length && Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });

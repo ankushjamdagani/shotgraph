@@ -87,7 +87,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
         ...seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio), locationId, madeFor: planFacts(plan), making: jobId,
       });
       plan.noCamera = false;
-      await save(`Made ${cameraName(camera, name)} from the plan`);
+      await save(`Made ${cameraName(camera, name)} from the plan`, inUseAtClick ? { cameraBefore: { previsId: previs.id, planId, cameraId: inUseAtClick } } : {});
       const job = startCameraJob({ project, projectRoot, jobId, previsId: previs.id, planId, cameraId: camera.id, inUseAtClick, generateLayout: deps.generateLayout });
       return { success: true, project, cameraId: camera.id, job };
     }

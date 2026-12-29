@@ -123,3 +123,42 @@ it('does not copy a camera that is still being made into a new Previs', async ()
   expect(project.nodes[copy.id].previsShots![planId].cameras).toHaveLength(1);
   expect(project.nodes[PREVIS].previsShots![planId].inUse).toBe(cameraId);
 });
+
+it('goes back to the camera that was in use at the click, not to the approved one', async () => {
+  const { start, shot, one, finish, done, me, ok, url } = await setUp();
+  await ok(me.send('POST', `${url}/cameras/${one}/approve`));
+  const { cameraId: two } = await ok(me.send('POST', `${url}/cameras`, { copyOf: one }));
+  const { job, cameraId } = await start();
+  finish();
+  await done(job.id);
+  expect(await shot()).toMatchObject({ approved: one, inUse: cameraId });
+  expect((await me.step('undo')).statusCode).toBe(200);
+  expect(await shot()).toMatchObject({ approved: one, inUse: two });
+});
+
+it('brings a deleted shot back without the camera that was not finished', async () => {
+  const { start, shot, one, finish, done, me, ok, load, change, planId } = await setUp();
+  await change((project) => { project.nodes[SCENE].shotList!.push({ id: 'p2', label: 'Close', action: '', notes: '', duration: 2 }); });
+  const { job, cameraId } = await start();
+  await ok(me.send('DELETE', `/nodes/${SCENE}/shots/${planId}`, { revision: (await load()).revision ?? 0 }));
+  expect(await shot()).toBeUndefined();
+  finish();
+  expect(await done(job.id)).toMatchObject({ status: 'cancelled' });
+  const undone = await me.step('undo');
+  expect(undone.statusCode, undone.body).toBe(200);
+  expect((await shot()).cameras.map(({ id }) => id)).toEqual([one]);
+  expect((await shot()).cameras.map(({ id }) => id)).not.toContain(cameraId);
+  validateProject(await load());
+});
+
+it('does not fill a camera of a shot that moved to another place meanwhile', async () => {
+  const { start, shot, one, finish, done, change, planId } = await setUp();
+  const { job } = await start();
+  await change((project) => {
+    project.assets!.loc_other = { ...structuredClone(project.assets!.loc_sample), id: 'loc_other', name: 'Harbour' };
+    project.nodes[SCENE].shotList!.find(({ id }) => id === planId)!.locationId = 'loc_other';
+  });
+  finish();
+  expect(await done(job.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('moved to another place') });
+  expect((await shot()).cameras.map(({ id }) => id)).toEqual([one]);
+});

@@ -112,6 +112,8 @@ export function useShotSet(
     }
   };
   useHudDraft(!!draft, save, {
+    // The server compares `base`, so a newer project may arrive first.
+    rebases: true,
     signature: stableStringify(draft),
     valid: !reach && !draft?.suggestion,
     reviewOnClose: true,

@@ -13,7 +13,7 @@ import { emitJobChange } from '../services/jobEvents.js';
 import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { adoptRehearsal, createShot } from '../services/shotCreation.js';
-import { shotRehearsalState } from '../services/shotRehearsalState.js';
+import { cameraWithdrawn, shotRehearsalState } from '../services/shotRehearsalState.js';
 import { resolveShotComposition } from '../services/storyboardFramePrompt.js';
 import { persistStoryboardFrame, shotFingerprint, updateShotFrame } from '../services/storyboardFrames.js';
 import { END_ERROR, generateFrame, resolveProvider } from '../services/frameGeneration.js';
@@ -47,6 +47,8 @@ function keysFor(shot: VersionNode): ShotKeyframes {
   return shot.keyframes ??= { takes: [], selection: {} };
 }
 
+const NO_CAMERA = 'No camera is approved for this shot. Approve one first.';
+
 /** Frames being made or waiting for it, as `project/shot/end`. A batch leaves them to the job that has them. */
 const claimed = new Map<string, number>();
 
@@ -62,6 +64,7 @@ function batchPlan(project: FilmProject, sceneId: string, input: Batch) {
     const requested: KeyframeEnd[] = input.which === 'both' || (!input.which && (keys?.endFrame ?? panel.endFrame) === 'wanted')
       ? ['start', 'end'] : [input.which ?? 'start'];
     const ends = requested.filter(which => {
+      if (shot && cameraWithdrawn(project, shot)) return false;
       if (!shot || !keys) return true;
       const field = `${which}FrameId` as const;
       const selected = keys.takes.find(t => t.which === which && t.id === keys.selection[field]);
@@ -209,6 +212,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     const { project, projectRoot } = await load(id);
     if (!multiple) {
       const { shot } = target(project, nodeId);
+      if (cameraWithdrawn(project, shot)) fail(NO_CAMERA);
       if (input.which === 'end' && !resolveShotComposition(project, shot, 'end')) {
         await updateShotFrame(projectRoot, shot.id, 'end', { error: END_ERROR });
         fail(END_ERROR);

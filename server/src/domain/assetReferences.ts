@@ -10,6 +10,7 @@ import {
   type ScreenplayScene,
   type ScriptBeat,
 } from './screenplay.js';
+import { removeCamera, shotLocation } from './shotCameras.js';
 
 export interface ParsedSlugline {
   setting: SceneSetting;
@@ -22,13 +23,13 @@ export interface AssetReferenceUse {
   sceneId: string;
   beatId?: string;
   planId?: string;
-  /** `shot`: a shot happens there. `subject`: a shot shows it. `reference`: a shot copies its picture. */
-  kind: 'speaker' | 'location' | 'shot' | 'subject' | 'reference';
+  /** `shot`: a shot happens there. `subject`: a shot shows it. `reference`: a shot copies its picture. `camera`: a shot keeps a camera made there. */
+  kind: 'speaker' | 'location' | 'shot' | 'subject' | 'reference' | 'camera';
 }
 
 /** Shots can go on without someone they show; a line needs its speaker and a scene its place. */
 export function blocksDeletion(use: AssetReferenceUse): boolean {
-  return use.kind !== 'subject' && use.kind !== 'reference';
+  return !['subject', 'reference', 'camera'].includes(use.kind);
 }
 
 /** Lines, scenes and shots, each counted once. */
@@ -36,7 +37,7 @@ export function countAssetUses(uses: readonly AssetReferenceUse[]): number {
   return new Set(uses.map((use) => `${use.nodeId}/${use.sceneId}/${use.beatId ?? use.planId ?? ''}`)).size;
 }
 
-/** Leaves the asset out of every shot that shows it or copies its picture. */
+/** Leaves the asset out of every shot that shows it or copies its picture, and takes away the cameras made there. */
 export function removeFromShots(project: AssetProjectLike, assetId: string): void {
   for (const node of Object.values(project.nodes)) {
     for (const plan of node.shotList ?? []) {
@@ -45,6 +46,11 @@ export function removeFromShots(project: AssetProjectLike, assetId: string): voi
         delete plan.reference;
         delete plan.referenceAssetId;
         delete plan.referenceVariantId;
+      }
+    }
+    for (const [planId, shot] of Object.entries(node.previsShots ?? {})) {
+      for (const { id, locationId } of [...shot.cameras]) {
+        if (locationId === assetId) removeCamera(shot, id, shotLocation(project, node, planId));
       }
     }
   }
@@ -356,6 +362,10 @@ export function assetReferenceUses(
       if (plan.locationId === assetId) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'shot' });
       if (plan.subjectAssetIds?.includes(assetId)) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'subject' });
       if (plan.referenceAssetId === assetId) uses.push({ nodeId: node.id, sceneId: node.id, planId: plan.id, kind: 'reference' });
+    }
+    for (const [planId, shot] of Object.entries(node.previsShots ?? {})) {
+      const sceneId = node.parentId ?? node.id;
+      if (shot.cameras.some(({ locationId }) => locationId === assetId)) uses.push({ nodeId: sceneId, sceneId, planId, kind: 'camera' });
     }
     if (node.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) continue;
     for (const scene of node.artifacts.scenes as ScreenplayScene[]) {

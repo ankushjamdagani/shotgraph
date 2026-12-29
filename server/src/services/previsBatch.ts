@@ -907,6 +907,10 @@ export function startCameraJob(options: {
       await ProjectService.mutateProject(projectRoot, (fresh) => {
         const found = waiting(fresh);
         if (!found || controller.signal.aborted) return false;
+        // What was made was measured against the set of the place the shot was at.
+        if (found.camera.locationId !== shotLocation(fresh, found.previs, planId)) {
+          throw new Error('The shot moved to another place while its camera was being made. Make it again from the plan.');
+        }
         fill(fresh, found);
         filled = true;
       }, { historyLabel: 'Made a camera from the plan' });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activeShot } from '../../src/domain/activeChoices.js';
 import { approvedKeyframes, currentInputs, generatedAgainst, planSignature } from '../../src/domain/shotBundleReadiness.js';
-import { planChanges } from '../../src/domain/shotCameras.js';
+import { planChanges, shotLocation } from '../../src/domain/shotCameras.js';
 import { rehearsalChange } from '../../src/domain/shotRehearsal.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
@@ -234,6 +234,50 @@ describe('cameras of a shot', () => {
     await send('POST', '/cameras', { copyOf: one });
     // A number is never given out twice: a take may still say it.
     expect((await cameras()).cameras.map(({ number }) => number)).toEqual([1, 3]);
+  });
+
+  it('gives the cameras of the sample film their place and their number', async () => {
+    const project = await (await film()).load();
+    for (const previs of Object.values(project.nodes)) for (const [planId, shot] of Object.entries(previs.previsShots ?? {})) {
+      expect(shot.cameras[0].locationId).toBe('loc_sample');
+      expect(shotLocation(project, previs, planId)).toBe('loc_sample');
+      expect(shot.cameras[0].approvedRehearsal).toMatchObject({ cameraId: shot.cameras[0].id, cameraNumber: 1 });
+    }
+  });
+
+  it('draws no frame from a camera whose approval was taken back', async () => {
+    const set = await setUp({ withoutShot: true });
+    const { shotId } = await set.approve('in-use');
+    await pictures(set, shotId, 'assets/previs/one.png');
+    await set.change((project) => { delete set.shotOf(project).approved; });
+    const frame = await set.me.send('POST', `/nodes/${shotId}/keyframes`, { which: 'start', providerId: 'mock' });
+    expect(frame.statusCode, frame.body).toBe(422);
+    expect(frame.json().error).toBe('No camera is approved for this shot. Approve one first.');
+    const base = { which: 'start', scope: 'selected', planIds: set.planId };
+    const preview = async () => (await set.get(`/nodes/${SCENE}/keyframes/batch-preview?${new URLSearchParams({ ...base, providerId: 'mock' })}`)).panels;
+    expect(await preview()).toMatchObject([{ shotId, ends: [] }]);
+    await set.change((project) => { set.shotOf(project).approved = set.shotOf(project).cameras[0].id; });
+    expect(await preview()).toMatchObject([{ shotId, ends: ['start'] }]);
+  });
+
+  it('asks before a place goes that cameras were made in, and brings them back with it', async () => {
+    const { send, change, load, me, shotOf, cameras, edit, undo } = await setUp({ withoutShot: true });
+    const { cameraId: here } = await send('PATCH', '/cameras/in-use', { revision: (await load()).revision ?? 0, camera: { cameraMovement: 'orbit' } });
+    await change((project) => {
+      project.assets!.loc_old = { ...structuredClone(project.assets!.loc_sample), id: 'loc_old', name: 'Harbour' };
+      const shot = shotOf(project);
+      shot.cameras.push({ ...structuredClone(shot.cameras[0]), id: 'cam_old', number: 2, locationId: 'loc_old' });
+      shot.lastNumber = 2;
+    });
+    const asked = await me.send('DELETE', '/assets/loc_old');
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json()).toMatchObject({ canRemoveFromShots: true, needsDecision: [{ kind: 'camera', nodeId: SCENE }] });
+    expect((await me.send('DELETE', '/assets/loc_old?removeFromShots=true')).statusCode).toBe(200);
+    expect((await cameras()).cameras.map(({ id }) => id)).toEqual([here]);
+    await undo();
+    expect((await cameras()).cameras.map(({ id }) => id)).toEqual([here, 'cam_old']);
+    expect((await load()).assets!.loc_old).toBeDefined();
+    await edit(here, { lensFocalLength: '85mm' });
   });
 
   it('lets an untouched camera follow the plan, and not one that was worked on', async () => {

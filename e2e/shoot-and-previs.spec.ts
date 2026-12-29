@@ -289,6 +289,35 @@ test('Camera: a shot has several, and switching right after an edit keeps each o
   expect((await shot()).cameras[1].approvedRehearsal.id).toBe(cameras[1].approvedRehearsal.id);
 });
 
+test('Camera: an edit still saves when a job saved another camera first, but not over a change to the same one', async ({ page, request, project }) => {
+  const { base, previs, read, ok, room, open } = await setUp(page, request, project);
+  const change = async (planId: string, camera: object) => ok(await request.patch(`${base}/nodes/${previs.id}/shots/${planId}/cameras/in-use`, {
+    data: { revision: (await read()).revision, camera },
+  }));
+  const movement = async (planId: string) => cameraOf((await read()).nodes[previs.id].previsShots[planId])?.camera?.cameraMovement;
+  await change('p-wide', { cameraMovement: 'static' });
+  await open('Camera');
+
+  // Something else is saved between the click and the save it leads to.
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  await page.route(/\/shots\/p-wide\/cameras\/[^/]+$/, async (route) => {
+    const first = meanwhile;
+    meanwhile = undefined;
+    await first?.();
+    await route.continue();
+  });
+  meanwhile = () => change('p-close', { cameraMovement: 'orbit' });
+  await room.getByRole('button', { name: 'Push in', exact: true }).click();
+  await expect.poll(() => movement('p-wide')).toBe('push_in');
+  expect(await movement('p-close')).toBe('orbit');
+  await expect(page.getByText(/Project changed in another session/)).toHaveCount(0);
+
+  meanwhile = () => change('p-wide', { cameraMovement: 'tracking' });
+  await room.getByRole('button', { name: 'Pull back', exact: true }).click();
+  await expect(room.getByRole('alert').filter({ hasText: 'Retry' })).toBeVisible();
+  expect(await movement('p-wide')).toBe('tracking');
+});
+
 test('Shots on the film page shows cameras nobody has approved, and what comes next for the rest', async ({ page, request, project }) => {
   test.setTimeout(90_000);
   const { room } = await setUp(page, request, project);

@@ -6,7 +6,7 @@ import { assetReferenceUses } from '../domain/assetReferences.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { diffProject, isRecord, readPath, revertChanges, SNAPSHOTS, type ChangePath, type ProjectChange, type ValueChange } from './projectChanges.js';
-import { countingCamera, madeSignature, shotLocation } from '../domain/shotCameras.js';
+import { camerasHere, countingCamera, madeSignature, removeCamera, shotLocation } from '../domain/shotCameras.js';
 import { bindShot } from './shotCreation.js';
 import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 import { markShotTakes, markStoryReaders, ProjectService, propagateBriefChange, propagateIdeaStaleness, type FilmProject, type SaveOptions, type ShotCamera } from './projectService.js';
@@ -26,6 +26,8 @@ export interface StepInfo {
   owns?: readonly StepOwns[];
   /** The Shots it made stay when something was made for them since. Everything else is still undone. */
   keepsShots?: boolean;
+  /** The camera that was on screen when the step asked for another one. The job puts the new one in use only later. */
+  cameraBefore?: { previsId: string; planId: string; cameraId: string };
 }
 interface UndoStep extends StepInfo {
   id: string;
@@ -377,8 +379,17 @@ export async function revertStep(projectRoot: string, projectId: string, input: 
     }
     for (const previs of Object.values(project.nodes)) for (const [planId, shot] of Object.entries(previs.previsShots ?? {})) {
       if (!shot.inUse || shot.cameras.some((camera) => camera.id === shot.inUse)) continue;
-      const next = countingCamera({ ...shot, inUse: undefined }, shotLocation(project, previs, planId));
+      const { cameraBefore } = step, locationId = shotLocation(project, previs, planId);
+      const next = (direction === 'undo' && cameraBefore?.previsId === previs.id && cameraBefore.planId === planId
+        && camerasHere(shot, locationId).find(({ id }) => id === cameraBefore.cameraId))
+        || countingCamera({ ...shot, inUse: undefined }, locationId);
       if (next) shot.inUse = next.id; else delete shot.inUse;
+    }
+    // A shot that comes back does so without a camera that was still being made: its job stopped waiting for it.
+    if (direction === 'undo') for (const previs of Object.values(project.nodes)) for (const [planId, shot] of Object.entries(previs.previsShots ?? {})) {
+      for (const { id, making } of [...shot.cameras]) {
+        if (making && !camerasOf(before).some((camera) => camera.id === id)) removeCamera(shot, id, shotLocation(project, previs, planId));
+      }
     }
     // Doing the click again would bring back a camera whose job is gone.
     if (camerasOf(project).some((camera) => camera.making && !camerasOf(before).some(({ id }) => id === camera.id))) {

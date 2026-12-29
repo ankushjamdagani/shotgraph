@@ -53,7 +53,8 @@ export async function film() {
   };
   // The first save fills in what the sample leaves out.
   await tab('setup').script(() => undefined);
-  return { id, projectRoot, load, change, me: tab('a'), other: tab('b') };
+  const get = async (url: string) => (await app.inject({ url: `/api/projects/${id}${url}`, headers })).json();
+  return { id, projectRoot, load, change, get, me: tab('a'), other: tab('b') };
 }
 
 /** Everything a step may change. */

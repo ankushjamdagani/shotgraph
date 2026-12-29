@@ -25,6 +25,7 @@ function describe(use: AssetReferenceUse, project: FilmProject, flow: PipelineFl
     shot: `${shot} happens here`,
     subject: `${shot} shows ${name}`,
     reference: `${shot} copies a picture of ${name}`,
+    camera: `${shot} has a camera made here`,
   }[use.kind];
   return { text, sceneIndex: scene?.index, planId: use.planId };
 }
@@ -75,7 +76,7 @@ export function DeleteAssetDialog({
             {blocking.length
               ? 'Give these lines another speaker and these scenes and shots another place first.'
               : uses.length
-                ? 'These shots go on without it. Its looks, pictures and voice are deleted.'
+                ? `These shots go on without it.${uses.some(({ kind }) => kind === 'camera') ? ' The cameras made here are deleted too.' : ''} Its looks, pictures and voice are deleted.`
                 : 'Nothing uses it. Its looks, pictures and voice are deleted.'}
           </AlertDialogDescription>
           {lines.length > 0 && (

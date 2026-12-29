@@ -760,14 +760,14 @@ export class ProjectService {
         const planId = nanoid(12);
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
-        const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, detailLevel: 'look', camera: { cameraMovement: 'static' } };
-        const plan = { id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec };
         const cameraId = `cam_${nanoid(10)}`;
+        const rehearsal: RehearsalSnapshot = { id: nanoid(12), cameraId, cameraNumber: 1, durationSec, aspectRatio, fps, detailLevel: 'look', camera: { cameraMovement: 'static' } };
+        const plan = { id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec };
         initialNodes[sceneNodeId].shotList = [plan];
         initialNodes[sceneNodeId].sketchSelections = {};
         add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
           artifacts: {}, previsShots: { [planId]: { lastNumber: 1, inUse: cameraId, approved: cameraId,
-            cameras: [{ id: cameraId, number: 1, locationId: '', madeFor: planFacts(plan), plannedDurationSec: durationSec, approvedRehearsal: rehearsal }] } }, position: { x: 2120, y: 120 + index * 310 } });
+            cameras: [{ id: cameraId, number: 1, locationId: 'loc_sample', madeFor: planFacts(plan), plannedDurationSec: durationSec, approvedRehearsal: rehearsal }] } }, position: { x: 2120, y: 120 + index * 310 } });
         add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
           artifacts: { metadata: { planId } }, sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
         return { ...scene, name: sampleSlugline(index), order: index, scriptId: 'node_scene_01_v1' };
