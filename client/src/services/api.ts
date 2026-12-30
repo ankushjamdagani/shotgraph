@@ -101,6 +101,8 @@ export function isAuthoringWrite(url: string, method: string) {
     if (/\/move-clips\/(frames|encode)$/.test(url)) return false;
     // Asks what a frame would be made from. Writes nothing.
     if (/\/keyframes\/inputs$/.test(url)) return false;
+    // Holds cameras against a 3D set. Its answers are no part of the project.
+    if (/\/built-places\/[^/]+\/check-cameras$/.test(url)) return false;
     if (/\/jobs\/[^/]+\/cancel$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|workflows)(?:\/|$)/.test(url)

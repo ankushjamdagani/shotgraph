@@ -3,11 +3,12 @@ import path from 'node:path';
 import { PerspectiveCamera } from 'three';
 import { placeFiles } from '../../domain/builtPlace.js';
 import type { PlacePlan } from '../../domain/placePlan.js';
+import { approvedCamerasAt } from '../../domain/setCameras.js';
 import { lookAtSavedPlace, type ShapeIds, type ViewAnswer, type ViewQuestion } from '../builtPlaces.js';
 import { cameraToCheck, type CameraToCheck } from '../cameraApproval.js';
 import { atomicWrite, containedPath, serialized } from '../fileSafety.js';
 import type { FilmProject } from '../projectService.js';
-import { approvedCamerasAt, readGeometry, recheckCameras, setRecord } from '../recheckCameras.js';
+import { readGeometry, recheckCameras, setRecord } from '../recheckCameras.js';
 import { cameraMoments, leadToSee, personAt, walkers, type CameraProblem } from '../shotCamera/check.js';
 import { isDoor, setThingName } from '../shotCamera/ownership.js';
 

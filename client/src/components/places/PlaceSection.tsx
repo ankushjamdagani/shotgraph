@@ -6,6 +6,8 @@ import { formatElapsed } from '../activity/projectJobs';
 import { useProjectJobs } from '../activity/useProjectJobs';
 import { AiActionButton } from '../ai/AiActionButton';
 import { setHasPlan } from '../../../../server/src/domain/builtPlace';
+import { camerasToLookAt } from '../../../../server/src/domain/setCameras';
+import { openSetCameras } from '../../services/setCameras';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import type { CastActions } from '../cast/castApi';
 import { mediaUrl } from '../timeline/productionAssembly';
@@ -232,6 +234,7 @@ export function PlaceSection({
     }
   };
 
+  const toLookAt = place ? camerasToLookAt(project, place.id).length : 0;
   const affected = place ? setChangeWords(approvedInSet(project, place.id)) : undefined;
   /** A set brought in as a model has no plan, so no camera can be placed in it until it is made again. */
   const makeAgain = async () => {
@@ -368,6 +371,12 @@ export function PlaceSection({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            {toLookAt > 0 && !activeJob && (
+              <div className="mt-2 space-y-2 rounded-md border border-warning/60 p-3 text-xs text-text-secondary">
+                <p>The 3D set changed. {toLookAt} approved {toLookAt === 1 ? 'camera waits' : 'cameras wait'} for a look.</p>
+                <Button size="sm" variant="secondary" onClick={() => { if (!openSetCameras(place.id)) setProblem('Open Linear to look at its cameras.'); }}>Look at the {toLookAt === 1 ? 'camera' : 'cameras'}</Button>
+              </div>
+            )}
             {!hasPlan && !activeJob && (
               <div className="mt-2 space-y-2 rounded-md border border-warning/60 p-3 text-xs text-text-secondary">
                 <p>This set has no plan, so no camera can be placed in it. Make it again from your script and shots. {affected}</p>

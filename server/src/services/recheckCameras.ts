@@ -1,16 +1,15 @@
 import fs from 'node:fs/promises';
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { shotPlaceId } from '../domain/assets.js';
 import { placeFiles } from '../domain/builtPlace.js';
 import type { PlacePlan, PlacePlanObject } from '../domain/placePlan.js';
 import { areaShrank, setChanges, type SetChange } from '../domain/setChanges.js';
-import { approvedCameraOf, notInSet, setVersionSeen } from '../domain/shotCameras.js';
+import { approvedCamerasAt, camerasToLookAt, type SetCamera } from '../domain/setCameras.js';
+import { notInSet, setVersionSeen } from '../domain/shotCameras.js';
 import { snapshotChange } from '../domain/shotRehearsal.js';
-import type { ShotPlan } from '../domain/storyboard.js';
 import { cameraToCheck, type CameraToCheck } from './cameraApproval.js';
 import { containedPath } from './fileSafety.js';
 import { readPlacePlan } from './placePlan/store.js';
-import type { FilmProject, ShotCamera, VersionNode } from './projectService.js';
+import type { FilmProject, ShotCamera } from './projectService.js';
 import { checkShotCamera, type CameraProblem } from './shotCamera/check.js';
 
 /** What a change of its 3D set means for an approved camera. */
@@ -31,21 +30,6 @@ export interface CameraRecheck {
   /** The version it was last looked at in. */
   from?: string;
   fit: CameraFit;
-}
-
-export interface SetCamera { scene: VersionNode; previs: VersionNode; plan: ShotPlan; camera: ShotCamera }
-
-/** Every approved camera at a location with this set, in all scenes and all Previs. */
-export function approvedCamerasAt(project: FilmProject, placeId: string): SetCamera[] {
-  return Object.values(project.nodes).filter(({ stage }) => stage === 'previs').flatMap((previs) => {
-    const scene = project.nodes[previs.parentId ?? ''];
-    if (!scene || scene.orphaned) return [];
-    return (scene.shotList ?? []).flatMap((plan): SetCamera[] => {
-      const locationId = shotPlaceId(project, scene, plan);
-      const camera = locationId && project.assets?.[locationId]?.builtPlaceId === placeId ? approvedCameraOf(project, previs, plan.id) : undefined;
-      return camera ? [{ scene, previs, plan, camera }] : [];
-    });
-  });
 }
 
 const withVersion = (project: FilmProject, placeId: string, versionId: string): FilmProject => ({
@@ -125,14 +109,11 @@ export function recheckCameras(project: FilmProject, placeId: string, versionId:
   geometry?: Record<string, CameraProblem[]>): CameraRecheck[] {
   if (!project.builtPlaces?.[placeId]) return [];
   const now = withVersion(project, placeId, versionId);
-  return approvedCamerasAt(now, placeId).flatMap((target): CameraRecheck[] => {
+  return camerasToLookAt(now, placeId).flatMap((target): CameraRecheck[] => {
     const { scene, previs, plan, camera } = target;
     const from = setVersionSeen(camera);
     const entry = { sceneId: scene.id, previsId: previs.id, planId: plan.id, cameraId: camera.id, number: camera.number, ...(from ? { from } : {}) };
     if (notInSet(now, previs, plan.id, camera)) return [{ ...entry, fit: { fit: 'made_without_set' } }];
-    if (snapshotChange(now, previs, plan.id, camera) === 'current') return [];
-    // Nothing about the set changed for it: something else did, which the shot itself says.
-    if (from === versionId) return [];
     const fit = setFit(now, placeId, versionId, target, plans, geometry);
     return [{ ...entry, fit: fit.fit === 'blocked' || !from || onlySetChanged(now, placeId, target, from) ? fit : { fit: 'also_changed' } }];
   });

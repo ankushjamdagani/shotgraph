@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { placeIdSchema } from '../domain/builtPlace.js';
+import { approvedCamerasAt } from '../domain/setCameras.js';
 import { setChanges, setChangeSentence } from '../domain/setChanges.js';
 import { keepCamera, mayKeep } from '../domain/shotRehearsal.js';
-import { approvedCamerasAt, recheckCameras, setRecord } from '../services/recheckCameras.js';
+import { recheckCameras, setRecord } from '../services/recheckCameras.js';
 import { checkDrawnCameras } from '../services/placeBuild/checkViews.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { asStep } from '../services/projectUndo.js';

@@ -1,3 +1,5 @@
+import { openSetCameras } from '../../../services/setCameras';
+import { outdatedCamera } from '../sceneSteps';
 import { MoreHorizontal, Square } from 'lucide-react';
 import { useRef } from 'react';
 import { Button } from '../../ui/button';
@@ -49,7 +51,11 @@ function jobAction({ scene, actions }: SceneProps, job: SceneJob) {
     case 'cover': return () => actions.showGap(scene, 'shots', 'cover');
     case 'set-up-cameras': return () => void actions.setUpCameras(scene);
     case 'approve-cameras': return () => void actions.approveCameras(scene);
-    case 'check-cameras': return () => actions.showGap(scene, 'previs', 'check-cameras');
+    case 'check-cameras': return () => {
+      const placeId = scene.shots.find((shot) => outdatedCamera(shot) && shot.setChanged)?.setChanged;
+      // The list knows which of them still fit and which do not.
+      if (!placeId || !openSetCameras(placeId)) actions.showGap(scene, 'previs', 'check-cameras');
+    };
     case 'make-frames': return () => void actions.makeFrames(scene);
     case 'approve-frames': return () => void actions.approveFrames(scene);
     case 'make-takes': return undefined;

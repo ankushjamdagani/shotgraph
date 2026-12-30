@@ -87,6 +87,13 @@ describe('what the Camera step shows', () => {
     expect(state({ camera: { stagedIn: { placeId: 'set-1', versionId: 'v1' } } }).kind).toBe('set-changed');
   });
 
+  it('nothing about a changed set once the camera was kept in it, or while its approval still counts', () => {
+    const old = { stagedIn: { placeId: 'set-1', versionId: 'v1' } };
+    expect(state({ camera: old, approved: true }).kind).toBe('done');
+    expect(state({ camera: old, approved: true, shot: { rehearsalState: 'stale' } }).kind).toBe('set-changed');
+    expect(state({ camera: { ...old, approvedRehearsal: { keptIn: 'v2' } }, shot: { rehearsalState: 'stale' }, approved: true }).kind).not.toBe('set-changed');
+  });
+
   it('a camera without a set as ready', () => {
     expect(state({ set: false, camera: {} }).kind).toBe('ready');
   });

@@ -1,5 +1,6 @@
 import { describeStructure, storyText } from '../../../../server/src/domain/story';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
+import { SetCameras } from './SetCameras';
 import { StepNotice } from './StepNotice';
 import { FloatingTools, type ToolPlay } from './FloatingTools';
 import { LeftToDo } from './LeftToDo';
@@ -2202,6 +2203,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         top={overPage}
       />
       </div>
+
+      <SetCameras project={project} flowModel={flowModel} onFlush={flushBeforeSwitch} onUpdateProject={commitProjectUpdate} onOpenRoom={(target) => void openRoom(target)} />
 
       {phone && <PhoneViews view={phoneView} onView={goToView} />}
 

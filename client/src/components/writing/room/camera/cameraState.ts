@@ -1,6 +1,6 @@
 import { setHasPlan } from '../../../../../../server/src/domain/builtPlace';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
-import { cameraInUseOf, planChanges } from '../../../../../../server/src/domain/shotCameras';
+import { cameraInUseOf, planChanges, setVersionSeen } from '../../../../../../server/src/domain/shotCameras';
 import { needsNoCamera } from '../../../../../../server/src/domain/shotSpec';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { isActiveProjectJob, type ProjectJob } from '../../../activity/projectJobs';
@@ -34,9 +34,9 @@ export function cameraStepState({ project, scene, previs, shot, jobs = [] }: {
   const camera = previs && cameraInUseOf(project, previs, plan.id);
   if (camera && shot.rehearsalState !== 'none' && !shot.emptyCamera) {
     if (planChanges(camera, plan).length) return { kind: 'plan-changed' };
+    if (shot.rehearsalState === 'approved' && previs.previsShots?.[plan.id]?.approved === camera.id) return { kind: 'done' };
     const set = camera.stagedIn && project.builtPlaces?.[camera.stagedIn.placeId];
-    if (set && camera.stagedIn!.versionId !== set.versionId) return { kind: 'set-changed' };
-    return { kind: shot.rehearsalState === 'approved' && previs.previsShots?.[plan.id]?.approved === camera.id ? 'done' : 'ready' };
+    return { kind: set && setVersionSeen(camera) !== set.versionId ? 'set-changed' : 'ready' };
   }
   if (needsNoCamera(plan)) return { kind: 'no-camera-needed' };
   const waits = shot.cameraJob?.state === 'working' && shot.cameraJob.waitsForSet;

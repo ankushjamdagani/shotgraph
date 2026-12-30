@@ -1,3 +1,4 @@
+import { setMovedOn } from '../../../../server/src/domain/setCameras';
 import { setHasPlan } from '../../../../server/src/domain/builtPlace';
 import { isUntouched } from '../../../../server/src/domain/shotCameras';
 import { filmedPlan } from '../../../../server/src/domain/reframe';
@@ -94,6 +95,8 @@ export interface SceneShotEntry {
   cameraJob?: PartWork;
   /** Its camera is from before the location had a 3D set, and has to be placed in it. */
   withoutSet?: boolean;
+  /** Its approved camera has to be looked at because this 3D set changed. */
+  setChanged?: string;
   /** Where it plays, as far as its camera needs a 3D set. */
   place?: { locationId: string; name: string; hasSet: boolean };
   /** The same for its frames, and for the takes made of the whole scene. */
@@ -290,6 +293,7 @@ export function buildPipelineFlowModel(
             rehearsalState,
             ...(emptyCamera ? { emptyCamera } : {}),
             ...(withoutSet ? { withoutSet } : {}),
+            ...(set && rehearsalState === 'stale' && previsNode && counting && setMovedOn(project, set.id, { scene: sceneNode, previs: previsNode, plan, camera: counting }) ? { setChanged: set.id } : {}),
             ...(location ? { place: { locationId: location.id, name: location.name, hasSet: setHasPlan(set) } } : {}),
             cameraJob: rehearsalState === 'none' || emptyCamera
               ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id, { previsId: previsNode?.id, setName }) : undefined,

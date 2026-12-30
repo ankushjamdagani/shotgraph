@@ -12,6 +12,7 @@ import { prefersReducedMotion } from './roomMorph';
 import { MissingLines, PlanCard, ShotCard } from './scene/BoardFrames';
 import { SceneButton } from './scene/SceneActions';
 import { SceneLine, STAYS } from './scene/SceneLine';
+import { SetCamerasNotice } from './SetCameras';
 import { filterCounts, matches, scenesShown, type ShotFilter } from './shotFilter';
 import { STAGE_NAME, STAGES } from './shotStages';
 import { shotStatus } from './shotStatus';
@@ -461,6 +462,7 @@ export function FilmStage({
       <div ref={stageRef} className="group/stage sticky pb-24 data-[flying]:pointer-events-none" style={{ top: Math.min(0, view - board), minHeight: view || undefined }}>
         <div className={cn('sticky top-0 z-20 flex items-center justify-between gap-3 bg-[var(--project-body-background)]', STAYS)} style={{ height: STAGE.header }}>
           <StepTitle className={narrow ? 'sr-only' : undefined}>Shots</StepTitle>
+          {!narrow && <div className="mr-auto min-w-0"><SetCamerasNotice project={project} /></div>}
           <SegmentedControl
             label="Show shots"
             className={cn('flex-nowrap whitespace-nowrap', narrow && 'w-full [&_button]:h-11 [&_button]:flex-1 [&_button]:px-2')}
@@ -481,6 +483,7 @@ export function FilmStage({
             }}
           />
         </div>
+        {narrow && <SetCamerasNotice project={project} />}
         <div className="sr-only" role="status">
           {shotsLabel(counts[filter])} in {shownCount} {shownCount === 1 ? 'scene' : 'scenes'}
         </div>
