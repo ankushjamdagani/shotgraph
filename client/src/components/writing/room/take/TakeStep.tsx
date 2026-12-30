@@ -239,11 +239,10 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
         {page === 'next' && request && <WhatIsSent title="What the model gets" pictures={sent(request)} rows={requestRows(request, since)} copy={requestRows(request).map(({ name: row, text }) => `${row}: ${text}`).join('\n\n')} onClose={() => setOver(undefined)} />}
         {page === 'made' && shown && <WhatIsSent title={`What ${said} was sent`} pictures={sent(madeWith)} rows={madeWith ? [...requestRows(madeWith), ...(madeWith.seed === undefined ? [] : [{ name: 'Seed', text: String(madeWith.seed) }]), { name: 'Model', text: madeWith.model }] : [{ name: 'Words', text: shown.prompt }]} copy={shown.prompt} onClose={() => setOver(undefined)} />}
       </>}
-      bar={page ? undefined : <>
-        {!comparing && (firstFrame?.matches !== undefined || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">
+      badge={!page && !comparing && (firstFrame?.matches !== undefined || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">
           {firstFrame?.matches === false ? <><TriangleAlert aria-hidden className="size-3.5 text-warning" />Does not start on the frame</> : inFilm ? 'In the film' : <><Check aria-hidden className="size-3.5" />Starts on the frame</>}
         </span>}
-        <div role="group" aria-label="Take" className="flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1">
+      bar={page ? undefined : <div role="group" aria-label="Take" className="flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1">
           {src && choices.length > 0 && <Button size="sm" variant="ghost" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>Compare</Button>}
           {src && marks.length === 1 && <Button size="sm" variant="ghost" className="max-w-56" onClick={() => void markHere(marks[0])}><span className="truncate">“{marks[0].label}” is here</span></Button>}
           {src && marks.length > 1 && <DropdownMenu>
@@ -257,12 +256,11 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
             if (chosen) void takes.updateTakes('add').then((result) => { if (result?.node?.id) onMediaDrop?.(result.node.id, chosen); });
             event.target.value = '';
           }} />
-        </div>
-        {(takes.visibleTakes.length > 0 || takes.archivedCount > 0) && <TakeList project={project} shot={node} takes={takes.visibleTakes} shown={shown} inFilmId={takes.pickedTakeId}
+        </div>}
+      versions={!page && (takes.visibleTakes.length > 0 || takes.archivedCount > 0) && <TakeList project={project} shot={node} takes={takes.visibleTakes} shown={shown} inFilmId={takes.pickedTakeId}
           approvedCameraId={approvedCameraOf(project, project.nodes[node.parentId ?? ''], plan.id)?.id} nameOf={nameOf} srcOf={(take) => media(take.artifacts.mediaUrl)} busy={takes.takeBusy}
           archivedCount={takes.archivedCount} showArchived={takes.showArchived} onShowArchived={() => takes.setShowArchived(!takes.showArchived)}
           onShow={onShow} onUse={(id) => void takes.updateTakes('prefer', id)} onArchive={(id, archived) => void takes.updateTakes('archive', id, archived)} onUpdateProject={onUpdateProject} />}
-      </>}
       playBar={video && src ? <RoomPlayer video={video} heard={comparing ? heard : video} fps={project.fps || 24} name={name} marks={marks}>{more}</RoomPlayer> : <FromTheScript lines={lines}>{more}</FromTheScript>}
       fields={<>
         {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}

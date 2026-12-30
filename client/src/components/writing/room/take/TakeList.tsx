@@ -9,7 +9,7 @@ import type { FilmProject, VersionNode } from '../../../../types';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '../../../ui/alert-dialog';
 import { Button, IconButton } from '../../../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../ui/popover';
+import { Popover, PopoverContent, PopoverTrigger, SheetTitle } from '../../../ui/popover';
 import { Still } from '../layout/WhatIsSent';
 
 /** "Take 2 of 3" on the picture, and behind it every take of the shot with what can be done to it. */
@@ -53,14 +53,15 @@ export function TakeList({ project, shot, takes, shown, inFilmId, approvedCamera
   }) }));
 
   return <>
-    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
+    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs max-sm:h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button[aria-label]]:min-w-11 max-sm:text-sm [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
       {takes.length > 1 && <IconButton size="icon-sm" variant="quiet" label="Previous take" disabled={at <= 0} onClick={() => onShow(takes[at - 1].id)}><ChevronLeft /></IconButton>}
       <Popover open={open} onOpenChange={(to) => { if (to || !renaming) setOpen(to); }}>
         <PopoverTrigger className="h-7 max-w-48 truncate rounded px-1.5 font-medium tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">
           {name}{takes.length > 1 && at >= 0 && <span className="text-text-secondary">{/ \d+$/.test(name) ? ` of ${takes.length}` : ` (${at + 1} of ${takes.length})`}</span>}
         </PopoverTrigger>
-        <PopoverContent side="bottom" align="end" aria-label="Takes of this shot" className="w-[380px] p-1.5 text-xs" onEscapeKeyDown={(event) => { if (renaming) { event.preventDefault(); setRenaming(undefined); } }}>
-          <ul aria-label="Takes" className="max-h-[55vh] overflow-y-auto">
+        <PopoverContent sheet side="bottom" align="end" aria-label="Takes of this shot" className="w-[380px] p-1.5 text-xs" onEscapeKeyDown={(event) => { if (renaming) { event.preventDefault(); setRenaming(undefined); } }}>
+          <SheetTitle>Takes</SheetTitle>
+          <ul aria-label="Takes" className="overflow-y-auto sm:max-h-[55vh] max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
             {takes.map((take) => {
               const seconds = Number(take.artifacts.metadata?.durationSec);
               const inFilm = take.id === inFilmId, src = srcOf(take);

@@ -355,15 +355,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         {dialShown && <div className="absolute inset-x-3 bottom-3 z-10 mx-auto max-w-3xl overflow-x-auto rounded-lg bg-black/75 px-2 pb-1 pt-2 backdrop-blur-sm">{dialShown}</div>}
         {full && <Button className="absolute bottom-4 right-4 z-20" size="sm" variant="secondary" onClick={() => setFull(false)}>Close full screen</Button>}
       </section>}
-      bar={!recording && !full && <>
-        <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5">
+      bar={!recording && !full && <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5">
           {CAMERA_DIALS.map(([id, name]) => <button key={id} type="button" aria-pressed={!fine && shown === id} disabled={id === 'compare' && !other} title={id === 'compare' && !other ? 'There is nothing to compare with yet' : undefined}
             onClick={() => { setFine(false); onDial(id); }}
             className="h-8 shrink-0 rounded-md px-3 text-xs font-medium text-text-primary hover:bg-hover disabled:opacity-40 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">{name}</button>)}
-        </div>
-        {shown !== 'compare' && <VersionBar what="Camera" number={inUse?.number ?? 1} index={Math.max(0, index)} count={Math.max(1, here.length)} disabled={pending}
+        </div>}
+      versions={!recording && !full && shown !== 'compare' && <VersionBar what="Camera" number={inUse?.number ?? 1} index={Math.max(0, index)} count={Math.max(1, here.length)} disabled={pending}
           note={approvedHere && approvedHere.id !== inUse?.id ? `Camera ${approvedHere.number} is approved` : undefined} making={making} onStep={(by) => { const to = here[index + by]; if (to) void cameraAction(`/${to.id}/use`); }} />}
-      </>}
       playBar={<>
         <div ref={setTray} hidden={!fine} className="mb-2" />
         <PlayBar playing={playing} sec={playheadSec} duration={plannedDuration || 0} disabled={failed || recording} onPlay={play} onSeek={seekTo} onFull={() => setFull(true)}>

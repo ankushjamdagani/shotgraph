@@ -60,7 +60,7 @@ export function CameraWaiting({ state, action, busy, picture, next, act, error, 
       picture={
         <div className="absolute inset-0 grid place-items-center overflow-hidden bg-canvas">
           <div aria-hidden="true" className="absolute inset-0 opacity-25 [&>*]:size-full [&>*]:object-contain">{picture}</div>
-          <div role={working ? 'status' : undefined} className="relative max-w-md space-y-3 rounded-xl bg-app/90 px-8 py-6 text-center">
+          <div role={working ? 'status' : undefined} className="relative max-w-md space-y-3 rounded-xl bg-app/90 px-8 py-6 text-center max-sm:space-y-2 max-sm:px-4 max-sm:py-3 max-sm:[&_button]:h-11">
             <h2 className="flex items-center justify-center gap-2 text-heading font-semibold text-text-primary">
               {working && state.kind !== 'making-set' && <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />}{title}
             </h2>

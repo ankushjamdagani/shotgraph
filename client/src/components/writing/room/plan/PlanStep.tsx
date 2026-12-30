@@ -143,11 +143,10 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
         )}
         {making && <MakingPicture title="Making a sketch" since={startedAt ?? running?.startedAt ?? Date.now()} note={sketchNote} onCancel={jobId ? () => void apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' }).catch(() => {}) : undefined} />}
       </>}
-      bar={drawing ? <div ref={setTools} data-room-overlay /> : sketch ? <>
-        {sketchTools}
-        <VersionBar what="Sketch" number={at + 1} index={at} count={sketches.length} disabled={making} note={controller.frameIsOutdated(plan) ? 'The plan changed since' : undefined}
+      bar={drawing ? <div ref={setTools} data-room-overlay /> : sketch ? sketchTools : undefined}
+      versions={!drawing && sketch ? <VersionBar what="Sketch" number={at + 1} index={at} count={sketches.length} disabled={making} note={controller.frameIsOutdated(plan) ? 'The plan changed since' : undefined}
           onStep={(by) => { const to = sketches[at + by]; if (to) draft.selectSketchTake(plan.id, to.id); }} />
-      </> : undefined}
+        : undefined}
       playBar={<FromTheScript lines={lines}>
         {sketch && plan.frame?.traceId && <OutputRating projectId={project.id} output={{ kind: 'frame', id: plan.frame.id, traceId: plan.frame.traceId }} />}
         <DropdownMenu>

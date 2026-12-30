@@ -12,6 +12,7 @@ export function DropdownMenuContent({
   return (
     <Primitive.Portal>
       <Primitive.Content
+        data-sheet
         sideOffset={sideOffset}
         className={cn(
           'z-[60] min-w-44 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog data-[state=open]:animate-enter motion-reduce:animate-none',
@@ -56,6 +57,6 @@ export function DropdownMenuSubTrigger(props: React.ComponentProps<typeof Primit
   return <Primitive.SubTrigger className="flex items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus:bg-hover [&_svg]:size-4" {...props} />;
 }
 export function DropdownMenuSubContent(props: React.ComponentProps<typeof Primitive.SubContent>) {
-  return <Primitive.Portal><Primitive.SubContent sideOffset={5}
+  return <Primitive.Portal><Primitive.SubContent data-sheet sideOffset={5}
     className="z-[60] min-w-40 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog" {...props} /></Primitive.Portal>;
 }

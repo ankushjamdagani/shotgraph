@@ -144,15 +144,13 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         {over === 'made' && frame && <WhatIsSent title={`What ${name.toLowerCase()} was sent`} pictures={frame.madeFrom && sentPictures(frame.madeFrom, media)} onClose={close} copy={[frame.prompt, frame.negativePrompt && `Leave out: ${frame.negativePrompt}`].filter(Boolean).join('\n\n')}
           rows={[{ name: 'Words', text: frame.prompt ?? '' }, { name: 'Leave out', text: frame.negativePrompt ?? frame.refinement?.negative ?? '' }].filter(({ text }) => text)} />}
       </>}
-      bar={over ? undefined : <>
-        <StartAndEnd which={which} endWanted={endWanted} busy={busy || frames.togglingEndIntent} onWhich={(to) => { setComparing(false); onWhich(to); }}
+      bar={over ? undefined : <StartAndEnd which={which} endWanted={endWanted} busy={busy || frames.togglingEndIntent} onWhich={(to) => { setComparing(false); onWhich(to); }}
           onAddEnd={() => { void frames.handleToggleEndIntent(); onWhich('end'); }} onRemoveEnd={leaveOutEnd} onImport={(image) => void importFile(image)}
-          onCompare={src && beside ? () => setComparing(!comparing) : undefined} />
-        {frame && <VersionBar what={what} number={at + 1} index={at} count={versions.length} disabled={busy || frames.selecting}
+          onCompare={src && beside ? () => setComparing(!comparing) : undefined} />}
+      versions={!over && frame && <VersionBar what={what} number={at + 1} index={at} count={versions.length} disabled={busy || frames.selecting}
           onStep={(by) => { const to = versions[at + by]; if (to) void frames.handleSelectTake(which, to.id); }}
           list={{ onPick: (id) => void frames.handleSelectTake(which, id), items: versions.map(({ id, mediaUrl, refinement, source }, i) => ({
             id, name: `${what} ${i + 1}`, src: media(mediaUrl), words: source === 'imported' ? 'Imported' : refinement?.direction || 'No extra words' })) }} />}
-      </>}
       playBar={<FromTheScript lines={lines}>
         {frame?.traceId && <OutputRating projectId={project.id} output={{ kind: 'frame', id: frame.id, traceId: frame.traceId }} />}
         {frame && <DropdownMenu>

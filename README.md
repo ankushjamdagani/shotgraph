@@ -51,6 +51,17 @@ Access is limited to this machine by default:
 
 To reach the studio from other machines, opt in with `HOST=0.0.0.0` (or a specific interface address). This turns off the loopback and Host checks, and any machine that can reach that address can open a session and read or change your projects, including prompts and traces. Use it only on a network you trust. A Vercel deployment (`VERCEL` set) runs in this remote mode.
 
+### On your phone
+
+Turning the phone to move the camera needs a secure (`https`) address, and iPhones give the motion sensors to no other page. With [Tailscale](https://tailscale.com) on the computer and the phone, the studio gets one that only your own devices can open:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:3000
+STUDIO_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,https://<computer>.<tailnet>.ts.net:8443 npm run dev
+```
+
+Then open that last address on the phone. The hosts named in `STUDIO_ORIGINS` are the only extra ones the page answers to, and the backend stays on `127.0.0.1`. Every device of your tailnet can then read and change your projects. `tailscale serve --https=8443 off` ends it. Without a secure address the camera is recorded with your fingers instead.
+
 Project reads never create projects. Explicit creation refuses an existing project folder. Saves retain `.studio/project.json.bak`, use atomic replacement, and reject stale revisions. Automatic edits and explicit saves also record project snapshots in `.studio/history`; open the History popover from the footer to browse saved states. Save as in the project dropdown copies the project and managed media to a new folder. Click a history entry to move the saved project to that point; newer entries stay selectable, and the Current marker survives reloads. Each move saves current edits first and retains later history. Active generation must finish before moving between saved states. The row menu can also open a state as an independent project. Snapshots contain project state rather than media copies, so keep normal backups of the project and source media.
 
 ## UI design system

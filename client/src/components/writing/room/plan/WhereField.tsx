@@ -7,7 +7,8 @@ import { rebasedWrite } from '../../../../services/rebasedWrite';
 import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { AssetFace } from '../../../cast/AssetFace';
-import { Popover, PopoverContent, PopoverTrigger } from '../../../ui/popover';
+import { Popover, PopoverContent, PopoverTrigger, SheetTitle } from '../../../ui/popover';
+import { usePhone } from '../../../ui/usePhone';
 import { shotAngles } from '../../shotRoomModel';
 
 const focus = 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
@@ -20,6 +21,7 @@ export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateP
   onUpdateProject?: (project: FilmProject) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const phone = usePhone();
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(false);
   const own = sceneLocationId(project, scene);
@@ -61,17 +63,20 @@ export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateP
             <ChevronDown aria-hidden className="size-4 shrink-0 text-text-secondary" />
           </button>
         </PopoverTrigger>
-        <PopoverContent side="bottom" align="start" className="w-[var(--radix-popover-trigger-width)] min-w-72 p-2 text-sm"
+        <PopoverContent sheet side="bottom" align="start" className="w-[var(--radix-popover-trigger-width)] min-w-72 p-2 text-sm"
+          // On a phone the keyboard would cover half of the places at once.
+          onOpenAutoFocus={(event) => { if (phone) event.preventDefault(); }}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
             event.preventDefault();
             const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('input,[role=option]')];
             stops[stops.indexOf(document.activeElement as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
           }}>
+          <SheetTitle>Where</SheetTitle>
           <input aria-label="Find a place" placeholder={onUpdateProject ? 'Find a place, or write a new one' : 'Find a place'} value={text} maxLength={80} onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && found.length) { event.preventDefault(); choose(found[0].id); } }}
-            className={`h-9 w-full rounded-md bg-card px-3 ${focus}`} />
-          <div role="listbox" aria-label="Places" className="mt-2 max-h-72 space-y-0.5 overflow-y-auto">
+            className={`h-9 w-full rounded-md bg-card px-3 max-sm:h-11 max-sm:text-base ${focus}`} />
+          <div role="listbox" aria-label="Places" className="mt-2 space-y-0.5 overflow-y-auto sm:max-h-72">
             {found.map((asset) => {
               const count = uses(asset.id);
               return (

@@ -1,5 +1,5 @@
 import { needsNoCamera } from "../../../../server/src/domain/shotSpec";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowLeft,
   Box,
@@ -11,7 +11,6 @@ import {
   Loader2,
   Sparkles,
   X,
-  Search,
 } from "lucide-react";
 import type { ScreenplayScene } from "../../../../server/src/domain/screenplay";
 import { inCut, type ShotPlan } from "../../../../server/src/domain/storyboard";
@@ -24,6 +23,7 @@ import { MotionWorkspace } from "../timeline/MotionWorkspace";
 import { cn } from "../ui/cn";
 import { usePhone } from "../ui/usePhone";
 import { IconButton } from "../ui/button";
+import { DropdownMenuItem } from "../ui/dropdown-menu";
 import { BranchPill } from "../variants/BranchPill";
 import type { ProjectJob } from "../activity/projectJobs";
 import type { RoomTarget } from "./FilmStage";
@@ -35,7 +35,7 @@ import { useShotListController } from "../canvas/hud/shotList/useShotListControl
 import { closedTab, coveredLines, filmStops, roomTab, shotAngles, TAB_NAME, tabState, takesOfPlan, type RoomTab } from "./shotRoomModel";
 import { FilmMap } from "./FilmMap";
 import { sceneColor } from "./filmMapModel";
-import { STAGE_BAR, stageTones, type StageTone } from "./StageBars";
+import { stageTones } from "./StageBars";
 import { nextShotInLine, shotStages, STAGE_NAME, type StageState } from "./shotStages";
 import { shotStatus } from "./shotStatus";
 import { Filmstrip } from "./room/Filmstrip";
@@ -43,7 +43,9 @@ import { PlanStep } from "./room/plan/PlanStep";
 import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
 import { FrameAndTake } from "./room/FrameAndTake";
+import { SceneShots } from "./room/SceneShots";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
+import { useKeyboard } from "./room/useKeyboard";
 import { ShotPicture } from "./ShotFrame";
 
 interface ShotRoomProps {
@@ -147,6 +149,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onMediaDrop,
 }) => {
   const phone = usePhone();
+  const roomRef = useRef<HTMLElement>(null);
+  const typing = useKeyboard(roomRef, phone);
   const { sceneIndex, step, view } = target;
   const activeScene = flowModel.scenes[sceneIndex];
 
@@ -490,7 +494,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       }
     : { to: "back to all shots", why: "Every shot has its take.", go: onClose };
 
-  const nextWaiting = inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
+  // On a phone it is behind the shot's name.
+  const nextWaiting = !phone && inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
               picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />;
 
   const stages = selectedShot && shotStages(selectedShot);
@@ -507,17 +512,32 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       rename={(label) => draft.patchPlan(selectedPlan.id, { label })}
       select={(id) => void go({ planId: id })}
       commit={commit}
-    />
+      title={phone && activeScene && (
+        <SceneShots project={project} scene={activeScene} number={number} label={selectedPlan.label || "Untitled shot"} planId={leadId} disabled={changing}
+          next={inLine && { shot: inLine.shot, number: inLine.number, scene: inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1, go: next.go }}
+          onOpen={(id) => openShot(sceneIndex, id)} />
+      )}
+    >
+      {phone && <>
+        <DropdownMenuItem onSelect={onFind}>Find</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onAskAi}>Ask AI</DropdownMenuItem>
+      </>}
+    </ShotTitleMenu>
   );
+
+  const [ratioWidth, ratioHeight] = (selectedPlan?.aspectRatio ?? project.aspectRatio).split(":").map(Number);
+  const shotRatio = ratioWidth / ratioHeight || 16 / 9;
 
   const busy = creatingShotPlanId !== null && creatingShotPlanId === planId;
 
   return (
     <section
+      ref={roomRef}
       aria-label="Shot room"
       data-art-exclusion
-      style={{ viewTransitionName: ROOM_MORPH_NAME }}
-      className="absolute inset-x-0 bottom-0 top-0 isolate z-10 flex flex-col bg-app text-text-primary"
+      data-typing={typing || undefined}
+      style={{ viewTransitionName: ROOM_MORPH_NAME, "--shot-ratio": shotRatio } as CSSProperties}
+      className="group/room absolute inset-x-0 bottom-0 top-0 isolate z-10 flex flex-col bg-app text-text-primary data-[typing]:fixed data-[typing]:bottom-auto data-[typing]:top-[var(--view-top)] data-[typing]:h-[var(--view-height)]"
     >
       {!phone && (
         <div className="shrink-0 px-7 pt-3">
@@ -534,22 +554,21 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           style={{ background: `linear-gradient(180deg, ${sceneColor(activeScene)}8c 0, ${sceneColor(activeScene)}33 132px, ${sceneColor(activeScene)}00 300px)` }} />
       )}
       {phone ? (
-        <header className="shrink-0 border-b border-subtle px-2 pb-1">
-          <div className="flex h-14 items-center gap-1">
+        <header className="shrink-0 px-1 pb-1.5 group-has-[[data-compare]]/room:hidden group-data-[typing]/room:hidden"
+          style={activeScene && { background: `linear-gradient(180deg, ${sceneColor(activeScene)}66, ${sceneColor(activeScene)}1f)` }}>
+          <div className="grid h-14 grid-cols-[44px_minmax(0,1fr)_44px] items-center">
             <IconButton variant="quiet" label="All shots" className="size-11" disabled={changing} onClick={onClose}><ArrowLeft className="size-4" /></IconButton>
-            <div className="flex min-w-0 flex-1">{titleMenu}</div>
-            <IconButton variant="quiet" label="Find" className="size-11" onClick={onFind}><Search className="size-4" /></IconButton>
+            {titleMenu ?? <span className="col-span-2" />}
           </div>
-          <div role="tablist" aria-label="Shot steps" className="grid grid-cols-4 gap-1">
+          <div role="tablist" aria-label="Shot steps" className="grid grid-cols-4 gap-1 px-1.5">
             {TABS.map((item) => {
               const closed = item === tab ? undefined : closedTab(item, selectedShot, selectedPlan);
               const state = item === "plan" ? (tabState(item, selectedShot, selectedPlan) === "done" ? "done" : "next") : stages?.[item] ?? "later";
-              const tone: StageTone = item === "plan" ? (state === "done" ? "done" : "make") : tones?.[item] ?? "later";
               return (
                 <button key={item} type="button" role="tab" title={closed} disabled={changing} aria-disabled={closed ? true : undefined} aria-selected={tab === item}
                   aria-description={closed ?? STATE_WORDS[state]} onClick={() => { if (!closed) void go(PLACE[item]); }}
-                  className={cn("h-11 rounded-md px-1 text-left text-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus", tab === item ? "bg-card font-semibold text-text-primary" : "text-text-muted", closed && "opacity-50")}>
-                  <span aria-hidden="true" className={cn("mb-1.5 block h-[3px] rounded-full", STAGE_BAR[tone])} />
+                  className={cn("flex h-11 items-center justify-center gap-1.5 rounded-md text-sm font-semibold focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus", tab === item ? "bg-text-primary/20 text-text-primary" : state === "done" || state === "review" ? "text-text-primary" : "text-text-muted", closed && "opacity-50")}>
+                  {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
                   {TAB_NAME[item]}
                 </button>
               );

@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import { IconButton } from "../../ui/button";
 import {
   addAngle,
   COVERAGE_ROLES,
@@ -34,6 +35,8 @@ export function ShotTitleMenu({
   takes,
   onDelete,
   disabled,
+  title,
+  children,
 }: {
   /** Its place in the scene. */
   number?: number;
@@ -47,6 +50,10 @@ export function ShotTitleMenu({
   /** Deletes the shot and goes to `next`. */
   onDelete: (next: string) => void;
   disabled: boolean;
+  /** Stands beside the menu on a phone, which then hides behind three dots. */
+  title?: ReactNode;
+  /** What else belongs in the menu. */
+  children?: ReactNode;
 }) {
   const [original, setOriginal] = useState<string>();
   const angles = shotAngles(plans, plan.id);
@@ -64,7 +71,7 @@ export function ShotTitleMenu({
         autoFocus
         maxLength={160}
         aria-label="Shot title"
-        className="w-64 max-w-full rounded border border-control bg-card px-2 py-1 text-sm"
+        className="w-64 max-w-full rounded border max-sm:col-span-2 max-sm:h-11 max-sm:w-full border-control bg-card px-2 py-1 text-sm"
         value={plan.label ?? ""}
         onFocus={(e) => e.target.select()}
         onChange={(e) => rename(e.target.value)}
@@ -78,17 +85,20 @@ export function ShotTitleMenu({
         }}
       />
     );
-  return (
+  return (<>
+    {title}
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger
+      {title ? <DropdownMenuTrigger asChild disabled={disabled}>
+        <IconButton variant="quiet" className="size-11" label={`${plan.label || "Untitled shot"}, shot menu`}><MoreHorizontal /></IconButton>
+      </DropdownMenuTrigger> : <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${plan.label || "Untitled shot"}, shot menu`}
-        className="flex max-w-full items-center gap-1 rounded px-2 py-1 max-sm:min-h-11 text-heading font-semibold hover:bg-hover"
+        className="flex max-w-full items-center gap-1 rounded px-2 py-1 text-heading font-semibold hover:bg-hover"
       >
         {number && <span className="shrink-0 text-text-muted">{number}</span>}
         <span className="truncate">{plan.label || "Untitled shot"}</span>
         <ChevronDown className="size-4 shrink-0" />
-      </DropdownMenuTrigger>
+      </DropdownMenuTrigger>}
       <DropdownMenuContent
         align="start"
         className="max-h-[75vh] max-w-xs overflow-y-auto"
@@ -167,7 +177,9 @@ export function ShotTitleMenu({
               )}
             </div>
           ))}
+        {children && <DropdownMenuSeparator />}
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
+  </>);
 }

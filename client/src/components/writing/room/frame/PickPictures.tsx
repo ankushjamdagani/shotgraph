@@ -21,7 +21,7 @@ export function PickPictures({ project, picked, without, now, onChange, onDone }
 }) {
   const same = (a: Picked, b: Picked) => a.assetId === b.assetId && a.variantId === b.variantId;
   return (
-    <section aria-label="Which pictures count most?" data-room-overlay className="absolute inset-0 z-30 overflow-y-auto bg-surface p-6 text-sm">
+    <section aria-label="Which pictures count most?" data-room-overlay className="absolute inset-0 z-30 overflow-y-auto bg-surface p-6 text-sm max-sm:fixed max-sm:z-50 max-sm:px-4 max-sm:pb-[max(16px,env(safe-area-inset-bottom))] max-sm:pt-3 max-sm:[&_button]:min-h-11">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-heading">Which pictures count most?</h3>
         <span role="status" className="text-xs text-text-secondary">{picked.length} of 2 chosen</span>

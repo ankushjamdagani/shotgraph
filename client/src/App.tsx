@@ -546,7 +546,7 @@ function App() {
   // If loading a specific project from query param
   if (isLoadingProject) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen w-screen bg-app text-text-muted font-mono text-xs gap-3">
+      <div className="flex flex-col items-center justify-center h-dvh w-screen bg-app text-text-muted font-mono text-xs gap-3">
         <div className="w-8 h-8 rounded bg-accent-primary/10 border border-accent-primary/20 flex items-center justify-center text-accent-primary">
           <Video className="w-4 h-4 animate-pulse" />
         </div>
@@ -663,7 +663,7 @@ function App() {
   return (
     <ProjectEditingContext.Provider value={editor}>
     {activeWorkspace === 'linear' ? (
-      <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
+      <div inert={historyBusy || undefined} className={`flex flex-col h-dvh w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
         <Suspense fallback={null}>
           <WritingWorkspace
             key={project.id}
@@ -679,7 +679,7 @@ function App() {
         </Suspense>
       </div>
     ) : (
-    <div inert={historyBusy || undoBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
+    <div inert={historyBusy || undoBusy || undefined} className={`flex flex-col h-dvh w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
       <WorkspaceHeader
         {...header}

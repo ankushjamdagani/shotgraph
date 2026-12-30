@@ -12,6 +12,16 @@ function resolveStudioRelease(): string {
 }
 
 const studioRelease = resolveStudioRelease();
+const studioApi = process.env.STUDIO_API_URL || 'http://127.0.0.1:3030';
+
+/**
+ * Other names this page may be opened under, such as an address on a private network that leads a phone here (README, "On
+ * your phone"). The API accepts only this machine's own names, so the proxy speaks to it under one of those then. It still
+ * checks the origin of every request against the same list.
+ */
+const otherHosts = (process.env.STUDIO_ORIGINS ?? '').split(',').flatMap((origin) => (URL.canParse(origin) ? [new URL(origin).hostname] : []))
+  .filter((host) => !['localhost', '127.0.0.1', '[::1]'].includes(host));
+const changeOrigin = otherHosts.length > 0;
 
 /**
  * Source map upload runs only on `vite build` when all GLITCHTIP_* settings are present. They are read from
@@ -51,14 +61,16 @@ export default defineConfig(({ command, mode }) => ({
   server: {
     host: '127.0.0.1',
     port: Number(process.env.STUDIO_CLIENT_PORT || 3000),
+    allowedHosts: otherHosts,
     // Under e2e the worker's port is fixed: a silent fallback port would point tests at the wrong server.
     strictPort: process.env.STUDIO_E2E === '1',
     proxy: {
-      '/api': process.env.STUDIO_API_URL || 'http://127.0.0.1:3030',
-      '/media': process.env.STUDIO_API_URL || 'http://127.0.0.1:3030',
+      '/api': { target: studioApi, changeOrigin },
+      '/media': { target: studioApi, changeOrigin },
       '/ws': {
-        target: (process.env.STUDIO_API_URL || 'http://127.0.0.1:3030').replace('http', 'ws'),
+        target: studioApi.replace('http', 'ws'),
         ws: true,
+        changeOrigin,
       },
     },
   },

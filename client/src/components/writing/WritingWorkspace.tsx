@@ -2205,7 +2205,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       <SetCameras project={project} flowModel={flowModel} onFlush={flushBeforeSwitch} onUpdateProject={commitProjectUpdate} onOpenRoom={(target) => void openRoom(target)} />
 
-      {phone && <PhoneViews view={phoneView} onView={goToView} />}
+      {/* The shot room has a way back of its own, and needs the space. */}
+      {phone && !room && <PhoneViews view={phoneView} onView={goToView} />}
 
       {openPlace && (
         <Suspense fallback={null}>

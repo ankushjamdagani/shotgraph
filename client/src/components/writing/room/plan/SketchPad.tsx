@@ -103,7 +103,7 @@ export function SketchPad({
     }, "image/png");
   };
   return (
-    <div data-room-overlay className="absolute inset-0 flex flex-col bg-canvas px-3 pb-3 pt-16">
+    <div data-room-overlay className="absolute inset-0 flex flex-col bg-canvas sm:px-3 sm:pb-3 sm:pt-16">
       <div className="grid min-h-0 flex-1 place-items-center [container-type:size]">
         <div
           className="relative bg-white"
