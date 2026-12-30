@@ -276,7 +276,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
           onUpdateProject,
         });
       }
-      toast.success(shot ? 'Rehearsal approved' : 'Rehearsal approved · Shot created');
+      toast.success('Camera approved');
       return true;
     } catch (error) {
       if (approvedProject) {

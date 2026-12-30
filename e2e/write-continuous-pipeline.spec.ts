@@ -132,8 +132,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   const approval = await approvalResponse;
   expect(approval.ok(), await approval.text()).toBeTruthy();
   await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
-  await room.getByText('What the model receives').click();
-  await expect(room.getByRole('region', { name: 'Guided by' })).toContainText('Approved camera');
+  await expect(room.getByText('Approved camera', { exact: true })).toBeVisible();
   await capture('04-room-shoot');
   await step('Camera').click();
   await expect(step('Camera')).toHaveAttribute('aria-selected', 'true');

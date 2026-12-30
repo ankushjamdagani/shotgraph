@@ -124,7 +124,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   const response = await approval;
   expect(response.ok(), await response.text()).toBeTruthy();
   const { shotId } = await response.json();
-  await expect(page.getByText('Rehearsal approved · Shot created', { exact: true })).toBeVisible();
+  await expect(page.getByText('Camera approved', { exact: true })).toBeVisible();
   await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
   await expect.poll(async () => cameraOf((await (await request.get(root)).json()).nodes[previsId].previsShots[second.id]).approvedRehearsal?.frames?.startUrl)
     .toMatch(/^assets\/rehearsal\//);

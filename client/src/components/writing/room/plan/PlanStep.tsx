@@ -23,11 +23,12 @@ import { coveredLines } from '../../shotRoomModel';
 import { OtherCamera } from '../camera/OtherCamera';
 import { CompareView } from '../layout/CompareView';
 import { FromTheScript } from '../layout/FromTheScript';
+import { MakingPicture } from '../layout/MakingPicture';
 import { Note } from '../layout/Note';
 import { VersionBar } from '../layout/VersionBar';
 import { RoomLayout } from '../RoomLayout';
 import { planChangeRows } from './planChange';
-import { MakingSketch, PlanDiagram } from './PlanPicture';
+import { PlanDiagram } from './PlanPicture';
 import { SketchPad } from './SketchPad';
 import { SketchTools } from './SketchTools';
 import { WhereField } from './WhereField';
@@ -140,9 +141,9 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
             {sketchTools}
           </PlanDiagram>
         )}
-        {making && <MakingSketch since={startedAt ?? running?.startedAt ?? Date.now()} note={sketchNote} onCancel={jobId ? () => void apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' }).catch(() => {}) : undefined} />}
+        {making && <MakingPicture title="Making a sketch" since={startedAt ?? running?.startedAt ?? Date.now()} note={sketchNote} onCancel={jobId ? () => void apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' }).catch(() => {}) : undefined} />}
       </>}
-      bar={drawing ? <div ref={setTools} data-sketch-pad /> : sketch ? <>
+      bar={drawing ? <div ref={setTools} data-room-overlay /> : sketch ? <>
         {sketchTools}
         <VersionBar what="Sketch" number={at + 1} index={at} count={sketches.length} disabled={making} note={controller.frameIsOutdated(plan) ? 'The plan changed since' : undefined}
           onStep={(by) => { const to = sketches[at + by]; if (to) draft.selectSketchTake(plan.id, to.id); }} />
@@ -204,7 +205,7 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
           </label>
         </>}
       </>}
-      action={drawing ? <div ref={setActions} data-sketch-pad /> : <>
+      action={drawing ? <div ref={setActions} data-room-overlay /> : <>
         {buildError && <p role="alert" className="text-danger">{buildError}</p>}
         {error && <Note alert title={file ? 'The sketch was not imported' : 'The sketch was not made'} actions={<Button size="sm" variant="secondary" onClick={() => (file ? importFile(file) : void make())}>Try again</Button>}>
           {error} You can go on without it.</Note>}

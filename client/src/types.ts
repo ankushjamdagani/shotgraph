@@ -143,6 +143,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
       startFrameId: string;
       endFrameId?: string;
       approvedAt: string;
+      /** The approved camera it was approved with. */
+      rehearsalId?: string;
       styleConflictFingerprint?: string;
       /** Who the shot showed when it was approved, and in which pictures. */
       castSignature?: string;

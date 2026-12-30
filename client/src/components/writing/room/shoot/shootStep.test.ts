@@ -115,4 +115,10 @@ describe('shootStep', () => {
     expect(takeCamera.flag?.message).toBe('The take is older than the camera');
     expect(takeCamera.disabledByFlag).toBe(false);
   });
+
+  it('blames the camera only when another one counts than at approval', () => {
+    const old = { ...base, hasStartFrame: true, startApproved: true, approvalStatus: 'stale' as const };
+    expect(shootStep({ ...old, cameraChanged: true }).flag?.kind).toBe('frame_camera');
+    expect(shootStep({ ...old, cameraChanged: false }).flag?.kind).toBe('frame_plan');
+  });
 });

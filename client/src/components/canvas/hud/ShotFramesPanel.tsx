@@ -3,16 +3,15 @@ import { effectiveOptics } from '../../../../../server/src/domain/previs/camera'
 import { createPortal } from 'react-dom';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
-import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
+import type { StoryboardFrame } from '../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../types';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { AiActionButton } from '../../ai/AiActionButton';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
-import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '../../ui/dropdown-menu';
+import { DropdownMenuItem } from '../../ui/dropdown-menu';
 import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
-import { FRAME_STYLE_OPTIONS } from './FrameProviderPicker';
 import { StyleConflictDialog } from './StyleConflictDialog';
 import {
   useShotFrames,
@@ -82,8 +81,6 @@ export function ShotFramesPanel({
     setStyleConflict,
     startKeyframeAction,
     endKeyframeAction,
-    styleFor,
-    setFrameStyle,
     settings,
     updateRefinement,
     handleToggleEndIntent,
@@ -128,7 +125,6 @@ export function ShotFramesPanel({
     const busy = Boolean(generating[which] || importing[which]);
     const noEndComposition = isEnd && !hasComposition;
     const generateDisabled = greyed || busy || noEndComposition;
-    const currentStyle = styleFor(which, workingTake);
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
     const refinement = settings(which, workingTake);
@@ -333,28 +329,7 @@ export function ShotFramesPanel({
                 icon={workingTake ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
                 size="sm"
                 onClick={() => void handleGenerate(which)}
-                menuExtra={
-                  hasComposition ? (
-                    <DropdownMenuItem disabled>Drawn in the film&apos;s look over the approved previs</DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuRadioGroup
-                      aria-label="Frame style"
-                      value={currentStyle}
-                      onValueChange={(nextStyle) =>
-                        setFrameStyle(which, nextStyle as StoryboardFrameStyle)
-                      }
-                    >
-                      <div className="px-3 py-1 text-xs font-medium uppercase tracking-wider text-text-muted">
-                        Frame style
-                      </div>
-                      {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
-                        <DropdownMenuRadioItem key={id} value={id}>
-                          {label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  )
-                }
+                menuExtra={<DropdownMenuItem disabled>Drawn in the film&apos;s look</DropdownMenuItem>}
               />
               <label
                 className={cn(

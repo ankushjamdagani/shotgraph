@@ -103,7 +103,7 @@ export function SketchPad({
     }, "image/png");
   };
   return (
-    <div data-sketch-pad className="absolute inset-0 flex flex-col bg-canvas px-3 pb-3 pt-16">
+    <div data-room-overlay className="absolute inset-0 flex flex-col bg-canvas px-3 pb-3 pt-16">
       <div className="grid min-h-0 flex-1 place-items-center [container-type:size]">
         <div
           className="relative bg-white"
@@ -170,13 +170,13 @@ export function SketchPad({
           {discard ? (
             <>
               <p role="alert">Discard this drawing?</p>
-              <Button data-cancel-sketch autoFocus className="w-full" onClick={() => answer(false)}>Keep drawing</Button>
+              <Button data-room-cancel autoFocus className="w-full" onClick={() => answer(false)}>Keep drawing</Button>
               <Button className="w-full" variant="secondary" onClick={() => answer(true)}>Discard</Button>
             </>
           ) : (
             <>
               <Button className="w-full" disabled={!dirty || saving} onClick={save}>Save sketch</Button>
-              <Button data-cancel-sketch className="w-full" variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
+              <Button data-room-cancel className="w-full" variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
             </>
           )}
         </div>, actions)}

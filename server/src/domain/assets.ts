@@ -8,6 +8,9 @@ import { sceneNames, sceneTexts, type NameAnswer } from './sceneNames.js';
 import { activePrevis, activeShot, shotInPrevis, type ChoiceProject } from './activeChoices.js';
 import { resolvePlan } from './shotPlan.js';
 
+/** What the look every Asset starts with is called. It says nothing about the picture. */
+export const FIRST_LOOK = 'Default';
+
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
   'script',
@@ -261,7 +264,7 @@ export function buildProjectAsset(input: BuildProjectAssetInput): ProjectAsset {
     variants: [
       {
         id: defaultVarId,
-        label: 'Default',
+        label: FIRST_LOOK,
         angle: input.angle ?? framing.angle,
         generation: {
           providerId: 'gemini',

@@ -4,7 +4,7 @@ import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { usePhone } from '../../ui/usePhone';
 import type { ShotBundle } from '../../../../../server/src/domain/shotBundle';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
-import type { ShotPlan, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
+import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import { takeFlag } from '../../../../../server/src/domain/takeFreshness';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -12,7 +12,6 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { bundleUrl } from '../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { AiActionButton } from '../../ai/AiActionButton';
-import { FRAME_STYLE_OPTIONS } from '../../canvas/hud/FrameProviderPicker';
 import { ShotBundlePanel } from '../../canvas/hud/ShotBundlePanel';
 import { ShotGenerationReview } from '../../canvas/hud/ShotGenerationReview';
 import { CodeTakeInfo, TakeChecks, type ShotFloatingHudProps } from '../../canvas/hud/ShotFloatingHud';
@@ -26,7 +25,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { RoomLayout } from './RoomLayout';
 import { RoomPlayer } from './RoomPlayer';
 import { ShootPicture, type ShootSelection } from './shoot/ShootPicture';
-import { FrameList, TakeList } from './shoot/ShootLists';
+import { TakeList } from './shoot/ShootLists';
+import { FrameStep } from './frame/FrameStep';
+import type { coveredLines } from '../shotRoomModel';
+import type { ProjectJob } from '../../activity/projectJobs';
 import { shootStep } from './shoot/shootStep';
 import { TakePill } from '../../variants/BranchPill';
 import { variantsOf } from '../../../services/variants';
@@ -50,6 +52,10 @@ export interface RoomShootProps {
   view: 'frame' | 'take';
   onView: (view: 'frame' | 'take') => void;
   next: NextInLine;
+  /** The next shot that waits, with its picture. */
+  nextWaiting?: ReactNode;
+  jobs?: readonly ProjectJob[];
+  lines: ReturnType<typeof coveredLines>;
   onOpenCodeTake: (takeId: string) => void;
   onPlaceTake: ShotFloatingHudProps['onPlaceTake'];
 }
@@ -70,6 +76,9 @@ export function RoomShoot({
   view,
   onView,
   next,
+  nextWaiting,
+  jobs,
+  lines,
   onUpdateProject,
   onMediaDrop,
   onOpenCamera,
@@ -84,18 +93,11 @@ export function RoomShoot({
   const [takeId, setTakeId] = useState(takes.currentTake?.id);
   const [note, setNote] = useState('');
   const [going, setGoing] = useState(false);
-  const [compare, setCompare] = useState(false);
   const [bundleData, setBundleData] = useState<{ bundle: ShotBundle | null; ready: boolean; blockers: string[] }>();
   const [aligning, setAligning] = useState(false);
   const [selectedMarkId, setSelectedMarkId] = useState('');
   const [takePlayheadSec, setTakePlayheadSec] = useState(0);
 
-  const frameFileInput = useRef<HTMLInputElement>(null);
-  const frameFileWhich = useRef<'start' | 'end' | null>(null);
-  const pickFrameFile = (which: 'start' | 'end') => {
-    frameFileWhich.current = which;
-    frameFileInput.current?.click();
-  };
   const takeFileInput = useRef<HTMLInputElement>(null);
   const lastRetryRef = useRef<(() => void) | null>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -153,11 +155,9 @@ export function RoomShoot({
 
   const takeOnScreen = takes.visibleTakes.find((take) => take.id === takeId) ?? takes.currentTake;
   const selection: ShootSelection =
-    view === 'take' && takeOnScreen
+    takeOnScreen
       ? { kind: 'take', takeId: takeOnScreen.id }
-      : frames.startWorkingTake || (which === 'end' && frames.endWanted)
-        ? { kind: 'frame', which: frames.endWanted ? which : 'start' }
-        : { kind: 'camera' };
+      : frames.startWorkingTake ? { kind: 'frame' } : { kind: 'camera' };
   const selectedTake = takeOnScreen;
   // The names its switcher and Edit give them.
   const takeNames = new Map(takes.takes[0] ? variantsOf(project, takes.takes[0]).map((take) => [take.id, take.name]) : []);
@@ -170,9 +170,6 @@ export function RoomShoot({
   const startApproved = Boolean(approval && approval.startFrameId === frames.startWorkingTake?.id);
   const endApproved = Boolean(approval?.endFrameId && approval.endFrameId === frames.endWorkingTake?.id && frames.endWanted);
   const bothApproved = startApproved && (!frames.endWanted || endApproved);
-  // An approved end frame that went out of date reads as incomplete on the server.
-  const frameFlagged =
-    bothApproved && (['stale', 'reconfirm', 'incomplete'].includes(approvalStatus) || frames.status?.rehearsal.kind === 'update_available');
 
   const activeTakeForFlag = selectedTake;
   const activeTakeFlag = activeTakeForFlag ? takeFlag(node, activeTakeForFlag) : undefined;
@@ -190,7 +187,7 @@ export function RoomShoot({
     canCancelTake: takeGen.job?.status === 'waiting' && !takeGen.job.cancellationRequested,
     rehearsalKind: frames.status?.rehearsal.kind ?? 'adopted',
     approvalStatus: bothApproved && approvalStatus === 'incomplete' ? 'stale' : bothApproved ? approvalStatus : 'none',
-    approvalReasons: frames.status?.approval.reasons,
+    cameraChanged: approval?.rehearsalId !== node.sourceRehearsal?.id,
     takeFlag: activeTakeFlag,
   });
   const generatesNext = step.action.kind === 'generate_take' || step.action.kind === 'generate_another_take';
@@ -199,18 +196,12 @@ export function RoomShoot({
   const activeWhich: 'start' | 'end' =
     step.action.kind === 'generate_frame' || step.action.kind === 'approve_frame'
       ? step.action.which
-      : selection.kind === 'frame'
-        ? selection.which
-        : 'start';
-  const activeFrameAction = activeWhich === 'end' ? frames.endKeyframeAction : frames.startKeyframeAction;
-  const activeWorkingTake = activeWhich === 'end' ? frames.endWorkingTake : frames.startWorkingTake;
-  const activeRefinement = frames.settings(activeWhich, activeWorkingTake);
+      : which;
 
   const failedFrame = (['end', 'start'] as const).find((which) => frames.localErrors[which] || frames.keyframes?.errors?.[which]);
   const frameError = failedFrame && (frames.localErrors[failedFrame] || frames.keyframes?.errors?.[failedFrame]);
   const takeError = takeGen.error || (takeGen.job?.status === 'failed' ? takeGen.job.error || 'The take could not be generated.' : '');
   const activeError = step.action.kind !== 'working_frame' && step.action.kind !== 'working_take' ? frameError || takeError : '';
-  const endNeedsCamera = activeWhich === 'end' && !frames.status?.composition?.end;
 
   /** Draws against the newest approved camera, never the one this shot happened to hold. */
   const generateFrame = async (which: 'start' | 'end') => {
@@ -306,12 +297,6 @@ export function RoomShoot({
 
   const cameraThumb = resolveMediaPreviewSrc(project.id, node.sourceRehearsal?.frames?.startUrl);
   const bundleRefs = bundleData?.bundle?.images.references ?? [];
-  const assetChoices = Object.values(project.assets ?? {}).flatMap((asset) =>
-    asset.variants
-      .filter((v) => v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl))
-      .map((v) => ({ assetId: asset.id, variantId: v.id, name: `${asset.name} · ${v.label}`, url: v.media!.mediaUrl })),
-  );
-
   const approvedCamera = approvedCameraOf(project, project.nodes[node.parentId ?? ''], plan.id);
   const approvedCameraId = approvedCamera?.id;
   const takeTraceId = selectedTake?.artifacts.metadata?.lastTraceId;
@@ -346,8 +331,6 @@ export function RoomShoot({
       </div>}
     </div>
   );
-  const chosenFrame = selection.kind === 'frame' ? (selection.which === 'end' ? frames.endWorkingTake : frames.startWorkingTake) : undefined;
-
   const makeTake = (variant: 'primary' | 'secondary') => (
     <AiActionButton
       action={takeGen.takeAction}
@@ -359,6 +342,12 @@ export function RoomShoot({
     />
   );
 
+  if (view === 'frame') return (
+    <FrameStep project={project} scene={project.nodes[node.parentId ?? '']} node={node} plan={plan} frames={frames} which={frames.endWanted ? which : 'start'} flag={step.flag}
+      approved={bothApproved} jobs={jobs} lines={lines} next={nextWaiting} onWhich={setWhich} onMake={generateFrame} onKeep={() => void keepFlagged()}
+      onOpenCamera={onOpenCamera} onTake={() => onView('take')} />
+  );
+
   return (
     <RoomLayout
       picture={
@@ -366,15 +355,9 @@ export function RoomShoot({
           project={project}
           node={node}
           selection={selection}
-          startFrame={frames.startWorkingTake}
-          endFrame={frames.endWorkingTake}
-          startApproved={startApproved}
-          endApproved={endApproved}
-          composition={frames.status?.composition}
+          frame={frames.startWorkingTake}
           selectedTake={selectedTake}
           nameOf={nameOf}
-          compare={compare}
-          onToggleCompare={() => setCompare((c) => !c)}
           otherTakes={takes.visibleTakes.filter((take) => take.id !== selectedTake?.id && take.artifacts.mediaUrl)}
           onVideo={setVideo}
           onTime={setTakePlayheadSec}
@@ -386,31 +369,7 @@ export function RoomShoot({
       fields={
         <>
           {warning}
-          {view === 'frame' && approvedCamera && !approvedCamera.stagedIn && !warning && (
-            <p role="note" className="rounded-lg border border-subtle p-3 text-text-secondary">Made without a 3D set, so the surroundings may not match other shots.</p>
-          )}
-          {view === 'frame' ? (
-            <FrameList
-              projectId={project.id}
-              approvedCameraId={approvedCameraId}
-              frames={[
-                { which: 'start', frame: frames.startWorkingTake, versions: frames.startTakes, approved: startApproved, flagged: frameFlagged && Boolean(frames.startWorkingTake) },
-                ...(frames.endWanted
-                  ? [{ which: 'end' as const, frame: frames.endWorkingTake, versions: frames.endTakes, approved: endApproved, flagged: frameFlagged && Boolean(frames.endWorkingTake) }]
-                  : []),
-              ]}
-              shown={selection.kind === 'frame' ? selection.which : undefined}
-              onShow={(next) => {
-                setCompare(false);
-                setWhich(next);
-              }}
-              onAddEnd={frames.endWanted ? undefined : () => {
-                void frames.handleToggleEndIntent();
-                setWhich('end');
-              }}
-              onPickVersion={(which, frameId) => void frames.handleSelectTake(which, frameId)}
-            />
-          ) : takes.visibleTakes.length > 0 || takes.archivedCount > 0 ? (
+          {takes.visibleTakes.length > 0 || takes.archivedCount > 0 ? (
             <TakeList
               projectId={project.id}
               approvedCameraId={approvedCameraId}
@@ -426,44 +385,6 @@ export function RoomShoot({
               onToggleArchived={() => takes.setShowArchived((v) => !v)}
             />
           ) : null}
-
-          {view === 'frame' && selection.kind === 'frame' && (chosenFrame || selection.which === 'end') && (
-            <section aria-label="Frame details" className="flex flex-wrap gap-2 text-xs">
-              {chosenFrame && step.action.kind !== 'approve_frame' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={frames.generating[selection.which] || (selection.which === 'end' && !frames.status?.composition?.end)}
-                  onClick={() => void generateFrame(selection.which)}
-                >
-                  Make another frame
-                </Button>
-              )}
-              {chosenFrame && (
-                <Button size="sm" variant="ghost" onClick={() => pickFrameFile(selection.which)}>
-                  Replace with a file
-                </Button>
-              )}
-              {approval && (
-                <Button size="sm" variant="ghost" disabled={frames.approving} onClick={() => void frames.handleApproval(false)}>
-                  Unapprove
-                </Button>
-              )}
-              {selection.which === 'end' && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={frames.togglingEndIntent}
-                  onClick={() => {
-                    void frames.handleToggleEndIntent();
-                    setWhich('start');
-                  }}
-                >
-                  Remove end frame
-                </Button>
-              )}
-            </section>
-          )}
 
           {selection.kind === 'take' && selectedTake && (
             <section aria-label="Take details" className="space-y-2 text-xs">
@@ -518,7 +439,7 @@ export function RoomShoot({
             </section>
           )}
 
-          {view === 'take' && generatesNext && (
+          {generatesNext && (
             <section aria-label="Make a take" className="space-y-2">
               <label className="block font-semibold" htmlFor="room-take-note">{takes.takes.length ? 'What should be different?' : 'Anything to add for this take?'}</label>
               <Textarea id="room-take-note" rows={3} maxLength={1000} value={note} disabled={takeGen.busy} onChange={(event) => setNote(event.target.value)} />
@@ -531,20 +452,8 @@ export function RoomShoot({
             </section>
           )}
 
-          {view === 'frame' && (
-            <label className="block font-semibold">
-              Frame direction
-              <Textarea
-                rows={2}
-                className="mt-2 font-normal"
-                value={activeRefinement.direction ?? ''}
-                onChange={(e) => frames.updateRefinement(activeWhich, activeWorkingTake, { direction: e.target.value })}
-              />
-            </label>
-          )}
-
           <div className="space-y-2 border-t border-subtle pt-4">
-          {view === 'take' && (
+          {(
             <Fold title="Code animation or a file instead">
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" disabled={takes.takeBusy} onClick={() => void takes.updateTakes('code')}>Create code animation</Button>
@@ -588,7 +497,7 @@ export function RoomShoot({
             </section>
           </Fold>
           <Fold title="Advanced">
-            {view === 'take' && selectedTake && <>
+            {selectedTake && <>
               <TakeChecks metadata={selectedTake.artifacts.metadata} />
               <div className="flex items-center gap-2">
                 {typeof takeTraceId === 'string' && (
@@ -598,7 +507,7 @@ export function RoomShoot({
                 <DebugBundleLink projectId={project.id} output={{ kind: 'take', id: selectedTake.id }} />
               </div>
             </>}
-            {view === 'take' && takeGen.workflow?.seed && (
+            {takeGen.workflow?.seed && (
               <label className="block">
                 Seed
                 <Input
@@ -612,7 +521,7 @@ export function RoomShoot({
                 />
               </label>
             )}
-            {view === 'take' && takeGen.workflow?.reference && (
+            {takeGen.workflow?.reference && (
               <div>
                 <span className="block">Workflow reference</span>
                 <Select value={takeGen.reference} disabled={takeGen.busy} onValueChange={takeGen.setReference}>
@@ -632,66 +541,7 @@ export function RoomShoot({
                 </Select>
               </div>
             )}
-            {view === 'frame' && <><label className="block">
-              Negative prompt
-              <Textarea
-                rows={2}
-                className="mt-1"
-                value={activeRefinement.negative ?? ''}
-                onChange={(e) =>
-                  frames.updateRefinement(activeWhich, activeWorkingTake, { negative: e.target.value })
-                }
-              />
-            </label>
-            {!frames.status?.composition?.[activeWhich] && (
-              <div>
-                <span className="block">Frame style</span>
-                <Select
-                  value={frames.styleFor(activeWhich, activeWorkingTake)}
-                  onValueChange={(val) => frames.setFrameStyle(activeWhich, val as StoryboardFrameStyle)}
-                >
-                  <SelectTrigger aria-label="Frame style" className="mt-1 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FRAME_STYLE_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {assetChoices.length > 0 && (
-              <div className="space-y-1">
-                <span className="block">Priority references</span>
-                <div className="flex flex-wrap gap-2">
-                  {assetChoices.map((choice) => {
-                    const currentRefs = activeRefinement.references ?? [];
-                    const checked = currentRefs.some((r) => r.assetId === choice.assetId && r.variantId === choice.variantId);
-                    return (
-                      <label key={`${choice.assetId}:${choice.variantId}`} className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={!checked && currentRefs.length >= 2}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...currentRefs, { assetId: choice.assetId, variantId: choice.variantId }]
-                              : currentRefs.filter((r) => !(r.assetId === choice.assetId && r.variantId === choice.variantId));
-                            frames.updateRefinement(activeWhich, activeWorkingTake, { references: next });
-                          }}
-                        />
-                        <span>{choice.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            </>}
-            {view === 'take' && takeActionMarks.length > 0 && selectedTake && (
+            {takeActionMarks.length > 0 && selectedTake && (
               <div className="space-y-2 border-t border-subtle pt-2">
                 <span className="block font-medium">Action marks and alignment</span>
                 <div className="flex items-center gap-2">
@@ -731,23 +581,6 @@ export function RoomShoot({
         <>
           <input
             hidden
-            ref={frameFileInput}
-            aria-label="Import a frame"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) {
-                const which = frameFileWhich.current ?? activeWhich;
-                frameFileWhich.current = null;
-                lastRetryRef.current = () => void frames.handleImport(which, file);
-                void frames.handleImport(which, file);
-              }
-              e.target.value = '';
-            }}
-          />
-          <input
-            hidden
             ref={takeFileInput}
             type="file"
             accept="video/*,image/*"
@@ -762,41 +595,6 @@ export function RoomShoot({
             }}
           />
 
-          {frames.styleConflict && (
-            <div role="alert" className="space-y-2 rounded border border-warning/40 bg-card p-2 text-xs">
-              <p>
-                The project style contradicts itself:{' '}
-                {frames.styleConflict.conflicts.map((c) => c.negative).join(', ')}.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    frames.setStyleConflict(null);
-                    window.dispatchEvent(new CustomEvent('studio:open-settings'));
-                  }}
-                >
-                  Open style settings
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    const pending = frames.styleConflict!;
-                    frames.setStyleConflict(null);
-                    void frames.handleApproval(true, {
-                      startFrameId: pending.startFrameId,
-                      endFrameId: pending.endFrameId,
-                    });
-                  }}
-                >
-                  Approve anyway
-                </Button>
-              </div>
-            </div>
-          )}
-
           {activeError && (
             <p role="alert" className="text-danger">
               {activeError}{' '}
@@ -806,54 +604,7 @@ export function RoomShoot({
             </p>
           )}
 
-          {view === 'frame' && step.action.kind === 'generate_frame' && (
-            <div className="space-y-1.5">
-              <AiActionButton
-                action={activeFrameAction}
-                label={step.action.label}
-                variant="primary"
-                className="w-full"
-                disabled={endNeedsCamera}
-                onClick={() => void generateFrame(activeWhich)}
-              />
-              {endNeedsCamera && <p className="text-xs text-text-muted">Approve the camera first to make the end frame, or import one.</p>}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full"
-                onClick={() => pickFrameFile(activeWhich)}
-              >
-                {step.action.secondaryLabel}
-              </Button>
-            </div>
-          )}
-
-          {view === 'frame' && step.action.kind === 'approve_frame' && (
-            <div className="space-y-1.5">
-              <Button
-                className="w-full"
-                disabled={frames.approving}
-                onClick={() => void frames.handleApproval(true)}
-              >
-                {step.action.label}
-              </Button>
-              <AiActionButton
-                action={activeFrameAction}
-                label={step.action.secondaryLabel}
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                disabled={endNeedsCamera}
-                onClick={() => void generateFrame(activeWhich)}
-              />
-            </div>
-          )}
-
-          {view === 'frame' && generatesNext && (
-            <Button className="w-full" onClick={() => onView('take')}>Go to the take<ArrowRight aria-hidden="true" /></Button>
-          )}
-
-          {view === 'take' && !takes.takes.length && (generatesNext ? !step.disabledByFlag && makeTake('primary')
+          {!takes.takes.length && (generatesNext ? !step.disabledByFlag && makeTake('primary')
             : (step.action.kind === 'generate_frame' || step.action.kind === 'approve_frame') && (
               <Button className="w-full" onClick={() => onView('frame')}>{step.action.kind === 'approve_frame' ? 'Approve the frame first' : 'Make the frame first'}</Button>
             ))}
@@ -877,7 +628,7 @@ export function RoomShoot({
             </div>
           )}
 
-          {view === 'take' && showsTake && selectedTake && !selectedTake.videoTakeArchived && step.action.kind !== 'working_frame' && step.action.kind !== 'working_take' && (
+          {showsTake && selectedTake && !selectedTake.videoTakeArchived && step.action.kind !== 'working_frame' && step.action.kind !== 'working_take' && (
             <>
               <Button className="w-full" disabled={going || takes.takeBusy || frames.keeping} onClick={() => (takeSettled || step.flag?.kind === 'rehearsal_outdated' ? next.go() : void accept())}>
                 {takeSettled || step.flag?.kind === 'rehearsal_outdated' ? `Go ${next.to}` : `It fits, go ${next.to}`}<ArrowRight aria-hidden="true" />

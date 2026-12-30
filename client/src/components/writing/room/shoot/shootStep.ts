@@ -26,7 +26,8 @@ export interface ShootStepInput {
   canCancelTake?: boolean;
   rehearsalKind: 'unrehearsed' | 'adopted' | 'update_available' | 'outdated';
   approvalStatus: 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
-  approvalReasons?: string[];
+  /** Another camera counts now than when the frame was approved. */
+  cameraChanged?: boolean;
   takeFlag?: 'current' | 'frame_changed' | 'camera_changed' | 'imported';
 }
 
@@ -56,7 +57,7 @@ export function resolveShootFlag(input: ShootStepInput): ShootFlag | undefined {
   if (frameFlagged || (input.startApproved && input.rehearsalKind === 'update_available')) {
     const cameraChanged =
       input.rehearsalKind === 'update_available' ||
-      input.approvalReasons?.some((r) => /rehearsal/i.test(r));
+      input.cameraChanged;
     if (cameraChanged) {
       return {
         kind: 'frame_camera',

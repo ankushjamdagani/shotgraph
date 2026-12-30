@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
+import type { StoryboardFrame } from '../../../../../../server/src/domain/storyboard';
 import type { StyleConflict, StyleConflictSource } from '../../../../../../server/src/domain/styleConflicts';
 import { ApiError, apiFetch, decisionRequired } from '../../../../services/api';
 import { toast } from '../../../../services/toastService';
@@ -30,6 +30,9 @@ export interface FrameStyleConflict {
   source: StyleConflictSource;
 }
 
+/** What was written for a frame that is not made yet, kept while another step or shot is open. */
+const unsentWords = new Map<string, Record<string, FrameRefinement>>();
+
 export function useShotFrames({
   project,
   node,
@@ -44,7 +47,8 @@ export function useShotFrames({
   onEndToggled?: (endWanted: boolean) => void;
 }) {
   const [status, setStatus] = useState<KeyframesStatusResponse>();
-  const [edits, setEdits] = useState<Record<string, FrameRefinement>>({});
+  const [edits, setEdits] = useState<Record<string, FrameRefinement>>(() => unsentWords.get(node.id) ?? {});
+  useEffect(() => { unsentWords.set(node.id, edits); }, [node.id, edits]);
   const [statusError, setStatusError] = useState('');
   const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
@@ -54,7 +58,6 @@ export function useShotFrames({
   const [keeping, setKeeping] = useState(false);
   const [localErrors, setLocalErrors] = useState<Partial<Record<KeyframeEnd, string>>>({});
   const [styleConflict, setStyleConflict] = useState<FrameStyleConflict | null>(null);
-  const [frameStyles, setFrameStyles] = useState<Partial<Record<KeyframeEnd, StoryboardFrameStyle>>>({});
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -77,10 +80,6 @@ export function useShotFrames({
     const current = settings(which, take);
     setEdits((old) => ({ ...old, [editKey(which, take)]: { ...current, ...patch } }));
   };
-  const styleFor = (which: KeyframeEnd, workingTake?: StoryboardFrame): StoryboardFrameStyle =>
-    frameStyles[which] ?? workingTake?.style ?? 'storyboard_sketch';
-  const setFrameStyle = (which: KeyframeEnd, style: StoryboardFrameStyle) =>
-    setFrameStyles((prev) => ({ ...prev, [which]: style }));
 
   const statusAbortRef = useRef<AbortController | null>(null);
   const fetchStatus = useCallback(async () => {
@@ -230,21 +229,21 @@ export function useShotFrames({
     if (!parsed) return;
     if (which === 'end' && !status?.composition?.end) return;
 
+    const sent = settings(which, workingTake);
     setGenerating((prev) => ({ ...prev, [which]: true }));
     setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
     try {
-      const hasComposition = Boolean(status?.composition?.[which]);
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes`, {
         method: 'POST',
         errorToast: false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           which,
-          refinement: settings(which, workingTake),
+          refinement: sent,
           providerId: parsed.providerId,
           modelId: parsed.modelId,
           workflowId: parsed.workflowId,
-          ...(hasComposition ? {} : { style: styleFor(which, workingTake) }),
+          style: 'cinematic_frame',
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -257,6 +256,9 @@ export function useShotFrames({
       if (result.job?.id) activePollRef.current.add(result.job.id);
       try {
         const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
+        if (final?.job?.status === 'complete') setEdits(({ [editKey(which, workingTake)]: now, ...rest }) =>
+          // The new frame carries these words now. What was typed meanwhile goes on with it.
+          now && now !== sent && final.job.frameId ? { ...rest, [`${which}:${final.job.frameId}`]: now } : rest);
         await applyJobResult(which, final);
       } finally {
         if (result.job?.id) activePollRef.current.delete(result.job.id);
@@ -418,8 +420,6 @@ export function useShotFrames({
     setStyleConflict,
     startKeyframeAction,
     endKeyframeAction,
-    styleFor,
-    setFrameStyle,
     settings,
     updateRefinement,
     handleToggleEndIntent,

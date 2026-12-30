@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { apiJson } from '../../../services/api';
 import { AiModelMenu } from '../../ai/AiActionButton';
+import { modelCost } from '../../ai/modelCost';
 import { parseVideoWorkflowId } from '../../ai/useAiAction';
 import { Button } from '../../ui/button';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '../../ui/popover';
@@ -39,7 +40,7 @@ export function useTakeCost({ project, sceneId, videos, active, planId, count }:
   return {
     preview,
     planIds,
-    cost: model?.cost ?? (model?.location === 'local' ? 'No charge, it runs on your own server' : 'Cost not known'),
+    cost: modelCost(model),
     time: preview?.secondsEach && takes ? `About ${duration(preview.secondsEach * takes)}` : 'Time not known until a first take is made',
   };
 }

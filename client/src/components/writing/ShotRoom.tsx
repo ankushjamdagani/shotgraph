@@ -33,7 +33,7 @@ import { ROOM_MORPH_NAME } from "./roomMorph";
 import { useHudDraft } from "../canvas/graph/HudDraftContext";
 import { mergePlans } from "../canvas/hud/shotList/mergePlans";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
-import { closedTab, filmStops, roomTab, shotAngles, TAB_NAME, tabState, takesOfPlan, type RoomTab } from "./shotRoomModel";
+import { closedTab, coveredLines, filmStops, roomTab, shotAngles, TAB_NAME, tabState, takesOfPlan, type RoomTab } from "./shotRoomModel";
 import { STAGE_BAR } from "./StageBars";
 import { nextShotInLine, shotStages, STAGE_NAME, type StageState } from "./shotStages";
 import { shotStatus } from "./shotStatus";
@@ -301,11 +301,11 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         (!activeCodeTakeId && el?.closest('[role="dialog"]'))
       )
         return;
-      const pad = document.querySelector("[data-sketch-pad]");
+      const pad = document.querySelector("[data-room-overlay]");
       if (event.key === "Escape") {
         if (activeCodeTakeId) setActiveCodeTakeId(null);
         else if (pad)
-          document.querySelector<HTMLButtonElement>("[data-cancel-sketch]")?.click();
+          document.querySelector<HTMLButtonElement>("[data-room-cancel]")?.click();
         else if (stripOpen) void closeStrip();
         else if (
           !document.querySelector(
@@ -322,7 +322,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         event.shiftKey ||
         activeCodeTakeId ||
         el?.closest(
-          'input,textarea,select,[contenteditable],canvas,[role="slider"],[role="tablist"],[role="tab"],[role="combobox"],[role="textbox"],[aria-label="Previs viewport"],[data-room-strip],[data-sketch-pad]',
+          'input,textarea,select,[contenteditable],canvas,[role="slider"],[role="tablist"],[role="tab"],[role="combobox"],[role="textbox"],[aria-label="Previs viewport"],[data-room-strip],[data-room-overlay]',
         )
       )
         return;
@@ -716,6 +716,9 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             view={tab === "frame" ? "frame" : "take"}
             onView={(view) => onTargetChange({ sceneIndex, planId, step, view })}
             next={next}
+            nextWaiting={nextWaiting}
+            jobs={jobs}
+            lines={coveredLines(scriptScenes[sceneIndex]?.elements ?? [], selectedPlan.beatIds)}
             onOpenCamera={() => void go(PLACE.camera)}
             onOpenCodeTake={setActiveCodeTakeId}
             onPlaceTake={handlePlaceTake}

@@ -6,7 +6,7 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { activePrevis, activeShot, withPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
-import { orderedCast, planCast, sceneLocationId, shotPlaceId, type ResolvedAssetEntry } from '../domain/assets.js';
+import { FIRST_LOOK, orderedCast, planCast, sceneLocationId, shotPlaceId, type ResolvedAssetEntry } from '../domain/assets.js';
 import { framePictures, pictureLines, type FramePicture, type FramePictureInput, type FramePictureRole, type FramePictures } from '../domain/framePictures.js';
 import { canSkipPrevis, shotSpecFromPanel } from '../domain/shotSpec.js';
 import { MAX_REFERENCE_IMAGES, type FrameRefinement } from '../domain/storyboard.js';
@@ -272,7 +272,7 @@ function keyframePictures({ project, scene, panel, filmed, subjectAssets, compos
   const picture = (role: FramePictureRole, entry: ResolvedAssetEntry): FramePicture[] => {
     const url = entry.variant?.media?.mediaUrl;
     return isLocalProjectPath(url) ? [{
-      role, path: normalizeReferencePath(url), name: entry.asset.name, ...(entry.variant.label ? { detail: entry.variant.label } : {}),
+      role, path: normalizeReferencePath(url), name: entry.asset.name, ...(entry.variant.label && entry.variant.label !== FIRST_LOOK ? { detail: entry.variant.label } : {}),
       assetId: entry.asset.id, variantId: entry.variant.id,
     }] : [];
   };
