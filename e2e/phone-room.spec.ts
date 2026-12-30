@@ -90,7 +90,21 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await expect(room.getByRole('tablist', { name: 'Shot steps' })).toBeHidden();
     await words.fill('She unties the rope with cold hands.');
     await expect(words).toBeInViewport({ ratio: 0.9 });
+    // The keyboard of an iPhone lies over the page and moves it up; the page only hears what is left of it.
+    await page.evaluate(() => {
+      const view = window.visualViewport!;
+      Object.defineProperties(view, { height: { configurable: true, value: 508 }, offsetTop: { configurable: true, value: 40 } });
+      view.dispatchEvent(new Event('resize'));
+    });
+    const seen = async (what: ReturnType<typeof room.locator>) => { const box = (await what.boundingBox())!; return box.y >= 40 && box.y + box.height <= 548; };
+    await expect.poll(() => seen(words)).toBe(true);
+    expect(await seen(room.getByRole('button', { name: 'Done', exact: true }))).toBe(true);
     await shoot(page, 'typing');
+    await page.evaluate(() => {
+      const view = window.visualViewport as any;
+      delete view.height; delete view.offsetTop;
+      view.dispatchEvent(new Event('resize'));
+    });
     await press('Done');
     await expect(room.getByRole('tablist', { name: 'Shot steps' })).toBeVisible();
     await fits(page);

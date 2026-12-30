@@ -426,3 +426,13 @@ input, textarea { caret-color: var(--accent-primary); }
     min-height: 44px;
   }
 }
+
+/* An iPhone zooms the whole page into a field with smaller letters than this. */
+@media (max-width: 639px) and (pointer: coarse) {
+  textarea,
+  select,
+  input:not([type='range'], [type='checkbox'], [type='radio']),
+  .cm-editor .cm-content {
+    font-size: 16px !important;
+  }
+}

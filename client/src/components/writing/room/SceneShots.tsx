@@ -26,7 +26,7 @@ export function SceneShots({ project, scene, number, label, planId, disabled, ne
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger disabled={disabled} aria-label={`${number} ${label}, shots of the scene`}
         className="min-w-0 rounded px-2 py-0.5 text-center focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">
-        <span className="flex items-center justify-center gap-1.5 text-base font-semibold"><span>{number}</span><span className="truncate">{label}</span><ChevronDown aria-hidden className="size-4 shrink-0 text-text-muted" /></span>
+        <span className="flex items-center justify-center gap-1.5 text-heading font-semibold leading-6"><span>{number}</span><span className="truncate">{label}</span><ChevronDown aria-hidden className="size-4 shrink-0 text-text-muted" /></span>
         <span className="block truncate font-screenplay text-xs font-bold uppercase text-text-secondary">{scene.index + 1} {heading}</span>
       </PopoverTrigger>
       <PopoverContent sheet side="bottom" align="center" aria-label="Shots of the scene">
