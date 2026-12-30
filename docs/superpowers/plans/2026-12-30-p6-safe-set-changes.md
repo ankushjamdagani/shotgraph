@@ -15,7 +15,15 @@ version: code proves that nothing existing moved. For a detailed set only the ne
 
 ## Task 0: Refresh
 
-- [ ] Check files and signatures against the code after phase 4, write out the steps with code, commit the plan.
+- [x] Checked against the code after phase 5. Decided while refreshing:
+  - Only cameras whose approval no longer counts are listed. Whether something besides the set changed is asked by putting the set's version back in a copy of the project: if the approval then counts, only the set changed. Otherwise the answer is a sixth one, `also_changed`.
+  - "In view" is tested against the box of the thing before and after the change. Something hidden behind a wall counts as in view: better one look too many. A new description or a smaller area counts as a change too.
+  - Any problem that was not there before makes a camera `blocked`, warnings included ("Tomas now stands in the wall").
+  - `keptIn` is saved in the snapshot beside `keptFor`, so a new approval starts without it. `setVersionSeen(camera)` answers which version a camera was last looked at in; the Camera step's note uses it too.
+  - The server answers with the list (`GET …/built-places/:placeId/cameras`), since old plans and geometry are files there. `check-cameras` of a scene opens the list when a set changed: it is what knows which cameras do not fit.
+  - Answers about real geometry are a file beside the version (`cameras.json`), not part of the project. The check runs at the end of every set job that saves a detailed version, and from the list.
+  - An extension puts back what the model changed before the next attempt, so that one mistake does not have to be undone by the model. Test cameras that pass stay as they are; one that no longer suits its shot may be changed.
+  - A new part of a detailed set first stands in the description as its plan boxes. It is then rebuilt by the same loop as any other part (`buildZone.ts`), so the same rules hold for its ids, names, bounds and budget.
 
 ## Task 1: Recheck cameras
 
