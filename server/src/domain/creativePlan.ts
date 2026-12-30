@@ -526,7 +526,7 @@ export function buildPlatformPromptsFromPlan(
   const directionClause = lookPhrases.map(({ text }) => `, ${text}`).join('');
 
   const assetDescriptions = plan.assets.map((anchor) => {
-    let desc = `${anchor.name} (${anchor.coreDescription})`;
+    let desc = anchor.coreDescription ? `${anchor.name} (${anchor.coreDescription})` : anchor.name;
     if (anchor.variantDescription) desc += `, featuring ${anchor.variantDescription}`;
     return desc;
   });

@@ -21,7 +21,7 @@ import { effectiveBrief } from '../domain/creativeBrief.js';
 import { effectiveTreatment } from './directorSequence.js';
 import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadiness.js';
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
-import { ComfyClient } from './comfyClient.js';
+import { ComfyClient, ComfyRefusal } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { unsentShotInputs } from '../domain/takeInputs.js';
 import { emitJobChange } from './jobEvents.js';
@@ -661,7 +661,8 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       job.promptId = await comfy.submit(graph, randomUUID());
       job.status = 'waiting';
     } catch (error) {
-      if (job.status !== 'submitting') job.status = 'failed';
+      // A request that was turned down is not in the queue. Any other failure may have come after it got there.
+      if (job.status !== 'submitting' || (error instanceof ComfyRefusal && error.status < 500)) job.status = 'failed';
       job.error = job.status === 'submitting'
         ? 'Submission status is unknown. Check the ComfyUI queue before starting another job.'
         : error instanceof Error ? error.message : 'Could not prepare the request.';

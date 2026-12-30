@@ -42,7 +42,7 @@ import { RoomStripContext } from "./room/RoomLayout";
 import { PlanStep } from "./room/plan/PlanStep";
 import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
-import { RoomShoot } from "./room/RoomShoot";
+import { FrameAndTake } from "./room/FrameAndTake";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
 
@@ -703,7 +703,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             onChangeShot={() => void go(PLACE.plan)}
           />
         ) : step === "shots" && selectedShotNode && selectedPlan ? (
-          <RoomShoot
+          <FrameAndTake
             key={selectedShotNode.id}
             plan={selectedPlan}
             node={selectedShotNode}

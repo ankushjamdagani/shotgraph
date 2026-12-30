@@ -48,24 +48,35 @@ export function newSince(before: TakeRequest, now: TakeRequest): string[];
 | `take/TakeStep.tsx` | The step |
 | `take/AskForTake.tsx`, `take/useTakeWords.ts` | The one box, the lasting line, the sounds; saved as a draft, kept when somebody leaves |
 | `take/MadeFrom.tsx`, `take/takeWords.ts`, `take/useTakeRequest.ts` | Tiles and rows of what is sent |
-| `take/TakePicture.tsx`, `take/CompareTakes.tsx` | The player, and two in step |
+| `take/CompareTakes.tsx` | Two in step (the player is `RoomPlayer.tsx`) |
 | `take/TakeList.tsx` | The list behind "Take 2 of 3" |
 | `layout/WhatIsSent.tsx` | The page over the picture, now for Frame and Take |
 
-- [ ] **1. The request.** Server part above, and the seed: `newSeed` is random only when `fresh` and no seed was given; `takeBatch` sends none for another take.
-- [ ] **2. Asking.** Before the first take "What happens?" writes `extraDirection` ("Added to the plan, and sent with every take"). After it "What should be different?" is for the next take only, with the lasting words and Change under it. Works before there is a frame. A sound that left the script is dropped with the next save, and the step says so. Making a take saves the words first.
-- [ ] **3. Made from**, model, seed, cost and time before the button. What the model cannot use is named.
-- [ ] **4. The picture.** Player with sound and full screen; "Starts on the frame" / "Does not start on the frame" from `metadata.firstFrameCheck`, nothing without one; action marks on the time line, and "“She steps closer” is here" saves `actionAlignment` at the present time.
-- [ ] **5. Choosing.** One list: show, Use in the film, Rename, Download, Archive or Restore, Delete, archived ones. The main button uses the take on screen and goes on; for an older take that also keeps it. Compare with a take, the frame or the camera (its move clip when there is one); one of the two sounds.
-- [ ] **6. What the model gets**, "New since take 1", what a take was sent, and "Report for support" (`/debug-bundle`, a download).
-- [ ] **7. Older and code.** "Take 2 still shows the old camera": Make it again, Keep take 2. A code animation has its own panel.
-- [ ] **8.** TkAll line by line. `needsTake` and the board agree with the step. `ShotBundlePanel` and `ShotGenerationReview` stay for the node workspace.
+- [x] **1. The request.** Server part above, and the seed: `newSeed` is random only when `fresh` and no seed was given; `takeBatch` sends none for another take.
+- [x] **2. Asking.** Before the first take "What happens?" writes `extraDirection` ("Added to the plan, and sent with every take"). After it "What should be different?" is for the next take only, with the lasting words and Change under it. Works before there is a frame. A sound that left the script is dropped with the next save, and the step says so. Making a take saves the words first.
+- [x] **3. Made from**, model, seed, cost and time before the button. What the model cannot use is named.
+- [x] **4. The picture.** Player with sound and full screen; "Starts on the frame" / "Does not start on the frame" from `metadata.firstFrameCheck`, nothing without one; action marks on the time line, and "“She steps closer” is here" saves `actionAlignment` at the present time.
+- [x] **5. Choosing.** One list: show, Use in the film, Rename, Download, Archive or Restore, Delete, archived ones. The main button uses the take on screen and goes on; for an older take that also keeps it. Compare with a take, the frame or the camera (its move clip when there is one); one of the two sounds.
+- [x] **6. What the model gets**, "New since take 1", what a take was sent, and "Report for support" (`/debug-bundle`, a download).
+- [x] **7. Older and code.** "Take 2 still shows the old camera": Make it again, Keep take 2. A code animation has its own panel.
+- [x] **8.** TkAll line by line. `needsTake` and the board agree with the step. `ShotBundlePanel` and `ShotGenerationReview` stay for the node workspace.
 
 **Tests:** unit for `takeState` and "new since"; `e2e/take-step.spec.ts` for ask, make, choose, compare, older, code; then `shoot-and-previs`, `comfy-generation`, `comfy-move-clip`, `edit-step`, `linear-flow`.
 
 ## Part B: the Shots page
 
-- [ ] **9. Compare.** Put the canvas and the running board side by side at 5, 14 and 194 shots: counts and filters ("Waiting for you", needs camera, frame, take), the scene's row, jumping to a scene, long films, what a card says. Write a table: same, better on the canvas, better today, with the reason.
+- [x] **9. Compare.** Put the canvas and the running board side by side at 5, 14 and 194 shots: counts and filters ("Waiting for you", needs camera, frame, take), the scene's row, jumping to a scene, long films, what a card says. Write a table: same, better on the canvas, better today, with the reason.
+
+| What | Board today | Canvas | Better |
+|---|---|---|---|
+| Layout of scenes and cards | Large cards, one row or more a scene | Smaller cards, tinted scenes | Kept as it is (the user) |
+| The scene's next job | One button on each scene, and one for the film | None | Today |
+| Filters | Camera, Frame, Take, with counts | The same, and "Waiting for you" | Canvas: today "Frame" mixes frames to approve with frames to make |
+| Shots a filter leaves out | Stay in their scene, dimmed | Hidden, "2 of 6 shots" | Canvas for long films; dimming keeps the order in view |
+| Finding a scene in a long film | Scrolling (204 shots are about 35 screens) or Find | A strip of the whole film that shows what waits, with a preview | Canvas; at 5 and 14 shots it adds nothing |
+| Several cameras, frames or takes | Seen only inside the shot | "3 takes" on the card | Canvas |
+| Choosing a version on the card | Approve or pick a take on the card | Also steps through versions there | Canvas is quicker, the room shows them larger and can compare |
+
 - [ ] **10. Ask.** Show the user the table and pictures. They choose which rows to build. My expectation, to be checked: the "Waiting for you" filter, "Needs frame" and the jump map are new; the layout stays.
 - [ ] **11. Build what they chose.** Rules only in `sceneSteps.ts`, `sceneJobs.ts` and `shotFilter.ts`. "Waiting for you" is work a person decides: approve, pick, check. It leaves out what only needs making. The flight of frames into Edit, the folding of scenes by filters and `showShot` keep working.
 

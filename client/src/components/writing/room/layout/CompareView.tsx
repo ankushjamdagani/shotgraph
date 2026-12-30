@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { Button } from '../../../ui/button';
 
 /** Two pictures of one shot side by side, and what to hold this one against. */
-export function CompareView({ left, right, leftName, choices, value, note, onChange, onStop }: {
-  left: ReactNode; right: ReactNode; leftName: string; choices: ReadonlyArray<readonly [string, string]>; value: string; note?: string;
+export function CompareView({ left, right, leftName, choices, value, note, extra, onChange, onStop }: {
+  left: ReactNode; right: ReactNode; leftName: string; choices: ReadonlyArray<readonly [string, string]>; value: string; note?: string; extra?: ReactNode;
   onChange: (value: string) => void; onStop: () => void;
 }) {
   const name = choices.find(([id]) => id === value)?.[1];
@@ -22,7 +22,7 @@ export function CompareView({ left, right, leftName, choices, value, note, onCha
         <div className="relative min-h-0 min-w-0">{left}<span className={label}>{leftName}</span></div>
         <div className="relative min-h-0 min-w-0 p-2">{right}<span className={label}>{name}</span></div>
       </div>
-      {note && <p className="shrink-0 text-xs text-text-secondary">{note}</p>}
+      {(note || extra) && <div className="flex min-h-8 shrink-0 items-center gap-2 text-xs text-text-secondary">{note && <p>{note}</p>}{extra}</div>}
     </div>
   );
 }

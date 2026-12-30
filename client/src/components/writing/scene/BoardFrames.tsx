@@ -59,6 +59,8 @@ export function ShotCard({ project, scene, shot, order, slot, aspect, draftStill
     ? workingFrame(shot.shotNode)?.mediaUrl : undefined;
   const picture = waitingFrame ? { previewPath: waitingFrame }
     : draftStill && (shot.bestLayer === 'sketch' || shot.bestLayer === 'slate') ? { diagramUrl: draftStill } : shot;
+  // A diagram has its own words in that corner, and the line under the card says what is next.
+  const showsDiagram = picture === shot && !shot.previewPath && Boolean(shot.diagramUrl);
   const tools = shotTools({ scene, shot, order, actions, onOpen: () => onOpen(null) });
   const describing = plan && (editing || !plan.action.trim());
   const Heard = heard[0]?.kind === 'dialogue' ? MessageSquareQuote : Volume2;
@@ -78,7 +80,7 @@ export function ShotCard({ project, scene, shot, order, slot, aspect, draftStill
             className={cn('absolute inset-0 block overflow-hidden rounded-md bg-black transition-opacity duration-normal', dimmed && 'opacity-25')}
           >
             <ShotPicture project={project} shot={picture} className="absolute inset-0 size-full bg-black object-cover" />
-            {badge && (
+            {badge && (!showsDiagram || progress.tone === 'warning') && (
               <span className={cn('absolute left-2 top-2 max-w-[calc(100%-16px)] truncate rounded bg-black/70 px-1.5 text-xs leading-5 text-white', STAYS, progress.tone === 'warning' && 'text-amber-300')}>
                 {badge}
               </span>

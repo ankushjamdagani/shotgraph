@@ -14,6 +14,11 @@ const outputSchema = z.object({
 });
 export type ComfyOutput = z.infer<typeof outputSchema>;
 
+/** ComfyUI answered, and said no. */
+export class ComfyRefusal extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 export class ComfyClient {
   private readonly origin: string;
 
@@ -33,7 +38,7 @@ export class ComfyClient {
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const response = await fetch(this.origin + path, { ...init, signal, redirect: 'error' });
     if (!response.ok) {
-      throw new Error(`ComfyUI returned HTTP ${response.status} for ${path.split('?')[0]}.`);
+      throw new ComfyRefusal(`ComfyUI returned HTTP ${response.status} for ${path.split('?')[0]}.`, response.status);
     }
     return response;
   }

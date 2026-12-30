@@ -11,6 +11,26 @@ import type { FilmProject } from '../../src/services/projectService.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
+test('a job that was turned down has failed, and one that got lost on the way is not made twice', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-'));
+  const project = { projectRoot, scenes: [], nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
+  let answer = () => new Response('Out of memory', { status: 400 });
+  vi.stubGlobal('fetch', vi.fn(async (endpoint: string) => new URL(endpoint).pathname === '/object_info' ? Response.json({ Example: {} }) : answer()));
+  try {
+    const workflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Image fixture', kind: 'image', prompt: { nodeId: 'prompt', input: 'text' }, outputNodeId: 'save',
+      workflow: { prompt: { class_type: 'Example', inputs: { text: '' } }, save: { class_type: 'Example', inputs: {} } },
+    }));
+    const refused = await startMediaJob(project, { nodeId: 'asset', workflowId: workflow.id, prompt: 'A bridge' });
+    expect(refused).toMatchObject({ status: 'failed', error: 'ComfyUI returned HTTP 400 for /prompt.' });
+    answer = () => { throw new Error('socket hang up'); };
+    const lost = await startMediaJob(project, { nodeId: 'asset', workflowId: workflow.id, prompt: 'A river' });
+    expect(lost).toMatchObject({ status: 'submitting', error: expect.stringContaining('unknown') });
+  } finally {
+    await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
 test('deduplicates submissions, recovers provider status and reuses the output', async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-'));
   const project = { projectRoot, scenes: [], styleTokens: { palette: { primary: 'red' } }, nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;

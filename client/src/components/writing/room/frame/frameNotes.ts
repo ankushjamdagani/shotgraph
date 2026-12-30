@@ -1,4 +1,5 @@
 import type { FramePicture, FramePictures } from '../../../../../../server/src/domain/framePictures';
+import type { SentPicture } from '../layout/WhatIsSent';
 
 /** What the server answers when asked what a frame would be made from. */
 export interface FrameInputs {
@@ -19,6 +20,12 @@ export function pictureWords({ role, name, detail }: FramePicture): { name: stri
     default: return { name, why: 'in the shot' };
   }
 }
+
+/** The pictures that are sent, numbered as the words name them, then those that had no room. */
+export const sentPictures = ({ sent, noRoom }: FramePictures, srcOf: (path: string) => string | undefined): SentPicture[] => [
+  ...sent.map((picture, i) => ({ key: picture.path, src: srcOf(picture.path), name: `${i + 1} ${pictureWords(picture).name}`, detail: picture.detail, sent: true })),
+  ...noRoom.map((picture) => ({ key: picture.path, src: srcOf(picture.path), name: `${pictureWords(picture).name}, no room`, detail: picture.detail, sent: false })),
+];
 
 /** Things to know before a frame is made. None of them stops anybody. */
 export function frameNotes({ set, inputs }: {

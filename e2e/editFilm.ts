@@ -113,8 +113,10 @@ export async function seedEditFilm(call: Call, project: any) {
 /** A video provider that finishes each job as soon as `release` is called. */
 export async function fakeVideoProvider(port: number, video: Buffer) {
   const prompts: string[] = [];
+  const seeds: number[] = [];
   const jobs = new Set<string>();
   let released = false;
+  let refuse = false, lose = false;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const json = (value: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
@@ -122,7 +124,11 @@ export async function fakeVideoProvider(port: number, video: Buffer) {
     if (url.pathname === '/prompt') {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
-      prompts.push(JSON.parse(Buffer.concat(chunks).toString()).prompt.text.inputs.text);
+      if (lose) { lose = false; return req.socket.destroy(); }
+      if (refuse) { refuse = false; res.statusCode = 400; return json({ error: { message: 'Out of memory' } }); }
+      const { text, seed } = JSON.parse(Buffer.concat(chunks).toString()).prompt.text.inputs;
+      prompts.push(text);
+      seeds.push(seed);
       const id = randomUUID();
       jobs.add(id);
       return json({ prompt_id: id });
@@ -138,7 +144,7 @@ export async function fakeVideoProvider(port: number, video: Buffer) {
     return json({ error: 'Unexpected provider request' });
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
-  return { prompts, release: () => { released = true; }, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  return { prompts, seeds, release: () => { released = true; }, refuseNext: () => { refuse = true; }, loseNext: () => { lose = true; }, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
 /** Points the project's takes at the provider. */

@@ -102,8 +102,9 @@ test('the room walks the film: one note makes another take, and what fits leads 
     const tab = (name: string) => room.getByRole('tablist', { name: 'Shot steps' }).getByRole('tab', { name, exact: true });
     await expect(tab('Take')).toHaveAttribute('aria-selected', 'true');
     for (const name of ['Plan', 'Camera', 'Frame', 'Take']) await expect(tab(name)).toHaveAccessibleDescription('Done');
-    const takes = room.getByRole('region', { name: 'Takes', exact: true });
-    await expect(takes.getByRole('button', { name: /^Take 1 In the film/ })).toHaveAttribute('aria-pressed', 'true');
+    const takes = room.getByRole('group', { name: 'Takes of this shot' });
+    await expect(takes.getByRole('button', { name: 'Take 1 of 2' })).toBeVisible();
+    await expect(room.getByRole('status').filter({ hasText: 'In the film' })).toBeVisible();
 
     // The room has its own player.
     const player = room.getByRole('group', { name: 'Player of Take 1' });
@@ -136,10 +137,9 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await expect.poll(() => provider.prompts.length).toBe(1);
     expect(provider.prompts[0]).toContain('She turns away more slowly.');
     provider.release();
-    await expect(takes.getByRole('button', { name: /^Take 2 Not in the film/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(takes.getByRole('button', { name: 'Take 2 of 2' })).toBeVisible({ timeout: 30_000 });
     await expect(room.getByLabel('What should be different?')).toHaveValue('');
-    await expect(room.getByText('Next in line: The lantern goes out needs a frame')).toBeVisible();
-    await room.getByRole('button', { name: 'It fits, go to shot 3' }).click();
+    await room.getByRole('button', { name: 'Use take 2, go to shot 3' }).click();
     await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true');
     await expect(room.getByRole('button', { name: 'The lantern goes out, shot menu' })).toBeVisible();
     const face = (await film.read()).nodes[film.shots['p-face']];
@@ -239,7 +239,7 @@ test.describe('on a phone', () => {
     const room = page.getByRole('region', { name: 'Shot room' });
     await expect(room.getByRole('tab')).toHaveText(['Plan', 'Camera', 'Frame', 'Take']);
     await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeHidden();
-    await expect(room.getByRole('button', { name: /^(It fits, go|Go) / })).toBeInViewport();
+    await expect(room.getByRole('button', { name: /^(Use take \d, go|Go) / })).toBeInViewport();
     await view('Shots').click();
     await expect(room).toHaveCount(0);
     await expect(section('scene')).toBeVisible();

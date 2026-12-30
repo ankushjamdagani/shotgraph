@@ -196,7 +196,7 @@ export function ComfyGenerationPanel({
             </div>
           )}
           {review?.reference && <p className="break-all text-xs text-text-muted">Reference: {review.reference}</p>}
-          {review?.seed !== undefined && <p className="text-xs text-text-muted">Seed: {review.seed}</p>}
+          {review?.seed !== undefined && seed !== undefined && <p className="text-xs text-text-muted">Seed: {review.seed}</p>}
           {error && (
             <p role="alert" className="text-xs text-danger">
               {error}

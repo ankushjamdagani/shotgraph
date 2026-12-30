@@ -271,8 +271,8 @@ export function useTakeGeneration({
     }
   };
 
-  /** Runs review and immediately starts generation (no dialog), reusing a cached result unless `fresh` is true. `note` is for this take only. */
-  const startDirect = async (fresh: boolean, note?: string) => {
+  /** Runs review and immediately starts generation (no dialog), reusing a cached result unless `fresh` is true. `note` is for this take only. Answers with the job. */
+  const startDirect = async (fresh: boolean, note?: string): Promise<string | undefined> => {
     if (!takeAction.ready || !workflowId) {
       setError(takeAction.unavailableReason || 'Choose a model first.');
       return;
@@ -290,7 +290,7 @@ export function useTakeGeneration({
           setJobId(reviewed.cachedJob.id);
           localStorage.setItem(storage + ':job', reviewed.cachedJob.id);
         }
-        return;
+        return reviewed.cachedJob.id;
       }
       const result = await submitRequest('generate', {
         nodeId: node.id,
@@ -304,6 +304,7 @@ export function useTakeGeneration({
       setJob(result.job);
       setJobId(result.job.id);
       localStorage.setItem(storage + ':job', result.job.id);
+      return result.job.id;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Generation failed.');
     } finally {

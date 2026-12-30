@@ -17,17 +17,17 @@ import { FromTheScript } from '../layout/FromTheScript';
 import { MakingPicture } from '../layout/MakingPicture';
 import { Note } from '../layout/Note';
 import { VersionBar } from '../layout/VersionBar';
+import { WhatIsSent } from '../layout/WhatIsSent';
 import { PlanDiagram } from '../plan/PlanPicture';
 import { RoomLayout } from '../RoomLayout';
-import type { ShootFlag } from '../shoot/shootStep';
+import type { ShotFlag } from '../shotFlag';
 import { ApprovedCamera } from './ApprovedCamera';
-import { frameNotes, sentRows } from './frameNotes';
+import { frameNotes, sentPictures, sentRows } from './frameNotes';
 import { MadeFrom } from './MadeFrom';
 import { ModelChoice } from './ModelChoice';
 import { PickPictures, pickable } from './PickPictures';
 import { StartAndEnd } from './StartAndEnd';
 import { useFrameInputs } from './useFrameInputs';
-import { WhatIsSent } from './WhatIsSent';
 
 const field = 'mt-2 block w-full resize-none rounded-md border border-control bg-surface p-3 font-normal [field-sizing:content] focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
 
@@ -38,7 +38,7 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   frames: ReturnType<typeof useShotFrames>;
   which: 'start' | 'end';
   /** What is older than what it was made from. */
-  flag?: ShootFlag;
+  flag?: ShotFlag;
   /** Every frame the shot wants is approved. */
   approved: boolean;
   jobs?: readonly ProjectJob[]; lines: ReturnType<typeof coveredLines>; next?: ReactNode;
@@ -140,8 +140,8 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         {busy && <MakingPicture title={importing ? 'Importing the frame' : makingEnd ? `Making end ${frames.endTakes.length + 1}` : `Making frame ${frames.startTakes.length + 1}`} since={startedAt ?? running?.startedAt ?? Date.now()}
           onCancel={running ? () => void apiJson(`/api/projects/${project.id}/jobs/${running.id}/cancel`, { method: 'POST' }).catch(() => undefined) : undefined} />}
         {over === 'pick' && <PickPictures project={project} picked={picked} without={unpicked?.pictures} now={inputs?.pictures} onChange={(references) => change({ references })} onDone={close} />}
-        {over === 'next' && inputs && <WhatIsSent projectId={project.id} title="What the model gets" pictures={inputs.pictures} rows={sentRows(inputs)} copy={`${inputs.prompt}\n\nLeave out: ${inputs.negative}`} onClose={close} />}
-        {over === 'made' && frame && <WhatIsSent projectId={project.id} title={`What ${name.toLowerCase()} was sent`} pictures={frame.madeFrom} onClose={close} copy={[frame.prompt, frame.negativePrompt && `Leave out: ${frame.negativePrompt}`].filter(Boolean).join('\n\n')}
+        {over === 'next' && inputs && <WhatIsSent title="What the model gets" pictures={sentPictures(inputs.pictures, media)} rows={sentRows(inputs)} copy={`${inputs.prompt}\n\nLeave out: ${inputs.negative}`} onClose={close} />}
+        {over === 'made' && frame && <WhatIsSent title={`What ${name.toLowerCase()} was sent`} pictures={frame.madeFrom && sentPictures(frame.madeFrom, media)} onClose={close} copy={[frame.prompt, frame.negativePrompt && `Leave out: ${frame.negativePrompt}`].filter(Boolean).join('\n\n')}
           rows={[{ name: 'Words', text: frame.prompt ?? '' }, { name: 'Leave out', text: frame.negativePrompt ?? frame.refinement?.negative ?? '' }].filter(({ text }) => text)} />}
       </>}
       bar={over ? undefined : <>

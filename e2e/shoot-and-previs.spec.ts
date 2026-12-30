@@ -155,18 +155,17 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     await main('Approve, go to the take').click();
     await expect(main('Make the take')).toBeEnabled();
 
-    // Extra direction is added to the plan, and saved before leaving.
-    const receives = room.getByText('What the model receives');
-    await receives.click();
-    await room.getByRole('textbox', { name: 'Extra direction' }).fill('Rain runs off her sleeve.');
+    // The words for every take are added to the plan, and saved before leaving.
+    const every = room.getByRole('textbox', { name: 'What happens?' });
+    await every.fill('Rain runs off her sleeve.');
     await openShot(page, 5, 2);
     await openShot(page, 5, 1);
     await tab(room, 'Take').click();
-    await receives.click();
-    await expect(room.getByRole('textbox', { name: 'Extra direction' })).toHaveValue('Rain runs off her sleeve.');
+    await expect(every).toHaveValue('Rain runs off her sleeve.');
 
     await main('Make the take').click();
-    await expect(room.getByRole('button', { name: /^Making the take/ })).toBeDisabled();
+    await expect(room.getByRole('status').filter({ hasText: 'Making take 1' })).toBeVisible();
+    await expect(main('Make the take')).toHaveCount(0);
     await expect.poll(() => prompts.length).toBe(1);
     expect(prompts[0]).toContain('Alley entrance action');
     expect(prompts[0].indexOf('Rain runs off her sleeve')).toBeGreaterThan(prompts[0].indexOf('Alley entrance action'));
@@ -184,13 +183,13 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     const { project: revised } = await approveCamera();
     const newest = cameraOf(revised.nodes[previs.id].previsShots['p-wide']).approvedRehearsal.id;
     await open('Take');
-    await expect(room.getByText('The frame is older than the camera')).toBeVisible();
-    await expect(main('Make another take')).toBeDisabled();
-    await main('Keep it').click();
+    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toBeVisible();
+    await expect(main('Make another take')).toHaveCount(0);
+    await main('Keep the frame').click();
     await expect.poll(async () => (await shot()).sourceRehearsal.id).toBe(newest);
-    await expect(room.getByText('The take is older than the camera')).toBeVisible();
-    await main('Keep it').click();
-    await expect(room.getByText('The take is older than the camera')).toHaveCount(0);
+    await expect(room.getByRole('heading', { name: 'Take 1 still shows the old camera' })).toBeVisible();
+    await main('Keep take 1').click();
+    await expect(room.getByRole('heading', { name: 'Take 1 still shows the old camera' })).toHaveCount(0);
     await expect(main('Make another take')).toBeEnabled();
     expect(await takes()).toHaveLength(1);
 
@@ -200,12 +199,14 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     const { cameraId: second } = await ok(await request.post(cameras, { data: { copyOf: first } }));
     await ok(await request.post(`${cameras}/${second}/approve`));
     await open('Take');
-    await expect(room.getByText('The frame is older than the camera')).toBeVisible();
-    await expect(room.getByRole('region', { name: 'Takes' }).getByText('Made from camera 1')).toBeVisible();
+    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toBeVisible();
+    await main('Take 1').click();
+    await expect(page.getByRole('list', { name: 'Takes' }).getByText('made with camera 1')).toBeVisible();
     expect(await takes()).toHaveLength(1);
     await ok(await request.post(`${cameras}/${first}/approve`));
-    await expect(room.getByText('The frame is older than the camera')).toHaveCount(0);
-    await expect(room.getByText('Made from camera 1')).toHaveCount(0);
+    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toHaveCount(0);
+    await expect(page.getByText('made with camera 1')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(main('Make another take')).toBeEnabled();
   } finally {
     await new Promise<void>((resolve) => provider.close(() => resolve()));
