@@ -302,6 +302,9 @@ export function disposePrevisRenderer(renderer: THREE.WebGLRenderer) {
   roomEnvironments.get(renderer)?.dispose();
   roomEnvironments.delete(renderer);
   renderer.dispose();
+  // A browser keeps about 16 contexts and then takes away the oldest, which may be a view still on the page. A canvas
+  // that stays on the page is used again (React runs effects twice in development), so that one keeps its context.
+  if (!renderer.domElement.isConnected) renderer.forceContextLoss();
 }
 
 export function disposePrevisScene(scene: THREE.Scene) {
