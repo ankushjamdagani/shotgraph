@@ -20,7 +20,7 @@ import { emitJobChange } from '../services/jobEvents.js';
 import { fetchRemoteImage } from '../services/remoteImage.js';
 import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
-import { capReferenceImages } from '../services/storyboardFramePrompt.js';
+import { referenceLimit } from '../services/storyboardFramePrompt.js';
 import { findStoryboardJob, registerKeyframeJob, type StyleFramesJob } from './storyboardRoutes.js';
 
 export interface TreatmentRouteDeps {
@@ -321,7 +321,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     const images = node.images ?? [];
     const candidates = images.slice(0, 3);
     const candidateRefs = candidates.map((img) => img.path);
-    const referenceImagePaths = capReferenceImages(candidateRefs, provider.capabilities);
+    const referenceImagePaths = candidateRefs.slice(0, referenceLimit(provider.capabilities));
     const usedReferenceIds = candidates
       .filter((img) => referenceImagePaths.includes(img.path))
       .map((img) => img.id);

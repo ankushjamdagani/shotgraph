@@ -639,9 +639,9 @@ describe('treatmentReferences and generation wiring', () => {
       'assets/treatment/t1/style-frame_1.png',
     ]);
     expect(withComp.referenceTrace.some((t) => t.kind === 'style' && t.used)).toBe(true);
-    expect(withComp.prompt).toContain('Style reference images set the look (colour, contrast, grain, light). Match their rendering, not their content or composition.');
+    expect(withComp.prompt).toContain('Reference image 4 sets the look (colour, contrast, grain, light)');
 
-    // Keyframe WITHOUT composition: up to 2 cast, references, and one slot kept for the nearest earlier frame.
+    // Keyframe WITHOUT composition: the nearest earlier frame takes the camera's slot.
     const withoutComp = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -651,13 +651,13 @@ describe('treatmentReferences and generation wiring', () => {
       keyframe: true,
     });
     expect(withoutComp.referenceImagePaths).toEqual([
+      'assets/keyframes/kf_1.png',
       'assets/library/char_1/var_1.png',
       'assets/library/char_2/var_2.png',
       'assets/treatment/t1/style-frame_1.png',
-      'assets/keyframes/kf_1.png',
     ]);
 
-    // With one person in frame, the freed slot goes to the next reference and the earlier frame keeps its own.
+    // One picture of the look at most, also where there is room for more.
     const onePerson = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -667,10 +667,9 @@ describe('treatmentReferences and generation wiring', () => {
       keyframe: true,
     });
     expect(onePerson.referenceImagePaths).toEqual([
+      'assets/keyframes/kf_1.png',
       'assets/library/char_1/var_1.png',
       'assets/treatment/t1/style-frame_1.png',
-      'assets/treatment/t1/style-frame_u.png',
-      'assets/keyframes/kf_1.png',
     ]);
 
     // Sketch (keyframe: false) never receives style frames.
@@ -682,7 +681,7 @@ describe('treatmentReferences and generation wiring', () => {
       supportedAspectRatios: ['16:9'],
     });
     expect(sketch.referenceImagePaths).not.toContain('assets/treatment/t1/style-frame_1.png');
-    expect(sketch.prompt).not.toContain('Style reference images set the look');
+    expect(sketch.prompt).not.toContain('sets the look');
 
     // Visual scene look shift skips style frame and records reason.
     project.nodes.node_scene_1.lookShift = { lighting: 'Harsh sodium' };
@@ -761,7 +760,7 @@ describe('treatmentReferences and generation wiring', () => {
     expect(project.nodes.take_1.isStale).toBe(true);
   });
 
-  it('keeps the list order, omits style prompt/trace when capped, and marks stale on variant relink or a changed second reference', () => {
+  it('keeps the list order, omits style prompt/trace when capped, and marks stale on variant relink or a changed look picture', () => {
     const project = makeStyleFrameProject();
     project.nodes.node_treatment_1.images = [
       { id: 'sf_1', path: 'assets/treatment/node_treatment_1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', source: 'generated' },
@@ -781,10 +780,10 @@ describe('treatmentReferences and generation wiring', () => {
       style: 'cinematic_frame',
       supportedAspectRatios: ['16:9'],
       keyframe: true,
-      referenceCapabilities: { imageToImage: false, multiReference: false },
+      referenceLimit: 0,
     });
     expect(textOnly.referenceImagePaths).toEqual([]);
-    expect(textOnly.prompt).not.toContain('Style reference images set the look');
+    expect(textOnly.prompt).not.toContain('sets the look');
     expect(textOnly.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
       used: false,
       reason: expect.stringMatching(/does not accept reference/),
@@ -798,16 +797,16 @@ describe('treatmentReferences and generation wiring', () => {
       style: 'cinematic_frame',
       supportedAspectRatios: ['16:9'],
       keyframe: true,
-      referenceCapabilities: { imageToImage: true, multiReference: false },
+      referenceLimit: 1,
     });
     expect(singleRef.referenceImagePaths).toHaveLength(1);
-    expect(singleRef.prompt).not.toContain('Style reference images set the look');
+    expect(singleRef.prompt).not.toContain('sets the look');
     expect(singleRef.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
       used: false,
       reason: expect.stringMatching(/1 reference/),
     });
 
-    // Changing the second reference changes keyframe promptHash (marking keyframes stale).
+    // Changing the look picture changes keyframe promptHash (marking keyframes stale).
     const before2ndHash = buildStoryboardFramePrompt({
       project,
       node: scene,
@@ -816,7 +815,7 @@ describe('treatmentReferences and generation wiring', () => {
       supportedAspectRatios: ['16:9'],
       keyframe: true,
     }).promptHash;
-    project.nodes.node_treatment_1.images!.splice(1, 1);
+    project.nodes.node_treatment_1.images!.splice(0, 1);
     const after2ndHash = buildStoryboardFramePrompt({
       project,
       node: scene,

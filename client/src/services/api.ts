@@ -99,6 +99,8 @@ export function isAuthoringWrite(url: string, method: string) {
     // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.
     if (/\/plans\/[^/]+\/frames$/.test(url) || /\/plan-frames\/batch$/.test(url)) return false;
     if (/\/move-clips\/(frames|encode)$/.test(url)) return false;
+    // Asks what a frame would be made from. Writes nothing.
+    if (/\/keyframes\/inputs$/.test(url)) return false;
     if (/\/jobs\/[^/]+\/cancel$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|workflows)(?:\/|$)/.test(url)

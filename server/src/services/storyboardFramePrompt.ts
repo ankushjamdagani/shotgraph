@@ -6,8 +6,10 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { activePrevis, activeShot, withPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
-import { orderedCast, planCast, sceneLocationId, type ResolvedAssetEntry } from '../domain/assets.js';
-import { MAX_FINAL_CAST_IMAGES, MAX_REFERENCE_IMAGES } from '../domain/storyboard.js';
+import { orderedCast, planCast, sceneLocationId, shotPlaceId, type ResolvedAssetEntry } from '../domain/assets.js';
+import { framePictures, pictureLines, type FramePicture, type FramePictureInput, type FramePictureRole, type FramePictures } from '../domain/framePictures.js';
+import { canSkipPrevis, shotSpecFromPanel } from '../domain/shotSpec.js';
+import { MAX_REFERENCE_IMAGES, type FrameRefinement } from '../domain/storyboard.js';
 import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
@@ -36,10 +38,10 @@ export interface StoryboardFramePromptInput {
   /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveShotComposition`. */
   keyframe?: boolean;
   frameDirection?: string;
-  refinement?: import('../domain/storyboard.js').FrameRefinement;
+  refinement?: FrameRefinement;
   composition?: KeyframeComposition;
-  /** Provider reference capabilities; when supplied, prompt sections and trace reflect post-cap references. */
-  referenceCapabilities?: { imageToImage: boolean; multiReference: boolean };
+  /** How many pictures the model takes (`referenceLimit`). Without it, as many as any model does. */
+  referenceLimit?: number;
 }
 
 export interface KeyframeComposition {
@@ -92,12 +94,15 @@ export interface StoryboardFramePrompt {
   sections: PromptSection[];
   /** Every reference image considered, whether it was used, and why not. */
   referenceTrace: ReferenceImageTrace[];
+  /** Set for frames of a shot, never for sketches: what they are made from. */
+  pictures?: FramePictures;
   /** Set for keyframes: the previs frame that fixes the composition (always `referenceImagePaths[0]`). */
   composition?: KeyframeComposition;
   /** Set when Treatment references were skipped (e.g. because of a scene visual look shift). */
   styleFramesSkippedReason?: 'scene-look-shift';
 }
 
+const SKETCH_REFERENCE_NOTE = `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`;
 const DEFAULT_RATIO = '16:9';
 /** Worded for any number of images, so how many had room does not change the prompt or its hash. */
 export const STYLE_REFERENCE_NOTE =
@@ -254,13 +259,70 @@ export function continuityReferenceFrames(
   return [...new Set([nearest?.frame?.mediaUrl, anchor?.frame?.mediaUrl].filter((url): url is string => Boolean(url)))];
 }
 
-export function capReferenceImages(
-  paths: string[],
-  capabilities: { imageToImage: boolean; multiReference: boolean },
-): string[] {
-  if (!capabilities.imageToImage) return [];
-  const limit = capabilities.multiReference ? MAX_REFERENCE_IMAGES : 1;
-  return paths.slice(0, limit);
+/** How many pictures a model takes at most. */
+export function referenceLimit(capabilities: { imageToImage: boolean; multiReference: boolean }): number {
+  return !capabilities.imageToImage ? 0 : capabilities.multiReference ? MAX_REFERENCE_IMAGES : 1;
+}
+
+/** Everything a shot's frame could be made from. `framePictures` decides what is. */
+function keyframePictures({ project, scene, panel, filmed, subjectAssets, composition, refinement, earlierFrame, stylePath, limit }: {
+  project: FilmProject; scene: VersionNode; panel: ShotPlan; /** As its camera films it. */ filmed: ShotPlan; subjectAssets: ResolvedAssetEntry[];
+  composition?: KeyframeComposition; refinement?: FrameRefinement; earlierFrame?: string; stylePath?: string; limit: number;
+}): FramePictureInput {
+  const picture = (role: FramePictureRole, entry: ResolvedAssetEntry): FramePicture[] => {
+    const url = entry.variant?.media?.mediaUrl;
+    return isLocalProjectPath(url) ? [{
+      role, path: normalizeReferencePath(url), name: entry.asset.name, ...(entry.variant.label ? { detail: entry.variant.label } : {}),
+      assetId: entry.asset.id, variantId: entry.variant.id,
+    }] : [];
+  };
+  const placeId = shotPlaceId(project, scene, panel);
+  const place = subjectAssets.find(({ asset }) => asset.id === placeId) ?? subjectAssets.find(({ asset }) => asset.category === 'environment');
+  const spec = shotSpecFromPanel(filmed);
+  return {
+    ...(composition ? { camera: { role: 'camera' as const, path: composition.path, name: composition.cameraNumber ? `Camera ${composition.cameraNumber}` : 'Camera' } } : {}),
+    ...(earlierFrame ? { earlierFrame: { role: 'earlier_frame' as const, path: earlierFrame, name: 'Earlier frame' } } : {}),
+    location: place && picture('location', place)[0],
+    picked: (refinement?.references ?? []).flatMap(({ assetId, variantId }) => {
+      const asset = project.assets?.[assetId];
+      const variant = asset?.variants.find(({ id }) => id === variantId);
+      return asset && variant ? picture('picked', { asset, variant } as ResolvedAssetEntry) : [];
+    }),
+    people: subjectAssets.filter(({ asset }) => asset.category === 'character').flatMap((entry) => picture('person', entry)),
+    things: subjectAssets.filter((entry) => entry !== place && entry.asset.category !== 'character').flatMap((entry) => picture('thing', entry)),
+    ...(stylePath ? { style: { role: 'style' as const, path: normalizeReferencePath(stylePath), name: 'Film look' } } : {}),
+    skipsLocation: spec.shotSize === 'ECU' || canSkipPrevis(spec),
+    limit,
+  };
+}
+
+const TRACE_KINDS = {
+  camera: 'composition', earlier_frame: 'continuity', location: 'cast', person: 'cast', thing: 'cast', picked: 'explicit', style: 'style',
+} as const satisfies Record<FramePictureRole, ReferenceImageTrace['kind']>;
+
+function tracePictures({ sent, noRoom, limit }: FramePictures): ReferenceImageTrace[] {
+  const trace = ({ role, path, assetId }: FramePicture) => ({ path, kind: TRACE_KINDS[role], ...(assetId ? { assetId } : {}) });
+  return [
+    ...sent.map((picture) => ({ ...trace(picture), used: true })),
+    ...noRoom.map((picture) => ({ ...trace(picture), used: false, reason: limitReason(limit) })),
+  ];
+}
+
+const limitReason = (limit: number) => limit === 0 ? 'provider does not accept reference images'
+  : limit === 1 ? 'provider accepts at most 1 reference image' : `over the ${limit}-image budget`;
+
+/**
+ * A sketch's pictures: the cast in its order, then earlier drawings of the film. Without drawings to look at, each panel
+ * invents its own faces and cars, so one slot is kept for the nearest: cast sheets cannot show who holds what.
+ */
+function sketchReferences(panel: ShotPlan, subjectAssets: ResolvedAssetEntry[], candidateFrames: string[], limit: number) {
+  const cast = orderReferenceImages(panel.reference, subjectAssets);
+  const assets = cast.slice(0, MAX_REFERENCE_IMAGES - Number(candidateFrames.length > 0));
+  const frames = candidateFrames.filter((url) => !assets.includes(url)).slice(0, MAX_REFERENCE_IMAGES - assets.length);
+  const paths = [...assets, ...frames].slice(0, limit);
+  const trace = traceReferences(panel.reference, subjectAssets, cast, assets, candidateFrames, frames)
+    .map((entry) => entry.used && !paths.includes(entry.path) ? { ...entry, used: false, reason: limitReason(limit) } : entry);
+  return { cast, paths, trace, assetCount: assets.length, frameCount: frames.length };
 }
 
 export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): StoryboardFramePrompt {
@@ -273,13 +335,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   );
 
   const subjectAssets = orderedCast(planCast(project, node, panel));
-  // Without frames to look at, each panel invents its own faces, cars and rendering; earlier frames of this film
-  // anchor them. Cast and explicit references come first, since they are what the director chose, but one slot is
-  // kept for the nearest earlier frame: cast sheets cannot show the story's state (who holds the engine, what is
-  // strapped to which hood), and a fully cast panel otherwise loses it.
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
   const directionNode = keyframe ? activeShot(project, node.id, panel.id) ?? node : node;
+  const filmed = composition ? effectivePlan(panel, directionNode.sourceRehearsal?.camera) : panel;
+  const referenceLimit = input.referenceLimit ?? MAX_REFERENCE_IMAGES;
   const styleResult = keyframe ? treatmentReferences(project, directionNode) : { images: [] };
   if (keyframe && styleResult.skippedReason) {
     recordEvent('style_frames.skipped', {
@@ -287,67 +347,17 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       ...(styleResult.treatmentNodeId ? { treatmentNodeId: styleResult.treatmentNodeId } : {}),
     });
   }
-  const stylePaths = styleResult.images
-    .filter((image) => isLocalProjectPath(image.path))
-    .map((image) => normalizeReferencePath(image.path));
+  const frameDirection = input.refinement?.direction ?? input.frameDirection;
+  const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe).map(normalizeReferencePath);
 
-  const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe)
-    .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
-  const frameDirection=input.refinement?.direction ?? input.frameDirection;
-  const chosen=(input.refinement?.references ?? []).flatMap(({assetId,variantId})=>{
-    const path=project.assets?.[assetId]?.variants.find(v=>v.id===variantId)?.media?.mediaUrl;
-    return path && isLocalProjectPath(path) ? [path] : [];
-  });
-  const castReferences = [...new Set([...chosen,...orderReferenceImages(panel.reference, subjectAssets)])]
-    .filter((path) => path !== composition?.path);
-  const assetReferences = keyframe
-    ? castReferences.slice(0, MAX_FINAL_CAST_IMAGES)
-    : castReferences.slice(
-        0,
-        composition ? MAX_REFERENCE_IMAGES - 1
-          : candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
-      );
-  const styleCandidates = stylePaths.filter((path) => path !== composition?.path && !assetReferences.includes(path));
-  const freeSlots = MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length;
-  // Without a composition frame, the nearest earlier frame keeps one slot: style references cannot show the story's state.
-  const keepsContinuity = !composition
-    && candidateFrames.some((url) => !assetReferences.includes(url) && !styleCandidates.includes(url));
-  const styleReferences = styleCandidates.slice(0, Math.max(0, freeSlots - Number(keepsContinuity)));
-  const continuityFrames = keyframe && composition
-    ? []
-    : candidateFrames
-        .filter((url) => !assetReferences.includes(url) && !styleCandidates.includes(url))
-        .slice(0, Math.max(0, freeSlots - styleReferences.length));
-  const candidatePaths = [
-    ...(composition ? [composition.path] : []),
-    ...assetReferences,
-    ...styleReferences,
-    ...continuityFrames,
-  ];
-  const referenceImagePaths = input.referenceCapabilities
-    ? capReferenceImages(candidatePaths, input.referenceCapabilities)
-    : candidatePaths;
-  const styleSent = styleReferences.some((path) => referenceImagePaths.includes(path));
-  const capReason = input.referenceCapabilities
-    ? !input.referenceCapabilities.imageToImage
-      ? 'provider does not accept reference images'
-      : 'provider accepts at most 1 reference image'
-    : undefined;
-  const baseTraces = [
-    ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
-    ...traceReferences(panel.reference, subjectAssets, castReferences, assetReferences, candidateFrames, continuityFrames, keyframe ? 2 : undefined),
-    ...styleCandidates.map((path) => ({
-      path,
-      kind: 'style' as const,
-      used: styleReferences.includes(path),
-      ...(styleReferences.includes(path) ? {} : { reason: `over the ${MAX_REFERENCE_IMAGES}-image budget` }),
-    })),
-  ];
-  const referenceTrace = baseTraces.map((entry) =>
-    entry.used && !referenceImagePaths.includes(entry.path)
-      ? { ...entry, used: false, ...(capReason ? { reason: capReason } : {}) }
-      : entry,
-  );
+  const pictureInput = keyframe ? keyframePictures({
+    project, scene: node, panel, filmed, subjectAssets, composition, refinement: input.refinement,
+    earlierFrame: candidateFrames[0], stylePath: styleResult.images.map((image) => image.path).find(isLocalProjectPath), limit: referenceLimit,
+  }) : undefined;
+  const pictures = pictureInput && framePictures(pictureInput);
+  const sketch = pictures ? undefined : sketchReferences(panel, subjectAssets, candidateFrames, referenceLimit);
+  const referenceImagePaths = pictures ? pictures.sent.map(({ path }) => path) : sketch!.paths;
+  const referenceTrace = pictures ? tracePictures(pictures) : sketch!.trace;
 
   // Drawn over an approved camera's picture, a frame has that camera's light, whatever the scene's light is by now.
   const adopted = composition && directionNode.sourceRehearsal;
@@ -412,7 +422,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       source: { stage: 'shot', nodeId: directionNode.id, path: `sourceRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
-    { key: 'framing', text: `Framing: ${formatStoryboardCamera(composition ? effectivePlan(panel, directionNode.sourceRehearsal?.camera) : panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
+    { key: 'framing', text: `Framing: ${formatStoryboardCamera(filmed)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
     { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'frame_direction', text: keyframe && frameDirection?.trim() ? `Frame direction: ${frameDirection.trim()}` : '', source:{stage:'request',path:'direction'} },
@@ -440,27 +450,24 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     },
     {
       key: 'reference_note',
-      text: assetReferences.length > 0 ? (composition ? `Reference images 2 to ${assetReferences.length + 1} show the real subjects, wardrobe and environment: keep them consistent.` : `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`) : '',
-      source: { stage: 'system', path: 'reference_note', note: `${assetReferences.length} asset reference(s)` },
-    },
-    {
-      key: 'style_reference',
-      text: styleSent ? STYLE_REFERENCE_NOTE : '',
-      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: 'images' },
+      text: sketch?.assetCount ? SKETCH_REFERENCE_NOTE : '',
+      source: { stage: 'system', path: 'reference_note', note: `${sketch?.assetCount} asset reference(s)` },
     },
   ]);
   const assembledPrompt = specSections.map((section) => section.text).join(' ');
-  const continuityNote = continuityFrames.length > 0
+  const continuityNote = sketch?.frameCount
     ? ' Earlier storyboard frames from this film are attached as continuity references: match their drawing style and colour treatment, the characters\' faces, hair and wardrobe, and the vehicle designs and colours. Take the composition, camera angle and action only from this prompt, not from those frames.'
     : '';
+  const pictureNote = pictures?.sent.length ? ` ${pictureLines(pictures.sent)}`.trimEnd() : '';
   const closer = keyframe ? '' : STYLE_CLOSERS[style] ?? '';
-  const limit = MAX_PROMPT_LENGTH - continuityNote.length - closer.length;
+  const limit = MAX_PROMPT_LENGTH - continuityNote.length - pictureNote.length - closer.length;
   const truncated = assembledPrompt.length > limit;
   const specPrompt = truncated ? `${assembledPrompt.slice(0, limit - 1)}…` : assembledPrompt;
-  const prompt = specPrompt + closer + continuityNote;
+  const prompt = specPrompt + closer + pictureNote + continuityNote;
   const sections = placeSections(specSections, ' ', truncated ? limit - 1 : assembledPrompt.length, [
     { key: 'style_closer', text: closer, source: { stage: 'system', path: `STYLE_CLOSERS.${style}` } },
-    { key: 'continuity_note', text: continuityNote, source: { stage: 'system', path: 'continuity_note', note: `${continuityFrames.length} earlier frame(s) attached` } },
+    { key: 'picture_note', text: pictureNote, source: { stage: 'system', path: 'picture_note', note: `${pictures?.sent.length ?? 0} picture(s) sent` } },
+    { key: 'continuity_note', text: continuityNote, source: { stage: 'system', path: 'continuity_note', note: `${sketch?.frameCount ?? 0} earlier frame(s) attached` } },
   ], specPrompt.length);
 
   const negativePrompt = [
@@ -482,13 +489,12 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       JSON.stringify({
         prompt: specPrompt + closer,
         negativePrompt,
-        // Continuity frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale.
-        // The uncapped cast and style lists, so whether earlier frames exist (and take a slot) does not change it either.
-        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES), ...(styleSent ? styleCandidates : [])],
-        ...(keyframe ? {
-          treatmentNodeId: styleResult.treatmentNodeId ?? null,
-          referenceImageIds: styleResult.images.map((frame) => frame.id),
-        } : {}),
+        // Earlier frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale. So the
+        // list is worked out as if there were none, also where one takes a slot.
+        referenceImagePaths: pictureInput
+          ? framePictures({ ...pictureInput, earlierFrame: undefined }).sent.map(({ path }) => path)
+          : sketch!.cast.slice(0, MAX_REFERENCE_IMAGES),
+        ...(keyframe ? { treatmentNodeId: styleResult.treatmentNodeId ?? null } : {}),
         aspectRatio: requestedRatio,
         renderAspectRatio,
         style,
@@ -510,6 +516,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     promptHash,
     sections,
     referenceTrace,
+    ...(pictures ? { pictures } : {}),
     ...(composition ? { composition } : {}),
     ...(styleResult.skippedReason ? { styleFramesSkippedReason: styleResult.skippedReason } : {}),
   };
@@ -527,7 +534,6 @@ function traceReferences(
   assetReferences: string[],
   candidateFrames: string[],
   continuityFrames: string[],
-  castCap?: number,
 ): ReferenceImageTrace[] {
   const origin = new Map<string, Pick<ReferenceImageTrace, 'kind' | 'assetId'>>();
   if (isLocalProjectPath(explicitReference)) origin.set(normalizeReferencePath(explicitReference), { kind: 'explicit' });
@@ -542,9 +548,7 @@ function traceReferences(
     ...(assetReferences.includes(path)
       ? {}
       : {
-          reason: castCap !== undefined
-            ? `over the ${castCap}-cast budget for keyframes`
-            : `over the ${MAX_REFERENCE_IMAGES}-image budget (one slot kept for continuity)`,
+          reason: `over the ${MAX_REFERENCE_IMAGES}-image budget (one slot kept for continuity)`,
         }),
   }));
   for (const path of candidateFrames) {

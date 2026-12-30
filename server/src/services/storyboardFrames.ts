@@ -32,6 +32,7 @@ export interface PersistStoryboardFrameOptions {
   promptHash?: string;
   refinement?: StoryboardFrame['refinement'];
   panelSignature?: string;
+  madeFrom?: StoryboardFrame['madeFrom'];
   styleHash?: string;
   seed?: number;
   traceId?: string;
@@ -113,6 +114,7 @@ export async function persistStoryboardFrame(
     ...(options.refinement ? {refinement:options.refinement}:{}),
     ...(options.promptHash ? { promptHash: options.promptHash } : {}),
     ...(options.styleHash ? { styleHash: options.styleHash } : {}),
+    ...(options.madeFrom ? { madeFrom: options.madeFrom } : {}),
     ...(options.panelSignature ? { panelSignature: options.panelSignature } : {}),
     ...(typeof options.seed === 'number' ? { seed: options.seed } : {}),
     ...(options.traceId ? { traceId: options.traceId } : {}),

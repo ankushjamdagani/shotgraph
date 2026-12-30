@@ -154,3 +154,36 @@ it('flags generated takes when frames or camera change, and respects keptAgainst
   shot.keyframes!.approval!.startFrameId = 'frame_2';
   expect(takeFlag(shot, take)).toBe('frame_changed');
 });
+
+it('stays fresh for a model that takes few pictures, and does not mind a picture it never got', () => {
+  const { project, board, panel } = fixture();
+  const shot = project.nodes.shot_1;
+  const variant = (id: string) => ({ id, label: 'Front', promptDelta: '', media: { mediaUrl: `assets/${id}.png` } });
+  const person = { id: 'mara', name: 'Mara', category: 'character', coreDescription: 'A sailor', defaultVariantId: 'v1', variants: [variant('v1'), variant('v2')] };
+  project.assets = { ...project.assets, mara: person as never };
+  board.assetBindings = [{ assetId: 'mara' }] as never;
+  for (const limit of [0, 1, 4]) {
+    person.variants[0].media.mediaUrl = 'assets/v1.png';
+    const built = buildStoryboardFramePrompt({
+      project, node: board, panel, composition: resolveShotComposition(project, shot, 'start'), style: 'cinematic_frame', supportedAspectRatios: [], referenceLimit: limit,
+    });
+    expect(built.referenceImagePaths).toHaveLength(Math.min(limit, 1 + built.pictures!.sent.filter(({ role }) => role !== 'camera').length));
+    const frame = {
+      id: 'f', which: 'start', kind: 'keyframe', source: 'generated', style: 'cinematic_frame', mediaUrl: 'f.png', createdAt: 'today', renderAspectRatio: built.renderAspectRatio, aspectRatio: built.aspectRatio,
+      styleHash: built.styleHash, panelSignature: built.panelSignature, promptHash: built.promptHash, madeFrom: built.pictures,
+      compositionSource: { kind: 'previs', rehearsalId: shot.sourceRehearsal!.id, previsNodeId: 'previs_1', frameUrl: 'x', which: 'start' },
+    } as StoryboardFrame;
+    expect([limit, shotKeyframeFreshness(project, shot, frame, 'start')]).toEqual([limit, 'fresh']);
+    person.variants[0].media.mediaUrl = 'assets/new.png';
+    expect([limit, shotKeyframeFreshness(project, shot, frame, 'start')]).toEqual([limit, limit === 4 ? 'stale' : 'fresh']);
+  }
+});
+
+it('never sends a shot its own sketch', () => {
+  const { project, board, panel } = fixture();
+  panel.frame = { id: 'sketch', source: 'imported', createdAt: 'today', mediaUrl: 'assets/sketch.png' };
+  panel.reference = 'assets/reference.png';
+  const { referenceImagePaths } = buildStoryboardFramePrompt({ project, node: board, panel, keyframe: true, style: 'cinematic_frame', supportedAspectRatios: [] });
+  expect(referenceImagePaths).not.toContain('assets/sketch.png');
+  expect(referenceImagePaths).not.toContain('assets/reference.png');
+});

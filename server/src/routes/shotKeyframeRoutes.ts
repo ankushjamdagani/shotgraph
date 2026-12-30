@@ -14,7 +14,7 @@ import { asStep } from '../services/projectUndo.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { adoptRehearsal, createShot } from '../services/shotCreation.js';
 import { cameraWithdrawn, shotRehearsalState } from '../services/shotRehearsalState.js';
-import { resolveShotComposition } from '../services/storyboardFramePrompt.js';
+import { buildStoryboardFramePrompt, framePromptCut, referenceLimit, resolveShotComposition } from '../services/storyboardFramePrompt.js';
 import { persistStoryboardFrame, shotFingerprint, updateShotFrame } from '../services/storyboardFrames.js';
 import { END_ERROR, generateFrame, resolveProvider } from '../services/frameGeneration.js';
 import { keyframeStyleGate } from '../services/styleConflictInputs.js';
@@ -94,6 +94,27 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       approval: shotApprovalState(project, shot), rehearsal: shotRehearsalState(project, shot),
       composition: { start: resolveShotComposition(project, shot, 'start')?.path, end: resolveShotComposition(project, shot, 'end')?.path },
       takes: Object.fromEntries((shot.keyframes?.takes ?? []).map(t => [t.id, shotKeyframeFreshness(project, shot, t, t.which!)])),
+    };
+  });
+
+  /** What a frame would be sent if it were made now, with words and pictures that are not saved yet. Writes nothing. */
+  server.post<{ Params: Params }>(url + '/inputs', async ({ params, body }) => {
+    const input = z.object({ which: whichSchema, providerId: z.string().min(1).max(80).optional(), refinement: frameRefinementSchema.optional() }).strict().parse(body);
+    const { project: loaded } = await load(params.id);
+    // The newest approved camera counts, as it will when the frame is made.
+    const project = { ...loaded, nodes: { ...loaded.nodes, [params.shotId]: structuredClone(loaded.nodes[params.shotId]) } };
+    const { shot, plan, planOwner } = target(project, params.shotId);
+    if (shotRehearsalState(project, shot).kind === 'update_available') adoptRehearsal(project, shot);
+    const capabilities = input.providerId ? deps.imageRegistry.get(input.providerId).capabilities : undefined;
+    const built = buildStoryboardFramePrompt({
+      ...framePromptCut(project, planOwner, plan, shot), panel: plan, style: 'cinematic_frame', keyframe: true,
+      supportedAspectRatios: capabilities?.aspectRatios ?? [], aspectRatio: plan.aspectRatio, refinement: input.refinement,
+      composition: resolveShotComposition(project, shot, input.which),
+      ...(capabilities ? { referenceLimit: referenceLimit(capabilities) } : {}),
+    });
+    return {
+      pictures: built.pictures!, prompt: built.prompt, negative: built.negativePrompt,
+      sections: built.sections.map(({ key, text }) => ({ key, text })),
     };
   });
 

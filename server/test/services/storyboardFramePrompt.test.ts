@@ -3,7 +3,7 @@ import type { FilmProject, VersionNode } from '../../src/services/projectService
 import type { ShotPlan } from '../../src/domain/storyboard.js';
 import {
   buildStoryboardFramePrompt,
-  capReferenceImages,
+  referenceLimit,
   pickProviderAspectRatio,
 } from '../../src/services/storyboardFramePrompt.js';
 
@@ -254,14 +254,10 @@ describe('provider aspect and reference handling', () => {
     });
   });
 
-  it('drops references for text-only providers and caps multi-reference providers', () => {
-    expect(
-      capReferenceImages(['a', 'b'], { imageToImage: false, multiReference: true }),
-    ).toEqual([]);
-    expect(capReferenceImages(['a'], { imageToImage: true, multiReference: false })).toEqual(['a']);
-    expect(
-      capReferenceImages(['a', 'b', 'c', 'd', 'e'], { imageToImage: true, multiReference: true }),
-    ).toEqual(['a', 'b', 'c', 'd']);
+  it('knows how many pictures a model takes', () => {
+    expect(referenceLimit({ imageToImage: false, multiReference: true })).toBe(0);
+    expect(referenceLimit({ imageToImage: true, multiReference: false })).toBe(1);
+    expect(referenceLimit({ imageToImage: true, multiReference: true })).toBe(4);
   });
 });
 

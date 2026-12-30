@@ -23,7 +23,7 @@ export function frameFreshness(
     ...framePromptCut(project, board, panel, shot),
     panel, style, aspectRatio,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
-    refinement:frame.refinement, keyframe: !!shot, composition: shot && resolveShotComposition(project, shot, which),
+    refinement:frame.refinement, keyframe: !!shot, referenceLimit: frame.madeFrom?.limit, composition: shot && resolveShotComposition(project, shot, which),
   });
   return current.promptHash === frame.promptHash ? 'fresh' : 'stale';
 }

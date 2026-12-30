@@ -145,6 +145,21 @@ describe('keyframes', () => {
     expect(prompt).not.toContain(kind === 'detail' ? COMPOSITION_INSTRUCTION : DETAILED_PLACE_INSTRUCTION);
   });
 
+  it('says beforehand exactly what is sent, and saves it with the frame', async () => {
+    await fs.mkdir(path.join(root, 'assets/rehearsal/previs_1'), { recursive: true });
+    await fs.writeFile(path.join(root, 'assets/rehearsal/previs_1/start.png'), Buffer.from(PNG_1X1, 'base64'));
+    const refinement = { direction: 'Warmer light', negative: 'Text' };
+    const before = structuredClone(project);
+    const asked = (await app.inject({ method: 'POST', url: `${shotUrl}/keyframes/inputs`, payload: { which: 'start', providerId: 'fake', refinement } })).json();
+    expect(project).toEqual(before);
+    await generate({ providerId: 'fake', style: 'cinematic_frame', refinement });
+    const [call] = provider.calls;
+    expect(asked.pictures.sent.map((picture: { path: string }) => picture.path)).toEqual(call!.referenceImagePaths);
+    expect(asked).toMatchObject({ prompt: call!.prompt, negative: call!.negativePrompt });
+    expect(asked.sections.find(({ key }: { key: string }) => key === 'frame_direction').text).toContain('Warmer light');
+    expect(project.nodes.shot_1.keyframes!.takes[0].madeFrom).toEqual(asked.pictures);
+  });
+
   it('draws a keyframe in the film look even when the board style is a sketch', async () => {
     const finished = (await generate({ providerId: 'fake', style: 'storyboard_sketch' })).json();
     expect(finished.job.status).toBe('complete');

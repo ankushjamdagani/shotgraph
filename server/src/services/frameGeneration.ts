@@ -1,10 +1,10 @@
-import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
+import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { captureLineageSafely } from '../observability/lineageSnapshot.js';
 import type { StoryboardFrame, StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import { ImagePipelineError } from './imageMediaPipeline.js';
 import { resolveModelForProvider, type ImageProvider, type ImageProviderRegistry } from './imageProviders.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { buildStoryboardFramePrompt, framePromptCut, capReferenceImages, resolveShotComposition } from './storyboardFramePrompt.js';
+import { buildStoryboardFramePrompt, framePromptCut, referenceLimit, resolveShotComposition } from './storyboardFramePrompt.js';
 import { persistStoryboardFrame } from './storyboardFrames.js';
 
 interface ProviderDeps { imageRegistry: ImageProviderRegistry }
@@ -67,7 +67,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
       aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
-      referenceCapabilities: provider.capabilities,
+      referenceLimit: referenceLimit(provider.capabilities),
       ...(composition ? { composition } : {}),
     });
     recordInput({ panel, frameOptions: { ...frameOptions, signal: undefined, keyframe: shot?.id }, composition }, span);
@@ -75,14 +75,6 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     setAttrs({ 'studio.prompt.hash': built.promptHash, 'studio.panel.signature': built.panelSignature, 'studio.image.aspect_ratio': built.renderAspectRatio }, span);
     return built;
   });
-
-  const referenceImagePaths = capReferenceImages(
-    prompt.referenceImagePaths,
-    provider.capabilities,
-  );
-  if (referenceImagePaths.length < prompt.referenceImagePaths.length) {
-    recordEvent('references.capped', { kept: referenceImagePaths, dropped: prompt.referenceImagePaths.filter(path => !referenceImagePaths.includes(path)), reason: `${provider.id} accepts ${referenceImagePaths.length}` });
-  }
 
   const modelId = resolveModelForProvider(provider, frameOptions.modelId, 'explicit');
 
@@ -96,7 +88,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       workflowId: frameOptions.workflowId,
       aspectRatio: prompt.renderAspectRatio,
       count: 1,
-      referenceImagePaths,
+      referenceImagePaths: prompt.referenceImagePaths,
     },
     frameOptions.signal ?? new AbortController().signal,
   );
@@ -126,6 +118,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     promptHash: prompt.promptHash,
     refinement:frameOptions.keyframe?.refinement,
     panelSignature: prompt.panelSignature,
+    ...(prompt.pictures ? { madeFrom: prompt.pictures } : {}),
     styleHash: prompt.styleHash,
     ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),
     existingFrames: shot ? shot.keyframes?.takes : panel.frameTakes,

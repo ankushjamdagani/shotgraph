@@ -15,7 +15,7 @@ export interface MediaRef {
   soft: boolean;
 }
 
-const SKIPPED_KEYS = new Set(['projectRoot', 'prompt', 'textContent', 'notes', 'description', 'transcriptSnapshot']);
+const SKIPPED_KEYS = new Set(['projectRoot', 'prompt', 'textContent', 'notes', 'description', 'transcriptSnapshot', 'madeFrom']);
 const PATH_LIKE = /^[^\s:?#]+\/[^\s:?#]*[^\s/:?#]$/;
 
 function candidatePath(value: string): string | undefined {

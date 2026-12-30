@@ -1,3 +1,4 @@
+import { madeFromSchema } from './framePictures.js';
 import { lensProjection } from './cameraPackage.js';
 import { z } from 'zod';
 import { lineageRefSchema } from './lineageRef.js';
@@ -77,6 +78,8 @@ export const storyboardFrameSchema = z
     prompt: z.string().max(12000).optional(),
     promptHash: z.string().max(128).optional(),
     refinement: frameRefinementSchema.optional(),
+    /** The pictures it was made from. Its files stay deletable: `mediaReferences` skips them. */
+    madeFrom: madeFromSchema.optional(),
     /** Signature of the panel inputs used for this frame; drives the stale badge. */
     panelSignature: z.string().max(160).optional(),
     styleHash: z.string().min(1).optional(),
@@ -109,7 +112,7 @@ export const storyboardFrameSchema = z
   })
   .strict();
 
-const sketchSchema = storyboardFrameSchema.omit({ which: true, compositionSource: true, kind: true });
+const sketchSchema = storyboardFrameSchema.omit({ which: true, compositionSource: true, kind: true, madeFrom: true });
 
 const frameIds = z.object({
   startFrameId: z.string().min(1).optional(),
@@ -390,5 +393,3 @@ export function mergeAndNormalizePlans(
 
 /** Pictures that can guide one drawn frame. */
 export const MAX_REFERENCE_IMAGES = 4;
-/** Of those, how many may show cast and places in a final frame; the rest keep its composition and style. */
-export const MAX_FINAL_CAST_IMAGES = 2;
