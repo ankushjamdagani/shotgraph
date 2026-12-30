@@ -8,10 +8,10 @@ type Shot = Parameters<typeof approvedKeyframes>[0] & { sourceRehearsal?: { clip
 export function unsentShotInputs(workflow: TakeInputs, shot: Shot): string[] {
   const notes: string[] = [];
   if (!workflow.endReference && approvedKeyframes(shot)?.end) {
-    notes.push('This workflow has no end frame input; the approved end frame is not sent.');
+    notes.push('This model has no input for an end frame, so it is not sent.');
   }
   if (!workflow.motionReference && !workflow.cleanMotionReference && shot.sourceRehearsal?.clips) {
-    notes.push('This workflow has no move clip input; the model gets the move in words only.');
+    notes.push('This model has no input for the move. It gets the move in words.');
   }
   return notes;
 }

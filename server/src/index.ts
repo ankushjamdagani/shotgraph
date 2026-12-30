@@ -2081,7 +2081,7 @@ async function saveGeneratedMedia(project: FilmProject, provider: ShotVideoProvi
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.traceId ? { attachedTraceId: currentTraceId() } : {}) },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.request ? { request: job.request } : {}), ...(job.traceId ? { attachedTraceId: currentTraceId() } : {}) },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };

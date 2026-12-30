@@ -102,7 +102,16 @@ test('builds ComfyUI review prompt from plan action followed by extraDirection, 
     expect(base.prompt).toContain('Mara crosses the doorway and stops at the brass key.');
 
     project.nodes.shot_1.extraDirection = 'Slowly, glancing at the window.';
-    const withExtra = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id });
+    const withExtra = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: workflow.id, note: 'Turn left.' });
+    // Every word a person is shown is a word the model gets.
+    expect(withExtra.request.rows.slice(0, 3)).toEqual([
+      { key: 'action', text: 'Mara crosses the doorway and stops at the brass key.' },
+      { key: 'every', text: 'Slowly, glancing at the window.' },
+      { key: 'this', text: 'Turn left.' },
+    ]);
+    for (const { text } of withExtra.request.rows) for (const part of text.split(/[;,\n]/)) expect(withExtra.prompt).toContain(part.trim());
+    expect(withExtra.request.pictures).toEqual([{ role: 'frame', path: reference }]);
+    expect(withExtra.request.cannot).toContain('It uses its own length.');
     expect(withExtra.prompt).toContain('Mara crosses the doorway and stops at the brass key.');
     expect(withExtra.prompt).toContain('Slowly, glancing at the window.');
     expect(withExtra.prompt.indexOf('Mara crosses the doorway and stops at the brass key.')).toBeLessThan(
@@ -372,7 +381,7 @@ test('validates bound end frame and move clips, tracks clip hashes in reviewId, 
     // Workflow without move clip input surfaces unsupported reason when shot has clips
     const basicReview = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: basicWorkflow.id });
     expect(basicReview.unsupportedSettings).toContain(
-      'This workflow has no move clip input; the model gets the move in words only.',
+      'This model has no input for the move. It gets the move in words.',
     );
   } finally {
     await rm(projectRoot, { force: true, recursive: true });

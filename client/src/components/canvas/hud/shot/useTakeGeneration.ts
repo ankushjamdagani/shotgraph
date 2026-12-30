@@ -68,7 +68,8 @@ export function useTakeGeneration({
   useEffect(() => setReference(undefined), [keyframeReference]);
   const reference = overrideReference ?? keyframeReference;
 
-  const [seed, setSeed] = useState(0);
+  /** Nothing is a new one for every further take. */
+  const [seed, setSeed] = useState<number>();
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [saving, setSaving] = useState(false);

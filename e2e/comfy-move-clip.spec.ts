@@ -164,7 +164,7 @@ test('sends end frame and move clips to ComfyUI, and warns when a workflow has n
     await page.getByRole('menuitem', { name: /No Move Video/ }).click();
     await hud.getByRole('button', { name: /^Generate video/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Review generation' });
-    await expect(dialog.getByText('This workflow has no move clip input; the model gets the move in words only.')).toBeVisible();
+    await expect(dialog.getByText('This model has no input for the move. It gets the move in words.')).toBeVisible();
     await page.keyboard.press('Escape');
     // Linear generates in one click, so it must say this beside the button.
     await page.goto(`/?projectId=${projectId}&workspace=linear`);
@@ -172,8 +172,8 @@ test('sends end frame and move clips to ComfyUI, and warns when a workflow has n
     const room = page.getByRole('region', { name: 'Shot room' });
     await room.getByRole('tab', { name: 'Take', exact: true }).click();
     await expect(room.getByRole('button', { name: /^Make (the|another) take/ }).last()).toBeVisible();
-    await expect(room.getByText('This workflow has no move clip input; the model gets the move in words only.')).toBeVisible();
-    await expect(room.getByText('This workflow has no end frame input; the approved end frame is not sent.')).toBeVisible();
+    await expect(room.getByText('This model has no input for the move. It gets the move in words.')).toBeVisible();
+    await expect(room.getByText('This model has no input for an end frame, so it is not sent.')).toBeVisible();
     expect(submittedPrompt).toBeUndefined();
 
     const generateRes = await request.post(`${api}/shot-video/comfyui/generate`, {

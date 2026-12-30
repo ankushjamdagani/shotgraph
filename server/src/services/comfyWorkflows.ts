@@ -14,6 +14,7 @@ import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
 import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSources, type ShotType } from '../domain/creativePlan.js';
 import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
+import { takeCannot, takeRows, type TakePicture, type TakeRequest, type TakeRowKey } from '../domain/takeRequest.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { rehearsalCameraWords, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveBrief } from '../domain/creativeBrief.js';
@@ -106,6 +107,8 @@ export type MediaJob = {
   rehearsal?: import('./projectService.js').RehearsalSnapshot;
   appliedParameters?: Record<string, number | string>;
   unsupportedSettings?: string[];
+  /** What it was sent, in parts a person can read. */
+  request?: TakeRequest;
 };
 
 async function client(endpoint?: string) { return new ComfyClient(endpoint ?? (await getAIProviders()).comfyEndpoint); }
@@ -156,6 +159,11 @@ type MediaJobInput = { nodeId: string; workflowId: string; prompt?: string; refe
   note?: string };
 
 export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string, note?: string) {
+  return planWithParts(project, nodeId, promptOverride, note)?.plan;
+}
+
+/** The plan, and the parts its concept was joined from. */
+function planWithParts(project: FilmProject, nodeId: string, promptOverride?: string, note?: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const scene = project.scenes.find((item) => item.id === target.sceneId);
@@ -179,19 +187,25 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     ? (brief?.action || target.prompt || target.title)
     : (promptOverride?.trim() || target.prompt || target.title);
   const extraDirection = target.stage === 'shot' ? target.extraDirection?.trim() : undefined;
-  const shotConcept = [
-    baseAction,
-    extraDirection,
-    note?.trim(),
-    brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
-    sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
-    sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
-    sceneContext?.environment?.practicals && `Practical lights in the set: ${sceneContext.environment.practicals}`,
-    movingStandIns.length ? `Movement across the shot: ${movingStandIns.join('; ')}.` : '',
-    directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
-    ...sortActionMarks(rehearsal?.actionMarks ?? []).map(formatActionMarkPromptLine),
-  ].filter(Boolean).join('\n');
-  return resolveCreativePlan({
+  const lines = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join('\n');
+  const parts: Partial<Record<TakeRowKey, string>> = {
+    action: baseAction,
+    every: extraDirection,
+    this: note?.trim(),
+    scene: lines(
+      brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
+      sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
+      sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
+      sceneContext?.environment?.practicals && `Practical lights in the set: ${sceneContext.environment.practicals}`,
+    ),
+    moves: lines(movingStandIns.length > 0 && `Movement across the shot: ${movingStandIns.join('; ')}.`),
+    heard: lines(
+      directionText.length > 0 && `Performance, in order: ${directionText.join(' / ')}`,
+      ...sortActionMarks(rehearsal?.actionMarks ?? []).map(formatActionMarkPromptLine),
+    ),
+  };
+  const shotConcept = lines(...Object.values(parts));
+  return { parts, plan: resolveCreativePlan({
     shotConcept,
     targetPlatform: 'comfyui',
     aspectRatio,
@@ -221,7 +235,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     styleTokens: project.styleTokens,
     styleGuideMd: project.styleMarkdown,
     brief: effectiveBrief(project, target),
-  });
+  }) };
 }
 
 export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
@@ -377,7 +391,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
-  const plan = resolveNodeCreativePlan(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt, input.note)!;
+  const { plan, parts } = planWithParts(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt, input.note)!;
   const { active, sections: planSections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
   const prompt = active.prompt;
   const promptSections = locateSections(prompt, planSections);
@@ -444,7 +458,8 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   }
 
   const seed = input.seed ?? 0;
-  const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
+  // A seed somebody typed is used, for another take too.
+  const newSeed = input.fresh && workflow.seed && input.seed === undefined ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
   const shotPlan = mediaGenerationPlan(project, input.nodeId);
   const styleHash = computeStyleHash(project.styleTokens);
@@ -467,6 +482,29 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     throw Object.assign(new Error('Generation inputs changed. Review the Shot again.'), { statusCode: 409 });
   }
   const id = input.fresh ? hash([reviewId, newSeed, randomUUID()]) : reviewId;
+  const sectionText = (test: (key: string) => boolean, between = ', ') => planSections.filter(({ key }) => test(key)).map(({ text }) => text).join(between);
+  const pictures = ([
+    ['frame', reference === inheritedReference ? reference : undefined],
+    ['other', reference === inheritedReference ? undefined : reference],
+    ['end', endReference],
+    ['move', motionReference],
+    ['move_clean', cleanMotionReference],
+  ] as const).flatMap(([role, path]): TakePicture[] => path ? [{ role, path }] : []);
+  const request: TakeRequest = {
+    model: workflow.name,
+    seed: workflow.seed ? newSeed : undefined,
+    pictures,
+    cannot: takeCannot({ unsupported: capabilities.unsupported, negative: negativePrompt, notes: workflow.kind === 'video' ? unsentShotInputs(workflow, target) : [] }),
+    rows: takeRows({
+      ...parts,
+      people: sectionText((key) => key.startsWith('asset.'), '; '),
+      camera: sectionText((key) => ['shotType', 'cameraMovement', 'opticsAndLighting'].includes(key)),
+      look: sectionText((key) => key.startsWith('treatment.')),
+      continuity: sectionText((key) => key === 'continuity'),
+      negative: workflow.negativePrompt ? negativePrompt : undefined,
+      length: workflow.durationSec || workflow.frames ? `${Number(plan.durationSec.value.toFixed(2))} s` : undefined,
+    }),
+  };
   return {
     id,
     workflow,
@@ -495,11 +533,12 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     styleHash,
     promptSections,
     planFieldSources,
+    request,
   };
 }
 
 export async function inspectMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, reference } = await prepareMediaJob(project, { ...input, fresh: false, reviewId: undefined });
+  const { id, workflow, prompt, negativePrompt, capabilities, reference, request } = await prepareMediaJob(project, { ...input, fresh: false, reviewId: undefined });
   const job = await readJson<MediaJob>(fileFor(project, id));
   const cached = job?.status === 'complete' && job.media &&
     await stat(containedPath(project.projectRoot, job.media)).then(file => file.isFile(), () => false);
@@ -513,6 +552,7 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
     appliedParameters: capabilities.appliedParameters,
     supportedBindings: capabilities.supported,
     unsupportedSettings: capabilities.unsupportedReasons,
+    request: { ...request, seed: workflow.seed ? input.seed : undefined },
     cachedJob: cached ? job : undefined,
   };
 }
@@ -524,7 +564,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
     endReferenceBytes, endReferencePath, endReferenceHash, endReference,
     motionReferenceBytes, motionReferencePath, motionReferenceHash, motionReference,
     cleanMotionReferenceBytes, cleanMotionReferencePath, cleanMotionReferenceHash, cleanMotionReference,
-    newSeed, comfyEndpoint, shotPlan, styleHash,
+    newSeed, comfyEndpoint, shotPlan, styleHash, request,
   } =
     await withSpan('prompt.assemble media-job', 'prompt', { [ATTR.nodeId]: input.nodeId, 'studio.workflow.id': input.workflowId }, async span => {
       const prepared = await prepareMediaJob(project, input);
@@ -574,6 +614,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,
       unsupportedSettings: capabilities.unsupportedReasons,
+      request,
     };
     await writeJson(path, job);
     emitJobChange(project.id);

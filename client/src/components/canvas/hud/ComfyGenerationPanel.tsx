@@ -140,9 +140,10 @@ export function ComfyGenerationPanel({
               type="number"
               min="0"
               step="1"
-              value={seed}
+              placeholder="New each time"
+              value={seed ?? ''}
               disabled={busy}
-              onChange={(event) => setSeed(Number(event.target.value))}
+              onChange={(event) => setSeed(event.target.value === '' ? undefined : event.target.valueAsNumber)}
             />
           </label>
         )}

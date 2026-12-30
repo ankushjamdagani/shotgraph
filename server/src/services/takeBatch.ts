@@ -109,7 +109,7 @@ async function makeTake(options: {
       if (!plan || !needsTake(project, plan, project.nodes[item.shotId], Boolean(another))) {
         return void Object.assign(item, { status: 'skipped', reason: 'not.needed' });
       }
-      const request = { nodeId: item.shotId, modelId, seed: 0, ...(another ? { fresh: true, note: another.note } : {}) };
+      const request = { nodeId: item.shotId, modelId, ...(another ? { fresh: true, note: another.note } : {}) };
       const { reviewId } = (await provider.review(project, request)) as { reviewId: string };
       if (signal.aborted) return void Object.assign(item, { status: 'skipped', reason: 'cancelled' });
       let made: MediaJob = (await provider.start(project, { ...request, reviewId })) as MediaJob;

@@ -548,7 +548,8 @@ export function buildPlatformPromptsFromPlan(
     ...plan.assets.map((anchor, index) => ({ key: `asset.${anchor.name}`, text: assetDescriptions[index], source: { stage: 'asset', path: 'creativePlan.assets', assetIds: [anchor.id] } })),
     { key: 'concept', text: enrichedConcept, source: { stage: enrichedConcept === plan.shotConcept ? 'shot' : 'mixed', path: 'creativePlan.shotConcept', ...(enrichedConcept !== plan.shotConcept ? { note: 'shot concept enriched by creative skills' } : {}) } },
     { key: 'shotType', text: shotTypeLabel, source: planSource(plan, 'shotType') },
-    { key: 'cameraMovement', text: narrative, source: planSource(plan, 'cameraMovement') },
+    // ComfyUI is given the move's name, the others a sentence.
+    { key: 'cameraMovement', text: plan.targetPlatform === 'comfyui' ? path ?? moveDetails.label : narrative, source: planSource(plan, 'cameraMovement') },
     { key: 'opticsAndLighting', text: opticsAndLighting, source: planSource(plan, 'lensFocalLength', 'aperture', 'shutterAngle', 'cameraElevation') },
     ...lookPhrases.map(({ field, text }) => ({
       key: `treatment.${field}`, text, source: { stage: 'treatment' as const, path: `treatment.${field}` },
