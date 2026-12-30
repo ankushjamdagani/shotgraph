@@ -1,32 +1,27 @@
 import { useSyncExternalStore } from 'react';
 
+const browser = typeof window !== 'undefined' && Boolean(window.matchMedia);
 /** Below it the film page shows one view at a time. The same width as the `sm:` classes. */
-const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 639px)') : undefined;
+const narrow = browser ? window.matchMedia('(max-width: 639px)') : undefined;
+const touched = browser ? window.matchMedia('(pointer: coarse)') : undefined;
 
-const watching = new Set<() => void>();
-let held = false;
+/**
+ * A narrow page, or a phone however it is held: turned on its side it is wider than one, and changing to the page of a
+ * desktop then would take away what somebody is drawing or recording.
+ */
+export const isPhone = () => Boolean(narrow?.matches || (touched?.matches && Math.min(window.screen.width, window.screen.height) < 480));
 
-/** A phone turned on its side is wider, but stays a phone from here on, until it is let go and upright again. */
-export function holdPhone() {
-  held = true;
-  return () => {
-    const release = () => {
-      held = false;
-      for (const changed of watching) changed();
-    };
-    // Turning what is on the screen into the page of a desktop is no answer to letting go of a button.
-    if (query && !query.matches && window.matchMedia('(pointer: coarse)').matches) query.addEventListener('change', release, { once: true });
-    else release();
-  };
+/** For the `phone:` classes and the sheets in `index.css`. */
+const mark = () => document.documentElement.toggleAttribute('data-phone', isPhone());
+if (browser) {
+  mark();
+  window.addEventListener('resize', mark);
 }
-
-export const isPhone = () => held || (query?.matches ?? false);
 
 export const usePhone = () => useSyncExternalStore(
   (changed) => {
-    watching.add(changed);
-    query?.addEventListener('change', changed);
-    return () => { watching.delete(changed); query?.removeEventListener('change', changed); };
+    window.addEventListener('resize', changed);
+    return () => window.removeEventListener('resize', changed);
   },
   isPhone,
   () => false,

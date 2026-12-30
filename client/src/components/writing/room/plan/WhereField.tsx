@@ -75,7 +75,7 @@ export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateP
           <SheetTitle>Where</SheetTitle>
           <input aria-label="Find a place" placeholder={onUpdateProject ? 'Find a place, or write a new one' : 'Find a place'} value={text} maxLength={80} onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && found.length) { event.preventDefault(); choose(found[0].id); } }}
-            className={`h-9 w-full rounded-md bg-card px-3 max-sm:h-11 ${focus}`} />
+            className={`h-9 w-full rounded-md bg-card px-3 phone:h-11 ${focus}`} />
           <div role="listbox" aria-label="Places" className="mt-2 space-y-0.5 overflow-y-auto sm:max-h-72">
             {found.map((asset) => {
               const count = uses(asset.id);

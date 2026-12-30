@@ -71,7 +71,7 @@ export function ShotTitleMenu({
         autoFocus
         maxLength={160}
         aria-label="Shot title"
-        className="w-64 max-w-full rounded border max-sm:col-span-2 max-sm:h-11 max-sm:w-full border-control bg-card px-2 py-1 text-sm"
+        className="w-64 max-w-full rounded border phone:col-span-2 phone:h-11 phone:w-full border-control bg-card px-2 py-1 text-sm"
         value={plan.label ?? ""}
         onFocus={(e) => e.target.select()}
         onChange={(e) => rename(e.target.value)}

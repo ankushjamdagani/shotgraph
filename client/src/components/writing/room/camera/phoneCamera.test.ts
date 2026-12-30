@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { follow, gazeFrom, thumb } from './phoneCamera';
+import { follow, gazeSince, thumb, type PhoneReading } from './phoneCamera';
 
 const deg = (angle: number) => (angle * Math.PI) / 180;
+const gazeFrom = (reading: PhoneReading, first: PhoneReading) => { const gaze = gazeSince(); gaze(first); return gaze(reading); };
 const upright = { alpha: 0, beta: 90, gamma: 0 };
 
 describe('the phone as a camera', () => {
@@ -37,6 +38,18 @@ describe('the phone as a camera', () => {
     const half = follow({ yaw: deg(175), pitch: 0 }, { yaw: deg(-175), pitch: deg(4) }, 0.5);
     expect(half.yaw).toBeCloseTo(deg(180));
     expect(half.pitch).toBeCloseTo(deg(2));
+  });
+
+  it('stays still on a table', () => {
+    const gaze = gazeSince();
+    for (const [alpha, beta, gamma] of [[0, 0.3, 0.2], [0, -0.3, 0.1], [180, -0.2, -0.4], [90, 0.1, 0.3]]) {
+      const { yaw, pitch } = gaze({ alpha, beta, gamma });
+      expect(yaw).toBe(0);
+      expect(Math.abs(pitch)).toBeLessThan(deg(1));
+    }
+    // Picked up, it counts from where it looks then.
+    expect(gaze({ ...upright, alpha: 200 }).yaw).toBe(0);
+    expect(gaze({ ...upright, alpha: 220 }).yaw).toBeCloseTo(deg(20));
   });
 
   it('walks with a thumb, at one speed at most', () => {

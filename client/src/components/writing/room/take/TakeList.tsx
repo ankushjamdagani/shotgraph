@@ -53,7 +53,7 @@ export function TakeList({ project, shot, takes, shown, inFilmId, approvedCamera
   }) }));
 
   return <>
-    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs max-sm:h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button[aria-label]]:min-w-11 max-sm:text-sm [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
+    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs phone:h-11 phone:[&_button]:min-h-11 phone:[&_button[aria-label]]:min-w-11 phone:text-sm [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
       {takes.length > 1 && <IconButton size="icon-sm" variant="quiet" label="Previous take" disabled={at <= 0} onClick={() => onShow(takes[at - 1].id)}><ChevronLeft /></IconButton>}
       <Popover open={open} onOpenChange={(to) => { if (to || !renaming) setOpen(to); }}>
         <PopoverTrigger className="h-7 max-w-48 truncate rounded px-1.5 font-medium tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">
@@ -61,7 +61,7 @@ export function TakeList({ project, shot, takes, shown, inFilmId, approvedCamera
         </PopoverTrigger>
         <PopoverContent sheet side="bottom" align="end" aria-label="Takes of this shot" className="w-[380px] p-1.5 text-xs" onEscapeKeyDown={(event) => { if (renaming) { event.preventDefault(); setRenaming(undefined); } }}>
           <SheetTitle>Takes</SheetTitle>
-          <ul aria-label="Takes" className="overflow-y-auto sm:max-h-[55vh] max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
+          <ul aria-label="Takes" className="overflow-y-auto sm:max-h-[55vh] phone:[&_button]:min-h-11 phone:[&_button]:min-w-11">
             {takes.map((take) => {
               const seconds = Number(take.artifacts.metadata?.durationSec);
               const inFilm = take.id === inFilmId, src = srcOf(take);

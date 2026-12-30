@@ -19,7 +19,11 @@ export function useKeyboard(room: RefObject<HTMLElement | null>, phone: boolean)
       root.setProperty('--view-height', `${view.height}px`);
       root.setProperty('--keyboard', `${Math.max(0, window.innerHeight - view.height - view.offsetTop)}px`);
     };
-    const look = () => setTyping(Boolean(document.activeElement?.matches(WRITING) && el.contains(document.activeElement)));
+    const look = () => {
+      const field = document.activeElement;
+      // The name of the shot is written in the header, which would go away.
+      setTyping(Boolean(field?.matches(WRITING) && el.contains(field) && !field.closest('header')));
+    };
     // Going from one field to the next leaves the first one before it reaches the second.
     let wait = 0;
     const later = () => { cancelAnimationFrame(wait); wait = requestAnimationFrame(look); };

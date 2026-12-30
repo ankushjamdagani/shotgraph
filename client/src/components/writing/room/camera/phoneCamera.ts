@@ -21,10 +21,21 @@ function looks({ alpha, beta, gamma }: PhoneReading): Gaze {
 /** The shorter way round. */
 const around = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** How far the phone has turned since the first reading. */
-export function gazeFrom(reading: PhoneReading, first: PhoneReading): Gaze {
-  const now = looks(reading), then = looks(first);
-  return { yaw: around(now.yaw - then.yaw), pitch: now.pitch - then.pitch };
+/** Straight up or down there is no heading, and the smallest tremble turns it right round. */
+const NO_HEADING = 80 * RAD;
+
+/** Says for each reading how far the phone has turned since the first one. */
+export function gazeSince() {
+  let pitch: number | undefined, north: number | undefined, yaw = 0;
+  return (reading: PhoneReading): Gaze => {
+    const now = looks(reading);
+    pitch ??= now.pitch;
+    if (Math.abs(now.pitch) < NO_HEADING) {
+      north ??= now.yaw;
+      yaw = around(now.yaw - north);
+    }
+    return { yaw, pitch: now.pitch - pitch };
+  };
 }
 
 /** A hand is never quite still: part of the way to the new reading, the shorter way round. */

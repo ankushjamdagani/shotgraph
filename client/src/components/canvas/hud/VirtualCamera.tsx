@@ -23,6 +23,8 @@ export interface CameraRecorder {
 }
 type Props = {
   recorder?: Ref<CameraRecorder>;
+  /** What its own Record button does instead, when something has to be asked first. */
+  onRecord?: () => void;
   tray?: HTMLElement|null;
   unavailable: boolean;
   clean: boolean;
@@ -87,6 +89,8 @@ function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   return { ...key, position: position.toArray(), target: aim.add(position).toArray() };
 }
 
+const aimOf = (key: Key) => new Spherical().setFromVector3(new Vector3(...key.target).sub(new Vector3(...key.position)));
+
 /** One step of a camera carried in the hand: it walks over the floor whichever way it looks. */
 function carry(key: Key, [across, forward]: readonly [number, number], aim?: { from: Spherical; turned: Gaze }): Key {
   const position = new Vector3(...key.position);
@@ -103,7 +107,7 @@ function carry(key: Key, [across, forward]: readonly [number, number], aim?: { f
   return { ...key, position: position.toArray(), target: look.add(position).toArray() };
 }
 
-export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
+export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
   const path = view.path;
@@ -137,6 +141,11 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   const live = useRef<Key | undefined>(undefined);
   const hand = useRef<{ walk: [number, number]; from?: Spherical; to?: Gaze; at: Gaze }>({ walk: [0, 0], at: { yaw: 0, pitch: 0 } });
   const take = useRef<Key[]>([]);
+  // Put on the page anew in the middle of a recording, there is nothing left to go on with. What there was is kept apart.
+  const mounted = useRef({ recording, onRecording });
+  useEffect(() => {
+    if (mounted.current.recording && !take.current.length) mounted.current.onRecording(false);
+  }, []);
   useEffect(()=>{
     if (!recording) return;
     const preserve = () => {
@@ -175,7 +184,7 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   const record = () => {
     const start = { ...pose(), at: 0 };
     take.current = [start];
-    hand.current = { walk: [0, 0], at: { yaw: 0, pitch: 0 }, from: new Spherical().setFromVector3(new Vector3(...start.target).sub(new Vector3(...start.position))) };
+    hand.current = { walk: [0, 0], at: { yaw: 0, pitch: 0 }, from: aimOf(start) };
     show(start);
     onSeek(0);
     onRecording(true);
@@ -187,12 +196,16 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   useImperativeHandle(recorder, () => ({
     record, stop: finish, discard,
     walk: (across, forward) => { hand.current.walk = [across, forward]; },
-    gaze: (turned) => { hand.current.to = turned; },
+    gaze: (turned) => {
+      // Until now it may have been turned with a finger, so it goes on from there.
+      if (!hand.current.to) hand.current.from = aimOf(pose());
+      hand.current.to = turned;
+    },
   }));
   // Input is sampled in fixed simulation steps. The stored take is evaluated only by shot time.
   const tick = useRef(() => {});
   tick.current = () => {
-    if (disabled || (!recording && pressed.current.size === Number(pressed.current.has('Shift')))) return;
+    if (disabled || (recording && !take.current.length) || (!recording && pressed.current.size === Number(pressed.current.has('Shift')))) return;
     let next = move(pose(), pressed.current);
     const { walk, from, to } = hand.current;
     if (recording && from && to) hand.current.at = follow(hand.current.at, to, 0.4);
@@ -258,7 +271,7 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
       <button title="Starts at zero from the current pose. Undo restores the previous path." className={button + (recording ? ' bg-danger text-surface' : '')} disabled={disabled}
         onClick={() => {
           if (recording) finish();
-          else record();
+          else (onRecord ?? record)();
         }}>
         {recording ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-danger text-danger" />}
         {recording ? 'Stop recording' : 'Record move'}
@@ -307,6 +320,13 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
           if (!drag.current) return;
           const [x,y] = drag.current;
           drag.current = [e.clientX,e.clientY];
+          const { from, to } = hand.current;
+          // A phone that is turned says where to look, so a finger moves what it counts from.
+          if (recording && from && to) {
+            from.theta -= (e.clientX - x) * 0.004;
+            from.phi = Math.min(Math.PI - 0.05, Math.max(0.05, from.phi + (e.clientY - y) * 0.004));
+            return;
+          }
           show(move(pose(), new Set(), e.clientX-x, e.clientY-y));
         }}
         onWheel={e => {

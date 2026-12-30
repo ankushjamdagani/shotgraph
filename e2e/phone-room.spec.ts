@@ -83,8 +83,24 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await sheet(page, 'Scenes').getByRole('button', { name: /^2/ }).click();
     await page.getByRole('button', { name: /^Open shot 1, Untying the rope/ }).click();
 
+    // The name is written in the header, which stays.
+    await press('Untying the rope, shot menu');
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await expect(room.getByRole('textbox', { name: 'Shot title' })).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(room.getByRole('textbox', { name: 'Shot title' })).toBeFocused();
+    await page.keyboard.press('Enter');
+
     // While somebody writes there is the picture, the field and the way out.
     await room.getByRole('tab', { name: 'Plan', exact: true }).click();
+    // Turned on its side, a drawing is still there.
+    await press('Draw');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(room.getByRole('button', { name: 'Thin' })).toBeVisible();
+    await room.locator('canvas').first().evaluate((canvas) => { canvas.dataset.same = 'yes'; });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(room.locator('canvas[data-same]')).toHaveCount(1);
+    await press('Cancel');
     const words = room.locator('#room-plan-action');
     await words.click();
     await expect(room.getByRole('tablist', { name: 'Shot steps' })).toBeHidden();
@@ -145,7 +161,8 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     // On its side it is wider than a phone, and goes on recording.
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(room.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
-    await page.waitForTimeout(300);
+    await hold(page, 300);
+    await page.waitForTimeout(700);
     await shoot(page, 'recording-sideways');
     await page.mouse.up();
     await press('Stop and keep it');
@@ -155,10 +172,27 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await shoot(page, 'recorded');
     await expect.poll(async () => (await camera()).camera.path?.keys.length ?? 0).toBeGreaterThan(5);
     const { keys } = (await camera()).camera.path;
-    expect(looks(keys[0]) - looks(keys.at(-1))).toBeGreaterThan(28);
-    expect(looks(keys[0]) - looks(keys.at(-1))).toBeLessThan(32);
+    expect(looks(keys[0]) - looks(keys.at(-1))).toBeGreaterThan(66);
+    expect(looks(keys[0]) - looks(keys.at(-1))).toBeLessThan(74);
     expect(Math.hypot(keys.at(-1).position[0] - keys[0].position[0], keys.at(-1).position[2] - keys[0].position[2])).toBeGreaterThan(0.3);
     expect(keys.at(-1).position[1]).toBeCloseTo(keys[0].position[1], 5);
+
+    // Twice more on its side, turned upright in the middle: one recording never ends another. Escape stops and keeps it.
+    for (const angle of [20, 40]) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await press('Record again');
+      await hold(page, 0);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await hold(page, angle);
+      await page.waitForTimeout(700);
+      await expect(room.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(room.getByRole('button', { name: 'Record again' })).toBeVisible();
+      await expect.poll(async () => {
+        const path = (await camera()).camera.path.keys;
+        return Math.round((looks(path.at(-1)) - looks(path[0])) / 5) * 5;
+      }).toBe(angle);
+    }
 
     await press('Approve, go to the frame');
     await expect(room.getByRole('tab', { name: 'Frame', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });

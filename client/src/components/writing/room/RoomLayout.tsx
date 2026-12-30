@@ -3,7 +3,7 @@ import { usePhone } from "../../ui/usePhone";
 import { Button } from "../../ui/button";
 
 /** Big enough for a finger on a phone. */
-const TOUCH = "max-sm:[&_button:not([role=switch],[role=checkbox])]:min-h-11 max-sm:[&_summary]:min-h-11";
+const TOUCH = "[&_button:not([role=switch],[role=checkbox])]:min-h-11 [&_summary]:min-h-11";
 
 /** What lies over the picture is dark and light on it in every theme (`on-cover`), and lets a little of it through. */
 const OVER_PICTURE = { "--bg-surface": "rgb(9 8 7 / .86)", "--border-subtle": "transparent" } as CSSProperties;

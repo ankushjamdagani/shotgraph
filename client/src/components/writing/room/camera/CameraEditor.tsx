@@ -27,7 +27,7 @@ import { textModelEngine, type AiActionState } from '../../../ai/useAiAction';
 import { Button, IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import { Popover, PopoverAnchor } from '../../../ui/popover';
-import { holdPhone, usePhone } from '../../../ui/usePhone';
+import { usePhone } from '../../../ui/usePhone';
 import { roughForPhone } from '../../../../../../server/src/domain/builtPlace';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
 import { CompareView } from '../layout/CompareView';
@@ -107,8 +107,11 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const recordWith = useRecordWith();
   const [asking, setAsking] = useState(false);
   const onPhone = phone && recording;
-  useEffect(() => (onPhone ? holdPhone() : undefined), [onPhone]);
-  const rough = phone && stagedPlaceRef ? roughForPhone(project.builtPlaces?.[stagedPlaceRef.placeId], stagedPlaceRef.versionId) : undefined;
+  const setPlan = useSetPlan(project.id, stagedPlaceRef);
+  const lighter = phone && stagedPlaceRef ? roughForPhone(project.builtPlaces?.[stagedPlaceRef.placeId], stagedPlaceRef.versionId) : undefined;
+  const lighterPlan = useSetPlan(project.id, useMemo(() => (lighter && stagedPlaceRef ? { placeId: stagedPlaceRef.placeId, versionId: lighter } : undefined), [lighter, stagedPlaceRef]));
+  // Things may have been added to the detailed one since. A rough version without them would mislead.
+  const rough = lighter && !(setPlan && lighterPlan && JSON.stringify(setPlan.objects) !== JSON.stringify(lighterPlan.objects)) ? lighter : undefined;
   const shownPlace = useMemo(() => (viewportPlace && rough ? { ...viewportPlace, versionId: rough } : viewportPlace), [viewportPlace, rough]);
   const takeId = JSON.stringify([project.id, node.id, cameraKey]);
   const [kept, setKept] = useState(() => interruptedTake(takeId));
@@ -142,7 +145,6 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const progress = plannedDuration > 0 ? Math.min(1, playheadSec / plannedDuration) : 0;
   const trajectory = useMemo(() => createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], Math.max(0.1, plannedDuration || 0.1), lens, cameraOffset, targetOffset,
     shotType, stageLayout, viewAspect, optics, path), [moveType, plannedDuration, lens, cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, path]);
-  const setPlan = useSetPlan(project.id, stagedPlaceRef);
   const inSet = useMemo(() => {
     if (!setPlan || !stageLayout) return undefined;
     const held = { layout: stageLayout, set: setPlan, plan: effective, aspect: viewAspect, durationSec: Math.max(0.1, plannedDuration || 0.1) };
@@ -218,6 +220,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
 
   const startRecording = () => { setFromAbove(false); setPlaying(false); recorder.current?.record(); };
   const pressRecord = () => (phone && recordWith.mustAsk() ? setAsking(true) : startRecording());
+  /** Fine control has a button of its own, and the phone asks beside the other one. */
+  const recordInFine = () => {
+    if (!recordWith.mustAsk()) return startRecording();
+    setFine(false);
+    onDial('move');
+    setAsking(true);
+  };
   const recordChoice = phone && <div className="space-y-2">
     <div role="group" aria-label="Record with" className="grid grid-cols-2 gap-1.5">
       {([['turn', 'Turn the phone'], ['fingers', 'Fingers only']] as const satisfies readonly (readonly [RecordWith, string])[]).map(([id, name]) => <button key={id} type="button" aria-pressed={recordWith.by === id} disabled={busy || (id === 'turn' && Boolean(recordWith.refused))} onClick={() => recordWith.choose(id)}
@@ -226,20 +235,20 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     {recordWith.refused && <p role="status" className="text-xs text-text-secondary">{recordWith.refused} You can record with your fingers.</p>}
   </div>;
 
-  const recordButtons = <div className="space-y-3 border-subtle max-sm:border-b max-sm:pb-5 sm:border-t sm:pt-5">
+  const recordButtons = <div className="space-y-3 border-subtle phone:border-b phone:pb-5 sm:border-t sm:pt-5">
     {!recording && kept && <Note title="A recording was interrupted" actions={<>
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => { changePath(kept); forgetTake(takeId); setKept(undefined); }}>Use it</Button>
       <Button size="sm" variant="ghost" onClick={() => { forgetTake(takeId); setKept(undefined); }}>Throw it away</Button>
     </>}>It has the part up to where you left.</Note>}
     {recording ? <>
-      <Button className="w-full" variant="secondary" onClick={() => recorder.current?.stop()}><Square aria-hidden className="size-3 fill-current" />Stop and keep it</Button>
+      <Button data-room-cancel className="w-full" variant="secondary" onClick={() => recorder.current?.stop()}><Square aria-hidden className="size-3 fill-current" />Stop and keep it</Button>
       <Button className="w-full" variant="ghost" onClick={() => recorder.current?.discard()}>Stop and throw away</Button>
       <p className="text-xs text-text-secondary">Drag to look. Arrow keys or the wheel to move, Q and E for lower and higher.</p>
     </> : <>
       <Popover open={asking} onOpenChange={setAsking}>
         <PopoverAnchor asChild><div className="flex items-center gap-3">
-          <IconButton label={ownMove ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger-solid text-white hover:bg-danger-hover max-sm:size-16" onClick={pressRecord}><Circle className="size-4 fill-current max-sm:size-6" /></IconButton>
-          <p className="text-xs text-text-secondary max-sm:text-sm">{ownMove ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
+          <IconButton label={ownMove ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger-solid text-white hover:bg-danger-hover phone:size-16" onClick={pressRecord}><Circle className="size-4 fill-current phone:size-6" /></IconButton>
+          <p className="text-xs text-text-secondary phone:text-sm">{ownMove ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
         </div></PopoverAnchor>
         <PhoneAsks onTurn={() => void recordWith.ask().then((yes) => { setAsking(false); if (yes) startRecording(); })} onFingers={() => { recordWith.choose('fingers'); setAsking(false); startRecording(); }} />
       </Popover>
@@ -373,7 +382,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   };
   const play = () => { if (!playing && playheadSec >= plannedDuration - 0.05) seekTo(0); setPlaying(!playing); };
 
-  const picture = <VirtualCamera recorder={recorder} tray={tray} key={retry} clean={full} fps={project.fps || 24} takeId={takeId} selected={false} reveal={() => setFine(true)}
+  const picture = <VirtualCamera recorder={recorder} onRecord={phone ? recordInFine : undefined} tray={tray} key={retry} clean={full} fps={project.fps || 24} takeId={takeId} selected={false} reveal={() => setFine(true)}
     onStage={() => { setPlaying(false); setAbove(true); }} unavailable={failed} inspector={keyPanel} tracks={null} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording} onSeek={seekTo}
     onUndo={history.length ? () => { setPath(history.at(-1)); setHistory(history.slice(0, -1)); } : undefined}
     view={{
@@ -385,7 +394,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
 
   return <>
     <RoomLayout
-      picture={<section aria-label="Previs viewport" className={cn(full || onPhone ? 'fixed inset-0 z-50' : 'absolute inset-0', 'flex flex-col bg-canvas', onPhone ? 'touch-none select-none bg-black [&_[data-camera-surface]_*]:!outline-none' : recording && 'ring-2 ring-inset ring-danger',
+      picture={<section aria-label="Previs viewport" data-room-overlay={recording || undefined} className={cn(full || onPhone ? 'fixed inset-0 z-50' : 'absolute inset-0', 'flex flex-col bg-canvas', onPhone ? 'touch-none select-none bg-black [&_[data-camera-surface]_*]:!outline-none' : recording && 'ring-2 ring-inset ring-danger',
         shown === 'compare' && phone && !recording && !full && 'relative')}>
         {shown === 'compare' && !recording && !full ? <CompareView leftName={`Camera ${inUse?.number ?? 1}`} left={<div className="absolute inset-0 flex flex-col">{picture}</div>} choices={choices} value={other ?? ''} onChange={setAgainst} onStop={() => onDial('close')}
           note={other === 'sketch' ? 'The sketch is only here to compare. It never moves the camera, and changing it never undoes an approval.' : phone ? 'The other camera is shown as it starts.' : undefined}
@@ -403,7 +412,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         {dialShown && !phone && <div className="absolute inset-x-3 bottom-3 z-10 mx-auto max-w-3xl overflow-x-auto rounded-lg bg-black/75 px-2 pb-1 pt-2 backdrop-blur-sm">{dialShown}</div>}
         {full && <Button className="absolute bottom-4 right-4 z-20" size="sm" variant="secondary" onClick={() => setFull(false)}>Close full screen</Button>}
       </section>}
-      bar={!recording && !full && <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5 max-sm:!grid max-sm:grid-cols-4">
+      bar={!recording && !full && <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5 phone:!grid phone:grid-cols-4">
           {CAMERA_DIALS.map(([id, name]) => <button key={id} type="button" aria-pressed={!fine && shown === id} disabled={id === 'compare' && !other} title={id === 'compare' && !other ? 'There is nothing to compare with yet' : undefined}
             onClick={() => { setFine(false); setFromAbove(false); onDial(id); }}
             className="h-8 shrink-0 rounded-md px-3 text-xs font-medium text-text-primary hover:bg-hover disabled:opacity-40 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">{name}</button>)}

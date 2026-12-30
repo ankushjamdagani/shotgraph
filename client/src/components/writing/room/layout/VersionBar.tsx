@@ -14,7 +14,7 @@ export function VersionBar({ what, number, index, count, note, making, disabled,
 }) {
   const place = <>{what} {number}{count > 1 && <span className="text-text-secondary">{number === index + 1 ? ` of ${count}` : ` (${index + 1} of ${count})`}</span>}</>;
   return (
-    <div role="group" aria-label={`${what === 'Sketch' ? 'Sketches' : `${what}s`} of this shot`} className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs max-sm:h-11 max-sm:[&_button]:min-h-11 max-sm:[&_button[aria-label]]:min-w-11 max-sm:text-sm [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
+    <div role="group" aria-label={`${what === 'Sketch' ? 'Sketches' : `${what}s`} of this shot`} className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs phone:h-11 phone:[&_button]:min-h-11 phone:[&_button[aria-label]]:min-w-11 phone:text-sm [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
       {count > 1 && <IconButton size="icon-sm" variant="quiet" label={`Previous ${what.toLowerCase()}`} disabled={disabled || index <= 0} onClick={() => onStep(-1)}><ChevronLeft /></IconButton>}
       {list && count > 1 ? <DropdownMenu>
         <DropdownMenuTrigger className="h-7 rounded px-1.5 font-medium tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus disabled:opacity-40" disabled={disabled}>{place}</DropdownMenuTrigger>

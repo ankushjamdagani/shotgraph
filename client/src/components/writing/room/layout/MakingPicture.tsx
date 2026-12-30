@@ -12,8 +12,8 @@ export function MakingPicture({ title, since, note, onCancel }: { title: string;
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <div className="absolute inset-0 z-10 grid place-items-center bg-canvas/60">
-      <div className="space-y-2 rounded-xl bg-surface px-8 py-6 text-center max-sm:py-3 max-sm:[&_button]:h-11 max-sm:[&_button]:px-4">
+    <div className="absolute inset-0 z-10 flex overflow-y-auto bg-canvas/60">
+      <div className="m-auto space-y-2 rounded-xl bg-surface px-8 py-6 text-center phone:py-3 phone:[&_button]:h-11 phone:[&_button]:px-4">
         <p role="status" className="flex items-center justify-center gap-2 font-semibold"><Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />{title}</p>
         <p className="text-xs tabular-nums text-text-secondary">{clock(Math.max(0, now - since) / 1000)} so far</p>
         {note && <p className="max-w-xs text-xs text-text-secondary">{note}</p>}

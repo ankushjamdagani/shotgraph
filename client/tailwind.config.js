@@ -134,5 +134,8 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // A phone, however it is held (`usePhone.ts`). `max-sm:` lets go of one that is turned on its side.
+    ({ addVariant }) => addVariant('phone', ':root[data-phone] &'),
+    ],
 };

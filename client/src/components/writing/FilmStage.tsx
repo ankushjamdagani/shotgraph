@@ -188,7 +188,7 @@ export function FilmStage({
   const { width, view, board } = size;
   const aspect = aspectNumber(project);
   const phone = usePhone();
-  const { columns, frameWidth } = phone ? { columns: 2 } : boardFrames(width, aspect);
+  const { columns, frameWidth } = phone ? { columns: width < STAGE.rowsFrom ? 2 : 4 } : boardFrames(width, aspect);
   const header = phone ? STAGE.phoneHeader : STAGE.header;
   const narrow = phone || columns === undefined;
   const plan = useMemo(() => planStage(board, view, withEdit), [board, view, withEdit]);
@@ -497,7 +497,7 @@ export function FilmStage({
       {/* Taller than the page, so it is held by its foot: it scrolls until its end is in view, and stays there. */}
       <div ref={stageRef} className="group/stage sticky pb-24 data-[flying]:pointer-events-none" style={{ top: Math.min(0, view - board), minHeight: view || undefined }}>
         <div
-          className="sticky top-0 z-20 bg-[var(--project-body-background)] before:absolute before:inset-y-0 before:-left-[100vw] before:-right-[100vw] before:-z-10 before:bg-[var(--project-body-background)]"
+          className="sticky top-0 z-20 [@media(max-height:479px)]:relative bg-[var(--project-body-background)] before:absolute before:inset-y-0 before:-left-[100vw] before:-right-[100vw] before:-z-10 before:bg-[var(--project-body-background)]"
           style={{ height: header }}
         >
         <div ref={titleRef} className="flex h-[60px] items-center justify-between gap-3">

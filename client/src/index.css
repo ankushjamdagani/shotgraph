@@ -388,51 +388,46 @@ input, textarea { caret-color: var(--accent-primary); }
  * so they are overruled here. What dims the page belongs to the wrapper: a press on it closes the sheet and reaches
  * nothing under it.
  */
-@media (max-width: 639px) {
-  [data-radix-popper-content-wrapper]:has(> [data-sheet]) {
-    position: fixed !important;
-    inset: auto 0 var(--keyboard, 0px) 0 !important;
-    min-width: 0 !important;
-    transform: none !important;
-    will-change: auto !important;
-  }
-  [data-radix-popper-content-wrapper]:has(> [data-sheet])::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: rgb(0 0 0 / 0.6);
-  }
-  [data-sheet] {
-    width: 100%;
-    max-width: none;
-    max-height: min(78dvh, calc(var(--view-height, 100dvh) - 56px));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-width: 1px 0 0;
-    border-radius: 16px 16px 0 0;
-    padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
-  }
-  [data-sheet]::before {
-    content: '';
-    display: block;
-    width: 36px;
-    height: 4px;
-    margin: 0 auto 8px;
-    border-radius: 2px;
-    background: var(--border-control);
-  }
-  [data-sheet] :is([role^='menuitem'], [role='option']) {
-    min-height: 44px;
-  }
+:root[data-phone] [data-radix-popper-content-wrapper]:has(> [data-sheet]) {
+  position: fixed !important;
+  inset: auto 0 var(--keyboard, 0px) 0 !important;
+  min-width: 0 !important;
+  transform: none !important;
+  will-change: auto !important;
+}
+:root[data-phone] [data-radix-popper-content-wrapper]:has(> [data-sheet])::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgb(0 0 0 / 0.6);
+}
+:root[data-phone] [data-sheet] {
+  width: 100%;
+  max-width: none;
+  max-height: min(78dvh, calc(var(--view-height, 100dvh) - 56px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+}
+:root[data-phone] [data-sheet]::before {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 2px;
+  background: var(--border-control);
+}
+:root[data-phone] [data-sheet] :is([role^='menuitem'], [role='option']) {
+  min-height: 44px;
 }
 
 /* An iPhone zooms the whole page into a field with smaller letters than this. */
-@media (max-width: 639px) and (pointer: coarse) {
-  textarea,
-  select,
-  input:not([type='range'], [type='checkbox'], [type='radio']),
-  .cm-editor .cm-content {
+@media (pointer: coarse) {
+  :root[data-phone] :is(textarea, select, input:not([type='range'], [type='checkbox'], [type='radio']), .cm-editor .cm-content) {
     font-size: 16px !important;
   }
 }

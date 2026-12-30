@@ -3,7 +3,7 @@ import { Square } from 'lucide-react';
 import type { CameraRecorder } from '../../../canvas/hud/VirtualCamera';
 import { Button } from '../../../ui/button';
 import { PopoverContent, SheetTitle } from '../../../ui/popover';
-import { gazeFrom, thumb, type PhoneReading } from './phoneCamera';
+import { gazeSince, thumb } from './phoneCamera';
 
 export type RecordWith = 'turn' | 'fingers';
 type Asking = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
@@ -62,15 +62,16 @@ export function PhoneRecorder({ recorder, by, sec, duration }: { recorder: RefOb
 
   useEffect(() => {
     if (by !== 'turn') return;
-    let first: PhoneReading | undefined;
+    const gaze = gazeSince();
+    let heard = false;
     const read = ({ alpha, beta, gamma }: DeviceOrientationEvent) => {
       if (alpha === null || beta === null || gamma === null) return;
-      const reading = { alpha, beta, gamma };
-      first ??= reading;
-      recorder.current?.gaze(gazeFrom(reading, first));
+      if (!heard) setSilent(false);
+      heard = true;
+      recorder.current?.gaze(gaze({ alpha, beta, gamma }));
     };
     window.addEventListener('deviceorientation', read);
-    const wait = window.setTimeout(() => { if (!first) setSilent(true); }, 1000);
+    const wait = window.setTimeout(() => { if (!heard) setSilent(true); }, 1000);
     return () => { window.removeEventListener('deviceorientation', read); window.clearTimeout(wait); };
   }, [by, recorder]);
 
@@ -109,7 +110,7 @@ export function PhoneRecorder({ recorder, by, sec, duration }: { recorder: RefOb
         <span className="mt-1.5 block">Walk</span>
       </div>
       <div className="absolute bottom-[max(24px,env(safe-area-inset-bottom))] right-[max(24px,env(safe-area-inset-right))] flex flex-col items-center gap-2">
-        <button type="button" aria-label="Stop and keep it" onClick={() => recorder.current?.stop()}
+        <button type="button" data-room-cancel aria-label="Stop and keep it" onClick={() => recorder.current?.stop()}
           className="grid size-[72px] place-items-center rounded-full border-4 border-white bg-danger-solid focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><Square aria-hidden className="size-6 fill-current" /></button>
         <button type="button" onClick={() => recorder.current?.discard()} className="min-h-11 rounded-md px-2 text-xs text-white/80 underline underline-offset-4">Stop and throw away</button>
       </div>

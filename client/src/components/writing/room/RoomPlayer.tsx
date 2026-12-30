@@ -47,14 +47,14 @@ export function RoomPlayer({ video, heard = video, fps, name, marks = [], childr
       <IconButton size="icon-sm" variant="quiet" label={now.playing ? 'Pause' : 'Play'} onClick={() => { if (video?.paused) void video.play().catch(() => {}); else video?.pause(); }}>
         {now.playing ? <Pause /> : <Play />}
       </IconButton>
-      <IconButton size="icon-sm" variant="quiet" className="max-sm:hidden" label="One frame back" onClick={() => step(-1)}><StepBack /></IconButton>
-      <IconButton size="icon-sm" variant="quiet" className="max-sm:hidden" label="One frame on" onClick={() => step(1)}><StepForward /></IconButton>
+      <IconButton size="icon-sm" variant="quiet" className="phone:hidden" label="One frame back" onClick={() => step(-1)}><StepBack /></IconButton>
+      <IconButton size="icon-sm" variant="quiet" className="phone:hidden" label="One frame on" onClick={() => step(1)}><StepForward /></IconButton>
       <span className="shrink-0 px-1 tabular-nums text-text-secondary">{clock(now.at)} / {clock(now.length)}</span>
       <div className="relative mx-1 flex min-w-0 flex-1 items-center">
       {now.length > 0 && marks.map(({ id, label, sec }) => (
         <button key={id} type="button" title={label} aria-label={`Go to ${label}, ${sec.toFixed(1)} seconds`} onClick={() => { if (video) video.currentTime = sec; }}
           style={{ left: `${Math.min(100, (sec / now.length) * 100)}%` }}
-          className="absolute -top-1 z-10 flex h-3 max-w-32 items-start gap-1 border-l border-text-primary pl-1 leading-none text-text-secondary hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus max-sm:hidden"><span className="truncate">{label}</span></button>
+          className="absolute -top-1 z-10 flex h-3 max-w-32 items-start gap-1 border-l border-text-primary pl-1 leading-none text-text-secondary hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus phone:hidden"><span className="truncate">{label}</span></button>
       ))}
       <input
         type="range" min={0} max={now.length || 1} step={1 / fps} value={Math.min(now.at, now.length || 1)} disabled={!now.length}
