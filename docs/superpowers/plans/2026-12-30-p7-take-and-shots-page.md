@@ -13,29 +13,61 @@ a day before this plan, so the first task is a comparison, not a rebuild.
 
 **Needs:** phase 5; Part B needs phase 6. Screens: TkNoFrame, TkFirst, TkMaking, TkFailed, TkPick, TkList, TkCompare, TkMore, TkSent, TkCode, TkDone, TkOlder, TkAll; Main, MapBoard2, MapJump2, MapFilter, MapLong, MapShort, BOne.
 
+## Decided after phase 6
+
+- **The board stays** (the user, 2026-12-30). Part B adds single ideas of the canvas to it. Its layout does not change.
+- **The canvas says "sent" where nothing is sent.** Our video workflows take the start frame, the end frame and the move clip; the camera and the people go in words. The tiles say what is true for the workflow chosen.
+- **"Picture the workflow asks for"** is the input the frame goes into. Choosing another picture sends that *instead of* the frame, and the tile says so.
+- **A seed that was typed is used.** Until now "Make another take" ignored it. Not set means a new one for each further take.
+- **An older frame is settled in Frame.** Take names it, leads there and can keep it, and makes no new take until then.
+
 ## Task 0: Refresh
 
-- [ ] Check files and signatures against the code after phase 5, write out the steps with code, commit the plan.
+- [x] Files and signatures checked against the code after phase 6.
 
 ## Part A: Take
 
-**Files:** Create under `client/src/components/writing/room/take/`: `TakeStep.tsx`, `takeState.ts` (pure, a test per state: `no-frame`, `first`, `making`, `failed`, `pick`, `code`, `older`, `done`), `MadeFrom.tsx`, `TakePicture.tsx`, `TakeList.tsx`, `CompareTakes.tsx`, `TakeSent.tsx`. What is left of `RoomShoot.tsx` and `room/shoot/` goes.
+**What the server adds** (`server/src/domain/takeRequest.ts`, pure, shared with the client):
 
-- [ ] **1. Asking for a take.** One box: "What happens?" before the first, "What should be different?" after, "Only for the next take", with the lasting line under it and Change. Text typed before there is a frame is kept.
-- [ ] **2. Made from.** Frame, camera, its move ("in words" only when nothing carries it: a workflow may take the clip as `cleanMotionReference` instead, so ask the rules in `server/src/domain/takeInputs.ts` and what was really sent), people, sounds timed into the take. A workflow's own picture is one more entry. Model, seed and cost are shown before the button.
-- [ ] **3. The picture.** Play, one frame back and on, time, sound, full screen (`useSoleSound`, `data-sound-part`). "Starts on the frame", "Does not start on the frame" or, when the check could not run, nothing; from `firstFrameCheck.ts`, for the frame this take was made from. Action marks: "She steps closer is here" sets one at the present time.
-- [ ] **4. Choosing.** One list with rename, delete, archive, show archived, and Use. The main button uses this take and goes on. `activeTake` stays the only source of which is in the film. Compare with another take, the frame or the camera, in step with one another.
-- [ ] **5. What the model gets.** One readable page; "New since take 1" compares the saved requests; what the model cannot use is named. Gone: tabs for other providers, "Remove missing cues" (the app drops them and says so). Raw request, trace, bundle and debug file become one "Report for support" file, saved to disk and never sent.
-- [ ] **6. Older and code.** "Take 2 still shows the old camera": Make it again, Keep take 2. A code animation shows its own panel.
-- [ ] **7.** TkAll line by line against the result. `needsTake` and the board agree with the step for each state.
+```ts
+export type TakeRow = { key: 'action'|'every'|'this'|'scene'|'moves'|'heard'|'people'|'camera'|'look'|'continuity'|'negative'|'length'; text: string };
+export type TakePicture = { role: 'frame'|'end'|'other'|'move'|'move_clean'; path: string };
+export interface TakeRequest { rows: TakeRow[]; pictures: TakePicture[]; cannot: string[]; model: string; seed?: number }
+export function newSince(before: TakeRequest, now: TakeRequest): string[];
+```
+
+`prepareMediaJob` builds it beside the prompt (`resolveNodeCreativePlan` hands over the parts it joins), `inspectMediaJob` returns it as `request`, the job stores it, and the take keeps it in `artifacts.metadata.request`. A test holds every row against the prompt that is sent.
+
+**Client files** under `client/src/components/writing/room/`:
+
+| File | Holds |
+|---|---|
+| `FrameAndTake.tsx` | What Frame and Take share: frames, takes, the job, the flag. Takes the place of `RoomShoot.tsx` |
+| `shotFlag.ts` | What is older than what it was made from (was `shoot/shootStep.ts`) |
+| `take/takeState.ts` | `no-frame`, `first`, `making`, `failed`, `pick`, `code`, `older`, `done`, and the main button for each |
+| `take/TakeStep.tsx` | The step |
+| `take/AskForTake.tsx`, `take/useTakeWords.ts` | The one box, the lasting line, the sounds; saved as a draft, kept when somebody leaves |
+| `take/MadeFrom.tsx`, `take/takeWords.ts`, `take/useTakeRequest.ts` | Tiles and rows of what is sent |
+| `take/TakePicture.tsx`, `take/CompareTakes.tsx` | The player, and two in step |
+| `take/TakeList.tsx` | The list behind "Take 2 of 3" |
+| `layout/WhatIsSent.tsx` | The page over the picture, now for Frame and Take |
+
+- [ ] **1. The request.** Server part above, and the seed: `newSeed` is random only when `fresh` and no seed was given; `takeBatch` sends none for another take.
+- [ ] **2. Asking.** Before the first take "What happens?" writes `extraDirection` ("Added to the plan, and sent with every take"). After it "What should be different?" is for the next take only, with the lasting words and Change under it. Works before there is a frame. A sound that left the script is dropped with the next save, and the step says so. Making a take saves the words first.
+- [ ] **3. Made from**, model, seed, cost and time before the button. What the model cannot use is named.
+- [ ] **4. The picture.** Player with sound and full screen; "Starts on the frame" / "Does not start on the frame" from `metadata.firstFrameCheck`, nothing without one; action marks on the time line, and "“She steps closer” is here" saves `actionAlignment` at the present time.
+- [ ] **5. Choosing.** One list: show, Use in the film, Rename, Download, Archive or Restore, Delete, archived ones. The main button uses the take on screen and goes on; for an older take that also keeps it. Compare with a take, the frame or the camera (its move clip when there is one); one of the two sounds.
+- [ ] **6. What the model gets**, "New since take 1", what a take was sent, and "Report for support" (`/debug-bundle`, a download).
+- [ ] **7. Older and code.** "Take 2 still shows the old camera": Make it again, Keep take 2. A code animation has its own panel.
+- [ ] **8.** TkAll line by line. `needsTake` and the board agree with the step. `ShotBundlePanel` and `ShotGenerationReview` stay for the node workspace.
 
 **Tests:** unit for `takeState` and "new since"; `e2e/take-step.spec.ts` for ask, make, choose, compare, older, code; then `shoot-and-previs`, `comfy-generation`, `comfy-move-clip`, `edit-step`, `linear-flow`.
 
 ## Part B: the Shots page
 
-- [ ] **8. Compare.** Put the canvas and the running board side by side at 5, 14 and 194 shots: counts and filters ("Waiting for you", needs camera, frame, take), the scene's row, jumping to a scene, long films, what a card says. Write a table: same, better on the canvas, better today, with the reason.
-- [ ] **9. Ask.** Show the user the table and pictures. They choose which rows to build. My expectation, to be checked: the "Waiting for you" filter, "Needs frame" and the jump map are new; the layout stays.
-- [ ] **10. Build what they chose.** Rules only in `sceneSteps.ts`, `sceneJobs.ts` and `shotFilter.ts`. "Waiting for you" is work a person decides: approve, pick, check. It leaves out what only needs making. The flight of frames into Edit, the folding of scenes by filters and `showShot` keep working.
+- [ ] **9. Compare.** Put the canvas and the running board side by side at 5, 14 and 194 shots: counts and filters ("Waiting for you", needs camera, frame, take), the scene's row, jumping to a scene, long films, what a card says. Write a table: same, better on the canvas, better today, with the reason.
+- [ ] **10. Ask.** Show the user the table and pictures. They choose which rows to build. My expectation, to be checked: the "Waiting for you" filter, "Needs frame" and the jump map are new; the layout stays.
+- [ ] **11. Build what they chose.** Rules only in `sceneSteps.ts`, `sceneJobs.ts` and `shotFilter.ts`. "Waiting for you" is work a person decides: approve, pick, check. It leaves out what only needs making. The flight of frames into Edit, the folding of scenes by filters and `showShot` keep working.
 
 **Tests:** `shotFilter.test.ts`, `sceneSteps.test.ts`; `edit-step`, `linear-flow` and the board's specs; 194 shots scroll without dropped frames in both themes.
 
