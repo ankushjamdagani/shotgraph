@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneShotEntry } from './pipelineFlowModel';
-import { shotBadge, shotStatus } from './shotStatus';
+import { shotStatus } from './shotStatus';
 
 const shot = (over: Record<string, unknown> = {}) =>
   ({
@@ -44,25 +44,5 @@ describe('shotStatus', () => {
   it('says nothing about progress just because a Shot exists', () => {
     const made = shot({ plan: undescribed, shotNode: { id: 's', isStale: true }, status: { state: 'stale', label: 'Stale' } });
     expect(shotStatus(made).label).toBe('Describe');
-  });
-});
-
-describe('shotBadge', () => {
-  it.each([
-    [null, { bestLayer: 'take', dots: { take: true } }],
-    ['Pick a take', { dots: { take: true, keyframe: true } }],
-    ['Frame', { bestLayer: 'keyframe', hasFrames: true }],
-    ['Not approved', { hasFrames: true, rehearsalState: 'approved' }],
-    ['Camera', { rehearsalState: 'approved' }],
-    ['Check camera', { rehearsalState: 'draft' }],
-    ['Sketch', {}],
-    ['Needs a look', { rehearsalState: 'stale', bestLayer: 'take' }],
-    ['No frame', { frameJob: { state: 'failed' } }],
-  ] as const)('shows %s', (label, over) => {
-    expect(shotBadge(shot(over), false)).toBe(label);
-  });
-
-  it('puts a draft still ahead of the sketch', () => {
-    expect(shotBadge(shot({ bestLayer: 'sketch' }), true)).toBe('Check camera');
   });
 });

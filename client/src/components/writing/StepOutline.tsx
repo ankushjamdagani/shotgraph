@@ -56,7 +56,7 @@ export function StepOutline<Id extends string>({ scrollRef, ruler, active, steps
     const places: StepPlace[] = list.map((id) => {
       const section = scroller.querySelector<HTMLElement>(`[data-section="${id}"]`);
       if (!section || section.getClientRects().length === 0) return undefined;
-      // Edit lies over the stage, so its section starts before the frames land.
+      // Edit lies over the stage, so its section starts before the map lands.
       if (id === 'edit' && turn) return undefined;
       const box = section.getBoundingClientRect();
       return { top: box.top - top, bottom: box.bottom - top };

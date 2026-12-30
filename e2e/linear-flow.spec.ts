@@ -114,9 +114,9 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await player.getByRole('slider', { name: 'Time' }).fill('5');
     await expect(player.getByText('0:05 / 0:06')).toBeVisible();
 
-    // The strip and the arrows go to the shots around it.
+    // The row at the foot holds the shots of the scene; the arrows go on into the next.
     const strip = room.getByRole('navigation', { name: 'Shots of the scene' });
-    await expect(strip.getByRole('button')).toHaveCount(5);
+    await expect(strip.getByRole('button')).toHaveCount(3);
     await strip.getByRole('button', { name: 'Shot 2, Her face. Done' }).click();
     await expect(room.getByRole('button', { name: 'Her face, shot menu' })).toBeVisible();
     await room.getByRole('button', { name: 'Next shot' }).click();

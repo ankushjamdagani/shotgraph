@@ -203,19 +203,20 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     stopped.current = true;
   }, []);
   /** Why a camera was not approved, until that camera changes. */
-  const [approvalErrors, setApprovalErrors] = useState<Record<string, { reason: string; camera: string }>>({});
+  const [approvalErrors, setApprovalErrors] = useState<Record<string, { reason: string; camera: string; cameraId?: string }>>({});
   const cameraOf = (from: FilmProject, scene: SceneFlowEntry, planId: string) =>
     JSON.stringify(scene.previsNode && from.nodes[scene.previsNode.id]?.previsShots?.[planId]);
-  const approvalError = (scene: SceneFlowEntry, shot: SceneShotEntry): string | undefined => {
+  const approvalError = (scene: SceneFlowEntry, shot: SceneShotEntry): { reason: string; cameraId?: string } | undefined => {
     const failed = shot.plan && approvalErrors[`${scene.sceneNode?.id}/${shot.plan.id}`];
-    return failed && failed.camera === cameraOf(project, scene, shot.plan!.id) ? failed.reason : undefined;
+    return failed && failed.camera === cameraOf(project, scene, shot.plan!.id) ? failed : undefined;
   };
 
   /**
    * Approves cameras one after another: the browser draws each one's pictures, so this stops when the page closes.
    * A camera that is refused keeps its reason, and the rest go on. Without `planIds`, every camera nobody has approved.
+   * `cameraId` names one of a single shot's cameras; else the one in use is approved.
    */
-  const approveCameras = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
+  const approveCameras = async (scene: SceneFlowEntry, planIds?: readonly string[], cameraId?: string) => {
     const { previsNode, sceneNode } = scene;
     if (!previsNode || !sceneNode || approving || !(await onFlush())) return;
     const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'approve-cameras')?.planIds ?? [];
@@ -232,16 +233,18 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
         // Drawing holds the page still, so let it show the progress first.
         await new Promise((resolve) => setTimeout(resolve, 30));
         const { current } = latest;
-        const rehearsed = approvedCameraOf(current, current.nodes[previsNode.id], planId)?.approvedRehearsal;
+        const counts = approvedCameraOf(current, current.nodes[previsNode.id], planId);
+        const rehearsed = counts?.approvedRehearsal;
         const shotId = shotInPrevis(current, previsNode.id, planId)?.id;
         // Approved before, but its pictures never arrived.
-        const existing = shotId && rehearsed && !rehearsed.frames && planIds
+        const existing = (!cameraId || cameraId === counts?.id) && shotId && rehearsed && !rehearsed.frames && planIds
           && scene.shots.some((shot) => shot.plan?.id === planId && shot.rehearsalState === 'approved') ? { project: current, shotId } : undefined;
         const result = await approveRehearsalWithFrames({
           apiFetch,
           projectId: current.id,
           previsId: previsNode.id,
           planId,
+          cameraId,
           existing,
           capture: async (fresh) => {
             approved = fresh;
@@ -269,7 +272,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
         const reason = approved
           ? 'Approved, but its picture could not be taken.'
           : error instanceof SpecMismatchError ? error.reasons[0] : reasonOf(error, 'Could not approve this camera.');
-        setApprovalErrors((prev) => ({ ...prev, [key]: { reason, camera: cameraOf(approved ?? latest.current, scene, planId) } }));
+        setApprovalErrors((prev) => ({ ...prev, [key]: { reason, camera: cameraOf(approved ?? latest.current, scene, planId), cameraId } }));
       }
     }
     setApproving(undefined);

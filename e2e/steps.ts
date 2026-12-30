@@ -99,8 +99,8 @@ export async function openShot(page: Page, scene: number, shot: number) {
   }
   await goToShots(page);
   const button = page.locator(`[data-lane-index="${scene - 1}"]`).getByRole('button', { name: new RegExp(`^Open shot ${shot},`) });
-  // The description field covers the lower part of an undescribed shot.
-  await clickOnStage(button, { x: 12, y: 10 });
+  // The description field covers the lower part of an undescribed shot, and Play the upper left corner of any.
+  await clickOnStage(button, { x: 12, y: 50 });
   await room.waitFor();
 }
 

@@ -240,7 +240,7 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
         {page === 'made' && shown && <WhatIsSent title={`What ${said} was sent`} pictures={sent(madeWith)} rows={madeWith ? [...requestRows(madeWith), ...(madeWith.seed === undefined ? [] : [{ name: 'Seed', text: String(madeWith.seed) }]), { name: 'Model', text: madeWith.model }] : [{ name: 'Words', text: shown.prompt }]} copy={shown.prompt} onClose={() => setOver(undefined)} />}
       </>}
       bar={page ? undefined : <>
-        {!comparing && (firstFrame?.matches !== undefined || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium">
+        {!comparing && (firstFrame?.matches !== undefined || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">
           {firstFrame?.matches === false ? <><TriangleAlert aria-hidden className="size-3.5 text-warning" />Does not start on the frame</> : inFilm ? 'In the film' : <><Check aria-hidden className="size-3.5" />Starts on the frame</>}
         </span>}
         <div role="group" aria-label="Take" className="flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1">

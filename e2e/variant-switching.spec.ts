@@ -147,13 +147,14 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
 
   // In the shot room, the take that was just chosen is the one shown.
   await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click();
-  const room = 'Mara waits';
-  const shown = page.locator('button[aria-pressed]:not([aria-label])', { hasText: name(nextTake) });
-  await expect(shown).toHaveAttribute('aria-pressed', 'false');
-  await switchTo(page, 'Take', name(nextTake), room);
-  await expect(shown).toHaveAttribute('aria-pressed', 'true');
-  await switchTo(page, 'Take', name(taken), room);
-  await expect(shown).toHaveAttribute('aria-pressed', 'false');
+  const inRoom = page.getByRole('region', { name: 'Shot room' });
+  const numbered = (id: string) => film.takes['p-wait'].indexOf(id) + 1;
+  await expect(inRoom.getByRole('button', { name: `Take ${numbered(taken)} of 2` })).toBeVisible();
+  await inRoom.getByRole('button', { name: `${numbered(nextTake) > numbered(taken) ? 'Next' : 'Previous'} take` }).click();
+  await inRoom.getByRole('button', { name: new RegExp(`^Use take ${numbered(nextTake)}`) }).click();
+  await expect.poll(async () => (await picks()).take).toBe(nextTake);
+  await page.getByRole('button', { name: 'All shots' }).click();
+  await switchTo(page, 'Take', name(taken), shot);
   await expect.poll(async () => (await picks()).take).toBe(taken);
 
   // A scene, with its own previs. Deleting the one in use says what comes back.

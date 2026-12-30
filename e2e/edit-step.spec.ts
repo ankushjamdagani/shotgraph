@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { clip, fakeVideoProvider, seedEditFilm, useFakeProvider, caller, cutScroller, expectFramesLanded } from './editFilm';
+import { clip, fakeVideoProvider, seedEditFilm, useFakeProvider, caller, cutScroller, expectMapLanded } from './editFilm';
 import { undoButton } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
@@ -103,12 +103,12 @@ test('the cut is trimmed, joined, reordered and split in its timeline', async ({
   await expect(edit.getByRole('tablist')).toBeVisible();
 });
 
-test('the frames of Shots land in the one timeline, which opens around them', async ({ page, request, project }) => {
+test('the map of Shots grows into the one timeline, which opens around it', async ({ page, request, project }) => {
   test.setTimeout(120_000);
   await seedEditFilm(caller(request), project);
-  // With reduced motion the frames would go straight to their clips.
+  // With reduced motion the bars would go straight to their clips.
   const edit = await openEdit(page, project.id, 'no-preference');
-  // The cut has its own order, so the frames cannot go by the order of the scenes.
+  // The cut has its own order, so the bars cannot go by the order of the scenes.
   await edit.getByRole('button', { name: /^Shot 1, Mara waits/ }).press('Alt+ArrowRight');
   await expect(edit.getByRole('button', { name: /^Shot 2, Mara waits/ })).toBeVisible();
 
@@ -121,8 +121,8 @@ test('the frames of Shots land in the one timeline, which opens around them', as
   await expect(stage).toHaveAttribute('data-film-stage', 'shots');
   await page.getByRole('button', { name: /^Open shot 1, Mara waits/ }).click({ trial: true });
 
-  // Landed, every frame covers its own clip.
-  await expectFramesLanded(page, scrollTo);
+  // Landed, every bar covers its own clip.
+  await expectMapLanded(page, scrollTo);
 
   // At the end only the editor is left, and it is where it was all along.
   await scrollTo(1);

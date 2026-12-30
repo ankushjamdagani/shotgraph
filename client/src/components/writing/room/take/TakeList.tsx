@@ -53,7 +53,7 @@ export function TakeList({ project, shot, takes, shown, inFilmId, approvedCamera
   }) }));
 
   return <>
-    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs">
+    <div role="group" aria-label="Takes of this shot" className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:right-3 [@container_(min-width:900px)]:top-3">
       {takes.length > 1 && <IconButton size="icon-sm" variant="quiet" label="Previous take" disabled={at <= 0} onClick={() => onShow(takes[at - 1].id)}><ChevronLeft /></IconButton>}
       <Popover open={open} onOpenChange={(to) => { if (to || !renaming) setOpen(to); }}>
         <PopoverTrigger className="h-7 max-w-48 truncate rounded px-1.5 font-medium tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">

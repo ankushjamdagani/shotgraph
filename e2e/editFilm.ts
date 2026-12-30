@@ -24,14 +24,16 @@ export async function cutScroller(page: Page) {
   return (progress: number) => main.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), anchor.top - anchor.turn * (1 - progress));
 }
 
-export async function expectFramesLanded(page: Page, scrollTo: (progress: number) => Promise<void>) {
-  await scrollTo(0.74);
+/** Every bar of the map covers its own clip once it has landed. */
+export async function expectMapLanded(page: Page, scrollTo: (progress: number) => Promise<void>) {
+  await scrollTo(0.68);
   await expect.poll(() => page.evaluate(() => {
     const clips = [...document.querySelectorAll<HTMLElement>('[data-clip-plan]')];
     const far = clips.map((clip) => {
-      const frame = document.querySelector(`[data-shot-frame="${clip.dataset.clipPlan}"]`)!.closest('button')!.getBoundingClientRect();
+      const plan = clip.dataset.clipPlan;
+      const bar = document.querySelector(`[data-film-stage] [data-map-plan="${plan}"]`)!.getBoundingClientRect();
       const to = clip.getBoundingClientRect();
-      return Math.max(Math.abs(frame.x - to.x), Math.abs(frame.y - to.y), Math.abs(frame.width - to.width), Math.abs(frame.height - to.height));
+      return Math.max(Math.abs(bar.x - to.x), Math.abs(bar.y - to.y), Math.abs(bar.width - to.width), Math.abs(bar.height - to.height));
     });
     return clips.length === 5 ? Math.max(...far) : Infinity;
   })).toBeLessThan(1.5);

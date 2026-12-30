@@ -1,6 +1,6 @@
 /**
- * Geometry for the script's cards, the board of shots, and the scroll that takes its frames into the timeline of the
- * editor. Pure: same scroll, same picture.
+ * Geometry for the script's cards, the board of shots, and the scroll that takes the map of the film into the
+ * timeline of the editor. Pure: same scroll, same picture.
  */
 
 export type StageStep = 'shots' | 'cut';
@@ -19,18 +19,18 @@ export const STAGE = {
   /** The tallest a scene's card gets there. Below `minRow` they stop sharing the height, and the one being read is larger. */
   maxRow: 187,
   minRow: 88,
-  /** The title and filters of Shots, which stay in view over its scenes. */
-  header: 64,
+  /** The title and filters of Shots with the map of the film under them, which stay in view over its scenes. */
+  header: 120,
   gap: 12,
   /** How wide a frame is meant to be, and how tall in a portrait film. */
-  frameWidth: 320,
+  frameWidth: 280,
   frameHeight: 300,
   /** Narrower than this, the shots of a scene are one row that scrolls sideways. */
   rowsFrom: 620,
   /** The editor's own timeline: the column with the names of its tracks, and its clips. */
   trackLabels: 112,
   trackHeight: 116,
-  /** Scroll for which the end of the board holds still before its frames leave for Edit, and for which they travel. */
+  /** Scroll for which the end of the board holds still before the map leaves for Edit, and for which it travels. */
   hold: 110,
   travel: 640,
 } as const;
@@ -43,13 +43,13 @@ export const ease = (t: number) => {
 };
 
 export interface StagePlan {
-  /** Scroll, from the top of the board, over which its frames travel into the editor. */
+  /** Scroll, from the top of the board, over which the map travels into the editor. */
   cut: { from: number; to: number };
   /** Scroll from the top of the board to the end of the page. */
   length: number;
 }
 
-/** The board scrolls like any page. Once its end is in view it stays, and its frames leave for the editor. */
+/** The board scrolls like any page. Once its end is in view it stays, and the map leaves for the editor. */
 export function planStage(boardHeight: number, viewHeight: number, withEdit: boolean): StagePlan {
   const end = Math.max(0, boardHeight - viewHeight);
   if (!withEdit) return { cut: { from: end, to: end }, length: end };
@@ -57,7 +57,7 @@ export function planStage(boardHeight: number, viewHeight: number, withEdit: boo
   return { cut: { from, to: from + STAGE.travel }, length: from + STAGE.travel + 60 };
 }
 
-/** How far the frames are on their way at a scroll offset. */
+/** How far the map is on its way at a scroll offset. */
 export const travelled = ({ cut }: StagePlan, scroll: number) => (cut.to > cut.from ? clamp01((scroll - cut.from) / (cut.to - cut.from)) : 0);
 
 /** How the frames of a scene lie: so many to a row, or on a narrow page one row that scrolls, with frames this wide. */
@@ -108,21 +108,15 @@ export const blend = (from: Rect, to: Rect, t: number): Rect => ({
   h: mix(from.h, to.h, t),
 });
 
-/**
- * How far a shot is on its way from its row into the timeline. The last scene leaves first and, within a scene, the
- * last shot, so that no row crosses another. All have landed at `LANDED`.
- */
-export function landAt(progress: number, scene: number, sceneCount: number, shotsAfter: number): number {
-  const wait = ((sceneCount - 1 - scene) / Math.max(1, sceneCount - 1)) * 0.26 + Math.min(0.04, shotsAfter * 0.02);
-  return ease((progress - wait) / 0.42);
-}
-export const LANDED = 0.72;
+/** How far the map is on its way to the timeline. It goes as one piece, and has landed at `LANDED`. */
+export const landAt = (progress: number) => ease(progress / LANDED);
+export const LANDED = 0.66;
 
-/** How much of each part of the editor is there. The timeline fades in over the frames that have landed on it. */
+/** How much of each part of the editor is there. The timeline fades in over the bars that have landed on it. */
 export function arrivalAt(progress: number): { tracks: number; preview: number; rest: number; ground: number } {
   const between = (from: number, to: number) => ease((progress - from) / (to - from));
   return {
-    tracks: between(LANDED, 0.8),
+    tracks: between(LANDED, 0.78),
     /** How far the preview has grown out of the shot in hand. */
     preview: between(LANDED - 0.12, 0.95),
     rest: between(0.86, 1),

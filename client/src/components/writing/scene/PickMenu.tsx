@@ -1,8 +1,8 @@
-import { GalleryHorizontalEnd } from 'lucide-react';
 import { useState } from 'react';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
-import { Button } from '../../ui/button';
+import { cn } from '../../ui/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
+import { ON_PICTURE } from './onPicture';
 
 export interface PickOption {
   id: string;
@@ -12,9 +12,8 @@ export interface PickOption {
 }
 
 /** Everything made for a shot, large enough to judge, to pick one from where the shot stands. */
-export function PickMenu({ projectId, label, name, options, onPick }: {
+export function PickMenu({ projectId, name, options, onPick }: {
   projectId: string;
-  label: string;
   /** What it is called to a screen reader. */
   name: string;
   options: PickOption[];
@@ -24,10 +23,7 @@ export function PickMenu({ projectId, label, name, options, onPick }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" aria-label={name} title={name}>
-          <GalleryHorizontalEnd aria-hidden="true" />
-          {label}
-        </Button>
+        <button type="button" aria-label={name} title={name} className={cn(ON_PICTURE, 'border-[#f5a524]')}>Pick</button>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={name} className="flex max-w-[min(90vw,640px)] gap-2 overflow-x-auto p-3">
         {options.map((option) => {

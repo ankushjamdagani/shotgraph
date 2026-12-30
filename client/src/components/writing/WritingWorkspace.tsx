@@ -1845,7 +1845,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <div
           className={cn('mx-auto w-full max-w-[1640px] px-4 pt-6 sm:px-6 lg:pr-[100px]', docked && 'flex min-h-full flex-col', roomBelow && 'pb-6', phone && phoneView === 'film' && 'hidden', phone && phoneView === 'shots' && 'pt-0')}
         >
-          <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip has-[[data-flying]]:overflow-x-visible', docked && 'flex flex-1 flex-col', roomBelow && 'pb-28')}>
+          <div className={cn('writing-column min-w-0 space-y-2 overflow-x-clip has-[[data-film-stage]]:overflow-x-visible', docked && 'flex flex-1 flex-col', roomBelow && 'pb-28')}>
             {/* 01 · IDEA */}
             <section
               data-section="idea"
@@ -2027,7 +2027,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               )}
             </section>
 
-            {/* 05 · SHOTS: the frames land in the cut. */}
+            {/* 05 · SHOTS: the map of the film grows into the cut. */}
             <section
               data-section="scene"
               aria-label="Shots"
@@ -2044,7 +2044,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   withEdit={steps.edit && !phone}
                   actions={stageActions}
                   nextScene={upNext?.scene?.index}
-                  active={!room}
+                  active={!room && !away('scene')}
                   flowModel={flowModel}
                   scrollRef={scroll}
                   onOpenRoom={(target, from) => void openRoom(target, from)}
@@ -2083,7 +2083,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           </div>
         </div>
         {/* 06 · COMBINED EDIT & TIMELINE. Outside the columns, so it has the whole width to itself. It is pinned over the
-            film stage for as long as the frames take to land in it: the stage sets the overlap, and shows its parts. */}
+            film stage for as long as the map takes to grow into it: the stage sets the overlap, and shows its parts. */}
         <div key={phone ? 'phone' : 'wide'} data-edit-lap hidden={!steps.edit || away('edit')} className="pointer-events-none relative z-[1]">
         <section
           data-section="edit"

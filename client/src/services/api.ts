@@ -109,6 +109,10 @@ export function isAuthoringWrite(url: string, method: string) {
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
 
+/** The server looked at a camera or a frame and refused to approve it. That is an answer: no work is left unsaved. */
+const refusedApproval = (url: string, error: unknown) =>
+    error instanceof ApiError && error.status === 422 && /\/(cameras\/[^/]+\/approve|keyframe-approval)$/.test(url);
+
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
     const { errorToast = true, action, prepare, rebases = false, step, ...requestInit } = init;
@@ -196,7 +200,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             // Nothing was saved and the caller asks the user; the project is not in conflict.
             if (decisionRequired(error)) throw error;
             if (rebases && error instanceof ApiError && error.status === 409 && !state?.getSnapshot().error) throw error;
-            if (state) {
+            if (state && !refusedApproval(url, error)) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null
                     ? async () => {

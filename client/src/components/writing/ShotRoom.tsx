@@ -10,7 +10,6 @@ import {
   ChevronRight,
   Loader2,
   Sparkles,
-  TriangleAlert,
   X,
   Search,
 } from "lucide-react";
@@ -34,11 +33,12 @@ import { useHudDraft } from "../canvas/graph/HudDraftContext";
 import { mergePlans } from "../canvas/hud/shotList/mergePlans";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
 import { closedTab, coveredLines, filmStops, roomTab, shotAngles, TAB_NAME, tabState, takesOfPlan, type RoomTab } from "./shotRoomModel";
-import { STAGE_BAR } from "./StageBars";
+import { FilmMap } from "./FilmMap";
+import { sceneColor } from "./filmMapModel";
+import { STAGE_BAR, stageTones, type StageTone } from "./StageBars";
 import { nextShotInLine, shotStages, STAGE_NAME, type StageState } from "./shotStages";
 import { shotStatus } from "./shotStatus";
 import { Filmstrip } from "./room/Filmstrip";
-import { RoomStripContext } from "./room/RoomLayout";
 import { PlanStep } from "./room/plan/PlanStep";
 import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
@@ -494,6 +494,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />;
 
   const stages = selectedShot && shotStages(selectedShot);
+  const tones = selectedShot && stageTones(selectedShot);
   const titleMenu = selectedPlan && (
     <ShotTitleMenu
       key={selectedPlan.id}
@@ -516,8 +517,22 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       aria-label="Shot room"
       data-art-exclusion
       style={{ viewTransitionName: ROOM_MORPH_NAME }}
-      className="absolute inset-x-0 bottom-0 top-0 z-10 flex flex-col bg-surface text-text-primary"
+      className="absolute inset-x-0 bottom-0 top-0 isolate z-10 flex flex-col bg-app text-text-primary"
     >
+      {!phone && (
+        <div className="shrink-0 px-7 pt-3">
+          <FilmMap project={project} flow={flowModel} current={sceneIndex} planId={leadId} away={changing}
+            onScene={(index) => {
+              const first = flowModel.scenes[index]?.shots.find((shot) => shot.plan)?.plan;
+              if (first) openShot(index, first.id);
+            }}
+            onShot={openShot} />
+        </div>
+      )}
+      {!phone && activeScene && (
+        <div aria-hidden="true" className="absolute -right-[200px] left-0 top-[72px] -z-10 h-[300px]"
+          style={{ background: `linear-gradient(180deg, ${sceneColor(activeScene)}8c 0, ${sceneColor(activeScene)}33 132px, ${sceneColor(activeScene)}00 300px)` }} />
+      )}
       {phone ? (
         <header className="shrink-0 border-b border-subtle px-2 pb-1">
           <div className="flex h-14 items-center gap-1">
@@ -529,11 +544,12 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             {TABS.map((item) => {
               const closed = item === tab ? undefined : closedTab(item, selectedShot, selectedPlan);
               const state = item === "plan" ? (tabState(item, selectedShot, selectedPlan) === "done" ? "done" : "next") : stages?.[item] ?? "later";
+              const tone: StageTone = item === "plan" ? (state === "done" ? "done" : "make") : tones?.[item] ?? "later";
               return (
                 <button key={item} type="button" role="tab" title={closed} disabled={changing} aria-disabled={closed ? true : undefined} aria-selected={tab === item}
                   aria-description={closed ?? STATE_WORDS[state]} onClick={() => { if (!closed) void go(PLACE[item]); }}
                   className={cn("h-11 rounded-md px-1 text-left text-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus", tab === item ? "bg-card font-semibold text-text-primary" : "text-text-muted", closed && "opacity-50")}>
-                  <span aria-hidden="true" className={cn("mb-1.5 block h-[3px] rounded-full", STAGE_BAR[state])} />
+                  <span aria-hidden="true" className={cn("mb-1.5 block h-[3px] rounded-full", STAGE_BAR[tone])} />
                   {TAB_NAME[item]}
                 </button>
               );
@@ -541,7 +557,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           </div>
         </header>
       ) : (
-        <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-subtle px-2 lg:grid lg:h-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
+        <header className="mt-2 flex shrink-0 flex-wrap items-center gap-x-2 px-5 lg:grid lg:h-[52px] lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
           <div className="flex h-12 min-w-0 items-center gap-1 max-lg:flex-1">
             <button className={cn(quietButton, "shrink-0")} disabled={changing} onClick={onClose}>
               <ArrowLeft className="size-4" />
@@ -589,11 +605,11 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
                     aria-selected={tab === item}
                     onClick={() => { if (!closed) void go(PLACE[item]); }}
                     className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
-                      tab === item ? "bg-card text-text-primary" : closed ? "cursor-default text-text-muted opacity-50" : state === "review" ? "text-text-primary hover:bg-hover" : "text-text-muted hover:text-text-primary",
+                      "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
+                      tab === item ? "bg-text-primary/15 text-text-primary" : closed ? "cursor-default text-text-muted opacity-50" : state === "review" ? "text-text-primary hover:bg-hover" : "text-text-muted hover:text-text-primary",
                     )}
                   >
-                    {state === "done" ? <Check aria-hidden className="size-3.5 text-success" /> : state === "review" ? <TriangleAlert aria-hidden className="size-3.5 text-warning" /> : null}
+                    {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
                     {TAB_NAME[item]}
                   </button>
                 );
@@ -636,9 +652,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           )}
         </p>
       )}
-      <RoomStripContext.Provider
-        value={settled && !phone && <Filmstrip project={project} flow={flowModel} sceneIndex={sceneIndex} planId={leadId} onOpen={openShot} />}
-      >
       <div
         inert={changing || undoing}
         onPointerDownCapture={(event) => {
@@ -779,7 +792,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           </div>
         )}
       </div>
-      </RoomStripContext.Provider>
+      {settled && !phone && <Filmstrip project={project} flow={flowModel} sceneIndex={sceneIndex} planId={leadId} onOpen={openShot} />}
 
       {/* Inline Code Take Editor Overlay (MotionWorkspace) */}
       {activeCodeTake && activeCodeTake.type === "source.motion" && (

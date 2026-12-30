@@ -2,7 +2,7 @@ import { needsLook } from './shotStatus';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
 import { cameraSettled, needsTake } from './sceneSteps';
 
-/** What a shot is made through, each from the one before it. The room's tabs, the board and the filmstrip share these names. */
+/** What a shot is made through, each from the one before it. The room's tabs, the board and the row of shots share these names. */
 export const STAGES = ['camera', 'frame', 'take'] as const;
 export type ShotStage = (typeof STAGES)[number];
 export const STAGE_NAME: Record<ShotStage, string> = { camera: 'Camera', frame: 'Frame', take: 'Take' };
@@ -18,7 +18,7 @@ export function shotStages(shot: SceneShotEntry): Record<ShotStage, StageState> 
     take: !needsTake(shot),
   };
   const old: ShotStage | undefined = shot.rehearsalState === 'stale' ? 'camera'
-    : shot.behind ?? (needsLook(shot) ? (shot.dots.take ? 'take' : 'frame') : undefined);
+    : shot.behind ?? (needsLook(shot) ? (shot.dots.take ? 'take' : made.camera ? 'frame' : undefined) : undefined);
   const next = old ? undefined : STAGES.find((stage) => !made[stage]);
   const state = (stage: ShotStage): StageState => stage === old ? 'review' : made[stage] ? 'done' : stage === next ? 'next' : 'later';
   return { camera: state('camera'), frame: state('frame'), take: state('take') };

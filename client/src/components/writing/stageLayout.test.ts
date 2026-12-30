@@ -23,7 +23,7 @@ describe('the cards beside the script', () => {
 });
 
 describe('the board', () => {
-  it('scrolls to its end, holds still, and then sends its frames into Edit', () => {
+  it('scrolls to its end, holds still, and then sends the map into Edit', () => {
     const plan = planStage(2000, H, true);
     expect(plan.cut.from).toBe(1300 + STAGE.hold);
     expect([0, plan.cut.from, plan.cut.from + STAGE.travel / 2, plan.length].map((at) => travelled(plan, at))).toEqual([0, 0, 0.5, 1]);
@@ -36,8 +36,8 @@ describe('the board', () => {
     expect(travelled(plan, 1300)).toBe(0);
   });
 
-  it('shows four wide frames to a row, more of a portrait film, and one scrolling row on a phone', () => {
-    expect(boardFrames(1316, 16 / 9)).toEqual({ columns: 4 });
+  it('shows five wide frames to a row, more of a portrait film, and one scrolling row on a phone', () => {
+    expect(boardFrames(1384, 16 / 9)).toEqual({ columns: 5 });
     expect(boardFrames(940, 16 / 9)).toEqual({ columns: 3 });
     expect(boardFrames(1316, 9 / 16)).toEqual({ columns: 7 });
     expect(boardFrames(358, 16 / 9)).toEqual({ frameWidth: 258 });
@@ -62,24 +62,18 @@ it('scrolls a card up with its scene, holds it at its row, and lets it fill the 
 });
 
 describe('the way into the timeline', () => {
-  it.each([1, 2, 5, 20])('lands every shot of %i scenes before the timeline shows, the last scene first', (count) => {
-    for (let scene = 0; scene < count; scene++) {
-      for (const after of [0, 1, 9]) {
-        expect(landAt(0, scene, count, after)).toBe(0);
-        expect(landAt(LANDED, scene, count, after)).toBeCloseTo(1);
-        if (scene > 0) expect(landAt(0.3, scene, count, after)).toBeGreaterThanOrEqual(landAt(0.3, scene - 1, count, after));
-      }
-    }
-    expect(landAt(0.2, 0, count, 0)).toBeGreaterThanOrEqual(landAt(0.2, 0, count, 1));
+  it('has landed before the timeline shows', () => {
+    expect([0, LANDED, 1].map(landAt)).toEqual([0, 1, 1]);
+    expect(landAt(LANDED / 2)).toBeCloseTo(0.5);
   });
 
-  it('shows none of the editor before the frames leave and all of it at the end', () => {
+  it('shows none of the editor before the map leaves and all of it at the end', () => {
     expect(arrivalAt(0)).toEqual({ tracks: 0, preview: 0, rest: 0, ground: 0 });
     expect(arrivalAt(1)).toEqual({ tracks: 1, preview: 1, rest: 1, ground: 1 });
     expect(arrivalAt(LANDED).tracks).toBe(0);
   });
 
-  it('starts on the frame and ends on the clip', () => {
+  it('starts on the bar and ends on the clip', () => {
     const from = { x: 160, y: 60, w: 120, h: 70 };
     const to = { x: 500, y: 560, w: 40, h: 116 };
     expect(blend(from, to, 0)).toEqual(from);

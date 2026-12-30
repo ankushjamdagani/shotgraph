@@ -335,7 +335,7 @@ test('Shots on the film page shows cameras nobody has approved, and what comes n
   await expect(page.locator('[data-film-stage]')).toHaveAttribute('data-film-stage', 'shots');
 
   const frame = page.getByRole('button', { name: /Open shot 1, Alley entrance. Check camera/ });
-  await expect(frame.getByText('Check camera', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Approve the camera of shot 1/ })).toBeVisible();
   await expect(frame.locator('img')).toHaveAttribute('src', /^data:image\/(jpeg|png|webp)/, { timeout: 20_000 });
   await expect(page.getByRole('button', { name: /Open shot 2, Lantern close-up. Set up camera/ })).toBeVisible();
   await expect(page.getByText('No previs yet')).toHaveCount(0);

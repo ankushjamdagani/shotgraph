@@ -15,7 +15,8 @@ a day before this plan, so the first task is a comparison, not a rebuild.
 
 ## Decided after phase 6
 
-- **The board stays** (the user, 2026-12-30). Part B adds single ideas of the canvas to it. Its layout does not change.
+- **The full design of the canvas** (the user, 2026-12-30, after first choosing to keep the board): small cards with everything on the picture, a band in the colour of each scene, the map of the film over the board and the shot room for films of every length, and the look of the canvas in all four steps of the room. Kept although the canvas does not show it: the button of a scene for its next job, and Next.
+- **The map becomes the timeline** (the user, 2026-12-30): frames no longer fly into Edit. The bars of the map move down and grow into the clips.
 - **The canvas says "sent" where nothing is sent.** Our video workflows take the start frame, the end frame and the move clip; the camera and the people go in words. The tiles say what is true for the workflow chosen.
 - **"Picture the workflow asks for"** is the input the frame goes into. Choosing another picture sends that *instead of* the frame, and the tile says so.
 - **A seed that was typed is used.** Until now "Make another take" ignored it. Not set means a new one for each further take.
@@ -77,8 +78,9 @@ export function newSince(before: TakeRequest, now: TakeRequest): string[];
 | Several cameras, frames or takes | Seen only inside the shot | "3 takes" on the card | Canvas |
 | Choosing a version on the card | Approve or pick a take on the card | Also steps through versions there | Canvas is quicker, the room shows them larger and can compare |
 
-- [ ] **10. Ask.** Show the user the table and pictures. They choose which rows to build. My expectation, to be checked: the "Waiting for you" filter, "Needs frame" and the jump map are new; the layout stays.
-- [ ] **11. Build what they chose.** Rules only in `sceneSteps.ts`, `sceneJobs.ts` and `shotFilter.ts`. "Waiting for you" is work a person decides: approve, pick, check. It leaves out what only needs making. The flight of frames into Edit, the folding of scenes by filters and `showShot` keep working.
+- [x] **10. Ask.** Show the user the table and pictures. They choose which rows to build. My expectation, to be checked: the "Waiting for you" filter, "Needs frame" and the jump map are new; the layout stays.
+- [x] **11. Build what they chose.** Rules only in `sceneSteps.ts`, `sceneJobs.ts` and `shotFilter.ts`. "Waiting for you" is work a person decides: approve, pick, check. It leaves out what only needs making. The flight of frames into Edit, the folding of scenes by filters and `showShot` keep working.
+  Built: “Waiting for you”, “Needs frame”, hidden shots with “2 of 6 shots”, the map with its preview, versions and approving on a card, playing a card or a scene, the map into Edit, and the new look of the room. With 205 shots the page works 5 ms per scrolled frame; the rest of what a test browser needs is painting without a graphics card, also with the board hidden.
 
 **Tests:** `shotFilter.test.ts`, `sceneSteps.test.ts`; `edit-step`, `linear-flow` and the board's specs; 194 shots scroll without dropped frames in both themes.
 

@@ -15,7 +15,7 @@ export interface CutPlaces {
   preview?: Rect;
 }
 
-/** Reads the editor's own layout, so frames land on their clips however the cut was trimmed, reordered or zoomed. */
+/** Reads the editor's own layout, so the bars of the map land on their clips however the cut was trimmed, reordered or zoomed. */
 export function measureCut(lap: HTMLElement, stage: HTMLElement): CutPlaces {
   const origin = stage.getBoundingClientRect();
   const local = (box: DOMRect): Rect => ({ x: box.left - origin.left, y: box.top - origin.top, w: box.width, h: box.height });
