@@ -1,4 +1,4 @@
-import { approvedCameraOf, cameraInUseOf, isUntouched, shotCameraOf } from '../../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, cameraInUseOf, isUntouched, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
 import { shotInPrevis } from '../../../../../../server/src/domain/activeChoices';
 import { useShotSet } from './useShotSet';
 import { planChangeWords, useCameraActions } from './CameraBar';
@@ -28,7 +28,24 @@ import { apiFetch } from '../../../../services/api';
 import { rebasedWrite } from '../../../../services/rebasedWrite';
 import type { FilmProject, VersionNode } from '../../../../types';
 import type { ShotCamera } from '../../../../../../server/src/services/projectService';
+import { useUndoneKey } from '../../../../services/undoneEdits';
 import { toast } from '../../../../services/toastService';
+
+/**
+ * The key of a camera's editor. The first save makes a camera with the next number, so the editor that made it stays
+ * open. Another place, another camera, another set or an undo replaces what the draft was made from: a new key drops
+ * the draft, which would otherwise be saved over it.
+ */
+export function useCameraEditorKey(project: FilmProject, node: VersionNode, plans: ShotPlan[], planId: string | undefined): string {
+  const shot = planId ? node.previsShots?.[planId] : undefined;
+  const undoneKey = useUndoneKey(project, planId && [
+    node.id, shot, plans.find((plan) => plan.id === planId)?.duration, node.previsBlocking, node.lightRig, node.previsDetailLevel,
+  ]);
+  if (!planId) return '';
+  const inUse = cameraInUseOf(project, node, planId);
+  const { placeId, versionId } = inUse?.stagedIn ?? {};
+  return [planId, shotLocation(project, node, planId), inUse?.number ?? (shot?.lastNumber ?? 0) + 1, placeId && `${placeId}@${versionId}`, undoneKey].join(':');
+}
 
 /**
  * One shot's camera while somebody works on it: the draft, its saving, its approval and where it stands. The node
@@ -256,6 +273,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
         });
       }
       toast.success(shot ? 'Rehearsal approved' : 'Rehearsal approved · Shot created');
+      return true;
     } catch (error) {
       if (approvedProject) {
         onUpdateProject(approvedProject);

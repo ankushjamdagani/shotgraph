@@ -2126,6 +2126,8 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           }}
           onClose={() => void closeRoom()}
           undoing={undo.busy}
+          jobs={projectJobs}
+          onOpenPlace={openAssetPanel}
           onAskAi={() => setPartnerExpanded(true)}
           onFind={header.onOpenCommands}
           onUpdateProject={commitProjectUpdate}

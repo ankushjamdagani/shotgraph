@@ -1,5 +1,5 @@
 import { cameraInUseOf } from '../../../../../../server/src/domain/shotCameras';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { inheritedLayout, previsAt, shotLayout, withItemIds, withPlace } from '../../../../../../server/src/domain/shotSet';
 import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehearsal';
 import { rebaseFraming } from '../../../../../../server/src/domain/reframe';
@@ -32,6 +32,8 @@ export function useShotSet(
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const attribution = useAppliedDrafts();
+  const latest = useRef(draft);
+  latest.current = draft;
   const camera = cameraInUseOf(project, node, planId);
   const cameraId = camera?.id;
   // A set edit belongs to the shot's place: the scene's own, or the one chosen in Where.
@@ -102,7 +104,14 @@ export function useShotSet(
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Check the names and positions.');
       update(result.project);
-      discard();
+      const newer = latest.current;
+      if (newer && newer !== draft && newer.set === draft.set) {
+        // Changed again while this was on its way: what is saved now is what the rest is made from.
+        const previs = result.project.nodes[node.id];
+        const stored = draft.set ? previsAt(previs, locationId).previsBlocking
+          : shotLayout(result.project, previs, result.project.nodes[previs.parentId ?? '']?.shotList, planId, cameraId ?? cameraInUseOf(result.project, previs, planId)?.id);
+        setDraft({ ...newer, base: stored ?? null, revision: result.project.revision ?? 0 });
+      } else discard();
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save positions.');

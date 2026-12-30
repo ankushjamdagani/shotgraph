@@ -1,8 +1,6 @@
-import { approvedCameraOf, cameraInUseOf, shotCameraOf, shotLocation } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { CameraBar } from './previs/CameraBar';
 import { PrevisTabs } from './previs/PrevisTabs';
-import { SimpleCamera } from './previs/SimpleCamera';
-import { RoomLayout } from '../../writing/room/RoomLayout';
 import { Button } from '../../ui/button';
 import { VirtualCamera } from './VirtualCamera';
 import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
@@ -13,14 +11,6 @@ import { SetAndPeople } from './previs/SetAndPeople';
 import { StageMap } from './BlockingEditor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
-import { PerspectiveCamera, Vector3 } from 'three';
-import { isPerformer } from '../../../../../server/src/domain/shotSet';
-import { createRehearsalTrajectory } from '../../../../../server/src/domain/previs/trajectory';
-import { samplePrevisObject, samplePrevisStance } from '../../../../../server/src/domain/previs/motion';
-import { PREVIS_STANCES, type PrevisStance } from '../../../../../server/src/services/previsLayout';
-import type { PlaceBookmark } from '../../../../../server/src/domain/builtPlace';
-import type { PlaceStandInPose } from '../../../../../server/places-runtime/loadPlace.js';
-import { applyScoutPoseToPath, type ScoutPose } from '../../places/scoutCamera';
 import { rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
@@ -29,16 +19,13 @@ import { REHEARSAL_MOVES } from '../../../../../server/src/domain/rehearsalInten
 import { inCut, type ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markAtPlayhead } from './ActionMarksEditor';
 import { sortActionMarks, invalidActionMarks } from '../../../../../server/src/domain/generationTiming';
-import { apiFetch } from '../../../services/api';
 import type { FilmProject, VersionNode } from '../../../types';
-import { ArrowRight, Box, ChevronDown } from 'lucide-react';
-import { useUndoneKey } from '../../../services/undoneEdits';
-import { useCameraDraft } from './previs/useCameraDraft';
-
-const PlaceViewer = lazy(() => import('../../places/PlaceViewer'));
+import { ArrowRight, Box } from 'lucide-react';
+import { useCameraDraft, useCameraEditorKey } from './previs/useCameraDraft';
+import { SetViewer } from './previs/SetViewer';
 
 const detailOptions = {
   blocking: { label: 'Blocking', description: 'Simple shapes for timing and camera movement.' },
@@ -61,10 +48,7 @@ export interface PrevisFloatingHudProps {
   onFocusNode?: (nodeId: string, tab?: string) => void;
   /** `workspace`: the full-screen layout, a large viewport over the scene's shot strip beside the controls. */
   onExpand?:()=>void;
-  layout?: 'panel' | 'workspace' | 'room';
-  onGoToFrame?:()=>void;
-  /** The room only: shoot from the plan, without this camera. */
-  onNoCamera?:()=>void;
+  layout?: 'panel' | 'workspace';
 }
 
 type ShotState = 'Approved' | 'Stale' | 'Draft' | 'Not started';
@@ -112,10 +96,7 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     setPlanId(id);
     props.onPlanChange?.(id);
   };
-  const undoneKey = useUndoneKey(props.project, activePlanId && [
-    node.id, node.previsShots?.[activePlanId], plans.find(plan => plan.id === activePlanId)?.duration,
-    node.previsBlocking, node.lightRig, node.previsDetailLevel,
-  ]);
+  const editorKey = useCameraEditorKey(project, node, plans, activePlanId);
   if (!scene || !activePlanId) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-surface p-4 text-xs text-text-primary">
@@ -124,13 +105,7 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
       </div>
     );
   }
-  // Staging a shot in a 3D set, or an undo, replaces its camera on the server. A new key drops the old draft, which would otherwise be saved over it.
-  const inUse = cameraInUseOf(project, node, activePlanId);
-  const { placeId, versionId } = inUse?.stagedIn ?? {};
-  // The first save makes a camera with the next number, so the editor that made it stays open.
-  const cameraKey = `${shotLocation(project, node, activePlanId)}#${inUse?.number ?? (node.previsShots?.[activePlanId]?.lastNumber ?? 0) + 1}`;
-  const stagedIn = placeId ? `${placeId}@${versionId}` : '';
-  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={`${activePlanId}:${cameraKey}:${stagedIn}:${undoneKey}`} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
+  return <PrevisShotWorkspace clean={preview && props.layout!=="panel"} setClean={setPreview} collapsed={collapsed} setCollapsed={setCollapsed} tool={tool} setTab={setTab} sharedDraft={sharedDraft} key={editorKey} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
 }
 
 const stateMark: Record<ShotState, string> = {
@@ -220,7 +195,7 @@ function PrevisShotWorkspace({
   node,
   project,
   onUpdateProject,
-  onGoToFrame, onNoCamera, onExpand, clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
+  onExpand, clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
   onCreateVariant,
   onFocusNode,
   scene,
@@ -237,25 +212,24 @@ function PrevisShotWorkspace({
   onSelectPlan: (planId: string, entry?: { sec?: number; play?: boolean }) => void;
   entry: { sec: number; play: boolean };
 }) {
-  const room = layout === 'room';
-  const wide = room || layout === 'workspace';
+  const wide = layout === 'workspace';
+  const camera = useCameraDraft({ project, node, scene, plans, planId, entry, sharedDraft, onUpdateProject, onRefused: () => setTab('plan') });
   const {
     panel, inUse, record, recording, setRecording, isGeneratingLayout, plannedDuration, setPlannedDuration, actionMarks,
     setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, setDetailLevel, path, setPath,
-    history, setHistory, changePath, cameraBody, setCameraBody, shotType, setShotType, moveType, setMoveType, lens, setLens,
+    history, setHistory, changePath, cameraBody, setCameraBody, shotType, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
     lightPreview, placeLight, renderConfig, playing, setPlaying, stage, savingBlocking, blockingError, changeStageBlocking,
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
     dirty, savePlan, approving, warnings, specFailure, specBlocked, captureError, approve, proposalBlocking, shot,
-    aspectRatio, viewAspect, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
+    aspectRatio, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
     planChanged, cameraAction, referenceSrc, resetCameraFromPanel, handleGenerate3DLayout, effective, panelSpec, lenses,
     panelFields, locked, cut, nextPlan, stagedPlaceRef, viewportPlace, panelBuiltPlace, hasBuiltPlacePlan, hasPlaceLights,
-    beingMade, stagingBusy, viewerOpen, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet, leaveBuiltPlace,
-  } = useCameraDraft({ project, node, scene, plans, planId, entry, sharedDraft, onUpdateProject, onRefused: () => setTab('plan') });
+    beingMade, stagingBusy, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet, leaveBuiltPlace,
+  } = camera;
   const detailFieldId = useId();
   const tab = tool === 'plan' ? 'spline' : tool;
   useEffect(() => { if (!wide) setRecording(false); }, [wide, setRecording]);
-  const [tray,setTray] = useState<HTMLDivElement|null>(null);
   useEffect(()=>{
     if (!clean) return;
     const leave = (e:KeyboardEvent) => {
@@ -300,10 +274,6 @@ function PrevisShotWorkspace({
   const sharedSet = !!stage.draft?.set;
   const pending = recording || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
 
-  // The room opens on a few choices. Work that lives further in brings the rest with it.
-  const [fineTune, setFineTune] = useState(false);
-  const mustShow = tab !== 'spline' || recording || lightPreview !== null || blockingDirty && !!stage.draft?.set || specBlocked;
-  const fine = !room || fineTune || mustShow;
   const tools = <PrevisTabs recording={recording} tab={tab} locked={lightPreview!==null || blockingDirty || savingBlocking || isGeneratingLayout}/>;
   const snapshot = useMemo(() => ({ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, detailLevel: 'look' as const, blocking: proposalBlocking,
                 camera: { path, cameraMovement: moveType, lensFocalLength: lens, aperture, cameraOffset, targetOffset, shotType } }),
@@ -337,7 +307,7 @@ function PrevisShotWorkspace({
         style={{left:Math.min(1,m.atSec/(plannedDuration||1))*100+'%'}} onClick={()=>{setCollapsed(false);setBeatId(m.id);seekTo(Math.min(plannedDuration,m.atSec));}}>⚑</button>)}
     </div>}
   </>;
-  const durationField = <label className="flex shrink-0 items-center gap-1" title="Duration also updates the scene plan"><span className={room?"":"sr-only"}>{room?"Seconds":"Duration (s)"}</span>
+  const durationField = <label className="flex shrink-0 items-center gap-1" title="Duration also updates the scene plan"><span className="sr-only">Duration (s)</span>
                     <input type="number" min="0.1" max="300" step="0.01" disabled={recording || playing} value={plannedDuration}
                       onChange={event => {
                         const duration = Number(event.target.value);
@@ -409,11 +379,7 @@ function PrevisShotWorkspace({
           )}
         </div>
       )}
-      {room && !recording && (isCurrent && !captureError ?
-        <Button className="w-full" disabled={locked || lightPreview!==null} onClick={onGoToFrame}>Go to the frame</Button> :
-        <Button className="w-full" disabled={pending || failed || blockingDirty || lightPreview!==null || specBlocked || !!invalidActionMarks(actionMarks,plannedDuration).length} onClick={()=>void approve()}>{approving?'Approving…':'Approve camera'}</Button>)}
-      {room && !recording && !approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={locked} onClick={onNoCamera}>No camera needed</Button>}
-      {(room || recording || blockingDirty || sharedSet || lightPreview !== null) ? null :
+      {(recording || blockingDirty || sharedSet || lightPreview !== null) ? null :
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-subtle px-4 py-3">
         {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="mr-auto text-danger">Blocked by the shot plan spec</span>}
         {shot && complete && (
@@ -429,105 +395,12 @@ function PrevisShotWorkspace({
         </button>}
       </div>}
   </>;
-  const scoutStart = useMemo(() => {
-    if (!viewerOpen || !stagedPlaceRef) return undefined;
-    const trajectory = createRehearsalTrajectory(
-      moveType as PrevisViewport3DProps['moveType'],
-      plannedDuration,
-      lens,
-      cameraOffset,
-      targetOffset,
-      shotType,
-      stageLayout,
-      viewAspect,
-      optics,
-      path,
-    );
-    const cam = new PerspectiveCamera();
-    const dist = trajectory.evaluate(playheadSec, cam);
-    const target = cam.getWorldDirection(new Vector3()).multiplyScalar(dist).add(cam.position);
-    const start: ScoutPose = {
-      position: cam.position.toArray() as [number, number, number],
-      target: target.toArray() as [number, number, number],
-      fov: cam.fov,
-    };
-    const progress = plannedDuration > 0 ? Math.max(0, Math.min(1, playheadSec / plannedDuration)) : 0;
-    const people: PlaceStandInPose[] = (stageLayout?.objects ?? [])
-      .filter(isPerformer)
-      .map((obj) => {
-        const sampled = samplePrevisObject(obj, progress);
-        const stanceWeights = samplePrevisStance(obj, progress, plannedDuration);
-        const stance = PREVIS_STANCES.reduce<PrevisStance>(
-          (best, cand) => (stanceWeights[cand] > stanceWeights[best] ? cand : best),
-          'stand',
-        );
-        const height = obj.size[1];
-        return {
-          name: obj.name,
-          height,
-          position: [
-            sampled.position.x,
-            sampled.position.y - height / 2,
-            sampled.position.z,
-          ] as [number, number, number],
-          ...(obj.body ? { body: obj.body } : {}),
-          stance,
-          facingDeg: (sampled.yaw * 180) / Math.PI,
-        };
-      });
-    return { start, people, keyframes: trajectory.keyframes };
-  }, [viewerOpen, stagedPlaceRef, moveType, plannedDuration, lens, cameraOffset, targetOffset, shotType, stageLayout,
-    viewAspect, optics, path, playheadSec]);
-  const placeViewerShot = scoutStart && {
-    label: panel.label ?? 'Shot',
-    aspect: viewAspect,
-    optics,
-    start: scoutStart.start,
-    people: scoutStart.people,
-    playheadSec,
-    lightRig: placeLight,
-    disabled: playing || recording || approving,
-    onUse: (pose: ScoutPose, how: 'replace' | 'key') => changePath(applyScoutPoseToPath({
-      pose, how, playheadSec, durationSec: plannedDuration, path, trajectoryKeyframes: scoutStart.keyframes,
-    })),
-  };
-
-  const placeViewerDialog = viewerOpen && panelBuiltPlace ? (
-    <Suspense fallback={null}>
-      <PlaceViewer
-        open={viewerOpen}
-        onOpenChange={setViewerOpen}
-        projectId={project.id}
-        place={panelBuiltPlace}
-        shot={placeViewerShot}
-        onSaveBookmarks={async (bookmarks: PlaceBookmark[]) => {
-          try {
-            const response = await apiFetch(
-              `/api/projects/${project.id}/built-places/${encodeURIComponent(panelBuiltPlace.id)}`,
-              {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ revision: project.revision ?? 0, bookmarks }),
-              },
-            );
-            const result = (await response.json()) as { project?: FilmProject; error?: string };
-            if (result.project) onUpdateProject(result.project);
-            return { ok: true };
-          } catch (error) {
-            return {
-              ok: false,
-              message: error instanceof Error ? error.message : 'Could not save view.',
-            };
-          }
-        }}
-      />
-    </Suspense>
-  ) : null;
+  const placeViewerDialog = <SetViewer project={project} label={panel.label} camera={camera} onUpdateProject={onUpdateProject}/>;
 
   const controls = (
     <>
-      <Tabs.Content value={tab} className={room?'space-y-5 text-sm':'min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs'}>
-        {!room && (tab === 'spline' || tab === 'stage') && placeStagingControls}
+      <Tabs.Content value={tab} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        {(tab === 'spline' || tab === 'stage') && placeStagingControls}
         {wide && beat && !recording && <section className="space-y-2">
           <div className="flex justify-between"><strong>Beat · {beat.atSec.toFixed(2)}s</strong>
           <button onClick={()=>setActionMarks(actionMarks.filter(m=>m!==beat))}>Delete beat</button></div>
@@ -564,7 +437,7 @@ function PrevisShotWorkspace({
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2">
-                  {wide && !room && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-control bg-surface px-1 text-xs capitalize text-text-primary" value={moveType} onChange={e=>setMoveType(e.target.value)}>
+                  {wide && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-control bg-surface px-1 text-xs capitalize text-text-primary" value={moveType} onChange={e=>setMoveType(e.target.value)}>
                     {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan_left','pan_right','tilt_up','tilt_down','crane_up','crane_down'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
                       <optgroup key={group} label={group}>{moves.map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</optgroup>)}
                   </select></label>}
@@ -572,7 +445,7 @@ function PrevisShotWorkspace({
                     ['Lens', lens, setLens, lenses],
                     ['Aperture', aperture, setAperture, ['f/1.4', 'f/1.8', 'f/2', 'f/2.8', 'f/4.0', 'f/5.6', 'f/8.0', 'f/11']],
                     ['Movement', moveType, setMoveType, REHEARSAL_MOVES],
-                  ] as const).filter(([label]) => !(room && label==='Lens') && (label === 'Aperture' ? !wide : !path && (!wide || label!=='Movement'))).map(([label, value, update, options]) => (
+                  ] as const).filter(([label]) => label === 'Aperture' ? !wide : !path && (!wide || label!=='Movement')).map(([label, value, update, options]) => (
                     <div key={label} className="grid min-w-0 gap-1">
                       <span>{label}</span>
                       <Select value={value} onValueChange={update}>
@@ -600,14 +473,14 @@ function PrevisShotWorkspace({
                 </p>
                 {(stageLayout?.camera || wide) && (
                   <div className="grid grid-cols-2 gap-2">
-                    {!room && <Select value={framing.angle} onValueChange={(angle: NonNullable<PrevisLayout['camera']>['angle']) => editFraming({ angle })}>
+                    <Select value={framing.angle} onValueChange={(angle: NonNullable<PrevisLayout['camera']>['angle']) => editFraming({ angle })}>
                       <SelectTrigger aria-label="Camera angle" className="h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {(['overhead', 'high', 'eye', 'low'] as const).map(angle => (
                           <SelectItem key={angle} value={angle}>{angle} angle</SelectItem>
                         ))}
                       </SelectContent>
-                    </Select>}
+                    </Select>
                     <Select value={framing.side} onValueChange={(side: NonNullable<PrevisLayout['camera']>['side']) => editFraming({ side })}>
                       <SelectTrigger aria-label="Camera side" className="h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -691,7 +564,7 @@ function PrevisShotWorkspace({
         )}
       </Tabs.Content>
 
-      {!room && approvalFooter}
+      {approvalFooter}
     </>
   );
 
@@ -763,12 +636,12 @@ function PrevisShotWorkspace({
               }} className="rounded-md border border-subtle px-2.5 py-1 font-medium hover:bg-card">
                 {playing ? 'Pause' : playScene && inCut(panel) && !locked ? 'Play' : 'Play shot'}
               </button>
-              {clean ? <button data-exit-preview onClick={()=>setClean(false)}>Exit preview</button> : !fine ? <span className="tabular-nums">{playheadSec.toFixed(2)}s</span> : <>
+              {clean ? <button data-exit-preview onClick={()=>setClean(false)}>Exit preview</button> : <>
               {!recording && <select aria-label="Playback scope" className="rounded bg-card p-1" value={playScene ? 'scene' : 'shot'} onChange={e => setPlayScene(e.target.value === 'scene')}>
                 <option value="scene">Scene</option><option value="shot">Shot</option>
               </select>}
-              <span className="tabular-nums">{playheadSec.toFixed(2)}s{!room && tab==='spline' && !recording && ' /'}</span>
-              {!room && tab==='spline' && !recording && durationField}
+              <span className="tabular-nums">{playheadSec.toFixed(2)}s{tab==='spline' && !recording && ' /'}</span>
+              {tab==='spline' && !recording && durationField}
               {!recording && <>
                 {tab==='spline' && <button disabled={!plannedDuration} onClick={()=>{
                   setCollapsed(false);
@@ -785,14 +658,14 @@ function PrevisShotWorkspace({
   const picture = (
     <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
             {!clean && !recording && <CameraBar project={project} node={node} planId={planId} disabled={posting || approving || isGeneratingLayout} act={cameraAction}/>}
-            {fine && !clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
+            {!clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
               <span>{tab==='stage' ? 'Double-click to focus' : tab==='lighting'? (place ? `${place.name} lighting` : 'Scene lighting') : 'Shot camera'}</span>
               <label>Names <select aria-label="Names" className="rounded bg-card px-1 py-0.5" value={names} onChange={e=>setNames(e.target.value as typeof names)}>
                 <option value="auto">Auto</option><option value="all">All</option><option value="hidden">Hidden</option>
               </select></label>
             </div>}
             {failed && <button className="p-2 text-xs text-warning" onClick={()=>{setFailed(false);setRetry(n=>n+1);}}>Enable WebGL, then retry 3D</button>}
-            <VirtualCamera tray={room?tray:null} key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId])}
+            <VirtualCamera tray={null} key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId])}
               selected={Boolean(standIn)} reveal={()=>setCollapsed(false)} onStage={()=>{setTop(false);setTab('stage');}} unavailable={failed} inspector={keyPanel} tracks={tracks}
               map={!clean && top && tab==='stage' && stageLayout && !playing && !savingBlocking && !isGeneratingLayout ? <StageMap layout={stageLayout} select={selectActor} change={changeStageBlocking}/> : undefined}
               lighting={tab === 'lighting'} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording}
@@ -814,31 +687,11 @@ function PrevisShotWorkspace({
                 onProgress: (_, sec) => setPlayheadSec(playing ? Math.round(sec * 100) / 100 : sec),
                 onEnded: () => { if (playScene && nextPlan && !locked) onSelectPlan(nextPlan.id, { play: true }); else setPlaying(false); },
               }} />
-            {(!room || clean) && playback}
-            {!room && <>            {!clean && !recording && <SceneStrip project={project} node={node} plans={plans} planId={planId} locked={locked} playheadSec={playheadSec}
+            {playback}
+            {!clean && !recording && <SceneStrip project={project} node={node} plans={plans} planId={planId} locked={locked} playheadSec={playheadSec}
               onSelect={(id, sec) => onSelectPlan(id, { sec })}
               onSeek={sec => { if (!recording) seekTo(sec); }} />}
-</>}
           </section>);
-  if (room) return <Tabs.Root value={tab} onValueChange={value=>{setTop(false);setTab(value);}} className="h-full min-h-0 bg-surface text-text-primary">
-    <RoomLayout picture={<div className={clean?'fixed inset-0 z-50 grid bg-canvas':'absolute inset-0 grid'}>{picture}</div>}
-      tray={<><div ref={setTray} hidden={!fine} className="space-y-2"/>{!clean && playback}</>}
-      fields={<>
-        {placeStagingControls}
-        <SimpleCamera size={shotType} lens={lens} height={framing?.angle} move={moveType} customMove={!!path} disabled={pending || recording}
-          onSize={value=>setShotType(value as typeof shotType)} onLens={setLens} onMove={setMoveType}
-          onHeight={angle=>editFraming({angle})} onSimpleMove={()=>changePath()}/>
-        <div className="border-t border-subtle pt-2">
-          <button type="button" aria-expanded={fine} disabled={mustShow}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-60"
-            onClick={()=>setFineTune(!fineTune)}>
-            <ChevronDown className={`size-4 transition-transform ${fine ? 'rotate-180' : ''}`} aria-hidden="true" />Fine-tune
-          </button>
-        </div>
-        <div hidden={!fine} className="space-y-5">{tools}<div inert={recording}>{controls}</div></div>
-      </>} action={approvalFooter}/>
-      {placeViewerDialog}
-  </Tabs.Root>;
   return (
     <Tabs.Root value={tab} onValueChange={value => {
       setTop(false);setCollapsed(false);setTab(value);

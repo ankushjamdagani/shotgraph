@@ -39,6 +39,8 @@ export interface RoomTarget {
   step: SceneRailStation;
   /** In `shots`: the frame or the take. Left out, it opens on the one that is next. */
   view?: 'frame' | 'take';
+  /** The camera was asked for, so it is set up if there is none. Left out when passing by; never kept. */
+  opened?: 'asked';
 }
 
 /** What opens under the scene's line: the scene's settings, or its shot list. */

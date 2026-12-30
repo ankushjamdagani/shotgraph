@@ -8,11 +8,17 @@ export const RoomStripContext = createContext<ReactNode>(null);
 
 export function RoomLayout({
   picture,
+  bar,
+  playBar,
   tray,
   fields,
   action,
 }: {
   picture: ReactNode;
+  /** Lies over the top of the picture. */
+  bar?: ReactNode;
+  /** Play and scrub, right under the picture. */
+  playBar?: ReactNode;
   tray?: ReactNode;
   fields: ReactNode;
   action: ReactNode;
@@ -23,7 +29,9 @@ export function RoomLayout({
       <div className="flex min-w-0 flex-col bg-canvas min-[900px]:min-h-0">
         <div className="relative min-h-60 flex-1 overflow-hidden min-[900px]:min-h-0">
           {picture}
+          {bar && <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 [&>*]:pointer-events-auto">{bar}</div>}
         </div>
+        {playBar && <div className={`shrink-0 bg-canvas px-3 py-2 ${TOUCH}`}>{playBar}</div>}
         {tray && (
           <div className={`shrink-0 border-t border-subtle bg-surface px-3 py-1 empty:hidden ${TOUCH} max-sm:[&_button[aria-label]]:min-w-11`}>
             {tray}

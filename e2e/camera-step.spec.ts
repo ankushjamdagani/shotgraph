@@ -1,0 +1,216 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { cameraOf } from './cameras';
+import { test, expect, createAsset, writeScriptScenes } from './fixtures';
+import { aliceWalks, fakeLanguageModel } from './languageModel';
+import { openShot, switchTheme } from './steps';
+
+// Cameras in a set are planned by the language model.
+let model: Awaited<ReturnType<typeof fakeLanguageModel>>;
+test.beforeAll(async ({ ports }) => { model = await fakeLanguageModel(ports.language, () => aliceWalks); });
+test.afterAll(() => model.close());
+
+const view = (position: number[], target = [0, 1, 0]) => ({ position, target, mm: 35 });
+const YARD = {
+  seed: 1,
+  materials: { ground: { type: 'concrete', color: '#4c525e' }, brick: { type: 'paint', color: '#b4532a' } },
+  nodes: [
+    { id: 'ground', type: 'box', size: [14, 0.2, 14], at: [0, -0.1, 0], material: 'ground' },
+    { id: 'tower', type: 'box', size: [1.6, 2, 1.6], at: [3, 1, -2], material: 'brick' },
+  ],
+};
+const VIEWS = {
+  ids: ['ground', 'tower'],
+  scouts: { 'shot-1': view([0, 2.5, 9]), high: view([6, 9, 8]) },
+  track: [{ t: 0, ...view([0, 2.5, 9]) }, { t: 4, ...view([2, 2.5, 9]) }],
+  trackTimes: [0],
+};
+
+/** A scene with three shots in one place, which has a 3D set if asked for. */
+async function film(page: Page, request: APIRequestContext, project: any, withSet = true) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/monitoring', (route) => route.fulfill({ json: { services: [] } }));
+  const base = `/api/projects/${project.id}`;
+  const load = async () => (await request.get(base)).json();
+  const yard = await createAsset(request, base, { name: 'Yard', category: 'environment' });
+  await createAsset(request, base, { name: 'Alice', category: 'character' });
+  const script = Object.values((await load()).nodes).find((node: any) => node.stage === 'script') as any;
+  const { sc_yard: scene } = await writeScriptScenes(request, base, script.id, [{ id: 'sc_yard', name: 'Alice crosses the yard.', locationId: yard.id }]);
+  const plan = (id: string, label: string) => ({ id, label, shotType: 'WS', action: `Alice walks. ${label}.`, notes: '', duration: 4, locationId: yard.id });
+  const planned = await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList: [plan('one', 'Across'), plan('two', 'Closer'), plan('three', 'Away')] } });
+  expect(planned.ok(), await planned.text()).toBeTruthy();
+  const { node: previs } = await (await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: scene.id, planId: 'one' } })).json();
+  await request.patch(`${base}/nodes/${previs.id}`, { data: { modelEngine: 'ollama' } });
+  if (withSet) {
+    const started = await request.post(`${base}/built-places`, { data: { name: 'Yard', views: VIEWS, assetIds: [yard.id], source: YARD } });
+    expect(started.status(), await started.text()).toBe(202);
+    const { job } = await started.json();
+    await expect.poll(async () => {
+      const body = await (await request.get(`${base}/jobs`)).json();
+      const found = (body.jobs ?? body).find((entry: any) => entry.jobId === job.id);
+      return found?.error ?? found?.status;
+    }, { timeout: 60_000 }).toBe('complete');
+    const now = await load();
+    const placeId = now.assets[yard.id].builtPlaceId;
+    const shot = (id: string) => ({ id, why: 'Wide', camera: [{ t: 0, position: [0, 2.2, 8], target: [0.5, 1, 0], mm: 35 }], marks: [{ name: 'Alice', keys: [{ t: 0, position: [-1, 0, 1] }] }] });
+    await fs.writeFile(path.join(project.projectRoot, 'assets', 'places', placeId, 'versions', now.builtPlaces[placeId].versionId, 'plan.json.gz'), gzipSync(JSON.stringify({
+      input: { places: [{ name: 'Yard' }], scenes: [{ slugline: 'EXT. YARD - DAY', shots: ['one', 'two', 'three'].map((id) => ({ id })) }] },
+      plan: { name: 'Yard', period: 'modern', summary: 'A yard.', area: { min: [-7, -7], max: [7, 7] }, objects: [{ id: 'tower', what: 'brick tower', center: [3, 1, -2], size: [1.6, 2, 1.6], turn: 0, solid: true, part: 'tower' }], small: [], light: 'daylight', performers: [{ name: 'Alice', height: 1.7 }], shots: ['one', 'two', 'three'].map(shot) },
+    })));
+    const file = path.join(project.projectRoot, '.studio', 'project.json');
+    const json = JSON.parse(await fs.readFile(file, 'utf8'));
+    json.builtPlaces[placeId].versions[0].kind = 'plan';
+    await fs.writeFile(file, JSON.stringify(json, null, 2));
+  }
+  const room = page.getByRole('region', { name: 'Shot room' });
+  const shotOf = async (id: string) => (await load()).nodes[previs.id].previsShots?.[id];
+  const tab = (name: string) => room.getByRole('tab', { name, exact: true });
+  const dial = (name: string) => room.getByRole('group', { name: 'Camera controls' }).getByRole('button', { name, exact: true }).click();
+  const loaded = () => expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  return { base, load, previs, scene, room, shotOf, tab, dial, loaded };
+}
+
+const shoot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+
+test('opening Camera sets it up once, and passing by sets nothing up', async ({ page, request, project }) => {
+  test.slow();
+  const { room, shotOf, tab, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+  expect((await shotOf('one')).cameras).toHaveLength(1);
+  expect(cameraOf(await shotOf('one'))).toMatchObject({ number: 1, stagedIn: {} });
+
+  // The next shot is only looked at on the way past.
+  await room.getByRole('navigation', { name: 'Shots of the scene' }).getByRole('button', { name: /^Shot 2, / }).click();
+  await expect(room.getByRole('heading', { name: 'No camera yet' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect((await shotOf('two'))?.cameras ?? []).toHaveLength(0);
+  await shoot(page, 'passing-by');
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  expect((await shotOf('two')).cameras).toHaveLength(1);
+});
+
+test('the dials change the camera, and approving it goes to the frame', async ({ page, request, project }) => {
+  test.slow();
+  const { room, shotOf, tab, dial, loaded } = await film(page, request, project);
+  const saved = async () => cameraOf(await shotOf('one'));
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+
+  await room.getByRole('group', { name: 'How close' }).getByRole('button', { name: 'Medium', exact: true }).click();
+  await expect.poll(async () => (await saved()).camera.shotType).toBe('medium_shot');
+  for (const [width, height] of [[1100, 760], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    await shoot(page, `close-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await dial('How high');
+  const high = room.getByRole('slider', { name: 'How high' });
+  await high.focus();
+  const before = await high.getAttribute('aria-valuetext');
+  await page.keyboard.press('ArrowRight');
+  await expect(high).not.toHaveAttribute('aria-valuetext', before!);
+  await shoot(page, 'high');
+  await dial('Which side');
+  await shoot(page, 'side');
+  await dial('Movement');
+  await room.getByRole('button', { name: 'Push in', exact: true }).click();
+  await room.getByRole('button', { name: 'A lot', exact: true }).click();
+  await expect.poll(async () => (await saved()).camera.cameraMovement).toBe('push_in');
+  await shoot(page, 'move');
+  await dial('People');
+  await shoot(page, 'people');
+
+  // A camera in the ground cannot be approved, and there is one press to get it out.
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await page.getByRole('menuitem', { name: 'Fine control' }).click();
+  await room.getByRole('group', { name: 'Move the camera (metres)' }).getByRole('spinbutton', { name: 'Up' }).fill('-9');
+  await expect(room.getByRole('alert').filter({ hasText: 'The camera is under the ground' })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeDisabled();
+  await shoot(page, 'blocked');
+  await room.getByRole('button', { name: 'Move it out' }).click();
+  await expect(room.getByRole('alert')).toHaveCount(0);
+  await expect.poll(async () => Boolean((await saved()).camera.path)).toBe(true);
+  await room.getByRole('button', { name: 'Done', exact: true }).click();
+  await dial('Light');
+  await room.getByRole('button', { name: 'Only this shot', exact: true }).click();
+  await room.getByRole('group', { name: 'Light' }).getByRole('button', { name: 'Night', exact: true }).click();
+  await expect.poll(async () => (await saved()).lightRig?.key?.source).toBe('moon');
+  await shoot(page, 'light');
+
+  await room.getByRole('button', { name: 'Approve, go to the frame' }).click();
+  await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });
+  expect((await saved()).approvedRehearsal.frames.startUrl).toBeTruthy();
+  await tab('Camera').click();
+  await expect(room.getByRole('button', { name: 'Go to the frame' })).toBeVisible();
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await page.getByRole('menuitem', { name: 'Take back approval' }).click();
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();
+  await expect.poll(async () => (await shotOf('one')).approved).toBeUndefined();
+});
+
+test('a move is recorded in the picture, and two cameras are compared', async ({ page, request, project }) => {
+  test.slow();
+  const { room, shotOf, tab, dial, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+  await dial('Movement');
+  await room.getByRole('button', { name: 'Record a move' }).click();
+  await expect(room.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(900);
+  await shoot(page, 'recording');
+  await page.keyboard.up('ArrowUp');
+  await room.getByRole('button', { name: 'Stop and keep it' }).click();
+  await expect(room.getByRole('button', { name: 'Record again' })).toBeVisible();
+  await expect.poll(async () => cameraOf(await shotOf('one')).camera.path?.keys.length ?? 0).toBeGreaterThan(1);
+  await shoot(page, 'recorded');
+
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await page.getByRole('menuitem', { name: 'Try another camera' }).click();
+  await expect(room.getByRole('group', { name: 'Cameras of this shot' })).toContainText('Camera 2 of 2');
+  await dial('Compare');
+  await expect(room.getByRole('group', { name: 'Camera 2 next to' }).getByRole('button', { name: 'Camera 1' })).toHaveAttribute('aria-pressed', 'true');
+  await loaded();
+  await shoot(page, 'compare');
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await page.getByRole('menuitem', { name: 'Fine control' }).click();
+  await expect(room.getByRole('heading', { name: 'Fine control' })).toBeVisible();
+  await shoot(page, 'fine');
+  await room.getByRole('button', { name: 'Done', exact: true }).click();
+  await room.getByRole('button', { name: 'Stop comparing' }).click();
+  await room.getByRole('button', { name: 'Previous camera' }).click();
+  await expect(room.getByRole('group', { name: 'Cameras of this shot' })).toContainText('Camera 1 of 2');
+});
+
+test('without a 3D set the step says so, and a shot can go on without a camera', async ({ page, request, project }) => {
+  const { room, load, scene, tab } = await film(page, request, project, false);
+  await switchTheme(page);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('heading', { name: 'Yard has no 3D set yet' })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Make the 3D set of Yard' })).toBeVisible();
+  await shoot(page, 'no-set-light');
+  await room.getByRole('button', { name: 'Set it up myself' }).click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible();
+  await shoot(page, 'by-hand-light');
+  await openShot(page, 5, 2);
+  await room.getByRole('button', { name: 'No camera needed' }).click();
+  await expect.poll(async () => (await load()).nodes[scene.id].shotList[1].noCamera).toBe(true);
+  await tab('Camera').click();
+  await expect(room.getByRole('heading', { name: 'No camera for this shot' })).toBeVisible();
+  await room.getByRole('button', { name: 'Set one up after all' }).click();
+  await expect(room.getByRole('heading', { name: 'Yard has no 3D set yet' })).toBeVisible();
+});

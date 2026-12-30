@@ -13,7 +13,7 @@ const DEFAULT_LIGHT_RIG: LightRig = {
   keyToFill: 4,
 };
 
-const looks: Record<string,LightRig> = {
+export const looks: Record<string,LightRig> = {
   Daylight: DEFAULT_LIGHT_RIG,
   'Golden hour': {sun:{azimuthDeg:260,elevationDeg:9},key:{source:'sun',colorK:3400,hardness:'hard'},keyToFill:6},
   Overcast: {key:{source:'sky',colorK:6700,hardness:'soft'},keyToFill:1.5},

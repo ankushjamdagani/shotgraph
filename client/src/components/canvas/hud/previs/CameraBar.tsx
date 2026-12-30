@@ -54,7 +54,7 @@ export function useCameraActions({ project, previsId, planId, onUpdateProject, o
 }
 
 /** Whether the job that makes a camera still runs. A camera left by a job that ended with the server is not shown. */
-function useMaking(projectId: string, jobId: string | undefined): boolean {
+export function useMaking(projectId: string, jobId: string | undefined): boolean {
   const [state, setState] = useState<{ jobId: string; running: boolean }>();
   useEffect(() => {
     if (!jobId) return;

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { CatmullRomCurve3, Euler, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { Circle, Diamond, Square, Trash2, Undo2 } from 'lucide-react';
 import { createRehearsalTrajectory } from '../../../utils/three/cameraSpline';
@@ -10,7 +10,10 @@ import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisVie
 import { simplifyCameraPath } from './simplifyCameraPath';
 type Key = CameraPathKey;
 const interruptedTakes = new Map<string, CameraPath>();
+/** What a screen with buttons of its own can ask of the recorder. */
+export interface CameraRecorder { record: () => void; stop: () => void; discard: () => void }
 type Props = {
+  recorder?: Ref<CameraRecorder>;
   tray?: HTMLElement|null;
   unavailable: boolean;
   clean: boolean;
@@ -54,6 +57,10 @@ function sample(view: PrevisViewport3DProps, at: number): Key {
     roll: -new Euler().setFromQuaternion(camera.quaternion, "YXZ").z * 180 / Math.PI, near: trajectory.near };
 }
 
+const FLY_KEYS = ['w','s','a','d','e','q','Shift','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+/** Letters count in either case, named keys as they are. */
+const keyName = (key: string) => key.length === 1 ? key.toLowerCase() : key;
+
 function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   const position = new Vector3(...key.position);
   const aim = new Vector3(...key.target).sub(position);
@@ -65,13 +72,13 @@ function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   const step = keys.has('Shift') ? 0.15 : 0.045;
   const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   const forward = aim.clone().normalize();
-  position.addScaledVector(forward, step * axis('w','s'));
-  position.addScaledVector(forward.cross(new Vector3(0,1,0)).normalize(), step * axis('d','a'));
+  position.addScaledVector(forward, step * (axis('w','s') + axis('ArrowUp','ArrowDown')));
+  position.addScaledVector(forward.cross(new Vector3(0,1,0)).normalize(), step * (axis('d','a') + axis('ArrowRight','ArrowLeft')));
   position.y += step * axis('e','q');
   return { ...key, position: position.toArray(), target: aim.add(position).toArray() };
 }
 
-export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
+export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
   const path = view.path;
@@ -139,6 +146,18 @@ export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selec
     show();
     pressed.current.clear();
   };
+  const record = () => {
+    const start = { ...pose(), at: 0 };
+    take.current = [start];
+    show(start);
+    onSeek(0);
+    onRecording(true);
+    screen.current?.focus();
+  };
+  const discard = () => {
+    show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
+  };
+  useImperativeHandle(recorder, () => ({ record, stop: finish, discard }));
   // Input is sampled in fixed simulation steps. The stored take is evaluated only by shot time.
   const tick = useRef(() => {});
   tick.current = () => {
@@ -203,21 +222,14 @@ export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selec
       </>}
       <button title="Starts at zero from the current pose. Undo restores the previous path." className={button + (recording ? ' bg-danger text-surface' : '')} disabled={disabled}
         onClick={() => {
-          if (recording) { finish(); return; }
-          const start = { ...pose(), at: 0 };
-          take.current = [start];
-          show(start);
-          onSeek(0);
-          onRecording(true);
-          screen.current?.focus();
+          if (recording) finish();
+          else record();
         }}>
         {recording ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-danger text-danger" />}
         {recording ? 'Stop recording' : 'Record move'}
       </button>
       {recording && <span className="text-warning">{Math.max(0,duration-sec).toFixed(2)}s left · Stop holds the last pose</span>}
-      {recording ? <button className={button} onClick={() => {
-        show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
-      }}>Discard recording</button> : <>
+      {recording ? <button className={button} onClick={discard}>Discard recording</button> : <>
       {!current && <button className={button} disabled={disabled} onClick={() => write(pose())}>
         <Diamond className="size-3 text-warning" />Add key
       </button>}
@@ -240,14 +252,14 @@ export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selec
       {!disabled && <div ref={screen} tabIndex={0} role="group" aria-label="Virtual camera"
         className="absolute inset-2 touch-none cursor-crosshair rounded-lg focus:outline focus:outline-focus"
         onKeyDown={e => {
-          const key = e.key === 'Shift' ? 'Shift' : e.key.toLowerCase();
-          if (e.metaKey || e.ctrlKey || !['w','s','a','d','e','q','Shift'].includes(key)) return;
+          const key = keyName(e.key);
+          if (e.metaKey || e.ctrlKey || !FLY_KEYS.includes(key)) return;
           e.preventDefault(); e.stopPropagation();
           if (!pressed.current.has(key) && key !== 'Shift') show(move(pose(), new Set([key])));
           pressed.current.add(key);
         }}
         onKeyUp={e => {
-          pressed.current.delete(e.key === 'Shift' ? 'Shift' : e.key.toLowerCase());
+          pressed.current.delete(keyName(e.key));
           if (!pressed.current.size && !drag.current) release();
         }}
         onBlur={release}
@@ -262,6 +274,10 @@ export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selec
           drag.current = [e.clientX,e.clientY];
           show(move(pose(), new Set(), e.clientX-x, e.clientY-y));
         }}
+        onWheel={e => {
+          // Only while recording: otherwise the wheel scrolls the page, as everywhere.
+          if (recording && e.deltaY) show(move(pose(), new Set([e.deltaY < 0 ? 'w' : 's'])));
+        }}
         onPointerUp={release} onPointerCancel={release} />}
       {stage && !unavailable && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
         <PrevisViewport3D {...view} fill names={undefined} onUnavailable={undefined} viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
@@ -270,7 +286,7 @@ export function VirtualCamera({ tray, clean, reveal, fps, takeId, onStage, selec
     </div>
     {!clean && inTray(<div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
       {!unavailable && !lighting && !view.isPlaying && !recording && <div className="flex flex-wrap items-center justify-between gap-1 text-text-secondary">
-        <span>{hints && (map ? 'Drag a stand-in on the map' : handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor · Tracking is sampled once per stroke' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag or fly to set a key · WASD move · Q/E height · Shift fast')}</span>
+        <span>{hints && (map ? 'Drag a stand-in on the map' : handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor · Tracking is sampled once per stroke' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag or fly to set a key · WASD or arrows move · Q/E height · Shift fast')}</span>
         <button className="ml-auto" aria-expanded={hints} onClick={()=>{sessionStorage.setItem("previs-hide-tips",hints?"yes":"no");setHints(!hints);}}>{hints?'Hide tips':'Shortcuts'}</button>
       </div>}
       {inspector && active && current && !disabled && !recording && createPortal(<section className="space-y-2 border-b border-subtle pb-3">

@@ -26,6 +26,7 @@ import { cn } from "../ui/cn";
 import { usePhone } from "../ui/usePhone";
 import { IconButton } from "../ui/button";
 import { BranchPill } from "../variants/BranchPill";
+import type { ProjectJob } from "../activity/projectJobs";
 import type { RoomTarget } from "./FilmStage";
 import type { PipelineFlowModel } from "./pipelineFlowModel";
 import { ROOM_MORPH_NAME } from "./roomMorph";
@@ -39,7 +40,8 @@ import { shotStatus } from "./shotStatus";
 import { Filmstrip } from "./room/Filmstrip";
 import { RoomStripContext } from "./room/RoomLayout";
 import { RoomPlan } from "./room/RoomPlan";
-import { RoomPrevis } from "./room/RoomPrevis";
+import { NextWaiting } from "./room/layout/NextWaiting";
+import { CameraStep } from "./room/camera/CameraStep";
 import { RoomShoot } from "./room/RoomShoot";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { ShotPicture } from "./ShotFrame";
@@ -58,6 +60,8 @@ interface ShotRoomProps {
   onClose: () => void;
   /** An undo is on its way: nothing here may change until it has arrived. */
   undoing: boolean;
+  jobs?: readonly ProjectJob[];
+  onOpenPlace?: (assetId: string) => void;
   onAskAi: () => void;
   onFind: () => void;
   onUpdateProject: (updated: FilmProject) => void;
@@ -67,9 +71,9 @@ interface ShotRoomProps {
 
 const TABS: RoomTab[] = ["plan", "camera", "frame", "take"];
 /** Where the work of a tab is done. */
-const PLACE: Record<RoomTab, Pick<RoomTarget, "step" | "view">> = {
+const PLACE: Record<RoomTab, Pick<RoomTarget, "step" | "view" | "opened">> = {
   plan: { step: "plan" },
-  camera: { step: "previs" },
+  camera: { step: "previs", opened: "asked" },
   frame: { step: "shots", view: "frame" },
   take: { step: "shots", view: "take" },
 };
@@ -133,6 +137,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onTargetChange,
   onClose,
   undoing,
+  jobs,
+  onOpenPlace,
   onAskAi,
   onFind,
   onUpdateProject,
@@ -161,10 +167,10 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     onUpdateProject,
     onOpenShotsTab: () => {},
     // A newly built node isn't in this render's project yet.
-    onFocusNode: (_id, tab, id) => {
+    onFocusNode: (_id, _tab, id) => {
       if (id && latest.current.planId === id)
         void latest.current.go({ step: "previs", planId: id });
-      else if (!id) void handleFocusNode(_id, tab);
+      else if (!id) void handleFocusNode(_id);
     },
   });
   const { draft } = controller;
@@ -188,10 +194,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const selectedShotNode =
     selectedShot?.shotNode;
 
-  const [previsTab, setPrevisTab] = useState<{
-    tab?: "spline" | "stage" | "lighting";
-    seq: number;
-  }>({ seq: 0 });
   const [activeCodeTakeId, setActiveCodeTakeId] = useState<string | null>(null);
   const creatingPrevis = controller.spawningPlanId === planId;
   const [creatingShotPlanId, setCreatingShotPlanId] = useState<string | null>(
@@ -342,14 +344,10 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   /** The step panels ask to open other nodes; in here that means another step or shot. */
   const handleFocusNode = async (
     nodeId: string,
-    tab?: string,
     requestedPlanId?: string,
   ) => {
     const node = project.nodes[nodeId];
     if (node?.stage === "previs") {
-      if (tab === "spline" || tab === "stage" || tab === "lighting") {
-        setPrevisTab((prev) => ({ tab, seq: prev.seq + 1 }));
-      }
       await go({
         step: "previs",
         ...(requestedPlanId ? { planId: requestedPlanId } : {}),
@@ -371,8 +369,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   );
   const handleInitializePrevis = async () => {
     if (!selectedPlan) return;
-    if (hasCamera) return go({ step: "previs" });
-    if (!selectedPlan.action.trim()) {
+    if (!selectedPlan.action.trim() && !hasCamera) {
       if (step !== "plan") await go({ step: "plan" });
       setFailure({ id: selectedPlan.id, error: NEEDS_ACTION });
       requestAnimationFrame(() =>
@@ -380,22 +377,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       );
       return;
     }
-    if (!(await onFlushSave())) return;
     setFailure(undefined);
-    // Read the controller after React has applied the flushed project.
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => resolve()),
-    );
-    if (latest.current.planId === selectedPlan.id)
-      await latest.current.controller.handleCreatePrevis(
-        selectedPlan,
-        (error) => {
-          setFailure({ id: selectedPlan.id, error });
-          const state = editor?.getSnapshot();
-          if (state?.status === "error" && state.error === error)
-            editor?.clearFailure();
-        },
-      );
+    await go(PLACE.camera);
   };
 
   /** Shoots from the plan alone. Setting up a camera later undoes it. */
@@ -409,6 +392,14 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     if (!saved) return;
     await handleCreateShotDirectly(selectedPlan.id);
     onTargetChange({ sceneIndex, planId, step: "shots" });
+  };
+
+  /** Takes "no camera needed" back, and sets one up. */
+  const handleNeedsCamera = async () => {
+    const saved = await draft.saveShotList({
+      shotList: scenePlans.map(({ noCamera, ...plan }) => plan.id === planId || !noCamera ? plan : { ...plan, noCamera }),
+    });
+    if (saved) await go(PLACE.camera);
   };
 
   const handleCreateShotDirectly = async (planId: string) => {
@@ -681,20 +672,26 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             flush={onFlushSave}
             buildError={buildError}
           />
-        ) : step === "previs" && previsNode && planId ? (
-          <RoomPrevis
-            key={previsNode.id}
-            node={previsNode}
+        ) : step === "previs" && planId && selectedShot ? (
+          <CameraStep
+            key={sceneNode.id}
             project={project}
-            onUpdateProject={onUpdateProject}
+            scene={sceneNode}
+            previs={previsNode}
+            shot={selectedShot}
             planId={planId}
-            onPlanChange={(id) => {
-              if (id !== planId) void go({ planId: id });
-            }}
-            initialTab={previsTab.tab}
-            tabRequestId={previsTab.seq}
+            jobs={jobs}
+            asked={target.opened ? target : undefined}
+            picture={<ShotPicture project={project} shot={selectedShot} className="size-full object-contain" />}
+            next={inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
+              picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />}
+            onUpdateProject={onUpdateProject}
+            onFlushSave={onFlushSave}
             onGoToFrame={() => void go(PLACE.frame)}
-            onNoCamera={() => void handleNoCamera()}
+            onNoCamera={selectedShot.rehearsalState === "approved" ? undefined : () => void handleNoCamera()}
+            onNeedsCamera={handleNeedsCamera}
+            onOpenPlace={onOpenPlace}
+            onChangeShot={() => void go(PLACE.plan)}
           />
         ) : step === "shots" && selectedShotNode && selectedPlan ? (
           <RoomShoot
@@ -707,7 +704,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             view={tab === "frame" ? "frame" : "take"}
             onView={(view) => onTargetChange({ sceneIndex, planId, step, view })}
             next={next}
-            onOpenCamera={() => void go({ step: "previs" })}
+            onOpenCamera={() => void go(PLACE.camera)}
             onOpenCodeTake={setActiveCodeTakeId}
             onPlaceTake={handlePlaceTake}
           />

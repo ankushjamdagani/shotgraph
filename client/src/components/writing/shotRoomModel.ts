@@ -25,8 +25,7 @@ export const roomTab = (step: SceneRailStation, view: 'frame' | 'take' | undefin
 export function closedTab(tab: RoomTab, shot: SceneShotEntry | undefined, plan = shot?.plan): string | undefined {
   if (tab === 'plan') return undefined;
   if (tab === 'camera') {
-    if (plan && needsNoCamera(plan)) return 'This shot needs no camera';
-    return shot && shot.rehearsalState !== 'none' ? undefined : 'Set up the camera from the plan first';
+    return plan?.action.trim() || (shot && shot.rehearsalState !== 'none') ? undefined : 'Describe what this shot shows first';
   }
   return shot?.shotNode || (plan && needsNoCamera(plan)) || shot?.dots.take ? undefined : 'Approve the camera first';
 }
