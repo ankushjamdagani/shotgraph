@@ -63,7 +63,6 @@ interface ShotRoomProps {
   /** Undoes the last saved change; missing when there is none. */
   onUndo?: () => void;
   jobs?: readonly ProjectJob[];
-  onOpenPlace?: (assetId: string) => void;
   onAskAi: () => void;
   onFind: () => void;
   onUpdateProject: (updated: FilmProject) => void;
@@ -141,7 +140,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   undoing,
   onUndo,
   jobs,
-  onOpenPlace,
   onAskAi,
   onFind,
   onUpdateProject,
@@ -702,7 +700,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             onGoToFrame={() => void go(PLACE.frame)}
             onNoCamera={selectedShot.rehearsalState === "approved" ? undefined : () => void handleNoCamera()}
             onNeedsCamera={handleNeedsCamera}
-            onOpenPlace={onOpenPlace}
             onChangeShot={() => void go(PLACE.plan)}
           />
         ) : step === "shots" && selectedShotNode && selectedPlan ? (

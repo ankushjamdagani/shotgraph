@@ -1,10 +1,12 @@
 import { ATTR, recordEvent, withSpan } from '../../observability/trace.js';
 import { runModelJson } from '../../runners/modelRunner.js';
+import { PLACE_NOTE_MAX } from '../../domain/builtPlace.js';
 import type { PlacePlan, PlacePlanInput, PlacePlanProblem } from '../../domain/placePlan.js';
 import type { FilmProject } from '../projectService.js';
 import { saveBuiltPlace, type ExpectedSet, type SaveBuiltPlaceOptions, type SaveBuiltPlaceResult } from '../builtPlaces.js';
 import { planBoxes } from './boxes.js';
-import { checkPlan } from './check.js';
+import { checkPlan, NEW_PLAN_LIMITS } from './check.js';
+import { camerasFilming, extension } from './extend.js';
 import { extractPlaceInput } from './input.js';
 import { buildPlanPrompt } from './prompt.js';
 import { applyRepair, withoutOldShots } from './repair.js';
@@ -33,6 +35,8 @@ export interface PlanBuiltPlaceOptions {
   model?: string;
   input?: PlacePlanInput;
   previousPlan?: PlacePlan;
+  /** Things the set lacks. They are added to `previousPlan`, and nothing that is there changes. */
+  needs?: string[];
   signal?: AbortSignal;
   onPhase?: (phase: string) => void;
   expected?: ExpectedSet;
@@ -65,14 +69,15 @@ function defaultCallModel(
   });
 }
 
-export async function planBuiltPlace(
-  project: FilmProject,
-  options: PlanBuiltPlaceOptions,
-): Promise<SaveBuiltPlaceResult> {
+/** What a version of a set was made for, in the user's words. */
+export const setNote = ({ change, needs }: Pick<PlanBuiltPlaceOptions, 'change' | 'needs'>): string | undefined =>
+  (needs ? `Added: ${needs.join(', ')}` : change?.trim())?.slice(0, PLACE_NOTE_MAX) || undefined;
+
+/** Has the model design or change a plan until it passes every check. Saves nothing. */
+export async function designPlan(project: FilmProject, options: PlanBuiltPlaceOptions): Promise<{ input: PlacePlanInput; plan: PlacePlan }> {
   throwIfAborted(options.signal);
   const input = options.input ?? extractPlaceInput(project, options.assetIds);
   const callModel = options.callModel ?? defaultCallModel;
-  const savePlace = options.savePlace ?? saveBuiltPlace;
 
   return withSpan(
     'place.plan',
@@ -86,10 +91,14 @@ export async function planBuiltPlace(
       const shotIds = new Set((input.scenes ?? []).flatMap((scene) => (scene.shots ?? []).map((shot) => shot.id)));
       /** The plan with the fewest problems so far; every repair starts from it. */
       let best: unknown = options.previousPlan && withoutOldShots(options.previousPlan, shotIds);
-      let problems: PlacePlanProblem[] = best === undefined ? [] : checkPlan(input, best);
+      if (options.needs && best === undefined) throw new Error('This 3D set has no plan to extend.');
+      const extend = options.needs && extension(best as PlacePlan, input, options.needs, options.placeId ? camerasFilming(project, options.placeId) : []);
+      const limits = { ...NEW_PLAN_LIMITS, max: Math.max(NEW_PLAN_LIMITS.max, options.previousPlan?.objects.length ?? 0) };
+      const check = extend?.check ?? ((plan: unknown) => ({ plan, problems: checkPlan(input, plan, limits) }));
+      let problems: PlacePlanProblem[] = best === undefined ? [] : check(best).problems;
       let droppedProblems: PlacePlanProblem[] | undefined;
       let invalidJsonError: string | undefined;
-      let changePending = best !== undefined && Boolean(options.change?.trim());
+      let changePending = best !== undefined && Boolean(extend || options.change?.trim());
       let validPlan: PlacePlan | null = null;
 
       for (let attempt = 1; attempt <= PLACE_PLAN_MAX_ATTEMPTS; attempt += 1) {
@@ -100,6 +109,7 @@ export async function planBuiltPlace(
           input,
           plan: best,
           change: best === undefined ? undefined
+            : extend ? extend.ask
             : changePending ? options.change?.trim()
               : attempt === 1 ? 'Update the plan to match the latest script and shots.' : undefined,
           problems,
@@ -126,8 +136,7 @@ export async function planBuiltPlace(
 
         throwIfAborted(options.signal);
         invalidJsonError = undefined;
-        const candidate = best === undefined ? answer : applyRepair(best, answer);
-        const found = checkPlan(input, candidate);
+        const { plan: candidate, problems: found } = check(best === undefined ? answer : applyRepair(best, answer));
         recordEvent('place.plan.attempt', { 'studio.place.attempt': attempt, 'studio.place.problems': found.length });
         if (found.length === 0) {
           validPlan = candidate as PlacePlan;
@@ -152,24 +161,28 @@ export async function planBuiltPlace(
         throw new Error(`The plan still has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}: ${summary}`);
       }
 
-      const source = planBoxes(validPlan);
-      const { site } = buildSiteArtifacts(input, validPlan);
-      const existingName = options.placeId ? project.builtPlaces?.[options.placeId]?.name : undefined;
-      const name = existingName || validPlan.name;
-
-      return savePlace(project, {
-        name,
-        placeId: options.placeId,
-        note: options.change?.trim() || undefined,
-        assetIds: options.assetIds,
-        source,
-        views: site,
-        kind: 'plan',
-        planData: { input, plan: validPlan },
-        signal: options.signal,
-        onPhase: options.onPhase,
-        expected: options.expected,
-      });
+      return { input, plan: validPlan };
     },
   );
+}
+
+export async function planBuiltPlace(
+  project: FilmProject,
+  options: PlanBuiltPlaceOptions,
+): Promise<SaveBuiltPlaceResult> {
+  const { input, plan } = await designPlan(project, options);
+  const existingName = options.placeId ? project.builtPlaces?.[options.placeId]?.name : undefined;
+  return (options.savePlace ?? saveBuiltPlace)(project, {
+    name: existingName || plan.name,
+    placeId: options.placeId,
+    note: setNote(options),
+    assetIds: options.assetIds,
+    source: planBoxes(plan),
+    views: buildSiteArtifacts(input, plan).site,
+    kind: 'plan',
+    planData: { input, plan },
+    signal: options.signal,
+    onPhase: options.onPhase,
+    expected: options.expected,
+  });
 }

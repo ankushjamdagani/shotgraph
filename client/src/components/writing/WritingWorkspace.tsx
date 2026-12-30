@@ -2129,7 +2129,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           undoing={undo.busy}
           onUndo={undo.history.undo?.run}
           jobs={projectJobs}
-          onOpenPlace={openAssetPanel}
           onAskAi={() => setPartnerExpanded(true)}
           onFind={header.onOpenCommands}
           onUpdateProject={commitProjectUpdate}

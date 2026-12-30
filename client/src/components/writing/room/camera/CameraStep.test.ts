@@ -22,7 +22,7 @@ const render = (project: FilmProject, withPrevis = true) => renderToStaticMarkup
   project, scene: project.nodes.scene, previs: withPrevis ? project.nodes.previs : undefined, planId: 'a',
   shot: { plan: project.nodes.scene.shotList![0], rehearsalState: project.nodes.previs.previsShots ? 'draft' : 'none', dots: {} } as unknown as SceneShotEntry,
   picture: null, onUpdateProject: vi.fn(), onFlushSave: async () => true, onGoToFrame: vi.fn(), onNoCamera: vi.fn(),
-  onNeedsCamera: async () => undefined, onOpenPlace: vi.fn(), onChangeShot: vi.fn(),
+  onNeedsCamera: async () => undefined, onChangeShot: vi.fn(),
 }));
 
 it('offers to make the 3D set when the place has none', () => {

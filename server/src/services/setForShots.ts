@@ -1,5 +1,7 @@
 import { shotPlaceId } from '../domain/assets.js';
 import { needsNoCamera } from '../domain/shotSpec.js';
+import type { BuiltPlace } from '../domain/builtPlace.js';
+import { extendDetailedPlace } from './placeBuild/addParts.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import {
   cancelPlaceJob, getPlaceJob, listPlaceJobs, startPlacePlanJob, waitForPlaceJob, type PlaceJobRecord, type SaveBuiltPlaceResult,
@@ -15,10 +17,13 @@ export interface SetRequest {
   /** Plans a new version of this set. */
   placeId?: string;
   change?: string;
+  /** Things to add to the set. Nothing that is there changes. */
+  needs?: string[];
   engine?: string;
   model?: string;
 }
 
+export const isDetailed = (place?: BuiltPlace) => place?.versions.find(({ id }) => id === place.versionId)?.kind === 'detail';
 const fail = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
 const isActive = (job: PlaceJobRecord) => job.status === 'queued' || job.status === 'running';
 
@@ -54,6 +59,9 @@ export async function startSet(project: FilmProject, request: SetRequest, planne
   const previousPlan = place && (await readPlacePlan(project.projectRoot, place.id, place.versionId))?.plan;
   if (place && !previousPlan && request.change?.trim()) throw fail('This 3D set has no plan to change. Make it again first.', 400);
 
+  const needs = request.needs?.map((need) => need.trim()).filter(Boolean);
+  if (needs && !previousPlan) throw fail('This 3D set has no plan to extend. Make it again first.', 400);
+
   if (activeSetJob(project, locationIds, placeId)) throw fail('A 3D set is already being made for this location.', 409);
   let input;
   try {
@@ -62,12 +70,12 @@ export async function startSet(project: FilmProject, request: SetRequest, planne
     throw fail(error instanceof Error ? error.message : 'Cannot plan this set yet.', 400);
   }
   return startPlacePlanJob(project, {
-    assetIds: locationIds, placeId, change: request.change, engine: request.engine, model: request.model, input, previousPlan,
+    assetIds: locationIds, placeId, change: request.change, needs, engine: request.engine, model: request.model, input, previousPlan,
     expected: {
       versionId: place?.versionId,
       assets: Object.fromEntries(locationIds.map((id) => [id, assets[id]?.builtPlaceId])),
     },
-  }, planner);
+  }, planner ?? (needs && isDetailed(place) ? extendDetailedPlace : undefined));
 }
 
 /** Somebody wants the set itself, whatever becomes of the cameras. */

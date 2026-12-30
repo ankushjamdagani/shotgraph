@@ -115,7 +115,9 @@ export type PlacePlanProblemRule =
   | 'movement'
   | 'clear-camera'
   | 'marks'
-  | 'continuity';
+  | 'continuity'
+  /** An answer that changed a set it was only to add to. */
+  | 'extend';
 
 export interface PlacePlanProblem {
   shot: string | null;

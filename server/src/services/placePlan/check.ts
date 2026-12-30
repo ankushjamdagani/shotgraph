@@ -156,7 +156,11 @@ interface ValidMark {
   height: number;
 }
 
-export function checkPlan(input: PlacePlanInput | undefined, plan: unknown): PlacePlanProblem[] {
+/** How many objects a plan may hold. A set that was extended may hold more than a new one. */
+export interface PlanLimits { min: number; max: number }
+export const NEW_PLAN_LIMITS: PlanLimits = { min: 18, max: 40 };
+
+export function checkPlan(input: PlacePlanInput | undefined, plan: unknown, limits = NEW_PLAN_LIMITS): PlacePlanProblem[] {
   const problems: PlacePlanProblem[] = [];
   const add: AddProblem = (shot, object, rule, message) => {
     problems.push({ shot, object, rule, message });
@@ -201,8 +205,8 @@ export function checkPlan(input: PlacePlanInput | undefined, plan: unknown): Pla
   if (!Array.isArray(plan.objects)) {
     add(null, null, 'format', 'plan.objects must be an array');
   } else {
-    if (plan.objects.length < 18 || plan.objects.length > 40) {
-      add(null, null, 'format', `plan.objects has ${plan.objects.length} items (must be 18 to 40)`);
+    if (plan.objects.length < limits.min || plan.objects.length > limits.max) {
+      add(null, null, 'format', `plan.objects has ${plan.objects.length} items (must be ${limits.min} to ${limits.max})`);
     }
     for (let i = 0; i < plan.objects.length; i += 1) {
       const obj = plan.objects[i];

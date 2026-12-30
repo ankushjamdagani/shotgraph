@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { clickOnStage, goToShots, undoButton } from './steps';
+import { clickOnStage, goToShots, openShot, undoButton } from './steps';
 
 type Point = [number, number, number];
 /** A plain yard. The camera of shot "two" stands where `two` says, and `more` are things only this version has. */
@@ -19,14 +19,21 @@ const yardPlan = (two: Point, more: Array<{ id: string; what: string; center: Po
 });
 
 let plan: object;
+let needs: string[] = [];
+/** What the model answers when things are to be added to the set, one answer after the other. */
+let additions: object[] = [];
 let model: Awaited<ReturnType<typeof fakeLanguageModel>>;
 test.beforeAll(async ({ ports }) => {
-  model = await fakeLanguageModel(ports.language, (prompt) => (prompt.includes('production designer') ? plan : aliceWalks));
+  model = await fakeLanguageModel(ports.language, (prompt) => {
+    if (prompt.includes('Add what this set lacks')) return additions.shift() ?? {};
+    return prompt.includes('production designer') ? plan : { ...aliceWalks, needsFromSet: needs };
+  });
 });
 test.afterAll(() => model.close());
 
 /** A scene with two shots in a yard with a 3D set, and an approved camera for each. */
-async function film(page: Page, request: APIRequestContext, project: any) {
+async function film(page: Page, request: APIRequestContext, project: any, lacks: string[] = []) {
+  needs = lacks;
   page.setDefaultTimeout(15_000);
   plan = yardPlan([2.6, 1.4, 4]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -107,4 +114,43 @@ test('after the set changed, the cameras that still fit are kept together and th
   await undoButton(page).click();
   await expect(page.getByRole('button', { name: 'Yard: look at 2 cameras' })).toBeVisible();
   expect(await shots()).toEqual(before);
+});
+
+test('a set is extended by what a shot needs, without moving anything, and the cameras are kept together', async ({ page, request, project }) => {
+  test.slow();
+  const { load, shots, placeId } = await film(page, request, project, ['ladder']);
+  await openShot(page, 5, 1);
+  const room = page.getByRole('region', { name: 'Shot room' });
+  await room.getByRole('tab', { name: 'Camera', exact: true }).click();
+  await expect(room.getByText('Needs ladder')).toBeVisible();
+  await room.getByRole('button', { name: 'Extend the set' }).click();
+  const ask = page.getByRole('dialog', { name: 'Extend the 3D set of Yard' });
+  await expect(ask.getByLabel('What does it need?')).toHaveValue('ladder');
+  await expect(ask).toContainText('This may affect 2 approved cameras: Across, Closer.');
+  await page.screenshot({ path: test.info().outputPath('extend.png') });
+
+  // The first answer moves a crate, so it is refused.
+  const ladder = { id: 'ladder', what: 'ladder, worn wood', center: [9, 1, 9], size: [0.5, 2, 0.1], turn: 0, solid: true, part: 'yard' };
+  const crate = { id: 'yard.crate-0', what: 'crate 0', center: [-8, 0.5, -5], size: [1, 1, 1], turn: 0, solid: true, part: 'crates' };
+  additions = [{ objects: [ladder, crate] }, { objects: [ladder] }];
+  await ask.getByRole('button', { name: 'Extend the set' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(async () => (await load()).builtPlaces[placeId].versions.length, { timeout: 90_000 }).toBe(2);
+  expect(additions).toEqual([]);
+  expect((await load()).builtPlaces[placeId].versions[1].note).toBe('Added: ladder');
+  await expect(room.getByText('Needs ladder')).toHaveCount(0);
+  // The camera says at once that it still fits.
+  await expect(room.getByText('Nothing in its picture changed.')).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Keep camera 1' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'All shots' }).click();
+  await room.waitFor({ state: 'hidden' });
+  await clickOnStage(page.getByRole('button', { name: 'Yard: look at 2 cameras' }));
+  const list = page.getByRole('dialog', { name: 'The 3D set changed. Every camera still fits.' });
+  await expect(list).toContainText('A ladder was added.');
+  await list.getByRole('button', { name: 'Keep all 2' }).click();
+  await expect(page.getByRole('dialog', { name: 'Every approved camera fits the 3D set' })).toBeVisible();
+  await expect.poll(async () => Object.values(await shots()).filter((shot: any) => shot.cameras[0].approvedRehearsal.keptIn).length).toBe(2);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Yard: look at/ })).toHaveCount(0);
 });

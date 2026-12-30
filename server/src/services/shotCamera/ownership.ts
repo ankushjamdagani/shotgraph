@@ -46,7 +46,7 @@ function sameThing(name: string, object: PlacePlanObject): boolean {
 }
 
 /** Loose, for fixed things: the set has it under another word, or as a part of something it describes. */
-function setHas(name: string, set: PlacePlan): boolean {
+export function setHas(name: string, set: PlacePlan): boolean {
   const own = head(name);
   if (!own) return false;
   const wanted = synonyms(own);

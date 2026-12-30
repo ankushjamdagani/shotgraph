@@ -22,7 +22,7 @@ import type { RebuildPlacePartOptions } from '../services/placeBuild/rebuildPart
 import type { PlanBuiltPlaceOptions } from '../services/placePlan/plan.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { requireProviderAccess } from '../services/providerPreferences.js';
-import { activeSetJob, askForSet, startSet } from '../services/setForShots.js';
+import { activeSetJob, askForSet, isDetailed, startSet } from '../services/setForShots.js';
 
 export interface BuiltPlaceRoutesDeps {
   resolveProjectRoot: (
@@ -50,10 +50,13 @@ const planBuiltPlaceBodySchema = z
     assetIds: z.array(z.string().min(1)).min(1).max(12),
     placeId: placeIdSchema.optional(),
     change: z.string().max(PLACE_NOTE_MAX).optional(),
+    /** Extends the set `placeId` by these things. */
+    needs: z.array(z.string().trim().min(1).max(80)).min(1).max(12).optional(),
     engine: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ needs, placeId, change }) => !needs || (placeId !== undefined && change === undefined), 'Say which 3D set to extend, and nothing else to change.');
 
 const patchBuiltPlaceBodySchema = z
   .object({
@@ -122,6 +125,8 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
 
     const { assetIds: locationIds, ...request } = body;
+    // New parts of a detailed set are built by Codex, whichever model plans them.
+    if (body.needs && !deps.planPlace && isDetailed(project.builtPlaces?.[body.placeId!])) await requireProviderAccess('engine:codex-cli', 'Text');
     // Setting up cameras may have started it. Whoever asks for the set itself joins in, and it is then made to the end.
     const running = body.placeId === undefined ? activeSetJob(project, locationIds) : undefined;
     const covered = running && locationIds.every((locationId) => running.assetIds?.includes(locationId));

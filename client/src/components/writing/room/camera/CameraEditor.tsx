@@ -42,6 +42,8 @@ import { cameraProblemWords, moveOut, outOfPicture } from './inSet';
 import { LightPanel, type LightDraft, lightName, lightNamed, LIGHTS, useCameraLight } from './LightPanel';
 import { PeoplePanel } from './PeoplePanel';
 import { useSetPlan } from './useSetPlan';
+import { setHas } from '../../../../../../server/src/services/shotCamera/ownership';
+import { ExtendSetDialog } from '../../../places/ExtendSetDialog';
 
 export const CAMERA_DIALS = [
   ['close', 'How close'], ['side', 'Which side'], ['high', 'How high'], ['move', 'Movement'], ['people', 'People'], ['light', 'Light'], ['compare', 'Compare'],
@@ -69,10 +71,10 @@ export interface CameraEditorProps {
   onUpdateProject: (project: FilmProject) => void;
   /** Undoes the last saved change of the film. */
   onUndo?: () => void;
-  onGoToFrame: () => void; onNoCamera?: () => void; onOpenPlace?: (assetId: string) => void; onChangeShot: () => void;
+  onGoToFrame: () => void; onNoCamera?: () => void; onChangeShot: () => void;
 }
 
-export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
+export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onChangeShot }: CameraEditorProps) {
   // What the picture is lit with. Somebody who only went back to everybody's light sees that one.
   const litWith = lightDraft && lightDraft.rig === null && lightDraft.scope === 'all' ? previsAt(node, lightDraft.locationId).lightRig : lightDraft ? lightDraft.rig : null;
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft: [litWith, () => {}], onUpdateProject });
@@ -90,6 +92,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const [kept, setKept] = useState(() => interruptedTake(takeId));
   const [selected, setSelected] = useState(0);
   const [fine, setFine] = useState(false);
+  const [extending, setExtending] = useState(false);
   const [full, setFull] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -229,7 +232,8 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   };
 
   const placeName = project.assets?.[panelLocationId ?? '']?.name ?? 'this place';
-  const missing = record.missing ?? [], unplaced = record.unplaced ?? [];
+  // What was added to the set since is no longer missing.
+  const missing = (record.missing ?? []).filter(({ name }) => !(setPlan && setHas(name, setPlan))), unplaced = record.unplaced ?? [];
   const putHere = (person: (typeof unplaced)[number]) => {
     const asset = Object.values(project.assets ?? {}).find(({ name }) => name === person.name);
     const [x, y, z] = person.suggest;
@@ -298,9 +302,9 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       : setFit.fit === 'unchecked' && setCameras.checking ? 'Holding it against the detailed set…' : <>{cameraFitWords(setFit)}{setFit.fit === 'unchecked' ? '' : ' Approve it again if it is right as it is.'}</>}</Note>}
     {status === 'scene' && !withoutSet && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty || blockedBySet} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
     {missing.length > 0 && <Note title={`Needs ${missing.map(({ name }) => name).join(', ')}`} actions={<>
-      {onOpenPlace && panelLocationId && <Button size="sm" variant="secondary" onClick={() => onOpenPlace(panelLocationId)}>Change the set</Button>}
+      {panelLocationId && stagedPlaceRef && !makingSet && <Button size="sm" variant="secondary" onClick={() => setExtending(true)}>Extend the set</Button>}
       <Button size="sm" variant="secondary" onClick={onChangeShot}>Change the shot</Button>
-    </>}>The set of {placeName} does not have {missing.length === 1 ? 'one' : 'these'}.</Note>}
+    </>}>{makingSet ? `The set of ${placeName} is being changed.` : `The set of ${placeName} does not have ${missing.length === 1 ? 'one' : 'these'}.`}</Note>}
     {unplaced.map((person) => <Note key={person.name} title={`${person.name} has no place yet`} actions={<>
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => putHere(person)}>Put {person.name} here</Button>
       <Button size="sm" variant="secondary" disabled={pending || !inUse} onClick={() => void leaveOut(person.name)}>Leave {person.name} out</Button>
@@ -308,6 +312,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     {inSet && inSet.problems.length > 0 && <Note alert title={cameraProblemWords(inSet.problems[0]).replace(/\.$/, '')} actions={wayOut && <Button size="sm" variant="secondary" disabled={busy} onClick={() => changePath(wayOut)}>Move it out</Button>}>
       {inSet.problems.slice(1).map((problem) => <p key={problem.code + problem.who + problem.what}>{cameraProblemWords(problem)}</p>)}<p>Fix this before you approve.</p></Note>}
     {!blockedBySet && specBlocked && specFailure && <Note alert title="Fix this before you approve">{specFailure.reasons.map((reason) => <p key={reason}>{reason}</p>)}</Note>}
+    {extending && panelLocationId && stagedPlaceRef && <ExtendSetDialog project={project} placeId={stagedPlaceRef.placeId} locationId={panelLocationId} needs={missing.map(({ name }) => name)} onClose={() => setExtending(false)} />}
     {!fine && stage.reach > 0 && <Note title={`This changes ${stage.reach} approved ${stage.reach === 1 ? 'camera' : 'cameras'}`} actions={<>
       <Button size="sm" onClick={() => void stage.save()}>Change every shot</Button><Button size="sm" variant="secondary" onClick={stage.toShot}>Only this shot</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button>
     </>} />}

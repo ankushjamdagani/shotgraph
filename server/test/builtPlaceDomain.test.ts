@@ -118,6 +118,7 @@ describe('builtPlace domain', () => {
       source: 'assets/places/place_1/versions/ver_2/source.json.gz',
       still: 'assets/places/place_1/versions/ver_2/still.jpg',
       plan: 'assets/places/place_1/versions/ver_2/plan.json.gz',
+      cameras: 'assets/places/place_1/versions/ver_2/cameras.json',
     });
 
     const hash = 'a'.repeat(64);

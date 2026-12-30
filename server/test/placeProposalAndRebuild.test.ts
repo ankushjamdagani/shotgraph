@@ -14,7 +14,8 @@ import {
   expandNodeIds,
   validateAndPrepareProposal,
 } from '../src/services/placeBuild/proposal.js';
-import { keepOtherParts, rebuildPlacePart } from '../src/services/placeBuild/rebuildPart.js';
+import { keepOtherParts } from '../src/services/placeBuild/buildZone.js';
+import { rebuildPlacePart } from '../src/services/placeBuild/rebuildPart.js';
 import { CURRENT_PROJECT_SCHEMA_VERSION } from '../src/services/projectFormat.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 
@@ -300,7 +301,7 @@ describe('rebuildPlacePart and locks', () => {
       },
     }) as unknown as BakedPlaceVersionResult;
     const old = version('old', 100).manifest;
-    const next = keepOtherParts(version('new', 40), old, 'a');
+    const next = keepOtherParts(version('new', 40), old, ['a']);
     expect(next.zones.map((z) => z.sha256)).toEqual(['new-a', 'old-b']);
     expect(next.manifest.zones.map((z) => z.sha256)).toEqual(['new-a', 'old-b']);
     expect(next.manifest.lights).toEqual([{ zone: 'a', tag: 'new' }, { zone: 'b', tag: 'old' }]);
@@ -308,7 +309,7 @@ describe('rebuildPlacePart and locks', () => {
     expect(next.manifest.cost).toEqual({ draws: 2, triangles: 24, bytes: 140, lights: 2 });
     const missing = version('new', 40);
     missing.zones.pop();
-    expect(() => keepOtherParts(missing, old, 'a')).toThrow(/list of parts/);
+    expect(() => keepOtherParts(missing, old, ['a'])).toThrow(/list of parts/);
   });
 
   it('enforces locks on rebuild, build-all, and preserves locks across versions via routes', async () => {

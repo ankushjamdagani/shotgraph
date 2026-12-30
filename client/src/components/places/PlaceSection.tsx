@@ -7,6 +7,7 @@ import { useProjectJobs } from '../activity/useProjectJobs';
 import { AiActionButton } from '../ai/AiActionButton';
 import { setHasPlan } from '../../../../server/src/domain/builtPlace';
 import { camerasToLookAt } from '../../../../server/src/domain/setCameras';
+import { ExtendSetDialog } from './ExtendSetDialog';
 import { openSetCameras } from '../../services/setCameras';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import type { CastActions } from '../cast/castApi';
@@ -134,6 +135,7 @@ export function PlaceSection({
   const [deleting, setDeleting] = useState<BuiltPlace | null>(null);
   const [planningOpen, setPlanningOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([asset.id]);
+  const [extending, setExtending] = useState(false);
   const [changingOpen, setChangingOpen] = useState(false);
   const [changeText, setChangeText] = useState('');
   const [buildingConfirmOpen, setBuildingConfirmOpen] = useState(false);
@@ -383,7 +385,7 @@ export function PlaceSection({
                 <AiActionButton action={aiAction} label="Make the 3D set" size="sm" variant="primary" busy={actions.busy} onClick={() => void makeAgain()} />
               </div>
             )}
-            {(buttons.showBuildDetail || buttons.showChangePlanInline) && (
+            {(hasPlan || buttons.showBuildDetail || buttons.showChangePlanInline) && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {buttons.showBuildDetail && (
                   <Button
@@ -396,6 +398,11 @@ export function PlaceSection({
                     }}
                   >
                     Add detail
+                  </Button>
+                )}
+                {hasPlan && (
+                  <Button size="sm" variant="secondary" disabled={actions.busy || buttons.disabled} onClick={() => { setProblem(null); setExtending(true); }}>
+                    Extend
                   </Button>
                 )}
                 {buttons.showChangePlanInline && (
@@ -577,6 +584,10 @@ export function PlaceSection({
             </div>
           </DialogContent>
         </Dialog>
+      )}
+
+      {extending && place && (
+        <ExtendSetDialog project={project} placeId={place.id} locationId={asset.id} onClose={() => setExtending(false)} onStarted={() => { setHideJobError(false); void refresh(); }} />
       )}
 
       {changingOpen && (
