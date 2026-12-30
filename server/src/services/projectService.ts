@@ -122,6 +122,10 @@ export interface ShotCamera {
   locationId: string;
   /** The 3D set whose coordinates its path and performers use, and the version it was made in. */
   stagedIn?: { placeId: string; versionId: string };
+  /** Fixed things the shot needs that its set does not have. */
+  missing?: import('./shotCamera/ownership.js').MissingThing[];
+  /** People of the plan who stand nowhere yet, each with a free spot for their feet. */
+  unplaced?: import('./shotCamera/plan.js').UnplacedPerson[];
   changes?: import('../domain/shotSet.js').ShotSetChanges;
   /** Camera move, lens, offsets and other rehearsal camera settings. */
   camera?: VersionNode['shotContextOverrides'];

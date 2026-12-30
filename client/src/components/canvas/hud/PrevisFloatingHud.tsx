@@ -572,63 +572,15 @@ function PrevisShotWorkspace({
       panelBuiltPlace &&
       (panelBuiltPlace.versions.find((version) => version.id === stagedPlaceRef.versionId)?.cost.lights ?? 0) > 0,
   );
-  const qualifyingShotIds = useMemo(
-    () =>
-      cut
-        .filter((item) => {
-          const locId = shotPlaceId(project, scene, item);
-          const bpId = locId ? project.assets?.[locId]?.builtPlaceId : undefined;
-          const bp = bpId ? project.builtPlaces?.[bpId] : undefined;
-          return Boolean(bp?.versions.some((v) => v.kind === 'plan')) && !cameraInUseOf(project, node, item.id)?.stagedIn;
-        })
-        .map((item) => item.id),
-    [cut, project, scene, node],
-  );
+  const beingMade = Boolean(node.previsShots?.[planId]?.cameras.some(({making})=>making));
   const [stagingBusy, setStagingBusy] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const [pendingStageConfirm, setPendingStageConfirm] = useState<{ planIds: string[]; replaceCount: number } | null>(null);
+  const [confirmSetUp, setConfirmSetUp] = useState(false);
 
-  const executeStageInPlace = async (planIds: string[], replace: boolean) => {
-    setStagingBusy(true);
-    setPendingStageConfirm(null);
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/stage-in-place`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planIds, replace, revision: project.revision ?? 0 }),
-      });
-      const result = (await response.json()) as {
-        project?: FilmProject;
-        staged?: string[];
-        skipped?: Array<{ planId: string; reason: string }>;
-        error?: string;
-      };
-      if (!response.ok) throw new Error(result.error || 'Could not stage in 3D set.');
-      if (result.project) onUpdateProject(result.project);
-      if (result.skipped?.length) {
-        const reasons = [...new Set(result.skipped.map((item) => item.reason))];
-        toast.info(reasons.join(' '));
-      } else if (result.staged?.length) {
-        toast.success(result.staged.length === 1 ? `Staged in ${panelBuiltPlace?.name ?? '3D set'}` : `Staged ${result.staged.length} shots`);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not stage in 3D set.');
-    } finally {
-      setStagingBusy(false);
-    }
-  };
-
-  const requestStageInPlace = (planIds: string[]) => {
-    const replaceCount = planIds.filter((id) => {
-      const shotRecord = cameraInUseOf(project, node, id);
-      const plan = plans.find((item) => item.id === id);
-      return Boolean(shotRecord && plan && !isUntouched(shotRecord, plan));
-    }).length;
-    if (replaceCount > 0) {
-      setPendingStageConfirm({ planIds, replaceCount });
-      return;
-    }
-    void executeStageInPlace(planIds, false);
+  // A camera somebody worked on stays, and the new one stands beside it.
+  const setUpInSet = () => {
+    if (inUse && !isUntouched(inUse, panel)) return setConfirmSetUp(true);
+    void cameraAction('', { ifNone: true });
   };
 
   const leaveBuiltPlace = async () => {
@@ -664,29 +616,16 @@ function PrevisShotWorkspace({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => requestStageInPlace([planId])}>
-            Stage in {panelBuiltPlace.name}
-          </Button>
-          {qualifyingShotIds.length > 1 && (
-            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => requestStageInPlace(qualifyingShotIds)}>
-              Stage all {qualifyingShotIds.length} shots
-            </Button>
-          )}
-        </div>
+        <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked || beingMade} onClick={setUpInSet}>
+          Set up in {panelBuiltPlace.name}
+        </Button>
       )}
-      {pendingStageConfirm && (
+      {confirmSetUp && !stagedPlaceRef && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
-          <span className="text-text-secondary">
-            {pendingStageConfirm.replaceCount === 1 ? 'One shot already has' : `${pendingStageConfirm.replaceCount} shots already have`} a camera. This adds another one in the 3D set and uses it.
-          </span>
+          <span className="text-text-secondary">This shot already has a camera. This adds another one in the 3D set and uses it.</span>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => setPendingStageConfirm(null)}>
-              Cancel
-            </Button>
-            <Button type="button" size="sm" disabled={stagingBusy} onClick={() => void executeStageInPlace(pendingStageConfirm.planIds, true)}>
-              Add camera
-            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmSetUp(false)}>Cancel</Button>
+            <Button type="button" size="sm" disabled={locked || beingMade} onClick={() => { setConfirmSetUp(false); void cameraAction('', { fromPlan: true }); }}>Add camera</Button>
           </div>
         </div>
       )}
@@ -696,7 +635,6 @@ function PrevisShotWorkspace({
   const shotState = previsShotState(project, node, planId);
   const complete = !captureError && isCurrent && Boolean(approvedRehearsal?.frames?.startUrl);
   const sharedSet = !!stage.draft?.set;
-  const beingMade = Boolean(node.previsShots?.[planId]?.cameras.some(({making})=>making));
   const pending = recording || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
 
   const seekTo = (sec: number) => {
@@ -1088,7 +1026,7 @@ function PrevisShotWorkspace({
         {tab==='stage' && place && <p className="mb-3 text-xs text-text-secondary">At {place.name}. This set is shared by {shotsHere === 1 ? 'this shot only' : `${shotsHere} shots`}.</p>}
         {tab==='stage' && <SetAndPeople stage={stage} pending={pending} links={links} setHovered={setHovered}
           selected={selected} setActor={setActor} point={point} plannedDuration={plannedDuration}
-          changes={record.changes} count={shotsHere} visibility={hideSet=>void post('set-visibility',{hideSet})}
+          changes={record.changes} count={shotsHere} inSet={Boolean(stagedPlaceRef)}
           isGeneratingLayout={isGeneratingLayout} suggest={handleGenerate3DLayout}/>}
         {tab === 'lighting' && (
           <LightRigEditor key={node.id + (locationId ?? '')} sharedDraft={sharedDraft} place={place} hasPlaceLights={hasPlaceLights} shotCount={wide ? shotsHere : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />

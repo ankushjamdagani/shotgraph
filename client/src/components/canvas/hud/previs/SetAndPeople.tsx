@@ -5,7 +5,7 @@ import type { useShotSet } from './useShotSet';
 
 type Props = Pick<
   ComponentProps<typeof BlockingEditor>,
-  'links' | 'selected' | 'point' | 'plannedDuration' | 'changes' | 'count' | 'visibility'
+  'links' | 'selected' | 'point' | 'plannedDuration' | 'changes' | 'count' | 'inSet'
 > & {
   stage: ReturnType<typeof useShotSet>;
   pending: boolean;
@@ -26,7 +26,7 @@ export function SetAndPeople({
   plannedDuration,
   changes,
   count,
-  visibility,
+  inSet,
   isGeneratingLayout,
   suggest,
 }: Props) {
@@ -46,8 +46,7 @@ export function SetAndPeople({
         mark={stage.mark}
         changes={changes}
         count={count}
-        visibility={visibility}
-        busy={!!stage.draft}
+        inSet={inSet}
       />
       {stage.reach > 0 && (
         <p role="note" className="text-xs text-text-secondary">
@@ -58,7 +57,7 @@ export function SetAndPeople({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {!stage.draft && (
+        {!stage.draft && !inSet && (
           <>
             <Button size="sm" variant="secondary" onClick={() => void suggest(false)}>
               Suggest from plan

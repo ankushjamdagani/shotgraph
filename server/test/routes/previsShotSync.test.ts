@@ -185,7 +185,9 @@ describe('Previs shot record ↔ shot plan', () => {
     const table = { name: 'Desk', kind: 'prop', shape: 'box', color: '#886644', size: [1,1,1], position: [0,0,0] };
     await request('PUT', url + '/previs-blocking', { blocking: {objects:[table]}, revision: (await load()).revision });
     await request('PATCH', url + '/shots/over/cameras/in-use', { revision: (await load()).revision, camera: { shotType: 'close_up', cameraMovement: 'static' } });
-    await request('POST', url + '/shots/over/cameras/in-use/set-visibility', {hideSet:true});
+    const seen = await load();
+    const base = seen.nodes[previsId].previsBlocking!;
+    await request('PUT', url + '/shots/over/cameras/in-use/blocking', { revision: seen.revision, base, blocking: { objects: [] } });
     for (const id of ['over','wide']) await request('POST', url + '/shots/' + id + '/cameras/in-use/approve');
     const project = await load();
     const node = project.nodes[previsId];

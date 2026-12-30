@@ -84,7 +84,7 @@ it('round trips edits, additions, removal, motion, axis and camera', () => {
 it('repairs hidden references without altering the set', () => {
   const set = { ...structuredClone(base), axis: { a: 'A', b: 'Desk' }, camera: { ...camera, subjects: ['Desk'] } };
   set.objects[0].lookAt = 'Desk';
-  const resolved = applyChanges(set, { hideSet: true })!;
+  const resolved = applyChanges(set, { hidden: ['desk'] })!;
   expect(resolved.axis).toBeUndefined();
   expect(resolved.objects[0].lookAt).toBeUndefined();
   expect(resolved.camera).toEqual({ subjects: ['A', 'B'], angle: 'eye', side: 'front' });

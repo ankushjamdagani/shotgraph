@@ -102,7 +102,6 @@ describe('undo of the story, scenes and shot plans', () => {
     const { id: planId } = planOf(await made.load());
     await thereAndBack(made, /^Changed camera 1 of/, async () => ok(made.me.send('PATCH', `/nodes/${PREVIS}/shots/${planId}/cameras/in-use`, { revision: await revision(made), camera: { cameraMovement: 'orbit' }, plannedDurationSec: 7 })));
     await thereAndBack(made, /^Edited the direction of Shot 1$/, () => ok(made.me.send('PATCH', `/nodes/${SHOT}/shot-brief`, { extraDirection: 'Slower.', performanceBeatIds: [] })));
-    await thereAndBack(made, /^Hid the set/, () => ok(made.me.send('POST', `/nodes/${PREVIS}/shots/${planId}/cameras/in-use/set-visibility`, { hideSet: true })));
     await thereAndBack(made, /^Changed the set$/, async () => ok(made.me.send('PUT', `/nodes/${PREVIS}/previs-blocking`, {
       revision: await revision(made), blocking: { objects: [{ id: 'box', name: 'Box', shape: 'box', position: [0, 0, 0], size: [1, 1, 1], color: '#888888' }] },
     })));

@@ -13,7 +13,7 @@ import {
 import { createPlaceCache } from './placeCache';
 
 describe('staged place in previs scene', () => {
-  it('adds only the place root and performers, skips grid/floor/lights, and leaves place geometry alive on dispose', () => {
+  it('adds the place root and what the shot brings, skips grid/floor/lights, and leaves place geometry alive on dispose', () => {
     const scene = new THREE.Scene();
     const placeRoot = new THREE.Group();
     const placeGeo = new THREE.BoxGeometry(4, 3, 4);
@@ -26,7 +26,7 @@ describe('staged place in previs scene', () => {
     const blocking: PrevisLayout = {
       objects: [
         { id: 'a1', name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b', position: [0, 0.85, 0], size: [0.5, 1.7, 0.35] },
-        { id: 'w1', name: 'Wall', kind: 'wall', shape: 'box', color: '#333333', position: [0, 1, 2], size: [4, 2, 0.2] },
+        { id: 'l1', name: 'Lamp', kind: 'prop', shape: 'box', color: '#333333', position: [1, 0.2, 2], size: [0.2, 0.4, 0.2] },
       ],
     };
 
@@ -38,9 +38,7 @@ describe('staged place in previs scene', () => {
     expect(scene.children.filter((c) => c instanceof THREE.Light)).toHaveLength(0);
     expect(scene.children).toContain(placeRoot);
 
-    // Non-performers are not drawn when staged in a place
-    const wallObj = scene.children.find((c) => c.name === 'Wall');
-    expect(wallObj).toBeUndefined();
+    expect(scene.children.find((c) => c.name === 'Lamp')).toBeDefined();
 
     // Performers cast and receive shadows
     const aliceObj = scene.children.find((c) => c.name === 'Alice');
@@ -55,7 +53,7 @@ describe('staged place in previs scene', () => {
     });
     expect(hasMesh).toBe(true);
 
-    // applyPrevisCutaways does nothing for staged shots
+    // A camera outside the walls never cuts the set open.
     const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 2000);
     camera.position.set(0, 1.6, 5);
     applyPrevisCutaways(scene, camera, 0, 4);
@@ -66,6 +64,20 @@ describe('staged place in previs scene', () => {
     expect(placeRoot.parent).toBeNull();
     expect(geoDispose).not.toHaveBeenCalled();
     expect(matDispose).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the car a camera sits in, and keeps its seats', () => {
+    const scene = new THREE.Scene();
+    setupPrevisScene(scene, {
+      objects: [
+        { name: 'Car', kind: 'vehicle', shape: 'box', color: '#224466', position: [0, 0.7, 0], size: [1.8, 1.4, 4.4] },
+        { name: 'Seat', kind: 'chair', shape: 'box', color: '#222222', position: [0, 0.5, 0.5], size: [0.5, 0.9, 0.5], attachedTo: 'Car' },
+      ],
+      camera: { subjects: ['Car'], angle: 'eye', side: 'front', mount: 'interior' },
+    } as PrevisLayout, 'look', undefined, { place: { root: new THREE.Group() } });
+    expect(scene.getObjectByName('Seat')).toBeDefined();
+    expect(scene.children.find((c) => c.name === 'Car' && c.visible)).toBeUndefined();
+    disposePrevisScene(scene);
   });
 
   afterEach(() => {

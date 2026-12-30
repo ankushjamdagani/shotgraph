@@ -1,4 +1,4 @@
-import { applyChanges, inheritedLayout, isPerformer, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
+import { inheritedLayout, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
 import { activePrevis } from '../domain/activeChoices.js';
 import { planById } from '../domain/shotPlan.js';
 import { effectivePlan } from '../domain/reframe.js';
@@ -7,7 +7,6 @@ import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
 import { addCamera, approvedCameraOf, cameraInUseOf, fillCamera, isUntouched, planFacts, removeCamera, shotCameraOf, shotLocation } from '../domain/shotCameras.js';
 import { skippedShotWords, type CameraReason } from '../domain/cameraReasons.js';
-import { stageShotInPlace } from '../domain/placeStaging.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
@@ -16,7 +15,7 @@ import { assetsAtPlace, castSignature, planCast, resolveNodeAssets, shotPlaceId 
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
 import { rehearsalPanelAspectRatio, seedPrevisShot } from '../domain/rehearsalIntent.js';
-import { needsNoCamera, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
+import { needsNoCamera, shotSpecFromPanel } from '../domain/shotSpec.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
   applyNodeSaveAttribution,
@@ -46,7 +45,9 @@ import {
   type PrevisLayout,
 } from './previsLayout.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
-import { placeShotInSet, setOfShot } from './placeShot.js';
+import { LAYOUT_RULES, panelSpecInput } from './shotCamera/prompt.js';
+import { planShotCamera } from './shotCamera/plan.js';
+import { keepsItsCamera, putCameraInSet, setOfShot } from './placeShot.js';
 import { ensurePrevisShot, ensureScenePrevis } from './scenePrevisNode.js';
 export { ensurePrevisShot, ensureScenePrevis };
 import { resolveRehearsalContext } from './rehearsalContext.js';
@@ -119,25 +120,7 @@ export function applyPrevisBlocking(
   const stored = options.planId ? shotLayout(project, node, plans, options.planId, shot?.id) : previsAt(node, options.locationId).previsBlocking;
   const changesContent = !isDeepStrictEqual(stored, options.blocking);
   if (shot && options.planId) {
-    const inherited = inheritedLayout(project, node, plans, options.planId);
-    if (shot.changes?.hideSet) {
-      // Invisible set pieces and their overrides must survive performer edits.
-      const visible = shotChanges(applyChanges(inherited, { hideSet: true }), options.blocking);
-      const hiddenSet = (id: string) => inherited?.objects.some(o => o.id === id && !isPerformer(o));
-      const items = Object.fromEntries(Object.entries(shot.changes.items ?? {}).filter(([id]) => hiddenSet(id)));
-      const added = [...(shot.changes.added ?? []).filter(o => !isPerformer(o)), ...visible?.added ?? []];
-      const hidden = [...(shot.changes.hidden ?? []).filter(hiddenSet), ...visible?.hidden ?? []];
-      const combined = { ...items, ...visible?.items };
-      const camera = isDeepStrictEqual(options.blocking.camera, stored?.camera) ? shot.changes.camera : visible?.camera;
-      shot.changes = {
-        hideSet: true,
-        ...(shot.changes.axis !== undefined ? { axis: shot.changes.axis } : {}),
-        ...(camera ? { camera } : {}),
-        ...(Object.keys(combined).length ? { items: combined } : {}),
-        ...(added.length ? { added } : {}),
-        ...(hidden.length ? { hidden } : {}),
-      };
-    } else shot.changes = shotChanges(inherited, options.blocking);
+    shot.changes = shotChanges(inheritedLayout(project, node, plans, options.planId, shot.id), options.blocking);
   } else Object.assign(node, withPlace(node, options.locationId, { previsBlocking: withItemIds(options.blocking, stored) }));
   applyNodeSaveAttribution(node, {
     appliedDrafts: options.appliedDrafts,
@@ -303,19 +286,7 @@ export async function generatePrevisLayout(options: {
   });
   const directionInput = {
     // Binding: the camera is post-processed onto these and approval is blocked when the layout disagrees.
-    panelSpec: {
-      shotSize: spec.shotSize, viewpoint: spec.viewpoint, viewpointSubject: spec.viewpointSubject, projection,
-      lensMm: spec.lensMm,
-      aperture: specAperture(spec),
-      movement: spec.movement,
-      look: spec.look,
-      lookTarget: spec.lookTarget,
-      travel: spec.travel,
-      travelMeaning: spec.travel ? travelMeaning(spec.travel) : undefined,
-      lookMeaning: spec.look ? lookMeaning(spec.look) : undefined,
-      durationSec: spec.durationSec,
-      transition: spec.transition,
-    },
+    panelSpec: panelSpecInput(spec, projection),
     action: intent.action,
     composition: intent.composition,
     look: intent.look,
@@ -378,14 +349,14 @@ export async function generatePrevisLayout(options: {
     'Use real-world scale, Y up and facingDeg measured about Y, with 0 facing +Z and 90 facing +X. Every dimension must be between 0.01 and 600 meters, and positions within ±600 meters.',
     'Vehicles move at real speed: 100 km/h is 28 m/s, 200 km/h is 56 m/s, so a 4 second shot at 200 km/h covers about 220 m. For driving shots lay a road (or bridge) along the direction of travel that is long enough for the whole move, typically 3.5 m per lane, 0.1 m thick, centred at y=0.05, and place vehicles on it. Use barrier for jersey barriers and guard rails. Roads draw their own lane lines, so never add lane-dash objects.',
     'Use one vehicle object for each exterior car. The renderer supplies the body, cabin, wheels and lights. Use actor only for people. For a cockpit interior, place a person and the visible interior objects.',
-    "Use bird for every bird (including chicks in a nest). Its size is [wingspan, body height, body length]: a house sparrow is about [0.23, 0.08, 0.15], a pigeon [0.65, 0.18, 0.32], a hawk [1.1, 0.25, 0.5], a chick [0.08, 0.06, 0.08]. The renderer supplies body, head, beak, tail and wings, flaps or glides them, and turns, pitches and banks the bird along its path, so its position is its body centre. Birds fly at real speed (a sparrow 8 to 12 m/s, a stooping hawk 25 to 40 m/s) along curved 3D paths: give flights 4 to 12 marks that change height and weave around obstacles, never through them. A perched bird sits on its perch (body centre about half its height above the surface). Stage a strike, snatch or near miss at true distance: at the moment of the strike the attacker passes within one or two of its own body lengths of its target (a hawk's talons within about 1 m of the sparrow), not metres away.",
+    LAYOUT_RULES.birds,
     'Use building for city buildings and towers: size [width, height, depth], centred at y = height / 2. The renderer draws floors, windows and a roof parapet. Lay out streets, canyons and rooftops at real scale (storeys about 3.2 m, a street canyon 15 to 30 m wide) and keep landmarks where continuity puts them.',
     'Reuse stable subject IDs, dimensions, scene landmarks and screen direction from continuity. Start at sceneMarks.position (already advanced from prior panels), else the continuity endpoint. Preserve lookAt and include its target. Choose turns, speeds and stops for this panel. Keep only objects essential to recognizing the action, its scale or the intended occlusion.',
-    'Give each moving object motion with 2 to 12 ordered marks {at, position, facingDeg?, easing?}. at is a fraction from 0 through 1. Start at 0; time each reveal, turn, stop or hold deliberately. Easing into each mark is linear, ease_in, ease_out, ease_in_out or hold. Avoid starting and stopping every subject together. Static objects omit motion and endPosition.',
-    'Camera: subjects (1 to 4 exact object names), angle (overhead, high, eye or low), side (front, rear, left, right, front_three_quarter or rear_three_quarter), optional anchor (center, head, front, rear or tail_light), follow (boolean). Use shot notes to choose the side, height and precise subject or part. For reveals keep the object that hides the subject, choose a stationary camera and include reveal {subject, at} with the exact revealed object name and the normalized time it should come into view.',
-    "Optional action camera: mount (front_bumper, hood, roof, rear_bumper, side, wheel, under or interior) rigs the camera to the first subject, which must be a moving vehicle; a second subject becomes what the rig aims at (for example the car being chased). mount pov is a head-mounted camera on the first subject (any moving bird, person or vehicle): it looks where the subject travels, pitches into climbs and dives and banks with it; a second subject ahead of it becomes what it looks at. Use pov for POV, head-mounted, helmet or creature-cam notes, and make the first subject's path carry the shot (its curve is the camera move). roll is a dutch angle in degrees (-60 to 60). shake (0 to 1) adds operator or engine vibration. Use these when the notes ask for car rigs, dutch angles, impacts or handheld energy.",
+    LAYOUT_RULES.motion,
+    LAYOUT_RULES.camera,
+    LAYOUT_RULES.action_camera,
     'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.',
-    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm and gate set the field of view. Stage viewpointSubject by name as the POV wearer or the foreground shoulder for ots, alongside the lead. travel describes movement independently of look and lookTarget (while running screen-right she looks back screen-left). Use motion marks for travel and facingDeg for gaze toward lookTarget. look is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
+    LAYOUT_RULES.spec,
     'The following is creative input for the layout:',
     direction,
   ].join('\n');
@@ -598,6 +569,7 @@ async function runPrevisBatchJob(
     overwrite: boolean;
     aspectRatio?: string;
     generateLayout: PrevisLayoutGenerator;
+    planCamera: typeof planShotCamera;
   },
 ): Promise<void> {
   await withSpan(
@@ -631,9 +603,8 @@ async function runPrevisBatchJob(
             try {
               let previsId: string | undefined;
               let skipReason: CameraReason | undefined;
-              let placed = false;
 
-              // A location with a 3D set never gets invented scenery: its shots are placed in the set or left alone.
+              // A location with a 3D set never gets invented scenery: its shots are filmed in the set or left alone.
               const before = await ProjectService.loadProject(options.projectRoot, { trackOpened: false });
               const boardBefore = before.nodes[job.nodeId];
               const panelBefore = boardBefore?.shotList?.find((p) => p.id === panelState.planId);
@@ -671,16 +642,9 @@ async function runPrevisBatchJob(
                     return false;
                   }
                   if (set) {
-                    const previs = existing ?? ensureScenePrevis(fresh, freshBoard).node;
-                    const result = placeShotInSet(fresh, previs, freshBoard, freshPanel, set,
-                      { replace: options.overwrite, aspectRatio: options.aspectRatio });
-                    if (!result.placed) {
-                      skipReason = result.reason;
-                      return false;
-                    }
-                    previsId = previs.id;
-                    placed = true;
-                    return;
+                    skipReason = set.plan ? keepsItsCamera(fresh, existing, freshPanel.id, options.overwrite) : 'set.no_plan';
+                    if (skipReason) return false;
+                    if (existing && record) return false;
                   }
                   if (existing && record) {
                     previsId = existing.id;
@@ -691,16 +655,12 @@ async function runPrevisBatchJob(
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });
                   previsId = previs.id;
                 },
-                { historyLabel: set ? 'Placed a camera in its 3D set' : 'Added shot to Previs' },
+                { historyLabel: 'Added shot to Previs' },
               );
 
               if (previsId) {
                 panelState.previsId = previsId;
                 pinned = previsId;
-              }
-              if (placed) {
-                panelState.status = 'done';
-                return;
               }
               if (skipReason) {
                 panelState.status = 'skipped';
@@ -724,13 +684,17 @@ async function runPrevisBatchJob(
               }
 
               // Generate outside the project save lock.
-              const generated = await options.generateLayout({
+              const inSet = set?.plan && await options.planCamera({
+                project: linkedProject, projectRoot: options.projectRoot, previsId, planId: panelState.planId,
+                set: set.plan, placeId: set.placeId, signal,
+              });
+              const generated = inSet || await options.generateLayout({
                 project: linkedProject,
                 projectRoot: options.projectRoot,
                 nodeId: previsId,
                 planId: panelState.planId,
               });
-              const draftId = generated.draftId ?? generated.traceId;
+              const draftId = ('draftId' in generated ? generated.draftId : undefined) ?? generated.traceId;
               const resolvedDrafts = draftId
                 ? await resolveAppliedDraftEntries(options.projectRoot, [draftId], 'previs-layout')
                 : undefined;
@@ -740,6 +704,7 @@ async function runPrevisBatchJob(
                 | 'panel.removed'
                 | 'panel.changed'
                 | 'camera.approved'
+                | 'cancelled'
                 | 'already.has_changes' = 'committed';
 
               await ProjectService.mutateProject(
@@ -778,6 +743,10 @@ async function runPrevisBatchJob(
                     commitOutcome = 'camera.approved';
                     return false;
                   }
+                  if (signal?.aborted) {
+                    commitOutcome = 'cancelled';
+                    return false;
+                  }
                   if (freshRecord.changes && !options.overwrite) {
                     commitOutcome = 'already.has_changes';
                     return false;
@@ -787,7 +756,8 @@ async function runPrevisBatchJob(
                     ...seedPrevisShot(freshPanel, options.aspectRatio ?? freshBoard.artifacts?.metadata?.aspectRatio, fresh.aspectRatio),
                     locationId: freshRecord.locationId, madeFor: planFacts(freshPanel),
                   });
-                  applyPrevisBlocking(fresh, previsId!, {
+                  if (inSet) putCameraInSet(fresh, previsId!, freshPanel.id, camera.id, set, inSet, resolvedDrafts);
+                  else applyPrevisBlocking(fresh, previsId!, {
                     blocking: generated.layout,
                     planId: freshPanel.id,
                     cameraId: camera.id,
@@ -795,7 +765,7 @@ async function runPrevisBatchJob(
                     requestTraceId: generated.traceId ?? currentTraceId(),
                   });
                 },
-                { historyLabel: 'Updated shot blocking' },
+                { historyLabel: set ? 'Set up a camera in its 3D set' : 'Updated shot blocking' },
               );
 
               if (commitOutcome === 'committed') {
@@ -805,6 +775,11 @@ async function runPrevisBatchJob(
                 panelState.reason = commitOutcome;
               }
             } catch (error) {
+              if (signal?.aborted) {
+                panelState.status = 'skipped';
+                panelState.reason = 'cancelled';
+                return;
+              }
               panelState.status = 'failed';
               panelState.reason =
                 error instanceof Error ? error.message : 'Could not suggest blocking.';
@@ -833,12 +808,28 @@ async function runPrevisBatchJob(
   );
 }
 
-export const newPrevisJobId = () => `pbj_${nanoid(10)}`;
+const newPrevisJobId = () => `pbj_${nanoid(10)}`;
+
+/** Jobs whose camera is being saved and that start right after. Nobody may take that camera for a lost one. */
+const reservedJobs = new Set<string>();
+/** An id for a camera's job, before the camera is saved with it. Give it back when saving fails. */
+export function reserveCameraJob(): { jobId: string; release: () => void } {
+  const jobId = newPrevisJobId();
+  reservedJobs.add(jobId);
+  return { jobId, release: () => void reservedJobs.delete(jobId) };
+}
+
+/** Whether a batch is setting this shot up, or has it in its queue. */
+export function isShotBeingSetUp(projectId: string, sceneId: string, planId: string): boolean {
+  return [...activePrevisBatchJobs.values()].some((job) => job.projectId === projectId && job.nodeId === sceneId
+    && (job.status === 'queued' || job.status === 'running')
+    && job.panels.some((panel) => panel.planId === planId && (panel.status === 'queued' || panel.status === 'running')));
+}
 
 /** Whether a camera that waits for its job still has one. After a restart of the server it has not. */
 export function isPrevisJobRunning(jobId: string): boolean {
   const status = activePrevisBatchJobs.get(jobId)?.status;
-  return status === 'queued' || status === 'running';
+  return reservedJobs.has(jobId) || status === 'queued' || status === 'running';
 }
 
 /**
@@ -855,6 +846,7 @@ export function startCameraJob(options: {
   /** Another pick made meanwhile stays in use. */
   inUseAtClick: string | undefined;
   generateLayout: PrevisLayoutGenerator;
+  planCamera?: typeof planShotCamera;
 }): PrevisBatchJob {
   const { project, projectRoot, jobId, previsId, planId, cameraId } = options;
   const job: PrevisBatchJob = {
@@ -864,6 +856,7 @@ export function startCameraJob(options: {
   };
   const controller = new AbortController();
   activePrevisBatchJobs.set(jobId, job);
+  reservedJobs.delete(jobId);
   jobControllers.set(jobId, controller);
   emitJobChange(job.projectId);
   const cancelled = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
@@ -879,15 +872,20 @@ export function startCameraJob(options: {
     const start = await ProjectService.loadProject(projectRoot, { trackOpened: false });
     const { planOwner: scene, plan } = planById(start, previsId, planId) ?? {};
     if (!scene || !plan) throw new Error('The shot was removed.');
-    const set = locatedSet(start, scene, plan) && await setOfShot(start, scene, plan);
+    const set = await setOfShot(start, scene, plan);
     if (set) {
-      return (fresh: FilmProject, { previs, shot }: NonNullable<ReturnType<typeof waiting>>) => {
-        const staged = stageShotInPlace({ project: fresh, scene: fresh.nodes[scene.id], previs, plan, placeId: set.placeId, placePlan: set.plan, replace: true });
-        if (staged.status === 'skipped') throw new Error(skippedShotWords(staged.reason));
-        const seed = shot.cameras.find(({ id }) => id === cameraId)!.camera;
-        fillCamera(shot, cameraId, {
-          stagedIn: { placeId: set.placeId, versionId: set.versionId }, changes: staged.changes, camera: { ...seed!, path: staged.path },
-        }, options.inUseAtClick);
+      if (!set.plan) throw new Error(skippedShotWords('set.no_plan', start.builtPlaces?.[set.placeId]?.name));
+      const made = await (options.planCamera ?? planShotCamera)({
+        project: start, projectRoot, previsId, planId, cameraId, set: set.plan, placeId: set.placeId, signal: controller.signal,
+      });
+      const appliedDrafts = made.traceId ? await resolveAppliedDraftEntries(projectRoot, [made.traceId], 'previs-layout') : undefined;
+      return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {
+        const now = locatedSet(fresh, fresh.nodes[scene.id], planById(fresh, previsId, planId)!.plan);
+        if (now.placeId !== set.placeId || now.versionId !== set.versionId) {
+          throw new Error(skippedShotWords('set.changed', fresh.builtPlaces?.[set.placeId]?.name));
+        }
+        putCameraInSet(fresh, previsId, planId, cameraId, set, made, appliedDrafts);
+        fillCamera(shot, cameraId, {}, options.inUseAtClick);
       };
     }
     const generated = await options.generateLayout({ project: start, projectRoot, nodeId: previsId, planId, cameraId });
@@ -954,6 +952,7 @@ export function startPrevisBatchJob(options: {
   overwrite?: boolean;
   aspectRatio?: string;
   generateLayout: PrevisLayoutGenerator;
+  planCamera?: typeof planShotCamera;
 }): PrevisBatchJob {
   const board = options.project.nodes[options.nodeId];
   if (!board || board.stage !== 'scene') {
@@ -992,6 +991,7 @@ export function startPrevisBatchJob(options: {
     overwrite: Boolean(options.overwrite),
     aspectRatio: options.aspectRatio,
     generateLayout: options.generateLayout,
+    planCamera: options.planCamera ?? planShotCamera,
   });
   jobPromises.set(job.id, runPromise);
   void runPromise.finally(() => {

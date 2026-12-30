@@ -102,7 +102,6 @@ it('renders the room without the Nodes picker and exposes all three tools', () =
   const stage = render('stage');
   for (const text of [
     'People',
-    'Hide the set in this shot',
     'Moves in all 2 shots',
     'Add person',
     'Add set piece',

@@ -36,7 +36,16 @@ const motionSchema = z.array(z.object({
 export const PREVIS_CAMERA_MOUNTS = ['front_bumper', 'hood', 'roof', 'rear_bumper', 'side', 'wheel', 'under', 'interior', 'pov'] as const;
 export const PREVIS_OBJECT_KINDS = ['actor', 'vehicle', 'bird', 'building', 'table', 'chair', 'door', 'wall', 'road', 'bridge', 'barrier', 'prop'] as const;
 
+/** Something of the 3D set that the camera films. The shot does not own it, so it is never drawn, listed or passed on. */
+const cameraTargetSchema = z.object({
+  name, position: vector, size: z.tuple([dimension, dimension, dimension]),
+  facingDeg: z.number().finite().min(-360).max(360).optional(),
+}).strict();
+export type CameraTarget = z.infer<typeof cameraTargetSchema>;
+
 const cameraSchema = z.object({
+  /** The parts of the set among `subjects`, saved here because the shot's own objects do not hold them. */
+  targets: z.array(cameraTargetSchema).max(4).optional(),
   look: z.enum(SPEC_LOOKS).optional(),
   travel: z.enum(SPEC_TRAVELS).optional(),
   subjects: z.array(name).min(1).max(4),
@@ -66,6 +75,8 @@ const layoutFields = z.object({
     subjectId: name.optional(),
     marks: z.array(z.object({ label: name, position: vector }).strict()).max(40).optional(),
     lookAt: name.optional(),
+    /** The vehicle or person this belongs to: a carriage's wall, a bag on a shoulder. */
+    attachedTo: name.optional(),
     shape: z.enum(['box', 'sphere', 'cylinder']),
     kind: z.enum(PREVIS_OBJECT_KINDS).optional(),
     body: z.enum(PREVIS_ACTOR_BODIES).optional(),
@@ -117,6 +128,13 @@ export const sceneStageSchema = previsLayoutSchema.refine(
   'Set moving stand-ins and cameras in shot blocking.',
 );
 export type PrevisObject = PrevisLayout['objects'][number];
+
+/** Everything a camera can film: the shot's own people and things, then the parts of the set it aims at. */
+export function filmable(layout: Pick<PrevisLayout, 'objects' | 'camera'>): PrevisObject[] {
+  const targets = layout.camera?.targets;
+  if (!targets?.length) return layout.objects;
+  return [...layout.objects, ...targets.map((target): PrevisObject => ({ ...target, kind: 'prop', shape: 'box', color: '#8a8f98' }))];
+}
 
 export function previsSubjectKey(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -293,7 +311,8 @@ function inferredMount(note: string) {
 }
 
 export function completePrevisCamera(layout: PrevisLayout, notes: string, move: unknown, action = ''): PrevisLayout {
-  if (!layout.objects.length) return layout;
+  const all = filmable(layout);
+  if (!all.length) return layout;
   const note = notes.toLowerCase();
   const proposedMount = layout.camera?.mount ?? inferredMount(note);
   // A head-mounted POV names its own viewpoint; "bird's-eye" in the same note describes what the bird sees.
@@ -319,7 +338,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
   const vehicles = layout.objects.filter(object => object.kind === 'vehicle');
   const match = (subject: string, object: PrevisObject) => [object.name, object.subjectId].some(name =>
     name && previsSubjectKey(name) === previsSubjectKey(subject));
-  const named = (layout.camera?.subjects ?? []).filter(subject => layout.objects.some(object => match(subject, object)));
+  const named = (layout.camera?.subjects ?? []).filter(subject => all.some(object => match(subject, object)));
   const actionKey = previsSubjectKey(action);
   // The creature or person the action is about outranks background traffic.
   const actionWords = new Set(actionKey.split(' '));
@@ -335,7 +354,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
   });
   const tailVehicle = tailLight && (mentionedVehicle.length === 1 ? mentionedVehicle[0]
     : vehicles.find(object => named.some(subject => match(subject, object))) || vehicles[0]);
-  const fallback = candidates[0] || layout.objects.find(object => object.kind === 'actor') || layout.objects[0];
+  const fallback = candidates[0] || layout.objects.find(object => object.kind === 'actor') || all[0];
   const revealMatch = /\b(?:reappears?|emerges?|comes into view)\b/;
   const visibleAfter = moving.find(object => {
     const subject = previsSubjectKey(object.name);
@@ -344,7 +363,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
   });
   const proposedReveal = layout.camera?.reveal;
   const reveal = overhead || tailLight || mount ? undefined
-    : proposedReveal && layout.objects.some(object => match(proposedReveal.subject, object))
+    : proposedReveal && all.some(object => match(proposedReveal.subject, object))
       ? proposedReveal : visibleAfter ? { subject: visibleAfter.name, at: 0.55 } : undefined;
   // The POV wearer is the first subject: the named mover, else the mover the action names, else any mover.
   // Of several named movers, the one that travels wears the camera: a parent hopping to the nest, not a chick bobbing in it.
@@ -376,6 +395,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
   return {
     ...layout,
     camera: {
+      ...(layout.camera?.targets?.length ? { targets: layout.camera.targets } : {}),
       subjects,
       angle: overhead ? 'overhead' : low ? 'low'
         : mount === 'pov' && layout.camera?.angle === 'overhead' ? 'high' : layout.camera?.angle ?? 'eye',
@@ -420,7 +440,8 @@ export interface PrevisSpecIssue {
  */
 export function pickKeySubject(layout: PrevisLayout, text: string, size?: ShotSpec['shotSize']): PrevisObject | undefined {
   const haystack = ` ${previsSubjectKey(text)} `;
-  const mentions = layout.objects.flatMap(object => {
+  const all = filmable(layout);
+  const mentions = all.flatMap(object => {
     const keys = [object.name, object.subjectId].filter((value): value is string => Boolean(value)).map(previsSubjectKey);
     const hits = keys.flatMap(key => {
       const full = haystack.indexOf(` ${key} `);
@@ -436,14 +457,15 @@ export function pickKeySubject(layout: PrevisLayout, text: string, size?: ShotSp
   const props = size === 'Insert' ? mentions.filter(mention => !people(mention.object)) : [];
   const ranked = (props.length ? props : mentions).sort((a, b) => a.index - b.index);
   if (ranked.length) return ranked[0]!.object;
-  const named = layout.camera?.subjects.map(name => layout.objects.find(object =>
+  const named = layout.camera?.subjects.map(name => all.find(object =>
     previsSubjectKey(object.name) === previsSubjectKey(name) || (object.subjectId && previsSubjectKey(object.subjectId) === previsSubjectKey(name)))).find(Boolean);
-  return named ?? layout.objects[0];
+  return named ?? all[0];
 }
 
 function cameraSubjectObjects(layout: PrevisLayout) {
+  const all = filmable(layout);
   return (layout.camera?.subjects ?? []).flatMap(name => {
-    const object = layout.objects.find(candidate => previsSubjectKey(candidate.name) === previsSubjectKey(name)
+    const object = all.find(candidate => previsSubjectKey(candidate.name) === previsSubjectKey(name)
       || (candidate.subjectId && previsSubjectKey(candidate.subjectId) === previsSubjectKey(name)));
     return object ? [object] : [];
   });
@@ -454,7 +476,7 @@ const FAR_SCENERY_M = 12;
 
 export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): PrevisLayout {
   const camera = layout.camera;
-  if (!camera || !layout.objects.length) return layout;
+  if (!camera || !filmable(layout).length) return layout;
   const next = { ...camera };
   delete next.shoulder;
   const special = spec.viewpoint === 'pov' || spec.viewpoint === 'ots';

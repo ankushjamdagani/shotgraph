@@ -31,7 +31,7 @@ it('keeps links through renames and clears dangling references on removal', () =
 
 it('shares the editor with separate set and timed shot controls', () => {
   const render = (reach: 'set' | 'shot') => renderToStaticMarkup(createElement(BlockingEditor, {
-    blocking: layout, only:()=>reach==="shot",mark:vi.fn(),reset:vi.fn(),visibility:vi.fn(),count:2, plannedDuration: 2, onChange: vi.fn(),
+    blocking: layout, only:()=>reach==="shot",mark:vi.fn(),reset:vi.fn(),count:2, plannedDuration: 2, onChange: vi.fn(),
   }));
   const scene = render('set');
   for (const text of ['Top-down stage', 'Look at', 'Axis A', 'Axis B', 'Add mark', 'Remove mark', 'Entry']) expect(scene).toContain(text);

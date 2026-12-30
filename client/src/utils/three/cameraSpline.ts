@@ -57,6 +57,41 @@ export function updatePrevisPlaceLight(
   configurePrevisRenderer(renderer, scene);
 }
 
+/** Draws a shot's people and things, less the one the camera rides in. */
+function addBlocking(scene: THREE.Scene, blocking: PrevisLayout, detailLevel: PrevisDetailLevel, shadows = false): void {
+  // Interior and under-car rigs sit inside the rig vehicle's proxy shell, which would fill the frame.
+  // Hide that vehicle; its interior props (dash, wheel, seats) are separate objects and stay visible.
+  // A head-mounted POV sits inside its wearer's head.
+  const mount = blocking.camera?.mount;
+  const rig = mount === 'interior' || mount === 'under' || mount === 'pov' ? resolvePrevisCameraSubjects(blocking)[0] : undefined;
+  const wearerScale = rig && mount === 'pov' ? Math.max(...rig.size) : 0;
+  const unmarked = new Set<PrevisLayout['objects'][number]>(rig ? [rig] : []);
+  const nests = new Set<PrevisLayout['objects'][number]>();
+  for (const proxy of blocking.objects) {
+    const object = createPrevisProxy(proxy, detailLevel, {
+      bareRoof: proxy.kind === 'building' && previsRoofInhabited(proxy, blocking.objects),
+    });
+    if (proxy === rig) object.visible = false;
+    const birdRig = object.userData.previsBirdRig as PrevisBirdRig | undefined;
+    if (birdRig && previsBirdNestled(proxy, blocking.objects)) {
+      birdRig.nestled = true;
+      poseBirdWings(birdRig, 0, 1, 0);
+      unmarked.add(proxy);
+      for (const nest of blocking.objects) if (nest.kind === 'prop' && previsBirdNestled(proxy, [nest])) nests.add(nest);
+    }
+    // Small props the POV wearer picks up (a crust in the beak) would fill the frame from a few centimetres away.
+    if (rig && mount === 'pov' && proxy !== rig && (proxy.motion || proxy.endPosition) && Math.max(...proxy.size) <= wearerScale * 2) {
+      object.userData.previsPovCarry = { wearer: rig, radius: Math.max(0.3, wearerScale * 1.5) };
+      object.userData.rehearsalMotion ??= proxy;
+    }
+    if (shadows) object.traverse((child) => {
+      if (child instanceof THREE.Mesh) child.castShadow = child.receiveShadow = true;
+    });
+    scene.add(object);
+  }
+  addPrevisSubjectMarkers(scene, resolvePrevisCameraSubjects(blocking), unmarked, nests);
+}
+
 /**
  * Builds procedural low-poly staging proxies for director blocking.
  */
@@ -80,25 +115,9 @@ export function setupPrevisScene(
     scene.userData.previsPlaceEnvironment = options.place.environment;
     scene.userData.previsStagedInPlace = true;
     scene.add(options.place.root);
-    if (blocking) {
-      const performers = blocking.objects.filter(
-        (object) => object.kind === 'actor' || object.kind === 'bird' || object.kind === 'vehicle',
-      );
-      const unmarked = new Set<PrevisLayout['objects'][number]>();
-      const nests = new Set<PrevisLayout['objects'][number]>();
-      for (const proxy of performers) {
-        // Bare blocks are unreadable against a finished place, so people are figures here even at Blocking detail.
-        const object = createPrevisProxy(proxy, detailLevel === 'blocking' ? 'staging' : detailLevel);
-        object.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-        scene.add(object);
-      }
-      addPrevisSubjectMarkers(scene, resolvePrevisCameraSubjects(blocking), unmarked, nests);
-    }
+    // Everything in the shot's own layout: the set has the scenery. Bare blocks are unreadable against a finished
+    // place, so people are figures here even at Blocking detail.
+    if (blocking) addBlocking(scene, blocking, detailLevel === 'blocking' ? 'staging' : detailLevel, true);
     return;
   }
   // Outdoors the backdrop is sky: a dark studio void would swallow a hawk or a sparrow seen from below.
@@ -161,34 +180,7 @@ export function setupPrevisScene(
   scene.add(rimLight);
 
   if (blocking) {
-    // Interior and under-car rigs sit inside the rig vehicle's proxy shell, which would fill the frame.
-    // Hide that vehicle; its interior props (dash, wheel, seats) are separate objects and stay visible.
-    // A head-mounted POV sits inside its wearer's head.
-    const mount = blocking.camera?.mount;
-    const rig = mount === 'interior' || mount === 'under' || mount === 'pov' ? resolvePrevisCameraSubjects(blocking)[0] : undefined;
-    const wearerScale = rig && mount === 'pov' ? Math.max(...rig.size) : 0;
-    const unmarked = new Set<PrevisLayout['objects'][number]>(rig ? [rig] : []);
-    const nests = new Set<PrevisLayout['objects'][number]>();
-    for (const proxy of blocking.objects) {
-      const object = createPrevisProxy(proxy, detailLevel, {
-        bareRoof: proxy.kind === 'building' && previsRoofInhabited(proxy, blocking.objects),
-      });
-      if (proxy === rig) object.visible = false;
-      const birdRig = object.userData.previsBirdRig as PrevisBirdRig | undefined;
-      if (birdRig && previsBirdNestled(proxy, blocking.objects)) {
-        birdRig.nestled = true;
-        poseBirdWings(birdRig, 0, 1, 0);
-        unmarked.add(proxy);
-        for (const nest of blocking.objects) if (nest.kind === 'prop' && previsBirdNestled(proxy, [nest])) nests.add(nest);
-      }
-      // Small props the POV wearer picks up (a crust in the beak) would fill the frame from a few centimetres away.
-      if (rig && mount === 'pov' && proxy !== rig && (proxy.motion || proxy.endPosition) && Math.max(...proxy.size) <= wearerScale * 2) {
-        object.userData.previsPovCarry = { wearer: rig, radius: Math.max(0.3, wearerScale * 1.5) };
-        object.userData.rehearsalMotion ??= proxy;
-      }
-      scene.add(object);
-    }
-    addPrevisSubjectMarkers(scene, resolvePrevisCameraSubjects(blocking), unmarked, nests);
+    addBlocking(scene, blocking, detailLevel);
     return;
   }
 
@@ -349,7 +341,7 @@ export function disposePrevisScene(scene: THREE.Scene) {
  * of the camera position and the playhead, so exports and frame captures match the live viewport.
  */
 export function applyPrevisCutaways(scene: THREE.Scene, camera: THREE.Camera | undefined, timeSec: number, durationSec: number) {
-  if (scene.userData.previsStagedInPlace) return;
+  // Only walls of the shot's own, such as a carriage's. The set's walls are not among its objects and always stay.
   const layout = scene.userData.previsLayout as PrevisLayout | undefined;
   if (!layout) return;
   const progress = THREE.MathUtils.clamp(timeSec / Math.max(0.01, durationSec), 0, 1);

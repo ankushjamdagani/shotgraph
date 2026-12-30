@@ -114,11 +114,13 @@ export function StageMap({ layout, change, select }: { select?: (index: number) 
   </svg>;
 }
 
-export function BlockingEditor({ links=[], hover, selected, select, point, blocking, only, mark, reset, changes, count, visibility, busy, plannedDuration, onChange }: {
+export function BlockingEditor({ links=[], hover, selected, select, point, blocking, only, mark, reset, changes, count, inSet, plannedDuration, onChange }: {
   links?: {id:string;name:string;image?:string}[]; hover?:(i?:number)=>void;
   selected?: number; select?: (i:number)=>void; point?: number;
   blocking: PrevisLayout; only:(o:PrevisObject)=>boolean; mark:(o:PrevisObject)=>void; reset:(o:PrevisObject)=>void;
-  busy?:boolean; changes?: ShotSetChanges; count:number; visibility:(hidden:boolean)=>void; plannedDuration: number; onChange: (next: PrevisLayout) => void;
+  changes?: ShotSetChanges; count:number;
+  /** The camera stands in a 3D set, which has the scenery. What is listed here is the shot's own. */
+  inSet?:boolean; plannedDuration: number; onChange: (next: PrevisLayout) => void;
 }) {
   const [query,setQuery] = useState('');
   const [removed, setRemoved] = useState<PrevisLayout>();
@@ -132,8 +134,7 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
     {select && <>
       {blocking.objects.length > 6 && <input type="search" className="w-full rounded bg-card p-2" placeholder="Find a stand-in" value={query} onChange={e=>setQuery(e.target.value)} />}
       {['People','Set'].map(group=><section key={group} className="space-y-1">
-      <h4 className="font-medium">{group}</h4>
-      {group==='Set' && <label className="flex gap-2"><input type="checkbox" disabled={busy} checked={!!changes?.hideSet} onChange={e=>visibility(e.target.checked)}/>Hide the set in this shot</label>}
+      <h4 className="font-medium">{group==='Set' && inSet ? 'Things' : group}</h4>
       <div className="max-h-32 overflow-y-auto">{blocking.objects.map((item,i)=> isPerformer(item)===(group==="People") && (blocking.objects.length <= 6 || item.name.toLowerCase().includes(query.toLowerCase())) &&
         <button type="button" key={i} onPointerEnter={()=>hover?.(i)} onPointerLeave={()=>hover?.()} onFocus={()=>hover?.(i)} onBlur={()=>hover?.()} aria-pressed={selected===i} onClick={()=>select(i)} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-card aria-pressed:bg-card aria-pressed:text-warning">
           {links.find(a=>a.id===item.subjectId)?.image && <img alt="" className="size-6 rounded object-cover" src={links.find(a=>a.id===item.subjectId)?.image}/>}
@@ -296,7 +297,7 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
       </div>
     ))}
     <div className="flex flex-wrap gap-2 text-xs">
-      {(['actor','prop'] as const).map(kind=><button key={kind} type="button" className="rounded border border-control px-2 py-1 hover:bg-card disabled:opacity-50" disabled={blocking.objects.length>=40 || (kind==='prop' && changes?.hideSet)} onClick={()=>{
+      {(['actor','prop'] as const).map(kind=><button key={kind} type="button" className="rounded border border-control px-2 py-1 hover:bg-card disabled:opacity-50" disabled={blocking.objects.length>=40} onClick={()=>{
         setQuery(''); select?.(blocking.objects.length);
         const name = (kind==='actor'?'Person ':'Set piece ')+(blocking.objects.length+1);
         setBlocking({...blocking,objects:[...blocking.objects,{id:crypto.randomUUID(),name,kind,shape:'box',color:'#94a3b8',position:[0,.9,0],size:[.5,1.8,.4]}]});

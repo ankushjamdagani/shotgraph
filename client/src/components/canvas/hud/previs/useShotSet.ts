@@ -118,7 +118,9 @@ export function useShotSet(
     valid: !reach && !draft?.suggestion,
     reviewOnClose: true,
   });
-  const only = (o: PrevisObject) => local.includes(o.id!) || itemReach(o, changes) === 'shot';
+  // In a 3D set positions are the set's own, so an edit never goes back to the stage the scene shares.
+  const inSet = Boolean(camera?.stagedIn);
+  const only = (o: PrevisObject) => inSet || local.includes(o.id!) || itemReach(o, changes) === 'shot';
   const change = (input: PrevisLayout, forceShot = false) => {
     const before = layout ?? { objects: [] };
     const next = withItemIds(updateGaze(before, input), before);
@@ -132,7 +134,7 @@ export function useShotSet(
     const added = next.objects.find((o) => !before.objects.some((n) => n.id === o.id));
     const target = added ?? old;
     const axisChanged = !target && stableStringify(next.axis) !== stableStringify(before.axis);
-    const set = !forceShot && (target ? !only(target) : axisChanged);
+    const set = !forceShot && !inSet && (target ? !only(target) : axisChanged);
     if (draft && draft.set !== set) {
       setError('Finish the pending edit before changing another item.');
       return;
@@ -157,7 +159,7 @@ export function useShotSet(
   };
   const reset = (o: PrevisObject) => {
     setLocal(local.filter((id) => id !== o.id));
-    const inherited = inheritedLayout(project, node, plans, planId)?.objects.find((p) => p.id === o.id);
+    const inherited = inheritedLayout(project, node, plans, planId, cameraId)?.objects.find((p) => p.id === o.id);
     if (!layout || !inherited) return;
     const renamed = renameSubject(layout, layout.objects.indexOf(o), inherited.name);
     start({ ...renamed, objects: renamed.objects.map((p) => (p.id === o.id ? inherited : p)) }, false);

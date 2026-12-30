@@ -1,7 +1,7 @@
 import { CAMERA_PRESETS, lensProjection, type CameraBody, type CameraPackage } from '../cameraPackage.js';
 // Pure previs math shared by the client viewport and the server motion seed.
 import { Box3, MathUtils, PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
-import type { PrevisLayout, PrevisObject } from '../../services/previsLayout.js';
+import { filmable, type PrevisLayout, type PrevisObject } from '../../services/previsLayout.js';
 import type { RehearsalMove } from '../rehearsalIntent.js';
 import { samplePrevisObject, samplePrevisPose } from './motion.js';
 
@@ -185,9 +185,10 @@ const sides = PREVIS_SIDE_ANGLES;
 const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function resolvePrevisCameraSubjects(layout: PrevisLayout | undefined) {
+  const all = layout ? filmable(layout) : [];
   return [...new Set((layout?.camera?.subjects ?? []).flatMap(name => {
-    const object = layout?.objects.find(candidate => key(candidate.name) === key(name)) ??
-      layout?.objects.find(candidate => candidate.subjectId && key(candidate.subjectId) === key(name));
+    const object = all.find(candidate => key(candidate.name) === key(name)) ??
+      all.find(candidate => candidate.subjectId && key(candidate.subjectId) === key(name));
     return object ? [object] : [];
   }))];
 }

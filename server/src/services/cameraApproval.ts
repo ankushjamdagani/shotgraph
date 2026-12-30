@@ -4,6 +4,9 @@ import { shotInPrevis } from '../domain/activeChoices.js';
 import { cameraBodySchema } from '../domain/cameraPackage.js';
 import { invalidActionMarks, sortActionMarks } from '../domain/generationTiming.js';
 import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, previsHoldsScreenDirection } from '../domain/previs/camera.js';
+import type { PlacePlan } from '../domain/placePlan.js';
+import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
+import { cameraProblemWords, checkShotCamera, type CameraProblem } from './shotCamera/check.js';
 import { effectivePlan } from '../domain/reframe.js';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { planFacts } from '../domain/shotCameras.js';
@@ -41,7 +44,10 @@ const approvableCamera = z.object({
   aperture: z.string().optional(),
 }).passthrough();
 
-const refuse = (error: string, details: { reasons?: string[]; issues?: PrevisSpecIssue[] } = {}) =>
+/** A reason against a camera: its plan asks for something else, or the set is in its way. */
+export type ApprovalIssue = PrevisSpecIssue | (CameraProblem & { message: string });
+
+const refuse = (error: string, details: { reasons?: string[]; issues?: ApprovalIssue[] } = {}) =>
   Object.assign(new Error(error), { statusCode: 422, details: { error, ...details } });
 export type ApprovalRefusal = ReturnType<typeof refuse>;
 
@@ -52,7 +58,9 @@ export type ApprovalRefusal = ReturnType<typeof refuse>;
  */
 export function approveCamera(project: FilmProject, target: {
   previs: VersionNode; scene: VersionNode; plan: ShotPlan; shot: PrevisShot; camera: ShotCamera;
-}): { shotId: string; warnings: PrevisSpecIssue[]; first: boolean } {
+  /** The plan of the 3D set the camera stands in. */
+  set?: PlacePlan;
+}): { shotId: string; warnings: ApprovalIssue[]; first: boolean } {
   const { previs, scene, plan, shot, camera } = target;
   const durationSec = rehearsalDuration(plan, camera);
   if (!durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
@@ -82,6 +90,16 @@ export function approveCamera(project: FilmProject, target: {
   const blockers = issues.filter(issue => issue.severity === 'block');
   if (blockers.length) {
     throw refuse('The previs does not match the shot plan spec.', { reasons: blockers.map(issue => issue.message), issues: blockers });
+  }
+  const optics = effectiveOptics(project.camera, filmed.cameraBody, aspect, filmed.lensFocalLength);
+  const inSet: ApprovalIssue[] = !target.set || !layout ? [] : checkShotCamera({
+    layout, set: target.set, plan: effective, durationSec, unplaced: camera.unplaced?.map(({ name }) => name),
+    trajectory: createRehearsalTrajectory(filmed.cameraMovement, durationSec, filmed.lensFocalLength, filmed.cameraOffset, filmed.targetOffset,
+      settings?.shotType, layout, aspect, optics, filmed.path),
+  }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));
+  const inTheWay = inSet.filter(issue => issue.severity === 'block');
+  if (inTheWay.length) {
+    throw refuse('The camera runs into its 3D set.', { reasons: inTheWay.map(issue => issue.message), issues: inTheWay });
   }
   const outside = invalidActionMarks(camera.actionMarks, durationSec);
   if (outside.length) {
@@ -118,5 +136,5 @@ export function approveCamera(project: FilmProject, target: {
   const existing = shotInPrevis(project, previs.id, plan.id);
   if (existing) adoptRehearsal(project, existing);
   const { id: shotId } = existing ?? createShot(project, scene, plan, { owner: previs });
-  return { shotId, warnings: issues.filter(issue => issue.severity === 'warn'), first: !existing };
+  return { shotId, warnings: [...issues, ...inSet].filter(issue => issue.severity === 'warn'), first: !existing };
 }

@@ -56,11 +56,8 @@ import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourc
 import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
 import { resolveNodeAssets } from './domain/assets.js';
+import { cameraInUseOf } from './domain/shotCameras.js';
 import { CAMERAS_CHANGE_PLACE, camerasLeftBehind } from './domain/cameraMoves.js';
-import { skippedShotWords } from './domain/cameraReasons.js';
-import { readPlacePlan } from './services/placePlan/store.js';
-import { placeShotInSet, setOfShot } from './services/placeShot.js';
-import { shotsInCut } from './domain/placeStaging.js';
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
@@ -1530,63 +1527,6 @@ server.post('/api/projects/:id/nodes/:previsId/set/suggest', async (req, reply) 
   }
 });
 
-// A shot's camera, duration and action marks in the Previs. Changing them makes its approval stale.
-server.post('/api/projects/:id/nodes/:previsId/stage-in-place', async (req, reply) => {
-  const { id, previsId } = req.params as { id: string; previsId: string };
-  const input = z.object({
-    planIds: z.array(z.string().min(1)).optional(),
-    replace: z.boolean().optional(),
-    revision: z.number().int().nonnegative().optional(),
-  }).strict().parse(req.body ?? {});
-  const { project } = await resolveProjectRoot(id);
-  const previs = project?.nodes[previsId];
-  const scene = project?.nodes[previs?.parentId ?? ''];
-  if (!project || previs?.stage !== 'previs' || !scene) {
-    return reply.code(404).send({ error: 'Previs not found.' });
-  }
-  if (input.revision !== undefined && input.revision !== (project.revision ?? 0)) {
-    return reply.code(409).send({ error: 'The project changed. Reopen the Previs before saving.' });
-  }
-
-  const staged: string[] = [];
-  const skipped: Array<{ planId: string; reason: string }> = [];
-  const targetPlans: Array<{ id: string; plan?: import('./domain/storyboard.js').ShotPlan }> = input.planIds
-    ? input.planIds.map((planId) => ({ id: planId, plan: (scene.shotList ?? []).find((p) => p.id === planId) }))
-    : shotsInCut(scene).map((plan) => ({ id: plan.id, plan }));
-
-  const loadedPlans = new Map<string, ReturnType<typeof readPlacePlan>>();
-  const read: typeof readPlacePlan = (root, placeId, versionId) => {
-    const key = `${placeId}:${versionId}`;
-    const pending = loadedPlans.get(key) ?? readPlacePlan(root, placeId, versionId);
-    loadedPlans.set(key, pending);
-    return pending;
-  };
-  for (const entry of targetPlans) {
-    if (!entry.plan) {
-      skipped.push({ planId: entry.id, reason: 'Shot plan not found in this scene.' });
-      continue;
-    }
-    const plan = entry.plan;
-    const set = await setOfShot(project, scene, plan, read);
-    if (!set) {
-      skipped.push({ planId: plan.id, reason: 'Location has no 3D set.' });
-      continue;
-    }
-    const result = placeShotInSet(project, previs, scene, plan, set, { replace: input.replace });
-    if (!result.placed) {
-      const name = project.builtPlaces?.[set.placeId]?.name;
-      skipped.push({ planId: plan.id, reason: skippedShotWords(result.reason, name) });
-      continue;
-    }
-    staged.push(plan.id);
-  }
-
-  if (staged.length > 0) {
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Staged ${staged.length === 1 ? 'a shot' : `${staged.length} shots`} in a 3D place`, detail: scene.title }));
-  }
-  return { success: true, project, staged, skipped };
-});
-
 server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project } = await resolveProjectRoot(id);
@@ -1630,6 +1570,10 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   const { planId } = z.object({
     planId: z.string().min(1).optional(),
   }).strict().parse(req.body ?? {});
+  // That layout has scenery of its own, measured from the scene's stage.
+  if (planId && cameraInUseOf(project, project.nodes[nodeId], planId)?.stagedIn) {
+    return reply.code(400).send({ error: 'This camera is in a 3D set. Make a new camera from the plan instead.' });
+  }
   try {
     const { layout, traceId } = await generatePrevisLayout({
       project,

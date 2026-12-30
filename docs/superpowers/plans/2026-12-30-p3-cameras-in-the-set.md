@@ -17,7 +17,7 @@ components in the shot room on a layout that Plan, Frame and Take will share; th
 ## Task 0: Refresh
 
 - [x] Correct the canvas (roadmap, "The screens"). The corrected screens are a page of their own, "With one 3D set per place" (`Set*.dc.html`); the first two pages are unchanged. Where a screen exists on both, the new page wins.
-- [ ] The user looks at the page. No code before that.
+- [x] The user looks at the page. No code before that.
 - [x] Export the screens to `.design/` (HTML and PNG).
 - [x] Check Part A against the code after phase 2: "What the code says" below. It wins over the task texts.
 - [ ] Before each task, write out its steps with code. Check Part B the same way once Part A is reviewed.
@@ -64,15 +64,15 @@ A model told not to return fixed things will leave a missing pier out, not name 
 own, `needsFromSet: string[]`, apart from the drawn objects. `missing` is that list plus what was dropped, less what the
 set has. A `prop` over 3 m on two sides, or one that a person stands on, is treated as fixed whatever its kind says.
 
-- [ ] Tests: street, house and road are dropped and not missing when the set has them; a pier is dropped and missing; a pier named only in `needsFromSet` is missing too; a train carriage's walls survive; a wall attached to nothing does not; a chair 0.5 m from the set's chair goes, one 4 m away stays.
+- [x] Tests: street, house and road are dropped and not missing when the set has them; a pier is dropped and missing; a pier named only in `needsFromSet` is missing too; a train carriage's walls survive; a wall attached to nothing does not; a chair 0.5 m from the set's chair goes, one 4 m away stays.
 
 ### Task 1b: Filming a thing of the set
 
 An empty street, a door or a pier can be the subject, but the solver looks for subjects only among the shot's own objects
 (`resolvePrevisCameraSubjects`, `planPrevisCamera`), and approval refuses a subject that is not there.
 
-- [ ] `PrevisLayout` for solving gains read-only `targets: PrevisObject[]`, made from the set's objects by `setTargets(set: PlacePlan)`. Everything that looks up a subject gets them: `completePrevisCamera`, `pickKeySubject`, `constrainPrevisToSpec`, the solver, `validatePrevisAgainstSpec` and the markers. Otherwise a close-up of a door becomes one of the person beside it. They are never saved with the shot, drawn, listed under People or passed to the next shot.
-- [ ] Tests: an establishing shot without people, and a close-up of a door of the set: both solve and can be approved, the door also with a person standing next to it.
+- [x] `PrevisLayout` for solving gains read-only `targets: PrevisObject[]`, made from the set's objects by `setTargets(set: PlacePlan)`. Everything that looks up a subject gets them: `completePrevisCamera`, `pickKeySubject`, `constrainPrevisToSpec`, the solver, `validatePrevisAgainstSpec` and the markers. Otherwise a close-up of a door becomes one of the person beside it. They are never saved with the shot, drawn, listed under People or passed to the next shot.
+- [x] Tests: an establishing shot without people, and a close-up of a door of the set: both solve and can be approved, the door also with a person standing next to it.
 
 ### Task 2: Checks against the set
 
@@ -88,7 +88,7 @@ It reads the move from the same trajectory that is drawn, easing included, never
 blocks: it takes every path key and 24 times, and tests the line between neighbours too (`segmentIntersectsTurnedBox`),
 or a fast camera would jump through a thin wall. The rest warn and use the samples. Feet allow 5 cm. `lead.hidden` needs the main person hidden for more than half the shot, and is left out for a plan with a reveal or a POV. A mounted camera is not checked against its own vehicle.
 
-- [ ] Tests, one per code, both sides of each limit; a camera that only passes through a wall mid-move blocks and names the time. The approve route answers 422 with the blocking ones; warnings come back with 200.
+- [x] Tests, one per code, both sides of each limit; a camera that only passes through a wall mid-move blocks and names the time. The approve route answers 422 with the blocking ones; warnings come back with 200.
 
 ### Task 3: The planning call
 
@@ -107,16 +107,16 @@ export function planShotCamera(options: {
 - Output schema: `ShotAnswer`, with `attachedTo` on objects; the prompt forbids fixed things and lists those the set has.
 - Order: `shotThings` → spec corrections as `generatePrevisLayout` does today → camera solver → `checkShotCamera` → one retry with the list of problems → return with what is left.
 - People the plan names but the model left out are `unplaced`, each with a free spot near the main person.
-- [ ] Tests with a fake model: scenery in the answer never reaches the layout; one retry only, and it holds the problems; still blocked after it, the camera is saved with its problem and cannot be approved; a cancelled job saves nothing; nothing in the input holds a sketch's address.
+- [x] Tests with a fake model: scenery in the answer never reaches the layout; one retry only, and it holds the problems; still blocked after it, the camera is saved with its problem and cannot be approved; a cancelled job saves nothing; nothing in the input holds a sketch's address.
 
 ### Task 4: One way to set a camera up
 
 **Files:** Modify `previsBatch.ts`, `placeShot.ts`, `placeStaging.ts`; `POST …/shots/:planId/cameras`.
 
-- With a set: `planShotCamera`. Phase 1's copy of the plan's camera ends here, and so does its reason `set.shot_missing`: later shots work. `buildCameraPath` stays, to turn a test camera into a suggestion. Without a set: the old path until phase 4.
+- With a set: `planShotCamera`. Phase 1's copy of the plan's camera ends here, and so does its reason `set.shot_missing`: later shots work. `buildCameraPath` went too: the suggestion is the set's own keys, as they are (`suggestionInput`). Without a set: the old path until phase 4.
 - The saved camera holds `missing`, `unplaced`, and the set's version it was planned for (`stagedIn` of phase 2).
 - `POST /cameras { ifNone: true }` starts nothing when the shot has a camera here, a job for it is active, `needsNoCamera(plan)`, or there is no set. The check and the registration of the job happen together, so two calls make one camera.
-- [ ] Tests: twice at once gives one job; a shot added after the set gets a camera in it.
+- [x] Tests: twice at once gives one job; a shot added after the set gets a camera in it.
 
 ### Task 5: Draw props in the set, and end `hideSet`
 
@@ -125,7 +125,8 @@ export function planShotCamera(options: {
 - In a set, draw everything in the shot's own layout. The scene's old scenery is not part of it: with a set, `inheritedLayout` returns performers and movable props only.
 - Hiding the vehicle or head that carries the camera works in a set (`applyPrevisCutaways` gets the drawn proxies). The set's own walls are never cut away.
 - `hideSet`, its route and its checkbox go.
-- [ ] A client test counts the drawn proxies for a held prop, a car and a person in a set; a capture test proves that the inside view of a car in a set is not black.
+- [x] Client tests: a prop and a person are drawn in a set; the car a camera sits in is hidden and its seat is not.
+- [ ] A capture test proves that the inside view of a car in a set is not black (in `camera-step.spec.ts`).
 
 ### Task 6: Light for one shot
 

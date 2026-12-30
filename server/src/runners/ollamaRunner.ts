@@ -10,7 +10,7 @@ export interface OllamaOptions extends ModelPromptOptions {
   model?: string; // falls back to the saved tag, then DEFAULT_OLLAMA_MODEL when installed
 }
 
-const localOllama = 'http://127.0.0.1:11434';
+const localOllama = process.env.STUDIO_OLLAMA_URL || 'http://127.0.0.1:11434';
 const ollamaModelList = z.object({ models: z.array(z.object({ name: z.string() })) });
 
 export async function listOllamaModels() {

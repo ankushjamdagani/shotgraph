@@ -9,9 +9,9 @@ import { createWriteStream } from 'node:fs';
 /**
  * Each Playwright worker runs its own API server and Vite client with its own STUDIO_HOME, so spec files run in
  * parallel without sharing ports, registries or provider settings. Worker 0 keeps the historical ports; worker N adds
- * 1000 × N. `STUDIO_E2E_PORT_SHIFT` moves them all, for a run beside another checkout's. Mock providers a spec starts (ComfyUI, the voice/Gemini mock) listen on `ports.comfy` / `ports.voice`.
+ * 1000 × N. `STUDIO_E2E_PORT_SHIFT` moves them all, for a run beside another checkout's. Mock providers a spec starts (ComfyUI, the voice/Gemini mock) listen on `ports.comfy` / `ports.voice`, a language model on `ports.language`.
  */
-export type WorkerPorts = { api: number; client: number; comfy: number; voice: number };
+export type WorkerPorts = { api: number; client: number; comfy: number; voice: number; language: number };
 
 async function waitFor(url: string, child: ChildProcess, log: string, timeoutMs = 60_000) {
     const started = Date.now();
@@ -47,7 +47,7 @@ export const test = base.extend<{
 }>({
     ports: [async ({}, use, workerInfo) => {
         const offset = Number(process.env.STUDIO_E2E_PORT_SHIFT || 0) + 1000 * workerInfo.parallelIndex;
-        await use({ api: 3131 + offset, client: 3100 + offset, comfy: 3198 + offset, voice: 3199 + offset });
+        await use({ api: 3131 + offset, client: 3100 + offset, comfy: 3198 + offset, voice: 3199 + offset, language: 3196 + offset });
     }, { scope: 'worker' }],
     workerServers: [async ({ ports }, use, workerInfo) => {
         const root = path.join(process.cwd(), '.tmp-e2e', `worker-${workerInfo.parallelIndex}`);
@@ -59,6 +59,8 @@ export const test = base.extend<{
             PORT: String(ports.api), STUDIO_HOME: path.join(root, 'registry'), STUDIO_ORIGINS: clientUrl,
             STUDIO_COMFYUI_URL: `http://127.0.0.1:${ports.comfy}`,
             STUDIO_VOICE_E2E_MOCK: '1', STUDIO_VOICE_E2E_MOCK_URL: `http://127.0.0.1:${ports.voice}`,
+            // Nobody answers here until a spec starts `fakeLanguageModel`.
+            STUDIO_OLLAMA_URL: `http://127.0.0.1:${ports.language}`,
             STUDIO_REVEAL_DISABLED: '1',
         }, serverLog);
         const client = launch('npm', ['--workspace=client', 'run', 'dev'], {

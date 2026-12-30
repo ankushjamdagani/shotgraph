@@ -1,6 +1,7 @@
 import { stableStringify } from './shotBundle.js';
 import { shotCameraOf, type CameraOwner, type CameraProject } from './shotCameras.js';
 import {
+  filmable,
   previsSubjectKey,
   resolveLookAt,
   type PrevisLayout,
@@ -23,7 +24,6 @@ export interface ShotSetChanges {
   items?: Record<string, ShotItemChange>;
   added?: PrevisObject[];
   hidden?: string[];
-  hideSet?: boolean;
   axis?: PrevisLayout['axis'] | null;
   camera?: PrevisLayout['camera'];
 }
@@ -104,7 +104,7 @@ export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}):
       return result as PrevisObject;
     }),
     ...(changes.added ?? []).map((o) => ({ ...o })),
-  ].filter((o) => !changes.hidden?.includes(o.id!) && (!changes.hideSet || isPerformer(o)));
+  ].filter((o) => !changes.hidden?.includes(o.id!));
   function subject(name: string) {
     const matches = objects.filter((o) => o.name === name);
     return matches.length === 1 ? matches[0] : undefined;
@@ -124,7 +124,7 @@ export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}):
   const camera = changes.camera ?? base?.camera;
   if (camera) {
     const exists = (name: string) =>
-      objects.some((o) => [o.name, o.subjectId].some((n) => n && previsSubjectKey(n) === previsSubjectKey(name)));
+      filmable({ objects, camera }).some((o) => [o.name, o.subjectId].some((n) => n && previsSubjectKey(n) === previsSubjectKey(name)));
     let subjects = camera.subjects.filter(exists);
     if (!subjects.length)
       subjects = objects
@@ -171,15 +171,23 @@ export function withPlace<T extends Places>(previs: T, locationId: string | unde
 }
 
 type Source = Places & CameraOwner;
-/** What a shot starts from: its place's set, with people where the previous shot at that place left them. */
-export function inheritedLayout(project: CameraProject, previs: Source, plans: ShotPlan[] = [], planId: string) {
+/**
+ * What a shot starts from: its place's stage, with people where the previous shot at that place left them. A camera in
+ * a 3D set takes only the people over, since the set has the scenery. Only shots in the same set, or on the same stage,
+ * measure from the same point, so only those pass positions on.
+ */
+export function inheritedLayout(project: CameraProject, previs: Source, plans: ShotPlan[] = [], planId: string, cameraId?: string) {
   const target = plans.find((p) => p.id === planId);
+  const setOf = (id: string, camera?: string) => shotCameraOf(project, previs, id, camera)?.stagedIn?.placeId;
+  const set = setOf(planId, cameraId);
   const stage = previsAt(previs, target?.locationId).previsBlocking;
   if (!stage) return;
-  const base = withItemIds(stage);
+  const whole = withItemIds(stage);
+  const base = set ? applyChanges({ ...whole, objects: whole.objects.filter(isPerformer) })! : whole;
   for (const plan of plans) {
     if (plan.id === planId) break;
     if (plan.locationId !== target?.locationId || !inCut(plan) || (target?.coverageGroupId && plan.coverageGroupId === target.coverageGroupId)) continue;
+    if (setOf(plan.id) !== set) continue;
     const previous = applyChanges(base, shotCameraOf(project, previs, plan.id)?.changes)!;
     for (const o of previous.objects.filter(isPerformer)) {
       const index = base.objects.findIndex((p) => p.id === o.id);
@@ -198,5 +206,5 @@ export function inheritedLayout(project: CameraProject, previs: Source, plans: S
 
 /** A shot's people and things through the camera that counts, or through the given one. */
 export function shotLayout(project: CameraProject, previs: Source, plans: ShotPlan[] | undefined, planId: string, cameraId?: string) {
-  return applyChanges(inheritedLayout(project, previs, plans, planId), shotCameraOf(project, previs, planId, cameraId)?.changes);
+  return applyChanges(inheritedLayout(project, previs, plans, planId, cameraId), shotCameraOf(project, previs, planId, cameraId)?.changes);
 }

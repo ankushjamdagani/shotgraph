@@ -230,8 +230,8 @@ describe('a camera that was not set up', () => {
   const seeded = () => ({ 'plan-1': oneCamera({ ...seed, madeFor: planFacts(plan as never) }) });
 
   it('says why its set could not take it', () => {
-    const shot = first(film(undefined), job({ status: 'skipped', reason: 'set.shot_missing' }));
-    expect(shot.cameraJob).toMatchObject({ state: 'failed', error: expect.stringContaining('The 3D set of Old yard was made before this shot') });
+    const shot = first(film(undefined), job({ status: 'skipped', reason: 'set.no_plan' }));
+    expect(shot.cameraJob).toMatchObject({ state: 'failed', error: expect.stringContaining('The 3D set of Old yard has no plan') });
     expect(shotStatus(shot).label).toBe('No camera');
   });
 
@@ -240,12 +240,12 @@ describe('a camera that was not set up', () => {
   });
 
   it('leaves out a batch that worked on another Previs', () => {
-    const jobs = job({ status: 'skipped', reason: 'set.shot_missing', previsId: 'previs-2' });
+    const jobs = job({ status: 'skipped', reason: 'set.no_plan', previsId: 'previs-2' });
     expect(first(film(seeded()), jobs).cameraJob).toBeUndefined();
   });
 
   it('is still to be set up after it was only opened', () => {
-    const shot = first(film(seeded()), job({ status: 'skipped', reason: 'set.shot_missing', previsId: 'previs-1' }));
+    const shot = first(film(seeded()), job({ status: 'skipped', reason: 'set.no_plan', previsId: 'previs-1' }));
     expect(shot).toMatchObject({ emptyCamera: true, cameraJob: { state: 'failed' } });
     expect(shotStatus(shot).label).toBe('No camera');
   });

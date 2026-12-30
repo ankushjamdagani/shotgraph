@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProjectAsset } from '../src/domain/assets.js';
 import {
+  cancelPrevisBatchJob,
   clearPrevisBatchJobs,
   startPrevisBatchJob,
   waitForPrevisBatchJob,
@@ -375,36 +376,38 @@ describe('previsBatch in a location with a 3D set', () => {
     }
     return ProjectService.loadProject(project.projectRoot, { trackOpened: false });
   }
+  const inSet = { layout: sampleLayout('Hero'), missing: [{ name: 'Swing' }], unplaced: [], problems: [] };
   const load = (project: FilmProject) => ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-  async function run(project: FilmProject, options: { planIds?: string[]; overwrite?: boolean } = {}, generateLayout = vi.fn(async () => ({ layout: sampleLayout('Hero') }))) {
-    const job = startPrevisBatchJob({ project, projectRoot: project.projectRoot, nodeId: 'node_scene', generateLayout, ...options });
-    return { job: (await waitForPrevisBatchJob(job.id))!, generateLayout };
+  async function run(project: FilmProject, options: { planIds?: string[]; overwrite?: boolean } = {}, generateLayout = vi.fn(async () => ({ layout: sampleLayout('Hero') })), planCamera = vi.fn(async () => inSet)) {
+    const job = startPrevisBatchJob({ project, projectRoot: project.projectRoot, nodeId: 'node_scene', generateLayout, planCamera, ...options });
+    return { job: (await waitForPrevisBatchJob(job.id))!, generateLayout, planCamera };
   }
 
-  it('places shots in the set without a model, says which the set has no plan for, and suggests a layout elsewhere', async () => {
+  it('films shots inside the set, whatever the set was planned for, and suggests a layout elsewhere', async () => {
     const project = await setProject();
-    const { job, generateLayout } = await run(project);
+    const { job, generateLayout, planCamera } = await run(project);
 
     expect(job.panels).toEqual([
       expect.objectContaining({ planId: 'pnl-1', status: 'done' }),
-      expect.objectContaining({ planId: 'pnl-2', status: 'skipped', reason: 'set.shot_missing' }),
+      expect.objectContaining({ planId: 'pnl-2', status: 'done' }),
       expect.objectContaining({ planId: 'pnl-3', status: 'done' }),
     ]);
+    expect(planCamera).toHaveBeenCalledTimes(2);
+    expect(planCamera).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-2', placeId: 'place-1' }));
     expect(generateLayout).toHaveBeenCalledTimes(1);
     expect(generateLayout).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-3' }));
 
     const shots = (await load(project)).nodes[job.panels[0].previsId!].previsShots!;
     expect(cameraOf(shots['pnl-1']).stagedIn).toMatchObject({ placeId: 'place-1' });
-    expect(cameraOf(shots['pnl-1']).camera?.path?.keys.length).toBeGreaterThan(1);
-    expect(shots['pnl-2']).toBeUndefined();
+    expect(cameraOf(shots['pnl-2'])).toMatchObject({ stagedIn: { placeId: 'place-1', versionId: 'v1' }, missing: [{ name: 'Swing' }] });
     expect(cameraOf(shots['pnl-3']).stagedIn).toBeUndefined();
   });
 
-  it('tells the page why a shot was skipped, and in which Previs', async () => {
-    const project = await setProject();
+  it('tells the page why a shot was skipped', async () => {
+    const project = await setProject(false);
     const { job } = await run(project);
     const listed = (await listProjectJobs(await load(project))).find((item) => item.id === job.id)!;
-    expect(listed.items?.[1]).toMatchObject({ planId: 'pnl-2', status: 'skipped', reason: 'set.shot_missing', previsId: job.panels[0].previsId });
+    expect(listed.items?.[1]).toMatchObject({ planId: 'pnl-2', status: 'skipped', reason: 'set.no_plan' });
   });
 
   it('never invents scenery where the set has no readable plan', async () => {
@@ -412,6 +415,28 @@ describe('previsBatch in a location with a 3D set', () => {
     const { job, generateLayout } = await run(project, { planIds: ['pnl-1'] });
     expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'set.no_plan' });
     expect(generateLayout).not.toHaveBeenCalled();
+  });
+
+  it('drops a camera when its set gets a new version meanwhile, and saves nothing for a cancelled job', async () => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: ['pnl-1'] }, undefined, vi.fn(async () => {
+      await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+        const place = fresh.builtPlaces!['place-1'];
+        place.versions.push({ ...place.versions[0], id: 'v2' });
+        place.versionId = 'v2';
+      });
+      return inSet;
+    }));
+    expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
+
+    const planCamera = vi.fn(async ({ signal }: { signal?: AbortSignal }) => { cancelPrevisBatchJob(running.projectId, running.id); signal?.throwIfAborted(); return inSet; });
+    const again = await setProject();
+    const running = startPrevisBatchJob({ project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-1'], generateLayout: vi.fn(), planCamera: planCamera as never });
+    await waitForPrevisBatchJob(running.id);
+    expect(planCamera).toHaveBeenCalledTimes(1);
+    const shots = Object.values((await load(again)).nodes).find(({ stage }) => stage === 'previs')!.previsShots!;
+    expect(cameraOf(shots['pnl-1']).stagedIn).toBeUndefined();
+    expect(cameraOf(shots['pnl-1']).changes).toBeUndefined();
   });
 
   it.each(['pnl-1', 'pnl-3'])('leaves the approved camera of %s alone, even when it overwrites', async (planId) => {
