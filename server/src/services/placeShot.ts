@@ -6,7 +6,7 @@ import { approvedCameraOf, cameraInUseOf, shotCameraOf } from '../domain/shotCam
 import type { ShotPlan } from '../domain/storyboard.js';
 import { readPlacePlan } from './placePlan/store.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { applyPrevisBlocking } from './previsBatch.js';
+import { saveShotLayout } from './previsBatch.js';
 import type { ShotCameraResult } from './shotCamera/plan.js';
 import type { ResolvedDraftAttribution } from '../observability/lineage.js';
 
@@ -64,5 +64,5 @@ export function putCameraInSet(project: FilmProject, previsId: string, planId: s
   delete camera.unplaced;
   if (made.missing.length) camera.missing = made.missing;
   if (made.unplaced.length) camera.unplaced = made.unplaced;
-  applyPrevisBlocking(project, previsId, { blocking: made.layout, planId, cameraId, appliedDrafts, requestTraceId: made.traceId });
+  saveShotLayout(project, previsId, { blocking: made.layout, planId, cameraId, appliedDrafts, requestTraceId: made.traceId });
 }

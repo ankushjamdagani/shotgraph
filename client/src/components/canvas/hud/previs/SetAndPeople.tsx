@@ -11,8 +11,6 @@ type Props = Pick<
   pending: boolean;
   setHovered: (index?: number) => void;
   setActor: (index: number) => void;
-  isGeneratingLayout: boolean;
-  suggest: (set: boolean) => Promise<void>;
 };
 
 export function SetAndPeople({
@@ -27,8 +25,6 @@ export function SetAndPeople({
   changes,
   count,
   inSet,
-  isGeneratingLayout,
-  suggest,
 }: Props) {
   return (
     <fieldset className="min-w-0 space-y-3" disabled={pending}>
@@ -57,21 +53,10 @@ export function SetAndPeople({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {!stage.draft && !inSet && (
-          <>
-            <Button size="sm" variant="secondary" onClick={() => void suggest(false)}>
-              Suggest from plan
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => void suggest(true)}>
-              Suggest set
-            </Button>
-          </>
-        )}
-        {isGeneratingLayout && <span className="text-xs text-text-muted">Suggesting…</span>}
         {stage.draft && (
           <>
             <Button size="sm" disabled={stage.saving} onClick={() => void stage.save()}>
-              {stage.reach ? 'Apply to all shots' : stage.draft.suggestion ? 'Accept suggestion' : 'Save'}
+              {stage.reach ? 'Apply to all shots' : 'Save'}
             </Button>
             {stage.reach > 0 && (
               <Button size="sm" variant="secondary" disabled={stage.saving} onClick={stage.toShot}>

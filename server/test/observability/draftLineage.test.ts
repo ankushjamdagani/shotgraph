@@ -144,7 +144,6 @@ describe('generation cache producer trace', () => {
 
 describe.each([
   { route: 'skill', task: 'skill-v1', nodeId: 'node_story_01' },
-  { route: 'previs', task: 'previs-layout-raw-v1', nodeId: 'node_shot_01' },
 ])('$route drafts through the generation cache', ({ task, nodeId }) => {
   it('cold: records its own ref under its trace before returning', async () => {
     const { root, project, cache } = await makeProject();
@@ -329,19 +328,6 @@ describe('save routes stamp the generation-time ref', () => {
     applyNodeSaveAttribution(node, { changesContent: true, requestTraceId: T(7) });
     expect(node.artifacts.metadata?.traceHistory[0]).toMatchObject({ kind: 'manual-edit' });
     expect(node.artifacts.metadata?.traceHistory[0].lineage).toBeUndefined();
-  });
-
-  it('previs draft then blocking save carries the ref', async () => {
-    const { root, project, cache } = await makeProject();
-    const draft = await inTrace(root, project, 'previs-layout', async (traceId) => ({
-      draftId: traceId,
-      result: await generateDraftWithLineage(cache, { scope: project.id, task: 'previs-layout-raw-v1', inputs: ['layout'], projectRoot: root, project, nodeId: 'node_shot_01', generate: async () => ({ objects: [] }) }),
-    }));
-    const resolved = await resolveAppliedDraftEntries(root, [draft.draftId], 'previs-layout');
-    const node = project.nodes.node_shot_01!;
-    applyNodeSaveAttribution(node, { appliedDrafts: resolved, changesContent: true });
-    expect(node.artifacts.metadata?.traceHistory[0]).toMatchObject({ traceId: draft.draftId, lineage: draft.result.lineage });
-    expect(draft.result.lineage).toBeDefined();
   });
 
   it('auto-attach stamps the ref on traceHistory[0]', async () => {

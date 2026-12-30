@@ -44,7 +44,7 @@ export function formatTopZonesLines(topZones: readonly ZoneCostSummary[]): strin
 }
 
 export function buildFirstPrompt(rounds: number): string {
-  return `You are building a detailed 3D place for film previs. Read brief.md (the place), site.json (the cameras and required ids, fixed; \`track\` holds camera keys with eased motion between them) and KIT.md (shared parts and the format; the sources are kit.js and describe.js if you need exact behaviour). Do not edit those files.
+  return `You are building a detailed 3D set for film previs. Read brief.md (the place), site.json (the cameras and required ids, fixed; \`track\` holds camera keys with eased motion between them) and KIT.md (shared parts and the format; the sources are kit.js and describe.js if you need exact behaviour). Do not edit those files.
 
 Write exactly one file: world.json. It is a JSON scene description, read by describe.js. No code. The shared parts were made for other places, so most of this one needs your own shapes: use components, repeat, extrude, lathe and tube. You may write a throwaway script to produce the file, but world.json must stand alone and stay readable by zone.
 

@@ -36,6 +36,9 @@ const motionSchema = z.array(z.object({
 export const PREVIS_CAMERA_MOUNTS = ['front_bumper', 'hood', 'roof', 'rear_bumper', 'side', 'wheel', 'under', 'interior', 'pov'] as const;
 export const PREVIS_OBJECT_KINDS = ['actor', 'vehicle', 'bird', 'building', 'table', 'chair', 'door', 'wall', 'road', 'bridge', 'barrier', 'prop'] as const;
 
+/** What only a 3D set has. */
+const FIXED_KINDS = new Set<string | undefined>(['building', 'door', 'wall', 'road', 'bridge', 'barrier'] satisfies (typeof PREVIS_OBJECT_KINDS)[number][]);
+
 /** Something of the 3D set that the camera films. The shot does not own it, so it is never drawn, listed or passed on. */
 const cameraTargetSchema = z.object({
   name, position: vector, size: z.tuple([dimension, dimension, dimension]),
@@ -127,7 +130,10 @@ export const previsLayoutSchema = layoutFields.superRefine(({ objects, axis }, c
 
 export const sceneStageSchema = previsLayoutSchema.refine(
   layout => !layout.camera && !layout.objects.some(item => item.endPosition || item.motion),
-  'Set moving stand-ins and cameras in shot blocking.',
+  'Movement and cameras belong to a shot, not to every shot here.',
+).refine(
+  layout => !layout.objects.some(item => FIXED_KINDS.has(item.kind)),
+  'Walls, buildings and roads belong to the 3D set of the place.',
 );
 export type PrevisObject = PrevisLayout['objects'][number];
 

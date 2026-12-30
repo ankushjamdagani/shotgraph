@@ -106,7 +106,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     changePath, shotType, setShotType, moveType, setMoveType, lens, setLens, cameraOffset, setCameraOffset, targetOffset, aperture, shotsHere, placeLight, renderConfig, playing, setPlaying,
     stage, savingBlocking, blockingError, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, dirty, savePlan, approving, warnings,
     specFailure, specBlocked, captureError, approve, viewAspect, aspectRatio, optics, approvedRehearsal, moveClipState, startMoveClip, status, isCurrent, planChanged, cameraAction,
-    referenceSrc, isGeneratingLayout, stagedPlaceRef, viewportPlace, hasPlaceLights, setViewerOpen, shotDirty, effective, detailLevel, actionMarks, setActionMarks,
+    referenceSrc, stagedPlaceRef, viewportPlace, hasPlaceLights, setViewerOpen, shotDirty, effective, detailLevel, actionMarks, setActionMarks,
   } = camera;
   const panelLocationId = shotPlaceId(project, scene, panel);
   const light = useCameraLight({ project, node, planId, locationId: panel.locationId, camera: inUse, cameraKey, draft: lightDraft, setDraft: onLight, onUpdateProject });
@@ -134,7 +134,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   }, [full]);
 
   // What is changed during a save is saved after it, so only the buttons wait for one: a dial would lose the keyboard.
-  const busy = recording || posting || approving || isGeneratingLayout;
+  const busy = recording || posting || approving;
   const pending = busy || savingPlan || savingBlocking;
   const here = camerasHere(node.previsShots?.[planId], shotLocation(project, node, planId));
   const index = here.findIndex(({ id }) => id === inUse?.id);
@@ -325,7 +325,6 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     {!fine && stage.reach > 0 && <Note title={`This changes ${stage.reach} approved ${stage.reach === 1 ? 'camera' : 'cameras'}`} actions={<>
       <Button size="sm" onClick={() => void stage.save()}>Change every shot</Button><Button size="sm" variant="secondary" onClick={stage.toShot}>Only this shot</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button>
     </>} />}
-    {!fine && stage.draft?.suggestion && !stage.reach && <Note title="A suggestion" actions={<><Button size="sm" onClick={() => void stage.save()}>Use it</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button></>} />}
   </>;
 
   const act = async () => { if (await approve()) onGoToFrame(); };

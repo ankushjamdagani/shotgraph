@@ -106,7 +106,7 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   await expect(inspector.getByLabel('Camera playhead')).toHaveValue('0.5');
 
   await inspector.getByRole('tab', { name: 'Set and people', exact: true }).click();
-  await inspector.getByRole('button', { name: 'Add set piece' }).click();
+  await inspector.getByRole('button', { name: 'Add thing' }).click();
   // Unsaved blocking locks the shot picker.
   await expect(shots.getByRole('button', { name: /Key insert/ })).toBeEnabled();
   await expect(shots.getByRole('button').first()).toBeDisabled();
@@ -365,8 +365,8 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   await expect.poll(async () => (await read()).lightRig?.key.colorK).toBe(4100);
   await panel.getByRole('tab', {name:'Set and people'}).click();
   const pieces = before.previsBlocking?.objects.length ?? 0;
-  // A set piece belongs to every shot, a person to this one.
-  await button('Add set piece').click();
+  // A thing belongs to every shot, a person to this one.
+  await button('Add thing').click();
   await button('Apply to all shots').click();
   await expect.poll(async () => (await read()).previsBlocking?.objects.length).toBe(pieces + 1);
   const set = (await read()).previsBlocking;

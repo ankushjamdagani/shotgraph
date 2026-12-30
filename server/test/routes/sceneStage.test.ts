@@ -3,13 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ProjectService } from '../../src/services/projectService.js';
-import { runModelJson } from '../../src/runners/modelRunner.js';
 
-vi.mock('../../src/runners/modelRunner.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../../src/runners/modelRunner.js')>(), runModelJson: vi.fn(),
-}));
-
-it('returns a scene draft without saving and accepts only an unchanged blocking base on stale revisions', async () => {
+it('saves starting positions, and accepts only an unchanged blocking base on stale revisions', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'stage-route-'));
   vi.stubEnv('VERCEL', '1');
   const app = (await import('../../src/index.js')).default;
@@ -32,14 +27,11 @@ it('returns a scene draft without saving and accepts only an unchanged blocking 
     const url = `/api/projects/${project.id}/nodes/set`;
     const first = { name: 'A', shape: 'box', color: '#abcdef', size: [1, 2, 1], position: [0, 1, 0] };
     const stage = { objects: [{ ...first, lookAt: 'B' }, { ...first, name: 'B', position: [1, 1, 0] }], axis: { a: 'A', b: 'B' } };
-    vi.mocked(runModelJson).mockResolvedValueOnce(stage);
-    const response = await app.inject({ method: 'POST', url: url + '/set/suggest', headers });
-    expect(response.statusCode, response.body).toBe(200);
-    expect(response.json().layout.objects[0].facingDeg).toBe(90);
-    expect((await ProjectService.loadProject(project.projectRoot)).nodes.set.previsBlocking).toBeUndefined();
     const save = (blocking: unknown, base: unknown) => app.inject({ method: 'PUT', url: url + '/previs-blocking',
       headers, payload: { blocking, base, revision: 0 } });
     expect((await save({ objects: [{ ...first, endPosition: first.position }] }, null)).statusCode).toBe(422);
+    const wall = await save({ objects: [{ ...first, name: 'Wall', kind: 'wall' }] }, null);
+    expect([wall.statusCode, wall.json().error]).toEqual([422, 'Walls, buildings and roads belong to the 3D set of the place.']);
     const saved = await save(stage, null);
     expect(saved.statusCode, saved.body).toBe(200);
     expect(saved.json().project.nodes.set.previsBlocking.objects[0].facingDeg).toBe(90);

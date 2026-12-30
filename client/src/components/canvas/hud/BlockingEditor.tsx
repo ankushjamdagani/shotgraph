@@ -298,9 +298,9 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
     <div className="flex flex-wrap gap-2 text-xs">
       {(['actor','prop'] as const).map(kind=><button key={kind} type="button" className="rounded border border-control px-2 py-1 hover:bg-card disabled:opacity-50" disabled={blocking.objects.length>=40} onClick={()=>{
         setQuery(''); select?.(blocking.objects.length);
-        const name = (kind==='actor'?'Person ':'Set piece ')+(blocking.objects.length+1);
+        const name = (kind==='actor'?'Person ':'Thing ')+(blocking.objects.length+1);
         setBlocking({...blocking,objects:[...blocking.objects,{id:crypto.randomUUID(),name,kind,shape:'box',color:'#94a3b8',position:[0,.9,0],size:[.5,1.8,.4]}]});
-      }}>{kind==='actor'?'Add person':'Add set piece'}</button>)}
+      }}>{kind==='actor'?'Add person':'Add thing'}</button>)}
     </div>
   </div>;
 }

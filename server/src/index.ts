@@ -56,7 +56,6 @@ import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourc
 import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
 import { resolveNodeAssets } from './domain/assets.js';
-import { cameraInUseOf } from './domain/shotCameras.js';
 import { CAMERAS_CHANGE_PLACE, camerasLeftBehind } from './domain/cameraMoves.js';
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
@@ -108,10 +107,9 @@ import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
 import { buildAndStoreShotBundle } from './services/shotBundleBuilder.js';
 import { followPlans } from './services/scenePrevisNode.js';
 import {
-  applyPrevisBlocking,
+  saveStartingPositions,
   ensurePrevisShot,
   ensureScenePrevis,
-  generatePrevisLayout,
   getActivePrevisBatchJob,
   getPrevisBatchJob,
   setsToMake,
@@ -233,11 +231,11 @@ server.addHook('preHandler', async (req, reply) => {
  const expected=req.headers['x-project-revision'];
  if(expected===undefined || !['POST','PATCH','DELETE','PUT'].includes(req.method))return;
  // Routes that check their own target for concurrent edits instead of the whole-project revision.
- // previs-layout and frame starts only read the project (a frame job carries its own panel snapshot for staleness),
+ // Frame starts only read the project (a frame job carries its own panel snapshot for staleness),
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE,CAMERA_BLOCKING_ROUTE].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE,CAMERA_BLOCKING_ROUTE].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -1516,19 +1514,6 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
   return { success: true, project };
 });
 
-server.post('/api/projects/:id/nodes/:previsId/set/suggest', async (req, reply) => {
-  const { id, previsId } = req.params as { id: string; previsId: string };
-  const { project, projectRoot } = await resolveProjectRoot(id);
-  if (project?.nodes[previsId]?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  try {
-    const { locationId } = z.object({ locationId: z.string().min(1).optional() }).parse(req.body ?? {});
-    if (locationId && project.assets?.[locationId]?.category !== 'environment') return reply.code(400).send({ error: 'Choose a place in this project.' });
-    return await generatePrevisLayout({ project, projectRoot, nodeId: previsId, locationId, generationCache });
-  } catch (error: any) {
-    return reply.code(error?.statusCode || 502).send({ error: error?.message || 'Could not suggest a set.' });
-  }
-});
-
 server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project } = await resolveProjectRoot(id);
@@ -1540,7 +1525,6 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     locationId: z.string().min(1).optional(),
     revision: z.number().int().nonnegative(),
     base: previsLayoutSchema.nullable().optional(),
-    appliedDrafts: appliedDraftsSchema.optional(),
   }).strict().parse(req.body);
   // Unrelated writes (storyboard frame renders, other nodes) bump the project revision. Only refuse when this
   // node's stored set moved away from the layout the edit started from.
@@ -1548,49 +1532,12 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   const stored = previsAt(node, input.locationId).previsBlocking;
   const untouched = input.base !== undefined && stableStringify(stored ?? null) === stableStringify(input.base);
   if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
-  if (!sceneStageSchema.safeParse(input.blocking).success) {
-    return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
-  }
-  const resolvedDrafts = input.appliedDrafts?.length
-    ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout')
-    : undefined;
+  const stage = sceneStageSchema.safeParse(input.blocking);
+  if (!stage.success) return reply.code(422).send({ error: stage.error.issues[0].message });
   const before = { ...node };
-  applyPrevisBlocking(project, nodeId, {
-    blocking: input.blocking,
-    locationId: input.locationId,
-    appliedDrafts: resolvedDrafts,
-    requestTraceId: currentTraceId(),
-  });
+  saveStartingPositions(node, { blocking: input.blocking, locationId: input.locationId, requestTraceId: currentTraceId() });
   await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Changed the set', detail: project.nodes[node.parentId ?? '']?.title }));
   return { success: true, project, affectedPlanIds: sceneChangeReach(project, before, node) };
-});
-
-server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {
-  const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { project, projectRoot } = await resolveProjectRoot(id);
-  if (!project) return reply.code(404).send({ error: 'Previs node not found.' });
-  const { planId } = z.object({
-    planId: z.string().min(1).optional(),
-  }).strict().parse(req.body ?? {});
-  // That layout has scenery of its own, measured from the scene's stage.
-  if (planId && cameraInUseOf(project, project.nodes[nodeId], planId)?.stagedIn) {
-    return reply.code(400).send({ error: 'This camera is in a 3D set. Make a new camera from the plan instead.' });
-  }
-  try {
-    const { layout, traceId } = await generatePrevisLayout({
-      project,
-      projectRoot,
-      nodeId,
-      planId,
-      generationCache,
-    });
-    return { layout, ...(traceId ? { traceId, draftId: traceId } : {}) };
-  } catch (error: any) {
-    return reply.code(error?.statusCode || 502).send({
-      error: error instanceof Error ? error.message : 'Could not generate a 3D layout.',
-      ...(error?.traceId ? { traceId: error.traceId } : {}),
-    });
-  }
 });
 
 /** Drafts the shots of every given scene that has none, in the background. */

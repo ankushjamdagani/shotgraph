@@ -9,8 +9,7 @@ import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, remov
 import { keepCamera, mayKeep } from '../domain/shotRehearsal.js';
 import { cameraChanges, shotLayout, withPlace } from '../domain/shotSet.js';
 import { approveCamera, cameraPathSchema, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
-import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
-import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, locatedSet } from '../services/previsBatch.js';
+import { saveShotLayout, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, locatedSet } from '../services/previsBatch.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
 import { lightRigSchema } from '../domain/scene.js';
 import { SETS_MISSING, skippedShotWords } from '../domain/cameraReasons.js';
@@ -245,7 +244,6 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       revision,
       /** The layout the edit started from. Other writes raise the revision too, so this decides whether it still fits. */
       base: previsLayoutSchema.nullable().optional(),
-      appliedDrafts: appliedDraftsSchema.optional(),
     }).strict().parse(req.body);
     const { project, previs, scene, planId, camera, name, save } = await findCamera(req);
     const stored = shotLayout(project, previs, scene.shotList, planId, camera.id);
@@ -253,9 +251,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     if (input.revision !== (project.revision ?? 0) && !untouched) {
       return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
     }
-    const appliedDrafts = input.appliedDrafts?.length
-      ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout') : undefined;
-    applyPrevisBlocking(project, previs.id, { blocking: input.blocking, planId, cameraId: camera.id, appliedDrafts, requestTraceId: currentTraceId() });
+    saveShotLayout(project, previs.id, { blocking: input.blocking, planId, cameraId: camera.id, requestTraceId: currentTraceId() });
     await save(`Moved people or things in ${name}`);
     return { success: true, project, cameraId: camera.id };
   });

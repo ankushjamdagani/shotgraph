@@ -79,9 +79,9 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await cameraMore(room, 'Fine control');
   await expect(room.getByRole('button', { name: /^Crate/ })).toHaveCount(0);
   await expect(room.getByRole('button', { name: /^Mara/ })).toBeVisible();
-  await room.getByRole('button', { name: 'Add set piece' }).click();
+  await room.getByRole('button', { name: 'Add thing' }).click();
   await expect(room.getByText('Moves in the only shot')).toBeVisible();
-  await expect.poll(async () => (await stored()).places?.[diner.id]?.previsBlocking?.objects.map((o: any) => o.name)).toEqual(['Mara', 'Set piece 2']);
+  await expect.poll(async () => (await stored()).places?.[diner.id]?.previsBlocking?.objects.map((o: any) => o.name)).toEqual(['Mara', 'Thing 2']);
   expect((await stored()).previsBlocking.objects.map((o: any) => [o.name, o.position[0]])).toEqual([['Mara', 0], ['Crate', 2]]);
 
   await cameraDial(room, 'Light');

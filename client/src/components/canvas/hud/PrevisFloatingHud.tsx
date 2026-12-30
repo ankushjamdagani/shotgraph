@@ -208,7 +208,7 @@ function PrevisShotWorkspace({
   const wide = layout === 'workspace';
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry, sharedDraft, onUpdateProject, onRefused: () => setTab('plan') });
   const {
-    panel, inUse, record, recording, setRecording, isGeneratingLayout, plannedDuration, setPlannedDuration, actionMarks,
+    panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, actionMarks,
     setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
     history, setHistory, changePath, cameraBody, setCameraBody, shotType, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
@@ -216,7 +216,7 @@ function PrevisShotWorkspace({
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
     dirty, savePlan, approving, warnings, specFailure, specBlocked, captureError, approve, proposalBlocking, shot,
     aspectRatio, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
-    planChanged, cameraAction, referenceSrc, handleGenerate3DLayout, effective, panelSpec, lenses,
+    planChanged, cameraAction, referenceSrc, effective, panelSpec, lenses,
     panelFields, locked, cut, nextPlan, stagedPlaceRef, viewportPlace, panelBuiltPlace, hasBuiltPlacePlan, hasPlaceLights,
     beingMade, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet,
   } = camera;
@@ -262,9 +262,9 @@ function PrevisShotWorkspace({
   const shotState = previsShotState(project, node, planId);
   const complete = !captureError && isCurrent && Boolean(approvedRehearsal?.frames?.startUrl);
   const sharedSet = !!stage.draft?.set;
-  const pending = recording || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
+  const pending = recording || posting || approving || savingPlan || savingBlocking;
 
-  const tools = <PrevisTabs recording={recording} tab={tab} locked={lightPreview!==null || blockingDirty || savingBlocking || isGeneratingLayout}/>;
+  const tools = <PrevisTabs recording={recording} tab={tab} locked={lightPreview!==null || blockingDirty || savingBlocking}/>;
   const snapshot = useMemo(() => ({ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, detailLevel: 'look' as const, blocking: proposalBlocking,
                 camera: { path, cameraMovement: moveType, lensFocalLength: lens, aperture, cameraOffset, targetOffset, shotType } }),
     [node.id,plannedDuration,project.fps,aspectRatio,proposalBlocking,path,moveType,lens,aperture,cameraOffset,targetOffset,shotType]);
@@ -533,8 +533,7 @@ function PrevisShotWorkspace({
         {tab==='stage' && place && <p className="mb-3 text-xs text-text-secondary">At {place.name}. This set is shared by {shotsHere === 1 ? 'this shot only' : `${shotsHere} shots`}.</p>}
         {tab==='stage' && <SetAndPeople stage={stage} pending={pending} links={links} setHovered={setHovered}
           selected={selected} setActor={setActor} point={point} plannedDuration={plannedDuration}
-          changes={record.changes} count={shotsHere} inSet={Boolean(stagedPlaceRef)}
-          isGeneratingLayout={isGeneratingLayout} suggest={handleGenerate3DLayout}/>}
+          changes={record.changes} count={shotsHere} inSet={Boolean(stagedPlaceRef)}/>}
         {tab === 'lighting' && (
           <LightRigEditor key={node.id + (locationId ?? '')} sharedDraft={sharedDraft} place={place} hasPlaceLights={hasPlaceLights} shotCount={wide ? shotsHere : undefined} project={project} previsNode={node} onUpdateProject={onUpdateProject} />
         )}
@@ -633,7 +632,7 @@ function PrevisShotWorkspace({
 );
   const picture = (
     <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
-            {!clean && !recording && <CameraBar project={project} node={node} planId={planId} disabled={posting || approving || isGeneratingLayout} act={cameraAction}/>}
+            {!clean && !recording && <CameraBar project={project} node={node} planId={planId} disabled={posting || approving} act={cameraAction}/>}
             {!clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
               <span>{tab==='stage' ? 'Double-click to focus' : tab==='lighting'? (place ? `${place.name} lighting` : 'Scene lighting') : 'Shot camera'}</span>
               <label>Names <select aria-label="Names" className="rounded bg-card px-1 py-0.5" value={names} onChange={e=>setNames(e.target.value as typeof names)}>
@@ -643,7 +642,7 @@ function PrevisShotWorkspace({
             {failed && <button className="p-2 text-xs text-warning" onClick={()=>{setFailed(false);setRetry(n=>n+1);}}>Enable WebGL, then retry 3D</button>}
             <VirtualCamera tray={null} key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId,inUse?.number])}
               selected={Boolean(standIn)} reveal={()=>setCollapsed(false)} onStage={()=>{setTop(false);setTab('stage');}} unavailable={failed} inspector={keyPanel} tracks={tracks}
-              map={!clean && top && tab==='stage' && stageLayout && !playing && !savingBlocking && !isGeneratingLayout ? <StageMap layout={stageLayout} select={selectActor} change={changeStageBlocking}/> : undefined}
+              map={!clean && top && tab==='stage' && stageLayout && !playing && !savingBlocking ? <StageMap layout={stageLayout} select={selectActor} change={changeStageBlocking}/> : undefined}
               lighting={tab === 'lighting'} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording}
               onSeek={seekTo}
               onUndo={history.length ? () => { setPath(history[history.length - 1]); setHistory(history.slice(0,-1)); } : undefined}
@@ -658,7 +657,7 @@ function PrevisShotWorkspace({
                 durationSec: Math.max(0.1, plannedDuration || 0.1),
                 aspectRatio, lensLabel: lens, apertureLabel: aperture, isPlaying: playing,
                 viewMode: !clean && tab === 'stage' ? 'god_view' : 'viewfinder',
-                onBlockingChange: !clean && tab === 'stage' && !playing && !dirty && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined,
+                onBlockingChange: !clean && tab === 'stage' && !playing && !dirty && !savingBlocking ? changeStageBlocking : undefined,
                 seek: seekRequest,
                 onProgress: (_, sec) => setPlayheadSec(playing ? Math.round(sec * 100) / 100 : sec),
                 onEnded: () => { if (playScene && nextPlan && !locked) onSelectPlan(nextPlan.id, { play: true }); else setPlaying(false); },

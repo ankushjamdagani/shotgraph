@@ -7,7 +7,6 @@ import { stableStringify } from '../../../../../../server/src/domain/shotBundle'
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { PrevisLayout, PrevisObject } from '../../../../../../server/src/services/previsLayout';
 import { apiFetch, knownRevision, latestProject } from '../../../../services/api';
-import { useAppliedDrafts } from '../../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { useHudDraft } from '../../graph/HudDraftContext';
 import { renameSubject, updateGaze } from '../BlockingEditor';
@@ -18,7 +17,6 @@ type Draft = {
   layout: PrevisLayout;
   base: PrevisLayout | null;
   revision: number;
-  suggestion?: boolean;
 };
 export function useShotSet(
   project: FilmProject,
@@ -31,7 +29,6 @@ export function useShotSet(
   const [local, setLocal] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const attribution = useAppliedDrafts();
   const latest = useRef(draft);
   latest.current = draft;
   const camera = cameraInUseOf(project, node, planId);
@@ -58,19 +55,17 @@ export function useShotSet(
   const discard = () => {
     setDraft(undefined);
     setError('');
-    attribution.clear();
   };
-  const start = (next: PrevisLayout, set: boolean, suggestion = false) => {
+  const start = (next: PrevisLayout, set: boolean) => {
     const base = (set ? saved : effective) ?? null;
     const value = withItemIds(next, base ?? undefined);
     // While a save is on its way, going back to what was stored before it is a change of its own.
-    if (!suggestion && !saving && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
+    if (!saving && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
     setError('');
     setDraft({
       ...(draft?.set === set ? draft : { base, revision: project.revision ?? 0 }),
       set,
       layout: value,
-      suggestion: suggestion || draft?.suggestion,
     });
   };
   const save = async () => {
@@ -78,7 +73,6 @@ export function useShotSet(
     setSaving(true);
     setError('');
     try {
-      const appliedDrafts = attribution.list();
       const response = await apiFetch('/api/projects/' + project.id + '/nodes/' + node.id + (draft.set ? '/previs-blocking' : `/shots/${encodeURIComponent(planId)}/cameras/${cameraId ?? 'in-use'}/blocking`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -97,7 +91,6 @@ export function useShotSet(
               revision: draft.revision,
               base: carried ? stored : draft.base,
               locationId: draft.set ? locationId : undefined,
-              appliedDrafts: appliedDrafts.length ? appliedDrafts : undefined,
             }),
           };
         },
@@ -125,7 +118,7 @@ export function useShotSet(
     // The server compares `base`, so a newer project may arrive first.
     rebases: true,
     signature: stableStringify(draft),
-    valid: !reach && !draft?.suggestion,
+    valid: !reach,
     reviewOnClose: true,
   });
   // In a 3D set positions are the set's own, so an edit never goes back to the stage the scene shares.
@@ -188,9 +181,5 @@ export function useShotSet(
     reset,
     mark: (o: PrevisObject) => setLocal([...local, o.id!]),
     toShot: () => layout && start(layout, false),
-    suggest: (value: PrevisLayout, set: boolean, id: string) => {
-      attribution.set(id);
-      start(value, set, true);
-    },
   };
 }

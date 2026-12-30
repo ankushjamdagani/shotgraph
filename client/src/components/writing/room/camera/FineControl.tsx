@@ -54,8 +54,7 @@ export function FineControl({ project, camera, selected, onSelect, names, onName
       <section className="space-y-2">
         <h4 className="text-xs text-text-secondary">People and things</h4>
         <SetAndPeople stage={stage} pending={busy} links={Object.values(project.assets ?? {}).map(({ id, name }) => ({ id, name }))} setHovered={() => {}} selected={selected} setActor={onSelect}
-          plannedDuration={plannedDuration} changes={camera.record.changes} count={camera.shotsHere} inSet={Boolean(camera.stagedPlaceRef)}
-          isGeneratingLayout={camera.isGeneratingLayout} suggest={camera.handleGenerate3DLayout} />
+          plannedDuration={plannedDuration} changes={camera.record.changes} count={camera.shotsHere} inSet={Boolean(camera.stagedPlaceRef)} />
       </section>
       {camera.report && <details className="text-xs text-text-secondary"><summary className="cursor-pointer">Approved camera{camera.isCurrent ? '' : ' (before the last changes)'}</summary>
         <p className="mt-2">{cameraReportText(camera.report)}</p>

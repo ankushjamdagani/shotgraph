@@ -89,7 +89,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const cameraId = inUse?.id ?? 'in-use';
   const record: Partial<ShotCamera> = inUse ?? seed;
   const [recording, setRecording] = useState(false);
-  const [isGeneratingLayout, setIsGeneratingLayout] = useState(false);
 
   const initialOverrides: NonNullable<ShotCamera['camera']> = record.camera ?? seed.camera;
   const stored = settingsOf(panel, record, seed.camera);
@@ -322,24 +321,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const planChanged = inUse && planChangeWords(inUse, panel);
   const cameraAction = useCameraActions({ project, previsId: node.id, planId, onUpdateProject, onBusy: setPosting });
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
-  const handleGenerate3DLayout = async (set:boolean) => {
-    setFailure(undefined); setIsGeneratingLayout(true);
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/${set ? 'set/suggest' : 'previs-layout'}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(set ? { locationId } : { planId }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not suggest scene blocking.');
-      stage.suggest(result.layout,set,result.draftId ?? result.traceId);
-    } catch (error) {
-      setFailure({message:error instanceof Error ? error.message : 'Could not suggest scene blocking.',retry:()=>void handleGenerate3DLayout(set)});
-    } finally {
-      setIsGeneratingLayout(false);
-    }
-  };
-
   const effective = effectivePlan(panel, draftCamera, plannedDuration);
   const panelSpec = shotSpecFromPanel(effective, { aperture, viewpointSubject: shotViewpointSubject(project.assets, effective) });
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
@@ -348,7 +329,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     ['Editorial transition', intent?.transition],
   ];
 
-  const locked = lightPreview !== null || recording || dirty || blockingDirty || posting || approving || savingPlan || savingBlocking || isGeneratingLayout;
+  const locked = lightPreview !== null || recording || dirty || blockingDirty || posting || approving || savingPlan || savingBlocking;
   const cut = plans.filter(inCut);
   const nextPlan = inCut(panel) ? cut[cut.indexOf(panel) + 1] : undefined;
   const stagedPlaceRef = useMemo(() => shotBuiltPlace(project, node, panel, record.id), [project, node, panel, record.id]);
@@ -376,7 +357,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   };
 
   return {
-    panel, inUse, record, recording, setRecording, isGeneratingLayout, plannedDuration, setPlannedDuration, actionMarks,
+    panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, actionMarks,
     setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
     history, setHistory, changePath, cameraBody, setCameraBody, shotType, setShotType, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
@@ -384,7 +365,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
     dirty, savePlan, approving, warnings, specFailure, specBlocked, captureError, approve, proposalBlocking, shot,
     aspectRatio, viewAspect, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
-    planChanged, cameraAction, referenceSrc, handleGenerate3DLayout, effective, panelSpec, lenses,
+    planChanged, cameraAction, referenceSrc, effective, panelSpec, lenses,
     panelFields, locked, cut, nextPlan, stagedPlaceRef, viewportPlace, panelBuiltPlace, hasBuiltPlacePlan, hasPlaceLights,
     beingMade, viewerOpen, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet,
   };

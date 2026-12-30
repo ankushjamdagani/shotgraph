@@ -50,7 +50,7 @@ export interface KeyframeComposition {
   cameraNumber?: number;
   previsNodeId: string;
   which: KeyframeEnd;
-  /** The frame shows a finished 3D place, whose buildings and signs are the design and not stand-in shapes. */
+  /** The frame shows a finished 3D set, whose buildings and signs are the design and not stand-in shapes. */
   detailedPlace?: boolean;
 }
 
@@ -58,7 +58,7 @@ export interface KeyframeComposition {
 export const COMPOSITION_INSTRUCTION =
   'Reference image 1 is the composition guide, a rough previs render of this exact shot: match this composition, camera position and subject placement exactly; render in the project style. Do not copy its grey proxy shapes, flat shading or placeholder faces; replace them with the real subjects, materials and light.';
 
-/** For a frame staged inside a finished 3D place: only the performers are placeholders there. */
+/** For a frame staged inside a finished 3D set: only the performers are placeholders there. */
 export const DETAILED_PLACE_INSTRUCTION =
   'Reference image 1 is the composition guide, a 3D previs render of this exact shot inside the finished set: match this composition, camera position and subject placement exactly; render in the project style. Keep the set as designed: the same buildings, doors, windows, signs and their lettering, street furniture and props, in the same places and shapes. Do not add, remove or redesign any of them; only give them real materials and light. The people, animals and vehicles are plain stand-ins: replace them with the real subjects in the same position, size and pose.';
 
