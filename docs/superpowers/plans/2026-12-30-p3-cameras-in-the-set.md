@@ -130,11 +130,11 @@ export function planShotCamera(options: {
 
 ### Task 6: Light for one shot
 
-`resolveRehearsalContext` uses `camera.lightRig ?? previsAt(...).lightRig`. Routes: `PUT …/cameras/:cameraId/light { lightRig | null }`, where null goes back to the scene's light; `PUT …/light { locationId, lightRig }` for all shots here; `POST …/light/reach` with the same body answers how many approved cameras it affects and saves nothing.
+`resolveRehearsalContext` uses `camera.lightRig ?? previsAt(...).lightRig`. Route: `PUT …/cameras/:cameraId/light { lightRig | null }`, where null goes back to the scene's light. The light of all shots here is saved as before (`PATCH` of the Previs, with `locationId`), and the page counts the approved cameras it affects itself, with `sceneChangeReach`; neither needs a route.
 
 The frame prompt takes its light from the scene (`storyboardFramePrompt.ts:264,348,418`, `sceneSetting.ts:41`): with an approved camera it takes it from the adopted snapshot, for the words and for freshness.
 
-- [ ] Tests: two shots with different light: prompt and picture agree for each; a change of the scene's light leaves the frame of a camera with its own light current; one shot's light leaves the others `current`; all shots' light skips a camera with its own.
+- [x] Tests: two shots with different light: prompt and picture agree for each; a change of the scene's light leaves the frame of a camera with its own light current; one shot's light leaves the others `current`; all shots' light skips a camera with its own.
 
 ## Part B: the Camera screens (client)
 

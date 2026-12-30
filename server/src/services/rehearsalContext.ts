@@ -5,7 +5,7 @@ import { currentApprovedRehearsal as currentGenerationRehearsal } from '../domai
 export { currentGenerationRehearsal };
 import { shotBuiltPlace } from '../domain/placeStaging.js';
 import { shotCameraOf } from '../domain/shotCameras.js';
-import { previsAt } from '../domain/shotSet.js';
+import { shotLight } from '../domain/shotSet.js';
 import { planCast, resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
@@ -34,13 +34,13 @@ export function resolveGenerationAssets(project: FilmProject, node: VersionNode)
 }
 
 export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode, cameraId?: string) {
-  const camera = shotCameraOf(project, previs, panel.id, cameraId)?.camera;
+  const made = shotCameraOf(project, previs, panel.id, cameraId), camera = made?.camera;
   const sceneContext = resolveStoryboardContext(project, board, panel.locationId);
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
   const subjects = planCast(project, board, panel, previs);
-  const lightRig = previs && previsAt(previs, panel.locationId).lightRig;
+  const lightRig = previs && shotLight(previs, panel.locationId, made);
   const builtPlace = previs && shotBuiltPlace(project, previs, panel, cameraId);
   return {
     ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, effectivePlan(panel, camera).lens?.trim()),
@@ -52,7 +52,7 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
     scene: {
       title: project.assets?.[panel.locationId ?? '']?.name ?? screenplay?.slugline ?? scene?.title,
       objective: screenplay?.objective,
-      // This Previs's own light (a Previs variant may relight the scene).
+      // The light of this camera in this Previs (a Previs variant may relight the scene).
       environment: previs
         ? (({ lightRig: _sceneRig, ...rest }) => ({ ...rest, ...(lightRig ? { lightRig } : {}) }))(sceneContext.environment ?? {})
         : sceneContext.environment,

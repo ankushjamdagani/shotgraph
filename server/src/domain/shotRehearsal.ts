@@ -114,6 +114,9 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
       stableStringify(shot.changes) !== stableStringify(approved.ownChanges)) return 'shot';
   const current = sceneInputs(project, previs, planId, shot);
   if (!current) return 'scene';
+  // Its own light is the camera's. A light that turns out the same, now from another source, changes nothing.
+  if (stableStringify(shot.lightRig) !== stableStringify(approved.ownLight) && stableStringify(current.context.scene.environment?.lightRig)
+    !== stableStringify(approved.context?.scene.environment?.lightRig)) return 'shot';
   if (approved.keptFor && approved.keptFor === fingerprint(current)) return 'current';
   if (current.duration !== approved.durationSec
       || stableStringify(current.blocking ?? {objects:[]}) !== stableStringify(approved.blocking ?? {objects:[]})) return 'scene';

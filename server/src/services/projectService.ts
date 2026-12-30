@@ -76,6 +76,8 @@ export type ProductionStage =
 
 export interface RehearsalSnapshot {
   ownChanges?: import('../domain/shotSet.js').ShotSetChanges;
+  /** The camera's own light, when it did not have its place's. */
+  ownLight?: import('../domain/scene.js').LightRig;
   ownCamera?: VersionNode['shotContextOverrides'];
   keptFor?: string;
   id: string;

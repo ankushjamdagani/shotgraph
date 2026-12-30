@@ -12,6 +12,7 @@ import { approveCamera, cameraPathSchema, type ApprovalRefusal } from '../servic
 import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
 import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, type PrevisLayoutGenerator } from '../services/previsBatch.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
+import { lightRigSchema } from '../domain/scene.js';
 import { needsNoCamera } from '../domain/shotSpec.js';
 import { previsLayoutSchema } from '../services/previsLayout.js';
 import { ProjectService, type FilmProject, type ShotCamera } from '../services/projectService.js';
@@ -182,6 +183,16 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       delete camera.unplaced;
     }
     await save(`Changed ${cameraName(camera, name)}`);
+    return { success: true, project, cameraId: camera.id };
+  });
+
+  /** Light for this camera alone. Null gives it the light of every shot at its place again. */
+  server.put(`${BASE}/cameras/:cameraId/light`, async (req) => {
+    const input = z.object({ lightRig: lightRigSchema.nullable() }).strict().parse(req.body);
+    const { project, camera, name, save } = await findCamera(req);
+    if (input.lightRig) camera.lightRig = input.lightRig;
+    else delete camera.lightRig;
+    await save(`Changed the light of ${cameraName(camera, name)}`);
     return { success: true, project, cameraId: camera.id };
   });
 

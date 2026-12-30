@@ -2,7 +2,7 @@ import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/sh
 import { MarkdownText } from '../ui/markdown-text';
 import { plainProse } from '../../utils/markdown';
 import { shotBuiltPlace } from '../../../../server/src/domain/placeStaging';
-import { previsAt, shotLayout } from '../../../../server/src/domain/shotSet';
+import { shotLight, shotLayout } from '../../../../server/src/domain/shotSet';
 import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { lookPreset } from '../../../../server/src/domain/lookPresets';
 import { BLACK_AND_WHITE } from '../../../../server/src/domain/treatment';
@@ -261,7 +261,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const panel = plans.find(plan => plan.id === activePlan) ?? plans[0];
       const next = plans[plans.indexOf(panel) + 1];
       const camera = (plan: ShotPlan) => data.project && shotCameraOf(data.project, node, plan.id);
-      const record: Pick<ShotCamera, 'camera' | 'plannedDurationSec'> | undefined = panel ? camera(panel) ?? seedPrevisShot(panel, board?.artifacts.metadata?.aspectRatio, data.project?.aspectRatio) : undefined;
+      const record: Pick<ShotCamera, 'camera' | 'plannedDurationSec' | 'lightRig'> | undefined = panel ? camera(panel) ?? seedPrevisShot(panel, board?.artifacts.metadata?.aspectRatio, data.project?.aspectRatio) : undefined;
       const approved = new Set(plans.filter(plan=>data.project && currentGenerationRehearsal(data.project,node,plan.id)).map(plan=>plan.id));
       const approvedCount = approved.size;
       const overrides = record?.camera || {};
@@ -281,12 +281,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           {panel && (!reference || activePlan || paused || isPrevisPlaying || isSelected) ? <PrevisViewport3D fill showOverlay={false}
             key={panel.id}
             place={stagedPlace && data.project ? { projectId: data.project.id, ...stagedPlace } : undefined}
-            placeLight={previsAt(node, panel?.locationId).lightRig}
+            placeLight={shotLight(node, panel?.locationId, record)}
             onEnded={() => {
               if (!next) setIsPrevisPlaying(false);
               setActivePlan(next?.id);
             }}
-            renderConfig={previsRenderConfigFor(data.project, previsAt(node, panel?.locationId))}
+            renderConfig={previsRenderConfigFor(data.project, shotLight(node, panel?.locationId, record))}
             blocking={panel && data.project ? shotLayout(data.project, node, board?.shotList, panel.id) : node.previsBlocking}
             detailLevel={node.previsDetailLevel}
             path={overrides.path}

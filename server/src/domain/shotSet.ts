@@ -161,6 +161,11 @@ export function previsAt<T extends Places>(previs: T, locationId: string | undef
   };
 }
 
+/** What lights a shot: its camera's own light, else that of every shot at its place. */
+export function shotLight(previs: Places, locationId: string | undefined, camera: { lightRig?: LightRig } | undefined): LightRig | undefined {
+  return camera?.lightRig ?? previsAt(previs, locationId).lightRig;
+}
+
 /** The Previs with one place's set or light rig replaced. Without `locationId` that is the scene's own place. */
 export function withPlace<T extends Places>(previs: T, locationId: string | undefined, patch: PrevisPlace): T {
   if (!locationId) return { ...previs, ...patch };

@@ -21,7 +21,7 @@ import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { shotPlaceId } from '../../../../../server/src/domain/assets';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { shotBuiltPlace } from '../../../../../server/src/domain/placeStaging';
-import { isPerformer, previsAt } from '../../../../../server/src/domain/shotSet';
+import { isPerformer, previsAt, shotLight } from '../../../../../server/src/domain/shotSet';
 import { createRehearsalTrajectory } from '../../../../../server/src/domain/previs/trajectory';
 import { samplePrevisObject, samplePrevisStance } from '../../../../../server/src/domain/previs/motion';
 import { PREVIS_STANCES, type PrevisStance } from '../../../../../server/src/services/previsLayout';
@@ -312,9 +312,8 @@ function PrevisShotWorkspace({
   const shotsHere = plans.filter(plan => plan.locationId === locationId).length;
   const lit = useMemo(() => previsAt(node, locationId), [node, locationId]);
   const lightPreview = JSON.stringify(lightDraft) === JSON.stringify(lit.lightRig) ? null : lightDraft;
-  const placeLight = lightPreview === null ? lit.lightRig : lightPreview;
-  const renderConfig = useMemo(() => previsRenderConfigFor(project,
-    lightPreview === null ? lit : { ...lit, lightRig: lightPreview }), [project, lit, lightPreview]);
+  const placeLight = lightPreview === null ? shotLight(node, locationId, inUse) : lightPreview;
+  const renderConfig = useMemo(() => previsRenderConfigFor(project, placeLight), [project, placeLight]);
   const [playing, setPlaying] = useState(entry.play);
   const stage = useShotSet(project,node,plans,planId,onUpdateProject);
   const {effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;

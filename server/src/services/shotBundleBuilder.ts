@@ -1,6 +1,6 @@
 import { effectivePlan } from '../domain/reframe.js';
 import { approvedCameraOf, shotCameraOf } from '../domain/shotCameras.js';
-import { previsAt } from '../domain/shotSet.js';
+import { shotLight } from '../domain/shotSet.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
@@ -277,7 +277,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
     parts.map(part => part?.trim().replace(/[.;\s]+$/, '')).filter(Boolean).join('. ');
   const environment = rehearsal?.context?.scene.environment;
   // A shot drawn straight from its keyframe has no rehearsal: describe the live scene's rig, scene-relative.
-  const lightRig = environment?.lightRig ?? (previs && previsAt(previs, panel.locationId).lightRig);
+  const lightRig = rehearsal?.context ? environment?.lightRig : previs && shotLight(previs, panel.locationId, shotCameraOf(project, previs, panel.id));
   const extraDirection = shot.extraDirection?.trim() || undefined;
   const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),

@@ -349,7 +349,10 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       : entry,
   );
 
-  const environment = context.environment;
+  // Drawn over an approved camera's picture, a frame has that camera's light, whatever the scene's light is by now.
+  const adopted = composition && directionNode.sourceRehearsal;
+  const environment = adopted?.context && context.environment
+    ? { ...context.environment, lightRig: adopted.context.scene.environment?.lightRig } : context.environment;
   const continuity = context.continuity;
   const directionTrace = effectiveTreatmentTrace(project, directionNode);
   const direction = directionTrace.treatment;
@@ -420,9 +423,9 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'practicals', text: environment?.practicals ? `Practical lights in the set: ${environment.practicals}.` : '', source: fromScene('environment.practicals') },
     {
       key: 'light_rig',
-      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(activeShot(project, node.id, panel.id)?.sourceRehearsal) : undefined)}.` : '',
+      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(adopted) : undefined)}.` : '',
       // Light comes from the Previs rig and the Treatment only.
-      source: { stage: 'previs', nodeId: sceneId ? activePrevis(project, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
+      source: adopted ? { stage: 'shot', nodeId: directionNode.id, path: 'sourceRehearsal.context.scene.environment.lightRig', note: 'camera-relative to the approved rehearsal camera' } : { stage: 'previs', nodeId: sceneId ? activePrevis(project, sceneId)?.id : undefined, path: panel.locationId ? `places.${panel.locationId}.lightRig` : 'lightRig', note: 'scene-relative' },
     },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { activeShot } from '../../src/domain/activeChoices.js';
 import { approvedKeyframes, currentInputs, generatedAgainst, planSignature } from '../../src/domain/shotBundleReadiness.js';
 import { planChanges, shotLocation } from '../../src/domain/shotCameras.js';
-import { rehearsalChange } from '../../src/domain/shotRehearsal.js';
+import { rehearsalChange, sceneChangeReach } from '../../src/domain/shotRehearsal.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
-import { resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
+import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import { content, film, useApp } from '../helpers/undoFilm.js';
 
 useApp();
@@ -294,5 +294,56 @@ describe('cameras of a shot', () => {
     [camera] = (await cameras()).cameras;
     expect(camera).toMatchObject({ plannedDurationSec: 6, madeFor: { lens: '85mm' } });
     await send('POST', '/unapprove');
+  });
+
+  it('gives one camera its own light, in its picture and its words alike', async () => {
+    const set = await setUp();
+    const { load, planId, send, change, me } = set;
+    await change((project) => {
+      const scene = project.nodes[SCENE];
+      const [plan] = scene.shotList!;
+      delete plan.locationId;
+      scene.shotList = [plan, { ...structuredClone(plan), id: 'p2', label: 'Other' }];
+    });
+    const rig = (source: 'sun' | 'moon' | 'softbox') => ({ key: { source, hardness: 'hard' as const }, keyToFill: 6 });
+    const approveOther = async () => expect((await me.send('POST', `/nodes/${PREVIS}/shots/p2/cameras/in-use/approve`, {})).statusCode).toBe(200);
+    const sceneLight = async (source: 'sun' | 'softbox') =>
+      expect((await me.send('PATCH', `/nodes/${PREVIS}`, { lightRig: rig(source) })).statusCode).toBe(200);
+    const state = async (id: string) => { const project = await load(); return rehearsalChange(project, project.nodes[PREVIS], id); };
+    await sceneLight('sun');
+    await set.approve('in-use');
+    await approveOther();
+
+    await send('PUT', '/cameras/in-use/light', { lightRig: rig('moon') });
+    expect(await state(planId)).toBe('shot');
+    expect(await state('p2')).toBe('current');
+    const { shotId } = await set.approve('in-use');
+    await pictures(set, shotId, 'assets/previs/one.png');
+
+    const words = async (id: string) => {
+      const project = await load();
+      const board = project.nodes[SCENE], panel = board.shotList!.find((plan) => plan.id === id)!;
+      const shot = activeShot(project, SCENE, id)!;
+      shot.sourceRehearsal!.frames ??= { startUrl: 'assets/previs/other.png', capturedAt: '' } as never;
+      const { sections } = buildStoryboardFramePrompt({ project, node: board, panel, style: 'cinematic_frame', supportedAspectRatios: ['16:9'], keyframe: true,
+        composition: resolveShotComposition(project, shot, 'start') });
+      return { said: sections.find(({ key }) => key === 'light_rig')!.text, drawn: shot.sourceRehearsal!.context!.scene.environment!.lightRig!.key.source };
+    };
+    expect(await words(planId)).toMatchObject({ drawn: 'moon', said: expect.stringMatching(/moon/i) });
+    expect(await words('p2')).toMatchObject({ drawn: 'sun', said: expect.not.stringMatching(/moon/i) });
+
+    // The light of every shot here passes by a camera with its own.
+    const before = await words(planId);
+    const project = await load();
+    const previs = project.nodes[PREVIS];
+    expect(sceneChangeReach(project, previs, { ...previs, lightRig: rig('softbox') })).toEqual(['p2']);
+    await sceneLight('softbox');
+    expect(await state(planId)).toBe('current');
+    expect(await state('p2')).toBe('scene');
+    expect(await words(planId)).toEqual(before);
+
+    await send('PUT', '/cameras/in-use/light', { lightRig: null });
+    expect((await set.cameras()).cameras[0].lightRig).toBeUndefined();
+    expect(await state(planId)).toBe('shot');
   });
 });

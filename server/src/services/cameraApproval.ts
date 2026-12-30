@@ -125,6 +125,7 @@ export function approveCamera(project: FilmProject, target: {
       detailLevel: 'look',
       blocking: structuredClone(layout),
       ownChanges: structuredClone(camera.changes),
+      ...(camera.lightRig ? { ownLight: structuredClone(camera.lightRig) } : {}),
       ownCamera: structuredClone(settings ?? {}),
       ...(camera.actionMarks?.length ? { actionMarks: structuredClone(sortActionMarks(camera.actionMarks)) } : {}),
     };
