@@ -51,17 +51,10 @@ const refuse = (error: string, details: { reasons?: string[]; issues?: ApprovalI
   Object.assign(new Error(error), { statusCode: 422, details: { error, ...details } });
 export type ApprovalRefusal = ReturnType<typeof refuse>;
 
-/**
- * Approves a camera of a shot and hands it to the shot's Shot, made here when there is none. A camera that has not
- * changed since its last approval gets that one back, so the frames and takes made from it are current again.
- * Throws an `ApprovalRefusal` when the camera does not match its plan.
- */
-export function approveCamera(project: FilmProject, target: {
-  previs: VersionNode; scene: VersionNode; plan: ShotPlan; shot: PrevisShot; camera: ShotCamera;
-  /** The plan of the 3D set the camera stands in. */
-  set?: PlacePlan;
-}): { shotId: string; warnings: ApprovalIssue[]; first: boolean } {
-  const { previs, scene, plan, shot, camera } = target;
+type FilmedTarget = { previs: VersionNode; scene: VersionNode; plan: ShotPlan; camera: ShotCamera; /** The plan of the 3D set the camera stands in. */ set?: PlacePlan };
+
+/** The camera as it films the shot, with every default filled in. */
+function filmedCamera(project: FilmProject, { previs, scene, plan, camera }: FilmedTarget) {
   const durationSec = rehearsalDuration(plan, camera);
   if (!durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
     throw refuse('A saved shot plan and positive rehearsal duration are required.');
@@ -83,6 +76,39 @@ export function approveCamera(project: FilmProject, target: {
   const frames = filmed.path ? pathFrames(filmed.path, durationSec) : layout && planPrevisCamera(
     layout, filmed.cameraMovement, durationSec, filmed.lensFocalLength, aspect, settings?.shotType, filmed.cameraOffset, filmed.targetOffset,
     effectiveOptics(project.camera, filmed.cameraBody, aspect, filmed.lensFocalLength));
+  const optics = effectiveOptics(project.camera, filmed.cameraBody, aspect, filmed.lensFocalLength);
+  return { durationSec, settings, effective, spec, filmed, aspectRatio, aspect, layout, frames, optics };
+}
+
+/** What the 3D set says about the camera that stands in it. Throws an `ApprovalRefusal` when something is in its way. */
+export function checkAgainstSet(project: FilmProject, target: FilmedTarget, camera = filmedCamera(project, target)): ApprovalIssue[] {
+  const { durationSec, settings, effective, filmed, aspect, layout, optics } = camera;
+  if (!target.set || !layout) return [];
+  const inSet: ApprovalIssue[] = checkShotCamera({
+    layout, set: target.set, plan: effective, durationSec, unplaced: target.camera.unplaced?.map(({ name }) => name),
+    trajectory: createRehearsalTrajectory(filmed.cameraMovement, durationSec, filmed.lensFocalLength, filmed.cameraOffset, filmed.targetOffset,
+      settings?.shotType, layout, aspect, optics, filmed.path),
+  }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));
+  const inTheWay = inSet.filter(issue => issue.severity === 'block');
+  if (inTheWay.length) {
+    throw refuse('The camera runs into its 3D set.', { reasons: inTheWay.map(issue => issue.message), issues: inTheWay });
+  }
+  return inSet;
+}
+
+/**
+ * Approves a camera of a shot and hands it to the shot's Shot, made here when there is none. A camera that has not
+ * changed since its last approval gets that one back, so the frames and takes made from it are current again.
+ * Throws an `ApprovalRefusal` when the camera does not match its plan.
+ */
+export function approveCamera(project: FilmProject, target: {
+  previs: VersionNode; scene: VersionNode; plan: ShotPlan; shot: PrevisShot; camera: ShotCamera;
+  /** The plan of the 3D set the camera stands in. */
+  set?: PlacePlan;
+}): { shotId: string; warnings: ApprovalIssue[]; first: boolean } {
+  const { previs, scene, plan, shot, camera } = target;
+  const film = filmedCamera(project, target);
+  const { durationSec, settings, spec, filmed, aspectRatio, layout, frames } = film;
   const issues = validatePrevisAgainstSpec(layout, spec, { lensFocalLength: settings?.lensFocalLength, aperture: settings?.aperture }, layout && {
     holdsDirection: previsHoldsScreenDirection(layout, filmed.cameraMovement, settings?.shotType),
     ...plannedDirections(layout, frames),
@@ -91,16 +117,7 @@ export function approveCamera(project: FilmProject, target: {
   if (blockers.length) {
     throw refuse('The previs does not match the shot plan spec.', { reasons: blockers.map(issue => issue.message), issues: blockers });
   }
-  const optics = effectiveOptics(project.camera, filmed.cameraBody, aspect, filmed.lensFocalLength);
-  const inSet: ApprovalIssue[] = !target.set || !layout ? [] : checkShotCamera({
-    layout, set: target.set, plan: effective, durationSec, unplaced: camera.unplaced?.map(({ name }) => name),
-    trajectory: createRehearsalTrajectory(filmed.cameraMovement, durationSec, filmed.lensFocalLength, filmed.cameraOffset, filmed.targetOffset,
-      settings?.shotType, layout, aspect, optics, filmed.path),
-  }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));
-  const inTheWay = inSet.filter(issue => issue.severity === 'block');
-  if (inTheWay.length) {
-    throw refuse('The camera runs into its 3D set.', { reasons: inTheWay.map(issue => issue.message), issues: inTheWay });
-  }
+  const inSet = checkAgainstSet(project, target, film);
   const outside = invalidActionMarks(camera.actionMarks, durationSec);
   if (outside.length) {
     throw refuse(`Action marks must fall within the ${durationSec.toFixed(2)}s rehearsal duration.`, {

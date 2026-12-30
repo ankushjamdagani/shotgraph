@@ -10,6 +10,8 @@ import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisVie
 import { simplifyCameraPath } from './simplifyCameraPath';
 type Key = CameraPathKey;
 const interruptedTakes = new Map<string, CameraPath>();
+export const interruptedTake = (takeId: string) => interruptedTakes.get(takeId);
+export const forgetTake = (takeId: string) => { interruptedTakes.delete(takeId); };
 /** What a screen with buttons of its own can ask of the recorder. */
 export interface CameraRecorder { record: () => void; stop: () => void; discard: () => void }
 type Props = {
@@ -216,7 +218,8 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
         </select>}
       </> : <>
       {!recording && <button className={button} onClick={()=>{setMode('draw');onStage();}}>Draw path</button>}
-      {!recording && recovered && <>
+      {/* A screen with a recorder of its own offers this itself. */}
+      {!recording && recovered && !recorder && <>
         <button className={button} onClick={()=>{onPath(recovered);setRecovered(undefined);interruptedTakes.delete(takeId);}}>Recover take</button>
         <button onClick={()=>{setRecovered(undefined);interruptedTakes.delete(takeId);}}>Dismiss</button>
       </>}

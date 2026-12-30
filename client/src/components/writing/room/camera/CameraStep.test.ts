@@ -6,7 +6,7 @@ import type { SceneShotEntry } from '../../pipelineFlowModel';
 import { Dial } from './Dial';
 import { CameraStep } from './CameraStep';
 
-vi.mock('../../../canvas/hud/VirtualCamera', () => ({ VirtualCamera: () => null }));
+vi.mock('../../../canvas/hud/VirtualCamera', () => ({ VirtualCamera: () => null, interruptedTake: () => undefined, forgetTake: () => {} }));
 vi.mock('../../../canvas/graph/PrevisViewport3D', () => ({ PrevisViewport3D: () => null }));
 vi.mock('../../../../services/api', async (original) => ({ ...await original<object>(), apiJson: vi.fn() }));
 

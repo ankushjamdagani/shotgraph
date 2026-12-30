@@ -14,7 +14,7 @@ export function PlayBar({ playing, sec, duration, disabled, onPlay, onSeek, onFu
       <span className="min-w-20 font-mono tabular-nums text-text-secondary"><span className="text-text-primary">{sec.toFixed(1)}</span> / {duration.toFixed(1)}s</span>
       <input type="range" aria-label="Time" min={0} max={duration} step="0.01" value={Math.min(sec, duration)} disabled={disabled}
         aria-valuetext={`${sec.toFixed(1)} seconds`} onChange={(event) => onSeek(event.target.valueAsNumber)} className="min-w-0 flex-1 accent-text-primary" />
-      {onFull && <IconButton size="icon-sm" variant="quiet" label="Full screen" onClick={onFull}><Maximize /></IconButton>}
+      {onFull && <IconButton size="icon-sm" variant="quiet" label="Full screen" disabled={disabled} onClick={onFull}><Maximize /></IconButton>}
       {children}
     </div>
   );

@@ -486,7 +486,8 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         go: () => {
           const { shot, stage } = inLine;
           const place = closedTab(stage, shot) ? { step: shotStatus(shot).step } : PLACE[stage];
-          void go({ sceneIndex: inLine.sceneIndex, planId: inLine.planId, ...place });
+          // Going on to the next shot is passing by: nothing is set up until somebody asks for it there.
+          void go({ sceneIndex: inLine.sceneIndex, planId: inLine.planId, ...place, opened: undefined });
         },
       }
     : { to: "back to all shots", why: "Every shot has its take.", go: onClose };

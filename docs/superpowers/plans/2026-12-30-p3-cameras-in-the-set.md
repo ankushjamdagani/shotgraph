@@ -195,6 +195,8 @@ Built differently from the plan:
 - New `e2e/camera-step.spec.ts`: a film with a set gets a camera inside it; opening Camera sets up once, Next and the filmstrip start nothing; light for one shot; two cameras compared; a camera in a wall cannot be approved. Then `shoot-and-previs`, `places`, `previs-handoff`, `where`, `move-clips`, `comfy-move-clip`, `linear-flow`, `undo-film`.
 - By eye in both workspaces: an interior, a street with a moving car, a held prop, a camera inside a car. Keyboard only, once through.
 - A Codex review of Part A before Part B starts. Done 2026-12-30: 12 findings, all fixed. A plan edited while its camera is made does not throw the camera away: it is saved and marked as older than the plan.
+- A Codex review of Part B. Done 2026-12-30: 17 findings, all fixed. It also asked for a still camera to step back until somebody who crosses stays in the picture. Tried and dropped: an upright close-up of a 2 m walk became a wide shot. The size stays as asked, and the step says who leaves the picture, when, and offers to follow them.
+- Still open: a camera inside a car in a set, and graphics memory after 20 switches, have not been looked at in rendered pictures.
 
 ## Risks to check by hand
 

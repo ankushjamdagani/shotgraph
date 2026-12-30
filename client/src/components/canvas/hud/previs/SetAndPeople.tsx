@@ -70,15 +70,15 @@ export function SetAndPeople({
         {isGeneratingLayout && <span className="text-xs text-text-muted">Suggesting…</span>}
         {stage.draft && (
           <>
-            <Button size="sm" onClick={() => void stage.save()}>
+            <Button size="sm" disabled={stage.saving} onClick={() => void stage.save()}>
               {stage.reach ? 'Apply to all shots' : stage.draft.suggestion ? 'Accept suggestion' : 'Save'}
             </Button>
             {stage.reach > 0 && (
-              <Button size="sm" variant="secondary" onClick={stage.toShot}>
+              <Button size="sm" variant="secondary" disabled={stage.saving} onClick={stage.toShot}>
                 Only this shot
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={stage.discard}>
+            <Button size="sm" variant="ghost" disabled={stage.saving} onClick={stage.discard}>
               Discard
             </Button>
           </>

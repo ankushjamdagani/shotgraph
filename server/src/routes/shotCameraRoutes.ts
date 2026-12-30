@@ -7,8 +7,8 @@ import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
 import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
 import { keepCamera } from '../domain/shotRehearsal.js';
-import { cameraChanges, shotLayout } from '../domain/shotSet.js';
-import { approveCamera, cameraPathSchema, type ApprovalRefusal } from '../services/cameraApproval.js';
+import { cameraChanges, shotLayout, withPlace } from '../domain/shotSet.js';
+import { approveCamera, cameraPathSchema, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
 import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, type PrevisLayoutGenerator, locatedSet } from '../services/previsBatch.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
@@ -188,10 +188,11 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     return { success: true, project, cameraId: camera.id };
   });
 
-  /** Light for this camera alone. Null gives it the light of every shot at its place again. */
+  /** Light for this camera alone. Null gives it the light of every shot at its place again, which `place` changes in the same step. */
   server.put(`${BASE}/cameras/:cameraId/light`, async (req) => {
-    const input = z.object({ lightRig: lightRigSchema.nullable() }).strict().parse(req.body);
-    const { project, camera, name, save } = await findCamera(req);
+    const input = z.object({ lightRig: lightRigSchema.nullable(), place: lightRigSchema.nullable().optional() }).strict().parse(req.body);
+    const { project, previs, plan, camera, name, save } = await findCamera(req);
+    if (input.place !== undefined) Object.assign(previs, withPlace(previs, plan.locationId, { lightRig: input.place ?? undefined }));
     if (input.lightRig) camera.lightRig = input.lightRig;
     else delete camera.lightRig;
     await save(`Changed the light of ${cameraName(camera, name)}`);
@@ -256,7 +257,18 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
   });
 
   server.post(`${BASE}/cameras/:cameraId/keep`, async (req, reply) => {
-    const { project, previs, planId, camera, name, save } = await findCamera(req);
+    const found = await findCamera(req);
+    const { project, previs, plan, planId, shot, camera, name, save } = found;
+    // Keeping the approved camera makes its approval count again, so the set gets the same say as on approval.
+    if (shot.approved === camera.id) {
+      try {
+        checkAgainstSet(project, { ...found, set: await planOfCamera(project, previs, plan, camera.id) });
+      } catch (error) {
+        const { details } = error as ApprovalRefusal;
+        if (!details) throw error;
+        return reply.code(422).send(details);
+      }
+    }
     if (!keepCamera(project, previs, planId, camera)) return reply.code(422).send({ error: 'Approve the camera again.' });
     await save(`Kept ${cameraName(camera, name)}`);
     return { success: true, project, cameraId: camera.id };

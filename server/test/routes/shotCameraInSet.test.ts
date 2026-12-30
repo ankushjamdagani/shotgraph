@@ -152,3 +152,16 @@ it('does without someone who has no place', async () => {
   await leaveOut('Ines');
   expect((await shot())!.cameras[0].unplaced).toBeUndefined();
 });
+
+it('keeps an approved camera only while nothing in its set is in the way', async () => {
+  const { first, base, me, projectRoot, shot } = await inSet();
+  await waitForPrevisBatchJob((await first()).job.id);
+  const approved = await me.send('POST', `${base}/in-use/approve`, {});
+  expect(approved.statusCode, approved.body).toBe(200);
+  const id = (await shot())!.approved!;
+  const block = { id: 'block', what: 'concrete block', center: [0, 5, 0], size: [40, 10, 40], turn: 0, solid: true, part: 'main' };
+  await fs.writeFile(path.join(projectRoot, placeFiles('place-1', 'v1').plan), gzipSync(JSON.stringify({ input: {}, plan: { ...makePlacePlan(), objects: [block] } })));
+  const kept = await me.send('POST', `${base}/${id}/keep`, {});
+  expect(kept.statusCode, kept.body).toBe(422);
+  expect(kept.json().reasons).toEqual([expect.stringContaining('the block')]);
+});

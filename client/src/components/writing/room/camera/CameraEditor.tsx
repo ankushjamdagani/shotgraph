@@ -5,9 +5,10 @@ import { cameraMoveWords } from '../../../../../../server/src/domain/previs/came
 import { createRehearsalTrajectory } from '../../../../../../server/src/domain/previs/trajectory';
 import { effectiveOptics } from '../../../../../../server/src/domain/previs/camera';
 import { invalidActionMarks, sortActionMarks } from '../../../../../../server/src/domain/generationTiming';
+import { rehearsalPanelAspectRatio } from '../../../../../../server/src/domain/rehearsalIntent';
 import { rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
 import { camerasHere, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
-import { shotLayout, shotLight } from '../../../../../../server/src/domain/shotSet';
+import { previsAt, shotLayout, shotLight } from '../../../../../../server/src/domain/shotSet';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
 import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
@@ -19,11 +20,11 @@ import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { previsRenderConfigFor } from '../../../../utils/three/previsRenderConfigFor';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../../../canvas/graph/PrevisViewport3D';
-import { VirtualCamera, type CameraRecorder } from '../../../canvas/hud/VirtualCamera';
+import { forgetTake, interruptedTake, VirtualCamera, type CameraRecorder } from '../../../canvas/hud/VirtualCamera';
 import { simplifyCameraPath } from '../../../canvas/hud/simplifyCameraPath';
 import { SetViewer } from '../../../canvas/hud/previs/SetViewer';
 import { checkShotCamera } from '../../../../../../server/src/services/shotCamera/check';
-import { useCameraDraft } from '../../../canvas/hud/previs/useCameraDraft';
+import { CHANGED_ELSEWHERE, useCameraDraft } from '../../../canvas/hud/previs/useCameraDraft';
 import { Button, IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
@@ -35,8 +36,8 @@ import { CameraMap } from './CameraMap';
 import { Chips, Dial } from './Dial';
 import { goAround, HAS_AMOUNT, HEIGHTS, LENSES, MOVES, sideOf, sideStops, sideSubjects, SIZES, toSide } from './dials';
 import { FineControl } from './FineControl';
-import { cameraProblemWords, moveOut } from './inSet';
-import { LightPanel, lightName, lightNamed, LIGHTS, useCameraLight } from './LightPanel';
+import { cameraProblemWords, moveOut, outOfPicture } from './inSet';
+import { LightPanel, type LightDraft, lightName, lightNamed, LIGHTS, useCameraLight } from './LightPanel';
 import { PeoplePanel } from './PeoplePanel';
 import { useSetPlan } from './useSetPlan';
 
@@ -55,7 +56,8 @@ const HINTS: Partial<Record<CameraDial, string>> = {
 export interface CameraEditorProps {
   project: FilmProject; node: VersionNode; scene: VersionNode; plans: ShotPlan[]; planId: string;
   dial: CameraDial; onDial: (dial: CameraDial) => void;
-  light: Parameters<typeof useCameraDraft>[0]['sharedDraft'];
+  /** A light nobody saved yet, and the camera it would belong to. */
+  light: LightDraft | null; onLight: (light: LightDraft | null) => void; cameraKey: string;
   /** Another camera is on its way for this shot. */
   making?: string;
   setChanged: boolean;
@@ -67,17 +69,18 @@ export interface CameraEditorProps {
 }
 
 /** One of the shot's cameras that is only looked at. */
-function OtherCamera({ project, node, plans, plan, camera, sec }: { project: FilmProject; node: VersionNode; plans: ShotPlan[]; plan: ShotPlan; camera: ShotCamera; sec: number }) {
+function OtherCamera({ project, node, scene, plans, plan, camera, sec }: { project: FilmProject; node: VersionNode; scene: VersionNode; plans: ShotPlan[]; plan: ShotPlan; camera: ShotCamera; sec: number }) {
   const settings = camera.camera ?? {};
   const place = shotBuiltPlace(project, node, plan, camera.id);
   const light = shotLight(node, plan.locationId, camera);
-  const [w, h] = (project.aspectRatio ?? '16:9').split(':').map(Number);
+  const aspectRatio = rehearsalPanelAspectRatio(plan, settings.aspectRatio ?? scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const [w, h] = aspectRatio.split(':').map(Number);
   const duration = rehearsalDuration(plan, camera) ?? 4;
   return <PrevisViewport3D fill showOverlay={false} viewMode="viewfinder" place={place ? { projectId: project.id, ...place } : undefined} placeLight={light}
     renderConfig={previsRenderConfigFor(project, light)} optics={effectiveOptics(project.camera, settings.cameraBody, w / h, settings.lensFocalLength)}
     path={settings.path} blocking={shotLayout(project, node, plans, plan.id, camera.id)} moveType={(settings.cameraMovement || 'static') as PrevisViewport3DProps['moveType']}
     durationSec={duration} cameraOffset={settings.cameraOffset} targetOffset={settings.targetOffset} shotType={settings.shotType}
-    aspectRatio={project.aspectRatio} lensLabel={settings.lensFocalLength} apertureLabel={settings.aperture} seek={{ sec: Math.min(sec, duration), id: Math.round(sec * 100) + 1 }} />;
+    aspectRatio={aspectRatio} lensLabel={settings.lensFocalLength} apertureLabel={settings.aperture} seek={{ sec: Math.min(sec, duration), id: Math.round(sec * 100) + 1 }} />;
 }
 
 function Note({ title, children, actions, alert }: { title: string; children?: ReactNode; actions?: ReactNode; alert?: boolean }) {
@@ -90,8 +93,10 @@ function Note({ title, children, actions, alert }: { title: string; children?: R
   );
 }
 
-export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: sharedDraft, making, setChanged, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
-  const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft, onUpdateProject });
+export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
+  // What the picture is lit with. Somebody who only went back to everybody's light sees that one.
+  const litWith = lightDraft && lightDraft.rig === null && lightDraft.scope === 'all' ? previsAt(node, lightDraft.locationId).lightRig : lightDraft ? lightDraft.rig : null;
+  const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft: [litWith, () => {}], onUpdateProject });
   const {
     panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, playheadSec, setPlayheadSec, seekRequest, seekTo, path, setPath, history, setHistory,
     changePath, shotType, setShotType, moveType, setMoveType, lens, setLens, cameraOffset, setCameraOffset, targetOffset, aperture, shotsHere, placeLight, renderConfig, playing, setPlaying,
@@ -100,8 +105,10 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     referenceSrc, isGeneratingLayout, stagedPlaceRef, viewportPlace, hasPlaceLights, setViewerOpen, shotDirty, effective, detailLevel, actionMarks, setActionMarks,
   } = camera;
   const panelLocationId = shotPlaceId(project, scene, panel);
-  const light = useCameraLight({ project, node, planId, locationId: panel.locationId, camera: inUse, draft: sharedDraft, onUpdateProject });
+  const light = useCameraLight({ project, node, planId, locationId: panel.locationId, camera: inUse, cameraKey, draft: lightDraft, setDraft: onLight, onUpdateProject });
   const recorder = useRef<CameraRecorder>(null);
+  const takeId = JSON.stringify([project.id, node.id, cameraKey]);
+  const [kept, setKept] = useState(() => interruptedTake(takeId));
   const [selected, setSelected] = useState(0);
   const [fine, setFine] = useState(false);
   const [full, setFull] = useState(false);
@@ -111,6 +118,8 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const [keyPanel, setKeyPanel] = useState<HTMLDivElement | null>(null);
   const [names, setNames] = useState<'auto' | 'all' | 'hidden'>('hidden');
   const [thirds, setThirds] = useState(false);
+  /** Seen from above, to draw a path on the floor. */
+  const [above, setAbove] = useState(false);
   useEffect(() => {
     if (!full) return;
     const leave = (event: KeyboardEvent) => {
@@ -139,6 +148,8 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const blockedBySet = Boolean(inSet?.problems.length);
   const wayOut = useMemo(() => inSet && inSet.problems.length > 0 ? moveOut(inSet.held, trajectory, (clear) => createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], inSet.held.durationSec, lens,
     cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, clear), path?.easing) : undefined, [inSet, trajectory, moveType, lens, cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, path?.easing]);
+  // Said here and not on the server: a person may be meant to walk into the picture or out of it.
+  const outside = useMemo(() => stageLayout && outOfPicture(stageLayout, trajectory, viewAspect, Math.max(0.1, plannedDuration || 0.1)), [stageLayout, trajectory, viewAspect, plannedDuration]);
   const pose = useMemo(() => {
     const eye = new PerspectiveCamera();
     const distance = trajectory.evaluate(playheadSec, eye);
@@ -192,6 +203,10 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     disabled={busy || playing} onSelect={setSelected} onMoveCamera={moveCamera} onMoveObject={moveObject} />;
 
   const recordButtons = <div className="space-y-3 border-t border-subtle pt-5">
+    {!recording && kept && <Note title="A recording was interrupted" actions={<>
+      <Button size="sm" variant="secondary" disabled={pending} onClick={() => { changePath(kept); forgetTake(takeId); setKept(undefined); }}>Use it</Button>
+      <Button size="sm" variant="ghost" onClick={() => { forgetTake(takeId); setKept(undefined); }}>Throw it away</Button>
+    </>}>It has the part up to where you left.</Note>}
     {recording ? <>
       <Button className="w-full" variant="secondary" onClick={() => recorder.current?.stop()}><Square aria-hidden className="size-3 fill-current" />Stop and keep it</Button>
       <Button className="w-full" variant="ghost" onClick={() => recorder.current?.discard()}>Stop and throw away</Button>
@@ -254,18 +269,22 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const notes = <>
     {!blockedBySet && inSet?.warnings.map((problem) => <Note key={problem.code + problem.who} title={cameraProblemWords(problem).replace(/\.$/, '')} actions={problem.atSec !== undefined &&
       <Button size="sm" variant="secondary" onClick={() => seekTo(problem.atSec!)}>Go to {problem.atSec.toFixed(1)}s</Button>}>You can approve it like this.</Note>)}
+    {outside && !fine && !recording && <Note title={`${outside.who} is partly out of the picture`} actions={<>
+      <Button size="sm" variant="secondary" onClick={() => seekTo(outside.atSec)}>Go to {outside.atSec.toFixed(1)}s</Button>
+      {!path && moveType === 'static' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setMoveType('tracking')}>Follow {outside.who}</Button>}
+    </>}>You can approve it like this.</Note>}
     {late.length > 0 && <Note title={`${late.map(({ label }) => label || 'A beat').join(', ')} ${late.length === 1 ? 'comes' : 'come'} after the end`} actions={
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => setActionMarks(sortActionMarks(actionMarks.map((mark) => late.includes(mark) ? { ...mark, atSec: plannedDuration } : mark)))}>Move to the end</Button>
     }>The shot is only {plannedDuration} seconds long.</Note>}
     {inUse && planChanged && <Note title="The plan changed" actions={<>
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera from the plan. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
-      <Button size="sm" variant="secondary" disabled={pending} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>
+      <Button size="sm" variant="secondary" disabled={pending || (blockedBySet && Boolean(approvedRehearsal))} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>
     </>}>{planChanged}</Note>}
     {!planChanged && setChanged && <Note title="The 3D set changed" actions={<>
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera in the set as it is now. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
       {stagedPlaceRef && <Button size="sm" variant="secondary" onClick={() => setViewerOpen(true)}>Open the 3D set</Button>}
     </>}>This camera was set up in an earlier version. Check that nothing is in its way.</Note>}
-    {status === 'scene' && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
+    {status === 'scene' && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty || blockedBySet} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
     {missing.length > 0 && <Note title={`Needs ${missing.map(({ name }) => name).join(', ')}`} actions={<>
       {onOpenPlace && panelLocationId && <Button size="sm" variant="secondary" onClick={() => onOpenPlace(panelLocationId)}>Change the set</Button>}
       <Button size="sm" variant="secondary" onClick={onChangeShot}>Change the shot</Button>
@@ -296,13 +315,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   };
   const play = () => { if (!playing && playheadSec >= plannedDuration - 0.05) seekTo(0); setPlaying(!playing); };
 
-  const picture = <VirtualCamera recorder={recorder} tray={tray} key={retry} clean={full} fps={project.fps || 24} takeId={JSON.stringify([project.id, node.id, planId])} selected={false} reveal={() => setFine(true)}
-    onStage={() => {}} unavailable={failed} inspector={keyPanel} tracks={null} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording} onSeek={seekTo}
+  const picture = <VirtualCamera recorder={recorder} tray={tray} key={retry} clean={full} fps={project.fps || 24} takeId={takeId} selected={false} reveal={() => setFine(true)}
+    onStage={() => { setPlaying(false); setAbove(true); }} unavailable={failed} inspector={keyPanel} tracks={null} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording} onSeek={seekTo}
     onUndo={history.length ? () => { setPath(history.at(-1)); setHistory(history.slice(0, -1)); } : undefined}
     view={{
       names: full || recording || playing || names === 'hidden' ? undefined : names, place: viewportPlace, placeLight, onUnavailable: setFailed, showOverlay: thirds && !full,
       path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType, blocking: stageLayout, moveType: moveType as PrevisViewport3DProps['moveType'],
-      durationSec: Math.max(0.1, plannedDuration || 0.1), aspectRatio, lensLabel: lens, apertureLabel: aperture, isPlaying: playing, viewMode: 'viewfinder', seek: seekRequest,
+      durationSec: Math.max(0.1, plannedDuration || 0.1), aspectRatio, lensLabel: lens, apertureLabel: aperture, isPlaying: playing, viewMode: above && fine && !recording ? 'god_view' : 'viewfinder', seek: seekRequest,
       onProgress: (_, sec) => setPlayheadSec(playing ? Math.round(sec * 100) / 100 : sec), onEnded: () => setPlaying(false),
     }} />;
 
@@ -311,7 +330,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       picture={<section aria-label="Previs viewport" className={cn(full ? 'fixed inset-0 z-50' : 'absolute inset-0', 'flex flex-col bg-canvas', recording && 'ring-2 ring-inset ring-danger')}>
         {shown === 'compare' && !recording && !full ? <CompareView leftName={`Camera ${inUse?.number ?? 1}`} left={<div className="absolute inset-0 flex flex-col">{picture}</div>} choices={choices} value={other ?? ''} onChange={setAgainst} onStop={() => onDial('close')}
           note={other === 'sketch' ? 'The sketch is only here to compare. It never moves the camera, and changing it never undoes an approval.' : undefined}
-          right={otherCamera && otherPlan ? <OtherCamera key={otherCamera.id} project={project} node={node} plans={plans} plan={otherPlan} camera={otherCamera} sec={playheadSec} /> : <img src={referenceSrc} alt="The sketch of this shot" className="absolute inset-0 size-full object-contain p-2" />} />
+          right={otherCamera && otherPlan ? <OtherCamera key={otherCamera.id} project={project} node={node} scene={scene} plans={plans} plan={otherPlan} camera={otherCamera} sec={playheadSec} /> : <img src={referenceSrc} alt="The sketch of this shot" className="absolute inset-0 size-full object-contain p-2" />} />
           : picture}
         {failed && <Button className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2" size="sm" variant="secondary" onClick={() => { setFailed(false); setRetry((count) => count + 1); }}>Try the 3D view again</Button>}
         {recording && <span role="status" className="absolute left-4 top-4 z-20 rounded-md bg-danger px-2 py-1 text-xs font-medium text-white">Recording · {Math.max(0, plannedDuration - playheadSec).toFixed(1)}s left</span>}
@@ -336,6 +355,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
               <DropdownMenuItem onSelect={() => setFine(true)}>Fine control</DropdownMenuItem>
               {stagedPlaceRef && <DropdownMenuItem onSelect={() => setViewerOpen(true)}>Open the 3D set</DropdownMenuItem>}
               {inUse && <DropdownMenuItem disabled={pending} onSelect={() => void cameraAction('', { copyOf: inUse.id })}>Try another camera</DropdownMenuItem>}
+              {isCurrent && <DropdownMenuItem disabled={pending || failed || light.dirty} onSelect={() => void approve()}>Take its pictures again</DropdownMenuItem>}
               {onUndo && <DropdownMenuItem disabled={pending} onSelect={onUndo}>Undo</DropdownMenuItem>}
               <DropdownMenuItem disabled={pending || Boolean(making)} onSelect={() => void cameraAction('', { fromPlan: true })}>Start again from the plan</DropdownMenuItem>
               {approvedHere && <><DropdownMenuSeparator /><DropdownMenuItem disabled={pending} onSelect={() => void unapprove()}>Take back approval</DropdownMenuItem></>}
@@ -345,12 +365,12 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       </>}
       fields={<>
         {notes}
-        {fine && !recording ? <FineControl project={project} camera={camera} selected={selected} onSelect={setSelected} names={names} onNames={setNames} thirds={thirds} onThirds={setThirds} onKeyPanel={setKeyPanel} onDone={() => setFine(false)} pending={pending} />
+        {fine && !recording ? <FineControl project={project} camera={camera} selected={selected} onSelect={setSelected} names={names} onNames={setNames} thirds={thirds} onThirds={setThirds} onKeyPanel={setKeyPanel} above={above} onAbove={setAbove} onDone={() => { setFine(false); setAbove(false); }} busy={busy} />
           : <>{!recording && shown !== 'light' && shown !== 'compare' && ownPath}{recording ? recordButtons : panels[shown]}{!recording && HINTS[shown] && <p className="text-xs text-text-secondary">{HINTS[shown]}</p>}</>}
       </>}
       action={!recording && <>
         {captureError && problem(captureError, () => void act())}
-        {saveError && problem(saveError, () => void savePlan())}
+        {saveError && problem(saveError, () => void savePlan(saveError === CHANGED_ELSEWHERE))}
         {blockingError && problem(blockingError, () => void stage.save())}
         {failure && problem(failure.message, failure.retry)}
         {isCurrent && warnings.map((issue) => <p role="status" key={issue.code} className="text-xs text-warning">{issue.message}</p>)}

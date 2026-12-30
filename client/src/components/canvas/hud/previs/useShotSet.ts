@@ -63,7 +63,8 @@ export function useShotSet(
   const start = (next: PrevisLayout, set: boolean, suggestion = false) => {
     const base = (set ? saved : effective) ?? null;
     const value = withItemIds(next, base ?? undefined);
-    if (!suggestion && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
+    // While a save is on its way, going back to what was stored before it is a change of its own.
+    if (!suggestion && !saving && stableStringify(value) === stableStringify(base ?? { objects: [] })) return discard();
     setError('');
     setDraft({
       ...(draft?.set === set ? draft : { base, revision: project.revision ?? 0 }),
@@ -155,7 +156,7 @@ export function useShotSet(
     if (added) {
       // Undo also restores references that removal had to clear.
       const prior = saved;
-      if (draft?.set && prior?.objects.some((o) => o.id === added.id)) return discard();
+      if (draft?.set && !saving && prior?.objects.some((o) => o.id === added.id)) return discard();
       stage.objects.push(added);
     } else if (old) {
       const i = stage.objects.findIndex((o) => o.id === old.id);

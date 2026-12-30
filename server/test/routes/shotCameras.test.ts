@@ -345,5 +345,12 @@ describe('cameras of a shot', () => {
     await send('PUT', '/cameras/in-use/light', { lightRig: null });
     expect((await set.cameras()).cameras[0].lightRig).toBeUndefined();
     expect(await state(planId)).toBe('shot');
+
+    // Going back to everybody's light and changing that light is one save.
+    await send('PUT', '/cameras/in-use/light', { lightRig: rig('moon') });
+    await send('PUT', '/cameras/in-use/light', { lightRig: null, place: rig('sun') });
+    const after = (await load()).nodes[PREVIS];
+    expect(after.lightRig).toEqual(rig('sun'));
+    expect(after.previsShots![planId].cameras[0].lightRig).toBeUndefined();
   });
 });

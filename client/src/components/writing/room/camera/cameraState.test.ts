@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { needsNoCamera } from '../../../../../../server/src/domain/shotSpec';
 import { seedPrevisShot } from '../../../../../../server/src/domain/rehearsalIntent';
 import { planFacts } from '../../../../../../server/src/domain/shotCameras';
 import type { ProjectJob } from '../../../activity/projectJobs';
@@ -32,6 +33,14 @@ const inSet = { stagedIn: { placeId: 'set-1', versionId: 'v2' } };
 describe('what the Camera step shows', () => {
   it('no camera for a shot that needs none, even if it once had one', () => {
     expect(state({ planned: { noCamera: true }, camera: inSet })).toEqual({ kind: 'no-camera-needed' });
+  });
+
+  it('a camera somebody worked on, although the plan by itself needs none', () => {
+    const insert = { shotType: 'Insert', movement: 'static', action: 'A key on the table.' };
+    expect(needsNoCamera({ ...plan, ...insert } as never)).toBe(true);
+    expect(state({ planned: insert })).toEqual({ kind: 'no-camera-needed' });
+    // It was approved for the plan before, so it is shown with that said.
+    expect(state({ planned: insert, camera: inSet, approved: true }).kind).toBe('plan-changed');
   });
 
   it('the missing set, by the name of its place', () => {

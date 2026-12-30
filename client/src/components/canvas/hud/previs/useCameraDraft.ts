@@ -21,10 +21,10 @@ import { approveRehearsalWithFrames, SpecMismatchError } from '../../../../servi
 import { captureMoveClips, moveClipKey, useMoveClipState } from '../../../../services/moveClips';
 import { renderRehearsalStills } from '../../../../utils/three/previsFrames.js';
 import type { PrevisLayout } from '../../../../../../server/src/services/previsLayout';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useHudDraft } from '../../graph/HudDraftContext';
 import { invalidActionMarks, type ActionMark } from '../../../../../../server/src/domain/generationTiming';
-import { apiFetch } from '../../../../services/api';
+import { ApiError, apiFetch } from '../../../../services/api';
 import { rebasedWrite } from '../../../../services/rebasedWrite';
 import type { FilmProject, VersionNode } from '../../../../types';
 import type { ShotCamera } from '../../../../../../server/src/services/projectService';
@@ -46,6 +46,25 @@ export function useCameraEditorKey(project: FilmProject, node: VersionNode, plan
   const { placeId, versionId } = inUse?.stagedIn ?? {};
   return [planId, shotLocation(project, node, planId), inUse?.number ?? (shot?.lastNumber ?? 0) + 1, placeId && `${placeId}@${versionId}`, undoneKey].join(':');
 }
+
+type CameraSettings = NonNullable<ShotCamera['camera']>;
+type Settings = {
+  path: CameraPath | undefined; cameraBody: CameraSettings['cameraBody']; plannedDuration: number; shotType: CameraSettings['shotType']; moveType: string;
+  lens: string; aperture: string; cameraOffset: [number, number, number]; targetOffset: [number, number, number]; actionMarks: ActionMark[];
+};
+/** What the editor shows for a camera. Empty fields fall back to the plan (lens, then a stop that suits it), as on the server. */
+function settingsOf(panel: ShotPlan, record: Partial<ShotCamera>, seed: CameraSettings): Settings {
+  const saved: CameraSettings = record.camera ?? seed;
+  const defaults = rehearsalCameraDefaults(panel, saved);
+  return {
+    path: saved.path, cameraBody: saved.cameraBody, plannedDuration: rehearsalDuration(panel, record) ?? 3.5, shotType: saved.shotType, moveType: saved.cameraMovement || 'static',
+    lens: saved.lensFocalLength || defaults.lens || '35mm Prime', aperture: saved.aperture || defaults.aperture || 'f/2.8',
+    cameraOffset: saved.cameraOffset ?? [0, 0, 0], targetOffset: saved.targetOffset ?? [0, 0, 0], actionMarks: record.actionMarks ?? [],
+  };
+}
+/** Tells whether somebody else changed a camera meanwhile. A job may save another one: this draft still stands then. */
+const savedSettings = (camera: ShotCamera | undefined) => JSON.stringify([camera?.id, camera?.camera, camera?.plannedDurationSec, camera?.actionMarks]);
+export const CHANGED_ELSEWHERE = 'This camera was changed somewhere else. Retry to save yours over it.';
 
 /**
  * One shot's camera while somebody works on it: the draft, its saving, its approval and where it stands. The node
@@ -72,21 +91,17 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const [recording, setRecording] = useState(false);
   const [isGeneratingLayout, setIsGeneratingLayout] = useState(false);
 
-  const baselineDuration = rehearsalDuration(panel, record) ?? 3.5;
-  const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
-  const savedMarks = useMemo(() => record?.actionMarks ?? [], [record?.actionMarks]);
-  const [actionMarks, setActionMarks] = useState<ActionMark[]>(savedMarks);
-  useEffect(() => setActionMarks(savedMarks), [savedMarks]);
+  const initialOverrides: NonNullable<ShotCamera['camera']> = record.camera ?? seed.camera;
+  const stored = settingsOf(panel, record, seed.camera);
+  // What the draft was made from. A change that is not in it came from somewhere else.
+  const [base, setBase] = useState({ values: stored, settings: savedSettings(inUse), revision: project.revision ?? 0 });
+  const [plannedDuration, setPlannedDuration] = useState(stored.plannedDuration);
+  const [actionMarks, setActionMarks] = useState<ActionMark[]>(stored.actionMarks);
   const [playheadSec, setPlayheadSec] = useState(entry.sec);
   const [seekRequest, setSeekRequest] = useState(() => entry.sec > 0 ? { sec: entry.sec, id: 1 } : undefined);
 
   const detailLevel = DEFAULT_PREVIS_DETAIL;
-  const initialOverrides: NonNullable<ShotCamera['camera']> = record.camera ?? seed.camera;
-  // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
-  const cameraDefaults = rehearsalCameraDefaults(panel, initialOverrides);
-  const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
-  const defaultAperture = initialOverrides.aperture || cameraDefaults.aperture || 'f/2.8';
-  const [path, setPath] = useState<CameraPath | undefined>(initialOverrides.path);
+  const [path, setPath] = useState<CameraPath | undefined>(stored.path);
   const [history, setHistory] = useState<(CameraPath | undefined)[]>([]);
   const changePath = (next?: CameraPath) => {
     setHistory(old => [...old.slice(-29), path]);
@@ -94,19 +109,13 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     setPath(next && { easing: next.easing, keys: next.keys.map(({ at, position, target, fov, roll, near }) =>
       ({ at, position, target, fov, roll, near })) });
   };
-  const [cameraBody, setCameraBody] = useState(initialOverrides.cameraBody);
-  const [shotType, setShotType] = useState(initialOverrides.shotType);
-  const [moveType, setMoveType] = useState<string>(
-    initialOverrides.cameraMovement || 'static',
-  );
-  const [lens, setLens] = useState<string>(
-    defaultLens,
-  );
-  const [cameraOffset, setCameraOffset] = useState<[number, number, number]>(initialOverrides.cameraOffset ?? [0, 0, 0]);
-  const [targetOffset, setTargetOffset] = useState<[number, number, number]>(initialOverrides.targetOffset ?? [0, 0, 0]);
-  const [aperture, setAperture] = useState<string>(
-    defaultAperture,
-  );
+  const [cameraBody, setCameraBody] = useState(stored.cameraBody);
+  const [shotType, setShotType] = useState(stored.shotType);
+  const [moveType, setMoveType] = useState(stored.moveType);
+  const [lens, setLens] = useState(stored.lens);
+  const [cameraOffset, setCameraOffset] = useState(stored.cameraOffset);
+  const [targetOffset, setTargetOffset] = useState(stored.targetOffset);
+  const [aperture, setAperture] = useState(stored.aperture);
   const [lightDraft] = sharedDraft;
   const { locationId } = panel;
   const placeName = locationId && project.assets?.[locationId]?.name;
@@ -114,7 +123,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const shotsHere = plans.filter(plan => plan.locationId === locationId).length;
   const lit = useMemo(() => previsAt(node, locationId), [node, locationId]);
   const lightPreview = JSON.stringify(lightDraft) === JSON.stringify(lit.lightRig) ? null : lightDraft;
-  const placeLight = lightPreview === null ? shotLight(node, locationId, inUse) : lightPreview;
+  const placeLight = lightDraft === null ? shotLight(node, locationId, inUse) : lightDraft;
   const renderConfig = useMemo(() => previsRenderConfigFor(project, placeLight), [project, placeLight]);
   const [playing, setPlaying] = useState(entry.play);
   const seekTo = useCallback((sec: number) => {
@@ -124,14 +133,16 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   }, []);
   const stage = useShotSet(project,node,plans,planId,onUpdateProject);
   const {effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;
-  const shotDirty = JSON.stringify(path) !== JSON.stringify(initialOverrides.path) ||
-    cameraBody !== initialOverrides.cameraBody || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
-    JSON.stringify(actionMarks) !== JSON.stringify(savedMarks) ||
-    moveType !== (initialOverrides.cameraMovement || 'static') ||
-    lens !== defaultLens ||
-    aperture !== defaultAperture ||
-    cameraOffset.some((value, index) => value !== (initialOverrides.cameraOffset?.[index] ?? 0)) ||
-    targetOffset.some((value, index) => value !== (initialOverrides.targetOffset?.[index] ?? 0));
+  const draft: Settings = { path, cameraBody, plannedDuration, shotType, moveType, lens, aperture, cameraOffset, targetOffset, actionMarks };
+  const shotDirty = JSON.stringify(draft) !== JSON.stringify(base.values);
+  const [savingPlan, setSavingPlan] = useState(false);
+  // Changed in another tab while nothing was being changed here: show that, or the old values would be saved over it.
+  if (!shotDirty && !savingPlan && !recording && (project.revision ?? 0) > base.revision && JSON.stringify(stored) !== JSON.stringify(base.values)) {
+    setBase({ values: stored, settings: savedSettings(inUse), revision: project.revision ?? 0 });
+    setPath(stored.path); setHistory([]); setCameraBody(stored.cameraBody); setPlannedDuration(stored.plannedDuration); setShotType(stored.shotType);
+    setMoveType(stored.moveType); setLens(stored.lens); setAperture(stored.aperture); setCameraOffset(stored.cameraOffset); setTargetOffset(stored.targetOffset);
+    setActionMarks(stored.actionMarks);
+  }
   const draftCamera = useMemo(() => ({ shotType, lensFocalLength: lens, cameraMovement: moveType }), [shotType, lens, moveType]);
   const stageLayout = useMemo(() => {
     const layout = stage.layout;
@@ -160,27 +171,30 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     } catch(e) {setFailure({message:e instanceof Error ? e.message : 'Could not save changes.',retry:()=>void post(action,body)});}
     finally {setPosting(false);}
   };
-  const [savingPlan, setSavingPlan] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
   const dirty = shotDirty;
 
-  const savePlan = async () => {
+  /** `over` saves this draft although the camera was changed somewhere else meanwhile: the user read that and pressed Retry. */
+  const savePlan = async (over?: unknown) => {
     if (invalidActionMarks(actionMarks,plannedDuration).length) return false;
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0 || plannedDuration > 300) return false;
     setSaveError('');
     setSavingPlan(true);
     try {
       // What the draft was made from. Only a second try, after `unchanged` looked, may use the newest revision.
-      let draftRevision: number | undefined = project.revision ?? 0;
+      let draftRevision: number | undefined = over === true ? undefined : project.revision ?? 0;
+      const stands = (camera: ShotCamera | undefined) => over === true || savedSettings(camera) === base.settings
+        // A first save of the people makes the camera, with the values this draft was made from.
+        || Boolean(camera && JSON.stringify(settingsOf(panel, camera, seed.camera)) === JSON.stringify(base.values));
+      if (!stands(inUse)) throw new Error(CHANGED_ELSEWHERE);
       if (shotDirty) {
         const { cameraBody: _savedBody, ...savedCamera } = initialOverrides;
         // A job may save another camera meanwhile. The draft still stands as long as this one is as it was.
-        const settings = (camera?: ShotCamera) => JSON.stringify([camera?.id, camera?.camera, camera?.plannedDurationSec, camera?.actionMarks]);
         const unchanged = (fresh: FilmProject) => {
           const previs = fresh.nodes[node.id];
-          return settings(inUse ? shotCameraOf(fresh, previs, planId, inUse.id) : cameraInUseOf(fresh, previs, planId)) === settings(inUse);
+          return stands(inUse ? shotCameraOf(fresh, previs, planId, inUse.id) : cameraInUseOf(fresh, previs, planId));
         };
         const settingsToSave = {
           plannedDurationSec: plannedDuration,
@@ -197,13 +211,15 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
         }, unchanged);
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save the shot camera.');
+        const kept = inUse ? shotCameraOf(result.project, result.project.nodes[node.id], planId, inUse.id) : cameraInUseOf(result.project, result.project.nodes[node.id], planId);
+        if (kept) setBase({ values: settingsOf(panel, kept, seed.camera), settings: savedSettings(kept), revision: result.project.revision ?? 0 });
         onUpdateProject(result.project);
       }
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 2000);
       return true;
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Save failed');
+      setSaveError(error instanceof ApiError && error.status === 409 ? CHANGED_ELSEWHERE : error instanceof Error ? error.message : 'Save failed');
       return false;
     } finally {
       setSavingPlan(false);

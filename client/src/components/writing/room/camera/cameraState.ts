@@ -27,8 +27,9 @@ export function cameraStepState({ project, scene, previs, shot, jobs = [] }: {
   project: FilmProject; scene: VersionNode; previs: VersionNode | undefined; shot: SceneShotEntry; jobs?: readonly ProjectJob[];
 }): CameraStepState {
   const plan = shot.plan;
-  if (!plan || needsNoCamera(plan)) return { kind: 'no-camera-needed' };
+  if (!plan || plan.noCamera) return { kind: 'no-camera-needed' };
 
+  // A plan that needs no camera by itself does not hide one somebody worked on.
   const camera = previs && cameraInUseOf(project, previs, plan.id);
   if (camera && shot.rehearsalState !== 'none' && !shot.emptyCamera) {
     if (planChanges(camera, plan).length) return { kind: 'plan-changed' };
@@ -36,6 +37,7 @@ export function cameraStepState({ project, scene, previs, shot, jobs = [] }: {
     if (set && camera.stagedIn!.versionId !== set.versionId) return { kind: 'set-changed' };
     return { kind: shot.rehearsalState === 'approved' && previs.previsShots?.[plan.id]?.approved === camera.id ? 'done' : 'ready' };
   }
+  if (needsNoCamera(plan)) return { kind: 'no-camera-needed' };
   if (shot.cameraJob?.state === 'working') return { kind: 'setting-up', jobId: shot.cameraJob.jobId };
 
   const locationId = shotPlaceId(project, scene, plan) || undefined;

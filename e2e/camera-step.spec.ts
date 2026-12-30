@@ -266,3 +266,46 @@ test('on a phone every dial can be reached', async ({ page, request, project }) 
   }
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeInViewport({ ratio: 1 });
 });
+
+test('a change from another tab stays, a light stays with its camera, and Skip sets nothing up', async ({ page, request, project }) => {
+  test.slow();
+  const { base, load, previs, room, shotOf, tab, dial, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+
+  // Another tab turns the camera to a close-up while this one only looks at it.
+  const camera = cameraOf(await shotOf('one'));
+  const now = await load();
+  const changed = await request.patch(`${base}/nodes/${previs.id}/shots/one/cameras/${camera.id}`, {
+    headers: { 'X-Project-Revision': String(now.revision) },
+    data: { revision: now.revision, plannedDurationSec: 4, actionMarks: [], camera: { ...camera.camera, shotType: 'close_up' } },
+  });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+  await expect(room.getByRole('group', { name: 'How close' }).getByRole('button', { name: 'Close-up', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(3000);
+  expect(cameraOf(await shotOf('one')).camera.shotType).toBe('close_up');
+
+  // On the map a thing or the camera can be moved without a mouse.
+  await room.getByRole('button', { name: /^Camera, .* metres across/ }).first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await shotOf('one')).cameras[0].camera).not.toEqual({ ...camera.camera, shotType: 'close_up' });
+
+  // A light for this shot alone is not carried to the next one, nor to the place.
+  await dial('Light');
+  await room.getByRole('group', { name: 'Change for' }).getByRole('button', { name: 'Only this shot' }).click();
+  await room.getByRole('button', { name: 'Night', exact: true }).click();
+  await expect.poll(async () => Boolean(cameraOf(await shotOf('one')).lightRig)).toBe(true);
+  await shoot(page, 'light-own');
+  await room.getByRole('button', { name: 'Skip' }).click();
+  await expect(room.getByRole('heading', { name: 'No camera yet' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect((await shotOf('two'))?.cameras ?? []).toHaveLength(0);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3000);
+  expect(cameraOf(await shotOf('two')).lightRig).toBeUndefined();
+  const stage = (await load()).nodes[previs.id];
+  expect([stage.lightRig, ...Object.values(stage.places ?? {}).map((place: any) => place.lightRig)].filter(Boolean)).toEqual([]);
+});

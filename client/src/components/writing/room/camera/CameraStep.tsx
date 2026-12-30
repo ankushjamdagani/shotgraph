@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { shotLocation } from '../../../../../../server/src/domain/shotCameras';
+import { cameraInUseOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
 import { apiJson } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
 import { rebasedWrite } from '../../../../services/rebasedWrite';
@@ -10,10 +10,9 @@ import { useCameraEditorKey } from '../../../canvas/hud/previs/useCameraDraft';
 import { useMaking } from '../../../canvas/hud/previs/CameraBar';
 import type { SceneShotEntry } from '../../pipelineFlowModel';
 import { CameraEditor, type CameraDial } from './CameraEditor';
+import type { LightDraft } from './LightPanel';
 import { CameraWaiting } from './CameraWaiting';
 import { cameraStepState } from './cameraState';
-
-type Light = { locationId?: string; rig: VersionNode['lightRig'] };
 
 export interface CameraStepProps {
   project: FilmProject; scene: VersionNode; previs?: VersionNode; shot: SceneShotEntry; planId: string; jobs?: readonly ProjectJob[];
@@ -31,30 +30,34 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
   const state = cameraStepState({ project, scene, previs, shot, jobs });
   const [dial, setDial] = useState<CameraDial>('close');
   const [mine, setMine] = useState<string>();
-  const [starting, setStarting] = useState<string>();
+  const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<{ planId: string; message: string }>();
   // Between the answer and the next look at the list of jobs, the job just started is not on it yet.
   const reserved = previs?.previsShots?.[planId]?.cameras.find(({ making }) => making);
   const running = useMaking(project.id, reserved?.making);
 
-  // An unsaved light belongs to the place it was set in, not to the shot opened next.
   const locationId = plans.find((plan) => plan.id === planId)?.locationId;
-  const [light, setLight] = useState<Light | null>(null);
-  const sharedDraft: [VersionNode['lightRig'] | null, (rig: VersionNode['lightRig'] | null) => void] = [
-    light && light.locationId === locationId ? light.rig : null, (rig) => setLight(rig === null ? null : { locationId, rig }),
-  ];
+  const inUse = previs && cameraInUseOf(project, previs, planId);
+  // The first save makes the camera with the next number, so its editor keeps this key.
+  const cameraKey = `${planId}:${inUse?.number ?? (previs?.previsShots?.[planId]?.lastNumber ?? 0) + 1}`;
+  const [light, setLight] = useState<LightDraft | null>(null);
+  const ownLight = light && light.locationId === locationId && (light.cameraKey === cameraKey || (light.scope === 'all' && light.rig !== null && !inUse?.lightRig)) ? light : null;
 
+  // Two shots opened one after the other share the one that is being made.
+  const previsBeingMade = useRef<ReturnType<typeof createPanelPrevis>>(undefined);
   /** The Previs holds the cameras of all shots of the scene, so the first one opened makes it. */
   const withPrevis = async (): Promise<{ project: FilmProject; previsId: string } | undefined> => {
     if (previs) return { project, previsId: previs.id };
     if (!shot.plan) return undefined;
-    const made = await createPanelPrevis(project, scene, shot.plan, undefined, project.aspectRatio);
-    onUpdateProject(made.project);
+    const first = !previsBeingMade.current;
+    previsBeingMade.current ??= createPanelPrevis(project, scene, shot.plan, undefined, project.aspectRatio);
+    const made = await previsBeingMade.current.catch((cause: unknown) => { previsBeingMade.current = undefined; throw cause; });
+    if (first) onUpdateProject(made.project);
     return { project: made.project, previsId: made.node.id };
   };
   const start = async (then: (previsId: string) => Promise<void>) => {
-    if (starting) return;
-    setStarting(planId);
+    if (starting.has(planId)) return;
+    setStarting((now) => new Set(now).add(planId));
     setError(undefined);
     try {
       if (!(await onFlushSave())) return;
@@ -63,7 +66,7 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
     } catch (cause) {
       setError({ planId, message: cause instanceof Error ? cause.message : 'The camera could not be set up.' });
     } finally {
-      setStarting(undefined);
+      setStarting((now) => new Set([...now].filter((id) => id !== planId)));
     }
   };
   const setUp = () => start(async (previsId) => {
@@ -91,19 +94,19 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
   const cancel = jobId ? () => void apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' })
     .catch((cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'It could not be stopped.')) : undefined;
   const waiting = !['ready', 'done', 'plan-changed', 'set-changed'].includes(state.kind);
-  const byHand = mine === planId && ['no-set', 'set-failed', 'not-set-up', 'failed'].includes(state.kind);
+  const byHand = mine === planId && ['no-set', 'making-set', 'set-failed', 'not-set-up', 'failed'].includes(state.kind);
 
   if (!previs || (waiting && !byHand)) {
     const shown = waiting && running && ['not-set-up', 'failed'].includes(state.kind) ? { kind: 'setting-up' as const, jobId: reserved?.making } : state;
     const place = 'place' in state ? state.place.locationId : undefined;
-    return <CameraWaiting state={shown} action={shot.plan?.action} busy={starting === planId} picture={picture} next={next} error={error?.planId === planId ? error.message : undefined}
+    return <CameraWaiting state={shown} action={shot.plan?.action} busy={starting.has(planId)} picture={picture} next={next} error={error?.planId === planId ? error.message : undefined}
       act={{
         setUp: () => void setUp(), myself: () => void myself(), noCamera: onNoCamera, cancel, toFrame: onGoToFrame,
         makeSet: place && onOpenPlace ? () => onOpenPlace(place) : undefined,
         afterAll: () => void onNeedsCamera(),
       }} />;
   }
-  return <CameraEditor key={key} project={project} node={previs} scene={scene} plans={plans} planId={planId} dial={dial} onDial={setDial} light={sharedDraft}
+  return <CameraEditor key={key} project={project} node={previs} scene={scene} plans={plans} planId={planId} dial={dial} onDial={setDial} light={ownLight} cameraKey={cameraKey} onLight={setLight}
     making={running && reserved && shotLocation(project, previs, planId) === reserved.locationId ? `Making camera ${reserved.number}…` : undefined} setChanged={state.kind === 'set-changed'} next={next}
     onUpdateProject={onUpdateProject} onUndo={onUndo} onGoToFrame={onGoToFrame} onNoCamera={onNoCamera} onOpenPlace={onOpenPlace} onChangeShot={onChangeShot} />;
 }
