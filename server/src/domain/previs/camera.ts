@@ -550,6 +550,8 @@ export function planPrevisCamera(
   const tilt = move === 'tilt_up' || move === 'tilt_down';
   const follow = !pan && !tilt && (plan.follow ?? (move === 'tracking' || move === 'chase' || move === 'drone_dive'));
   const overhead = plan.angle === 'overhead';
+  // How far the move goes. "Some" is a factor of one, so a camera that says nothing moves as it always has.
+  const much = plan.amount === 'little' ? 0.5 : plan.amount === 'lot' ? 1.8 : 1;
   const anchored = plan.anchor && plan.anchor !== 'center';
   const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
   // A following overhead rides the lead subject down (a drone over a diving sparrow); a static overhead frames the
@@ -680,20 +682,21 @@ export function planPrevisCamera(
       : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor)
         : follow ? subjectCenter : center.clone();
     const origin = focus.clone();
-    const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9
+    const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9 * much
       : move === 'chase' && !overhead ? Math.sin(t * Math.PI) * 0.35 : 0;
     // Drone dive: starts high and wide, then drops to a low chase position behind or beside the subject.
     const dive = move === 'drone_dive' ? smooth(0, 0.85, t) : 0;
-    const zoom = move === 'push_in' ? 1.15 - 0.3 * t
-      : move === 'pull_out' || move === 'dolly_zoom' ? 0.85 + 0.3 * t
+    const zoom = move === 'push_in' ? 1 + 0.15 * much - 0.3 * much * t
+      : move === 'pull_out' ? 1 - 0.15 * much + 0.3 * much * t
+      : move === 'dolly_zoom' ? 0.85 + 0.3 * t
         // Over a tracked small subject the dive starts lower, or a sparrow begins the shot as a speck.
         : move === 'drone_dive' ? (trackOverhead ? 1.7 - 1.0 * dive : 2.6 - 1.9 * dive)
           : move === 'chase' ? 0.72 : 1;
     // A drone dive with a second subject far off the lead (the hawk still on its facade) opens on a high tilted
     // angle that holds both, then pitches down to top-down as it dives.
     const elevation = overhead ? (tiltedDive ? MathUtils.lerp(0.55, pitch, smooth(0, 0.45, t)) : pitch)
-      : move === 'crane_up' ? pitch + t * 0.55
-        : move === 'crane_down' ? pitch + (1 - t) * 0.55
+      : move === 'crane_up' ? Math.min(1.5, pitch + t * 0.55 * much)
+        : move === 'crane_down' ? Math.min(1.5, pitch + (1 - t) * 0.55 * much)
           : move === 'drone_dive' ? 1.2 - 1.14 * dive
             : move === 'chase' ? Math.min(pitch, 0.02) - 0.05 : pitch;
     const radius = distance * zoom * scale * (tiltedDive ? 1 + 0.9 * (1 - smooth(0, 0.45, t)) : 1);
@@ -768,10 +771,10 @@ export function planPrevisCamera(
   const sign = move === 'pan_left' || move === 'tilt_up' ? 1 : -1;
   const follows = pan && bearing(0).cross(bearing(1)).y * sign > 1e-6;
   const axis = pan ? up : gaze.clone().cross(up).normalize();
-  // Not past the subject: a long lens or an upright frame would start and end on nothing.
+  // Not past the subject: a long lens or an upright frame would start and end on nothing. "A lot" goes to its edge.
   const upright = MathUtils.degToRad(first.fov);
   const across = 2 * Math.atan(Math.tan(upright / 2) * aspect);
-  const sweep = sign * Math.min(MathUtils.degToRad(pan ? 26 : 16), 0.7 * (pan ? across : upright));
+  const sweep = sign * Math.min(MathUtils.degToRad((pan ? 26 : 16) * much), (plan.amount === 'lot' ? 0.95 : 0.7) * (pan ? across : upright));
   // A tilt that passed straight down would turn the picture over, so an overhead starts or ends there instead.
   const lowest = Math.asin(MathUtils.clamp(gaze.y / gaze.length(), -1, 1)) - Math.abs(sweep) / 2;
   const lift = tilt ? Math.max(0, MathUtils.degToRad(-89.5) - lowest) : 0;

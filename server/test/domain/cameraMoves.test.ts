@@ -35,6 +35,19 @@ describe('moves with a direction', () => {
       expect(Math.sign(b.y - a.y)).toBe(sign);
     }
   });
+  it('goes a little, some or a lot, and some is what a camera does that says nothing', () => {
+    const length = (move: RehearsalMove, amount?: 'little' | 'lot') => {
+      const frames = planPrevisCamera({ ...layout, camera: { ...layout.camera!, ...(amount ? { amount } : {}) } }, move, 4, '35mm', 16 / 9)!;
+      const [first, last] = [frames[0]!, frames.at(-1)!];
+      const turned = new Vector3(...first.target).sub(new Vector3(...first.position)).angleTo(new Vector3(...last.target).sub(new Vector3(...last.position)));
+      return new Vector3(...first.position).distanceTo(new Vector3(...last.position)) + turned;
+    };
+    for (const move of ['push_in', 'pull_out', 'pan_left', 'tilt_up', 'crane_up', 'crane_down', 'orbit'] as const) {
+      expect(length(move, 'little'), move).toBeLessThan(length(move) * 0.8);
+      expect(length(move, 'lot'), move).toBeGreaterThan(length(move) * 1.2);
+    }
+    expect(length('static', 'lot')).toBe(length('static'));
+  });
   it('keeps the person in the picture from start to end, upright and on a long lens', () => {
     for (const move of ['pan_left', 'pan_right', 'tilt_up', 'tilt_down'] as const) for (const [lens, aspect, size] of [['35mm', 9 / 16, 'medium_shot'], ['85mm', 16 / 9, 'close_up']] as const) {
       for (const f of planPrevisCamera(layout, move, 4, lens, aspect, size)!) {

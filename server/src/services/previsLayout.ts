@@ -53,6 +53,8 @@ const cameraSchema = z.object({
   side: z.enum(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter']),
   anchor: z.enum(['center', 'head', 'front', 'rear', 'tail_light']).optional(),
   follow: z.boolean().optional(),
+  /** How far its move goes. Left out, it is in between. */
+  amount: z.enum(['little', 'lot']).optional(),
   reveal: z.object({ subject: name, at: time }).strict().optional(),
   shoulder: z.boolean().optional(),
   mount: z.enum(PREVIS_CAMERA_MOUNTS).optional(),
