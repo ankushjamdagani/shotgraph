@@ -1,6 +1,13 @@
 # One 3D set per location
 
-Status: **approved for planning**, 2026-12-30. Built in the order of the [roadmap](../plans/2026-12-30-shots-and-3d-set-roadmap.md). The first version was checked against the code by Codex; this one adds what was agreed with the canvas of the shot screens. No code is written yet. Where this differs from `flow-redesign.md` or `linear-direction-and-shot-room.md`, this document wins.
+Status: **built**, 2026-12-31, in the order of the [roadmap](../plans/2026-12-30-shots-and-3d-set-roadmap.md). Where this differs from `flow-redesign.md` or `linear-direction-and-shot-room.md`, this document wins.
+
+**Tried with real models and decided on 2026-12-31** ([numbers](../plans/2026-12-30-p9-model-tests.md)):
+
+- **Dropped: the location's picture for the 3D set.** Over four locations with two pairs each, sets made after the picture won four pairs and lost four, and most pairs looked alike. They needed about as many attempts. Only rough sets were compared, so whether the picture helps the materials of a detailed set was not tried.
+- **Kept: "Use this framing"**, by the narrowest margin (see [Sketches](#sketches)).
+
+**Known limits:** a camera that waits for a set does not go on by itself after the server was restarted. A camera inside a car that films somebody always sits about 0.75 m in front of their face.
 
 The screens come from the canvas [Shots, from plan to take](https://claude.ai/artifact/6F1vxTVrE9GcQLEdzbH24b). This document decides how the 3D, the data and the rules behind them work. "Changes to the canvas" lists where the two differ.
 
@@ -8,14 +15,14 @@ The screens come from the canvas [Shots, from plan to take](https://claude.ai/ar
 
 ## Why
 
-Two planners invent the same space today:
+Before this work, two planners invented the same space:
 
 | Planner | Makes | Code |
 |---|---|---|
 | 3D place | Boxes for a whole location, checked by code, then an optional detailed build | `placePlan/`, `placeBuild/` |
 | Shot layout | A rough set, people and a camera, separately for each shot | `generatePrevisLayout` in `previsBatch.ts` |
 
-They meet only through "Stage in …" inside a shot. "Set up cameras" uses the second planner even when the location has a 3D place. Neither planner sees the location's picture or the shot's sketch.
+They met only through "Stage in …" inside a shot. "Set up cameras" used the second planner even when the location had a 3D place.
 
 ## The flow
 
@@ -49,11 +56,10 @@ The Previs record stays in the data, because variants, light per location and un
 
 ## Making the set
 
-**Input:** the descriptions of its locations, the script scenes and planned shots there, and the film's look. The locations' pictures join in slice 7, if they prove to help.
+**Input:** the descriptions of its locations, the script scenes and planned shots there, and the film's look. The locations' pictures are not used: a test showed no gain.
 
 - The planner keeps placing a **test camera** for every planned shot. Test cameras prove that the shots can be filmed there and give the detailed build its views. They are not the shots' own cameras.
 - The rough set is plain boxes. **Add detail** builds the same layout properly.
-- None of the four text engines gets pictures through `runModelJson` today. Slice 7 adds this for Codex only, to test it. The pictures then go to the planner and to the first round of the detailed build. A location without a picture, or an engine that cannot take one, still makes a set from words, and the app says so.
 
 **When it is made:** only after a button that names it. Planning allows six attempts of up to ten minutes each, so looking around must never start it. It runs in the background, and the user can leave or cancel.
 
@@ -74,23 +80,21 @@ If the shot needs something the set lacks, its camera shows "Needs a pier, which
 - **Extend the set.** Adds objects. Code rejects an extension that moves, resizes or removes an existing one. The app lists the approved cameras it could affect first.
 - **Change the shot.**
 
-Until slice 6, Change the set stands in for Extend the set.
-
 **Change the set** remains for deliberate redesign. It can move things and says how many approved cameras it affects.
 
 ## Camera
 
 **Opening Camera** sets up the shot by itself when its location has a set and the shot has no camera yet. Only opening it on purpose does this. Passing through with Next or the filmstrip starts nothing. "Set up cameras" on a scene does the same for all its shots.
 
-One planning call per shot places people, animals, vehicles, movable props and the camera. It replaces the scenery part of today's shot layout and keeps the rest: vehicles, birds, mounted cameras, POV, the camera solver and all manual editing.
+One planning call per shot places people, animals, vehicles, movable props and the camera. It replaced the scenery part of the old shot layout and kept the rest: vehicles, birds, mounted cameras, POV, the camera solver and all manual editing.
 
 **It receives:**
 
 - The set's objects with position, size, turn and whether they are solid.
 - The shot's plan, and people's positions at the end of the previous shot there.
-- The set's test camera for this shot, if there is one, as a suggestion.
+- The set's test camera for this shot, if there is one, as a suggestion. While the shot is still what the set was planned from, and the test camera works as well, code uses it as it is. "Use this framing" leaves it out.
 
-It does not receive sketches.
+It receives a sketch only through "Use this framing" (see [Sketches](#sketches)).
 
 **It may not add fixed things.** The kind of object alone does not say whose it is, so each item says what it is attached to, and code applies these rules:
 
@@ -117,11 +121,11 @@ One retry gets the list of problems. What is left is shown on the camera picture
 
 **Shots that need no camera** are those marked so, and static Inserts and extreme close-ups. One rule decides this, for new and existing shots alike, before locations are grouped and sets are made. They never cause a set to be made. Setting up a camera for one by hand brings it back in.
 
-**Movable props must be drawn inside a set.** Today only people, birds and vehicles are, and hiding the vehicle or head that carries the camera works only outside a set. Both must work. `hideSet` hides movable props together with scenery, so it goes away in the same slice.
+**Movable props are drawn inside a set**, and the vehicle or head that carries the camera is hidden there too. `hideSet` is gone.
 
 ### Several cameras per shot
 
-A shot can have several cameras to choose from ("Camera 2 of 3"). This is new data. Today a shot has one camera per Previs, and a second one means branching the Previs of the whole scene, which copies every shot's camera and drops all approvals.
+A shot can have several cameras to choose from ("Camera 2 of 3"). Before, a second one meant branching the Previs of the whole scene.
 
 - `PrevisShot` holds a list of cameras and the id of the one in use. Each camera has its own id, location, set version, people and props, marks, length, light if it has its own, and approval.
 - At most one camera of a shot is approved. Approving another takes the approval from the first.
@@ -132,14 +136,14 @@ A shot can have several cameras to choose from ("Camera 2 of 3"). This is new da
 
 **When the plan changes** after a camera is made, the app says what changed and offers **Update the camera**, which adds a new one, or **Keep camera 2**, which also keeps its approval.
 
-**When Where changes**, the app asks first. The old camera stays in the list, marked with its old place, and cannot be used for the new one. If the shot moves back, it can be used again after the usual recheck. This replaces `elsewhere`, and approval is no longer deleted without asking.
+**When Where changes** from one location to another and the shot has a camera somebody worked on or approved, the app asks first. The old camera stays in the list, marked with its old place, and cannot be used for the new one. If the shot moves back, it can be used again after the usual recheck. A camera made while the shot had no location can be used anywhere, without a question.
 
 ### Light
 
 Light belongs to the scene at that location, so night in one scene never changes day in another. The Light control always says what it changes:
 
 - **All shots here** is the default. It says how many approved cameras it affects, because light is part of what was approved. Cameras with their own light do not change.
-- **Only this shot** is stored on the camera. It is new data; the light rig is kept per place today.
+- **Only this shot** is stored on the camera. All other light is kept per place.
 
 ## Sketches
 
@@ -151,9 +155,9 @@ Light belongs to the scene at that location, so night in one scene never changes
 
 The diagram shows until there is a sketch, labelled "Diagram", with Make a sketch, Draw and Import beside it. It is not a sketch version: it is not counted in "Sketch 1 of 2", cannot be rated and is not draggable.
 
-**A sketch is only for comparing.** Compare puts it beside the camera or the frame. It never moves a camera that is there, never changes the set and is never sent as a frame or a take's start image. Making, changing or picking a sketch never outdates an approval. Today it does, because the approval compares the sketch's address; that comparison goes.
+**A sketch is only for comparing.** Compare puts it beside the camera or the frame. It never moves a camera that is there, never changes the set and is never sent as a frame or a take's start image. Making, changing or picking a sketch never outdates an approval.
 
-**"Use this framing"** on a sketch makes a new camera from it. It is always a button, for drawn and imported sketches too, never runs by itself and never replaces a camera. It was kept after a test with ten shots, where seven cameras were closer to the sketch than those made without it.
+**"Use this framing"** on a sketch makes a new camera from it. It works for drawn and imported sketches too, is a button that says why when it cannot be used (no 3D set yet, for example), never runs by itself and never replaces a camera. Its model must take pictures, which today means Codex. It was kept after a test with ten shots, where seven cameras were closer to the sketch than those made without it. Three of the seven were won only in a second look that was not fully blind.
 
 ## Frame and take
 
@@ -166,7 +170,7 @@ At most four pictures go to a frame. They are filled in this order until there i
 5. A second person.
 6. The style picture.
 
-A shot without a camera gives the first slot to the nearest earlier frame, as today, so the story's state carries over. The style is always in the words as well. Today two picked pictures can push out both the people and the place; with this order the place stays.
+A shot without a camera gives the first slot to an earlier frame, the nearest one at the same place if there is one, so the story's state carries over. The style is always in the words as well. Two picked pictures can push out people, but never the place.
 
 "Made from" and "What the model gets" list exactly what is sent, one entry per picture, and name what had no room. Picking a picture shows what it pushes out.
 
@@ -212,7 +216,7 @@ Done on the canvas page "With one 3D set per place". The phone screens follow in
 | Camera, new states | No set, with its button; set being made; set failed; "No set yet" on a plain floor; rough set; set has changed |
 | Camera, missing thing | "Needs a pier, which this set does not have": Extend the set or Change the shot |
 | Camera, checks | What blocks Approve, and what only warns, beside the button |
-| Camera, "…" menu | "Change the 3D place" becomes "Open the 3D set", a link to the location |
+| Camera, "…" menu | "Change the 3D place" becomes "Open the 3D set", which shows it over the shot |
 | Light | "Change for: All shots here / Only this shot", as People has |
 | No camera needed | "The frame is made from the plan", without "and its sketch" |
 | Frame | One entry per picture sent, what had no room, and the notes above |
@@ -234,7 +238,7 @@ Each slice works on its own and is checked before the next. No migration: old pr
 | 4 | **Always a set** | Made after its button, with all its states and the plain floor. Scenery planning per shot is removed, with its buttons and route |
 | 5 | **Plan and Frame** | The canvas's Plan and Frame screens, the diagram, the order of pictures and the notes beside the button |
 | 6 | **Safe changes** | Recheck of cameras and one list of what is affected. Extending a rough set first, then a detailed one |
-| 7 | **Tests with real models** | The location's picture for the set, then "Use this framing" for the camera. Each is kept only if it helps |
+| 7 | **Tests with real models** | The location's picture for the set: dropped. "Use this framing" for the camera: kept |
 
 Slice 1 copies the plan's cameras into the shots, as "Stage in …" does today. Slice 3 replaces that.
 
@@ -247,7 +251,7 @@ The Take and phone screens need no 3D work of their own. They are built from the
 - **Unit:** fixed things are dropped from a shot's answer; a camera inside a wall cannot be approved, a hidden person only warns; a car's interior survives and a street does not; an extension that moves an object is refused; a new sketch leaves an approval alone; approving camera 2 takes it from camera 1 and marks its frames older; light for one shot leaves the others alone; the location's picture survives two picked pictures.
 - **E2E with fake models:** a film with a set gets cameras inside it; a location without one asks for a set first; opening Camera sets up a shot once, and passing through starts nothing; a plain-floor camera must be approved again once the set exists; a failed set holds back only its own shots; a shot added later uses the same set; a new set version lists the cameras that fit and those that do not.
 - **By eye:** one interior, one street with a moving car, one shot with a held prop, in both workspaces.
-- **Real models:** in slice 7, compare sets with and without the location's picture, and cameras with and without a sketch, on the same film.
+- **Real models:** sets with and without the location's picture, and cameras with and without a sketch, were compared in slice 7.
 - No real video is made. Only the user starts that.
 
 ## Out of scope

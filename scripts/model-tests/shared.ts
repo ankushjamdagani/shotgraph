@@ -66,7 +66,7 @@ export const writeJson = async (file: string, data: unknown) => {
 
 const copying = new Map<string, Promise<void>>();
 /** A copy of a film in a folder of its own, made once. */
-export async function filmIn(dir: string, from: string): Promise<FilmProject> {
+async function filmIn(dir: string, from: string): Promise<FilmProject> {
   const file = path.join(dir, '.studio', 'project.json');
   const copy = async () => {
     if (await readJson(file)) return;
@@ -85,9 +85,9 @@ export function placeOf(project: FilmProject) {
   const place = project.builtPlaces![asset.builtPlaceId!];
   return { asset, place };
 }
-export const placeFile = (project: FilmProject, versionId: string, name: string) =>
+const placeFile = (project: FilmProject, versionId: string, name: string) =>
   path.join(project.projectRoot, 'assets/places', placeOf(project).place.id, 'versions', versionId, name);
-export const readZipped = async <T>(file: string) => JSON.parse(gunzipSync(await fs.readFile(file)).toString('utf8')) as T;
+const readZipped = async <T>(file: string) => JSON.parse(gunzipSync(await fs.readFile(file)).toString('utf8')) as T;
 export const planOf = (project: FilmProject) => readZipped<PlacePlanStoredData>(placeFile(project, placeOf(project).place.versionId, 'plan.json.gz'));
 
 /** Runs a few at a time. One that fails is told, and the others go on. */
@@ -115,7 +115,7 @@ export async function hiddenOrder(name: string): Promise<boolean> {
   return key[name];
 }
 
-export interface Person { name: string; feet: [number, number, number]; height: number; stance?: keyof typeof PREVIS_STANCE_HEIGHT; facingDeg?: number; body?: 'person' | 'four_legs' }
+interface Person { name: string; feet: [number, number, number]; height: number; stance?: keyof typeof PREVIS_STANCE_HEIGHT; facingDeg?: number; body?: 'person' | 'four_legs' }
 const COLOURS = ['#c2412d', '#2d62c2', '#7a3fa8'];
 /** The set with people in it, plainly: pictures of a set leave them out, and a camera cannot be judged without them. */
 export function withPeople(source: Record<string, unknown>, people: Person[]): Record<string, unknown> {
@@ -139,7 +139,7 @@ export function withPeople(source: Record<string, unknown>, people: Person[]): R
   return { ...source, materials: { ...source.materials as object, ...materials }, nodes: [...source.nodes as unknown[], ...nodes] };
 }
 
-export interface Row { label: string; pictures: string[]; note?: string }
+interface Row { label: string; pictures: string[]; note?: string }
 /** One picture for the judge: a heading, the picture to compare with, and rows of pictures. */
 export async function drawSheet(file: string, title: string, rows: Row[]) {
   const picture = async (source: string) => `data:image/${source.endsWith('.png') ? 'png' : 'jpeg'};base64,${(await fs.readFile(source)).toString('base64')}`;

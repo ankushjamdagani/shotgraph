@@ -2,6 +2,8 @@
 
 Status: **approved** 2026-12-22. All six slices are built. Plans: `docs/superpowers/plans/2026-12-22-brief-and-treatment-fields.md`, `2026-12-22-writing-brief-story-treatment.md`, `2026-12-22-shot-room-plan-scene-strip.md`, `2026-12-22-shoot-and-previs.md` and `2026-12-22-where.md`. Extends `flow-redesign.md`; where they differ, this document wins (see [What this replaces](#what-this-replaces)).
 
+> **Partly replaced.** The shot room now has the steps Plan, Camera, Frame and Take. [One 3D set per location](superpowers/specs/2026-12-30-one-3d-set-design.md) decides how they work, and its [roadmap](superpowers/plans/2026-12-30-shots-and-3d-set-roadmap.md) links the plan of each screen. The sections [Plan](#plan), [Previs](#previs), [Where](#where) and [Shoot](#shoot) below are history where they differ, as is "Steps open in order" on Scenes, Previs and Takes, which are now one step, [Shots](superpowers/plans/2026-12-29-shots-board.md).
+
 Mockups (throwaway, behaviour reference only), in `prototypes/linear-direction/`: `treatment.html` and `shot-room-agreed.html`. The other files there are rejected variants.
 
 Out of scope: the Edit step, timeline and preview. They get their own revamp.

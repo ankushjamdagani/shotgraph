@@ -27,12 +27,14 @@
 
 ## Task 2: The location's picture for the set
 
-- [x] `useLocationPicture` in `designPlan` (new designs only, not repairs) and in `buildPlaceDetail` (first round). Off everywhere in the app.
-- [x] `scripts/model-tests/make-pictures.ts` and `compare-sets.ts`: four locations, two pairs each. Dry without `--go`; `--max-calls` is a hard stop; a finished answer is never paid for twice.
+- [x] Built for the test and removed after it: `useLocationPicture` in `designPlan` (new designs only, not repairs) and in `buildPlaceDetail` (first round). Off everywhere in the app.
+- [x] `scripts/model-tests/make-pictures.ts` and `compare-sets.ts` (removed after the test; both are in commit `903cfe8`): four locations, two pairs each. Dry without `--go`; `--max-calls` is a hard stop; a finished answer is never paid for twice.
 - [x] **Ask the user** for the pictures and the rough sets, with number and cost. Run on 2026-12-30: 100 of 101 allowed calls for both comparisons.
-- [ ] The user judges the rough pairs (layout, cameras), names hidden. A location counts for the picture when it wins more pairs than it loses. Lost in two or more locations, or more attempts on average: stop here and drop it.
-- [ ] Otherwise **ask again** for `--detail`: one pair per location, two rounds each. The user judges the looks.
-- [ ] **Keep it** if it is preferred in at least three of the four locations and does not need more attempts on average. Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
+- [x] The user judges the rough pairs (layout, cameras), names hidden. A location counts for the picture when it wins more pairs than it loses. Lost in two or more locations, or more attempts on average: stop here and drop it.
+- Not run: otherwise **ask again** for `--detail`: one pair per location, two rounds each. The user judges the looks.
+- Not reached: **keep it** if it is preferred in at least three of the four locations and does not need more attempts on average. Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
+
+- [x] **Result: dropped, by the user's choice on 2026-12-31.** With the picture against without it: kitchen 2 to 0, street 1 to 1, moor 1 to 1, taxi 0 to 2. Four pairs each, judged blind, "mostly similar". Only the kitchen counts for the picture and only the taxi was lost, so the rule above neither stopped it nor spoke for it. Attempts per finished set: 2.25 with the picture, 2.6 without. Detailed sets were not tried, so nothing is known about materials and looks.
 
 ## Task 3: "Use this framing"
 
@@ -44,8 +46,9 @@
 
 ## Task 4: Close the work
 
-- [ ] The spec gets its final state: what was built, what was dropped and why. Outdated parts of `docs/flow-redesign.md` and `docs/linear-direction-and-shot-room.md` point to it.
-- [ ] AGENTS.md: remove notes on things that no longer exist (staging, set suggestions).
+- [x] The spec gets its final state: what was built, what was dropped and why. Outdated parts of `docs/flow-redesign.md` and `docs/linear-direction-and-shot-room.md` point to it.
+- [x] AGENTS.md: notes on things that no longer exist were removed as the phases went; every name in it was looked up in the code once more.
+- [x] The test phase 3 still owed: the view from inside a car in a set is not black (`camera-step.spec.ts`).
 
 ## Risks
 

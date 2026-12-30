@@ -60,8 +60,6 @@ export interface BuildPlanPromptOptions {
   /** Problems of a repair that made the plan worse and was dropped. */
   droppedProblems?: PlacePlanProblem[];
   invalidJsonError?: string;
-  /** The location's picture goes with the prompt. */
-  pictured?: boolean;
 }
 
 const list = (problems: PlacePlanProblem[]) => problems.map((problem, i) => `${i + 1}. ${problem.message}`).join('\n');
@@ -80,9 +78,6 @@ export function buildPlanPrompt(options: BuildPlanPromptOptions): string {
   }
   if (options.invalidJsonError) {
     parts.push(`Your previous answer was not valid JSON (${options.invalidJsonError}). Return one valid JSON object.`);
-  }
-  if (options.pictured) {
-    parts.push('The attached picture shows this place as the film sees it. Take its materials, colours, period and kind of building from it, and its layout as far as the picture shows it. What the shots need comes first where the two differ. It may show only one side of the place: design the rest to match. Leave out any people in it.');
   }
   parts.push(`input.json:\n${JSON.stringify(options.input, null, 2)}`);
   if (options.plan !== undefined) parts.push(REPAIR_FORMAT);

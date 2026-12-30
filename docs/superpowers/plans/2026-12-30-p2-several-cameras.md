@@ -71,7 +71,7 @@ export function planFacts(plan: ShotPlan): PlanFacts; // action, shotType, lens,
 export function planChanges(camera: ShotCamera, plan: ShotPlan): Array<keyof PlanFacts>;
 ```
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```ts
 const facts = planFacts({ id: 'p', action: 'She waits', notes: '', duration: 4 } as ShotPlan);
@@ -105,7 +105,7 @@ it('names what changed in the plan', () => {
 
 `projectValidation.ts` checks that ids are unique and that `inUse` and `approved` name a camera of the shot. Deleting the one in use picks the approved one, else the newest here.
 
-- [ ] **Step 2:** Run, fail. **Step 3:** Write it. `cameraInUse` falls back to the newest camera at that location. Cameras with `making` are left out of `camerasHere`; `camerasBeingMade(shot, locationId)` lists them. Test both. Run, pass. Commit "Describe several cameras of a shot".
+- [x] **Step 2:** Run, fail. **Step 3:** Write it. `cameraInUse` falls back to the newest camera at that location. Cameras with `making` are left out of `camerasHere`; `camerasBeingMade(shot, locationId)` lists them. Test both. Run, pass. Commit "Describe several cameras of a shot".
 
 ## Task 2: Move the data
 
@@ -113,11 +113,11 @@ it('names what changed in the plan', () => {
 
 **Interfaces — produces:** `ensurePrevisShot(...)` returns `{ shot: PrevisShot; camera: ShotCamera }` and seeds camera 1. `shotCameraOf(project, previs, planId)` in `shotCameras.ts` resolves plan and location and returns the counting camera; readers use it. `shotLayout(previs, plans, planId, { cameraId?, project })`: the shot itself uses the given camera, shots before it use the one that counts. `rehearsalChange(project, previs, planId, cameraId?)`: without an id, the camera that counts.
 
-- [ ] **Step 1:** Change the types. `npm run check` now lists every place to visit.
-- [ ] **Step 2:** Fix them by group, a check after each: domain; services; routes; client model (`pipelineFlowModel`, `draftRehearsal`, `levels`, `variantLooks`, `nodeStatus`, `CustomVersionNode`); panels. Readers take the camera that counts, the camera panel takes the one in use, nobody indexes `cameras[0]`.
-- [ ] **Step 3:** Branching a Previs copies the cameras and clears `approved` and every `approvedRehearsal`, as it drops approvals today.
-- [ ] **Step 4:** Adapt fixtures: one helper `oneCamera(partial): PrevisShot` in `server/test/helpers/cameras.ts` for unit tests, and `cameraOf(shot)` in both `server/test/helpers/cameras.ts` and `e2e/cameras.ts` for reading. A camera with an empty `locationId` was made before its scene had a location: it belongs to no place and counts at any. No behaviour changes yet, so assertions stay.
-- [ ] **Step 5:** All unit tests, check, lint. Commit "Keep a shot's camera in a list". This is the largest diff of the phase and gets its own review.
+- [x] **Step 1:** Change the types. `npm run check` now lists every place to visit.
+- [x] **Step 2:** Fix them by group, a check after each: domain; services; routes; client model (`pipelineFlowModel`, `draftRehearsal`, `levels`, `variantLooks`, `nodeStatus`, `CustomVersionNode`); panels. Readers take the camera that counts, the camera panel takes the one in use, nobody indexes `cameras[0]`.
+- [x] **Step 3:** Branching a Previs copies the cameras and clears `approved` and every `approvedRehearsal`, as it drops approvals today.
+- [x] **Step 4:** Adapt fixtures: one helper `oneCamera(partial): PrevisShot` in `server/test/helpers/cameras.ts` for unit tests, and `cameraOf(shot)` in both `server/test/helpers/cameras.ts` and `e2e/cameras.ts` for reading. A camera with an empty `locationId` was made before its scene had a location: it belongs to no place and counts at any. No behaviour changes yet, so assertions stay.
+- [x] **Step 5:** All unit tests, check, lint. Commit "Keep a shot's camera in a list". This is the largest diff of the phase and gets its own review.
 
 ## Task 3: Adding, choosing, approving
 

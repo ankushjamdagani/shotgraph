@@ -24,7 +24,7 @@ import { makeBaseInput, makeBasePlan } from './helpers/plannedYard.js';
 import { planBoxes } from '../src/services/placePlan/boxes.js';
 import { checkPlan } from '../src/services/placePlan/check.js';
 import { extractPlaceInput } from '../src/services/placePlan/input.js';
-import { designPlan, planBuiltPlace } from '../src/services/placePlan/plan.js';
+import { planBuiltPlace } from '../src/services/placePlan/plan.js';
 import { applyRepair, withoutOldShots } from '../src/services/placePlan/repair.js';
 import { buildSiteArtifacts } from '../src/services/placePlan/site.js';
 
@@ -686,30 +686,6 @@ describe('planBuiltPlace service', () => {
     const stored = JSON.parse(gunzipSync(planGz).toString('utf8')) as PlacePlanStoredData;
     expect(stored.plan.name).toBe('Stone Courtyard');
     expect(stored.input.places[0].name).toBe('Courtyard');
-  });
-
-  it('shows the picture of the location to the model once, and only when asked to', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'plan-picture-'));
-    dirs.push(root);
-    const project = makePlannableProject(root);
-    const asset = project.assets!.loc_courtyard;
-    asset.variants[0].media = { mediaUrl: 'assets/courtyard.png' } as never;
-    const badPlan = makeBasePlan();
-    badPlan.shots[0].camera[0].t = 0.5;
-    const design = async (useLocationPicture: boolean) => {
-      const calls: Array<{ prompt: string; images?: string[] }> = [];
-      await designPlan(project, { assetIds: ['loc_courtyard'], useLocationPicture, callModel: async (prompt, { images }) => {
-        calls.push({ prompt, images });
-        return calls.length === 1 ? badPlan : makeBasePlan();
-      } });
-      return calls;
-    };
-    const [first, repair] = await design(true);
-    expect(first.images).toEqual(['assets/courtyard.png']);
-    expect(first.prompt).toContain('The attached picture');
-    expect(repair.images).toBeUndefined();
-    expect(repair.prompt).not.toContain('The attached picture');
-    expect((await design(false))[0]).toMatchObject({ images: undefined, prompt: expect.not.stringContaining('The attached picture') });
   });
 
   it('sends problems back and fixes on retry, and handles invalid JSON then good', async () => {

@@ -35,7 +35,7 @@ from the camera that is really drawn, not from its label.
 **Interfaces — produces:** `REHEARSAL_MOVES` and `SPEC_MOVES` hold `pan_left`, `pan_right`, `tilt_up`, `tilt_down`,
 `crane_up`, `crane_down` in place of `pan`, `tilt`, `crane`. `parseRehearsalMove(text): RehearsalMove` keeps its signature.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -85,8 +85,8 @@ describe('moves with a direction', () => {
 });
 ```
 
-- [ ] **Step 2:** `npm --workspace=server test -- cameraMoves` fails: the moves do not exist.
-- [ ] **Step 3: Write it.** In `rehearsalIntent.ts` the direction is read before the plain word:
+- [x] **Step 2:** `npm --workspace=server test -- cameraMoves` fails: the moves do not exist.
+- [x] **Step 3: Write it.** In `rehearsalIntent.ts` the direction is read before the plain word:
 
 ```ts
   [/\b(crane|jib|boom|pedestal)\b.*\b(down|lower|descend\w*)\b|\bdescend\w*\b.*\b(crane|jib|boom|pedestal)\b/, 'crane_down'],
@@ -130,9 +130,9 @@ claim on "pan", and let `normalizeCameraMovementKey` ask `parseRehearsalMove` fo
 preset for both directions, with left and down negative in its adapter. Higgsfield's `crane_up` is for `crane_up` only;
 a move without a preset in its own direction stays in the words.
 
-- [ ] **Step 4:** Buttons in `SimpleCamera.tsx` read Still, Push in, Pull back, Turn left, Turn right, Look up, Look down, Rise, Sink, Go around, Follow, Handheld. Update `previs.test.ts` and the group list at `PrevisFloatingHud.tsx:949`.
-- [ ] **Step 5:** `grep -rnE "'(pan|tilt|crane)'" server/src client/src` finds only audio and the providers' own preset names. Run the server and client tests; fix tests that name the old moves. `npm run check`.
-- [ ] **Step 6: Commit** "Give turns, tilts and rises a direction, in the picture and in words".
+- [x] **Step 4:** Buttons in `SimpleCamera.tsx` read Still, Push in, Pull back, Turn left, Turn right, Look up, Look down, Rise, Sink, Go around, Follow, Handheld. Update `previs.test.ts` and the group list at `PrevisFloatingHud.tsx:949`.
+- [x] **Step 5:** `grep -rnE "'(pan|tilt|crane)'" server/src client/src` finds only audio and the providers' own preset names. Run the server and client tests; fix tests that name the old moves. `npm run check`.
+- [x] **Step 6: Commit** "Give turns, tilts and rises a direction, in the picture and in words".
 
 ## Task 2: The camera's own choice wins
 
@@ -156,7 +156,7 @@ export function effectivePlan(plan: ShotPlan, camera: ShotCameraSettings | undef
 export function reframe(layout: PrevisLayout, plan: ShotPlan, before: ShotCameraSettings, after: ShotCameraSettings): PrevisLayout['camera'];
 ```
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```ts
 const wide = { shotType: 'wide_establishing', lensFocalLength: '24mm', cameraMovement: 'static' } as const;
@@ -192,8 +192,8 @@ it('lays the camera over the plan, and keeps a viewpoint the size already implie
 });
 ```
 
-- [ ] **Step 2:** `npm --workspace=server test -- reframe` fails: no such module.
-- [ ] **Step 3: Write it.** Size, lens and subjects go back through the code that already corrects a model's layout to a
+- [x] **Step 2:** `npm --workspace=server test -- reframe` fails: no such module.
+- [x] **Step 3: Write it.** Size, lens and subjects go back through the code that already corrects a model's layout to a
 spec, `constrainPrevisToSpec` (`previsLayout.ts:455`):
 
 ```ts
@@ -211,9 +211,9 @@ export function effectivePlan(plan: ShotPlan, camera: ShotCameraSettings | undef
 `reframe` returns `layout.camera` itself when nothing changed. Otherwise it drops `lensMm`, `fill`, `anchor` and `follow`
 where they depend on what changed, and runs that correction with `shotSpecFromPanel(effectivePlan(plan, after))`.
 `angle`, `side`, `mount`, `shoulder` and `reveal` stay. `follow` becomes true for `tracking` and `chase`, false for the rest.
-- [ ] **Step 4:** The PATCH route calls it with the stored camera as `before` (or `seedPrevisShot(plan, …).camera`), and stores the result in this shot's `changes` through `shotChanges(inheritedLayout(...), …)`. The scene's set is never edited. Checking, drawing, `rehearsalCameraDefaults` and `effectiveOptics` read `effectivePlan`. The comparison that says "the plan changed since approval" keeps reading the plan as written: laid under the camera, a changed lens, size or move would go unseen. Route test: a layout with `lensMm: 24` and a plan with `24mm`, PATCH 85 mm, approve: 200, a narrower field of view, `plan.lens` still `24mm`.
-- [ ] **Step 5:** The panel applies `reframe` to the draft it draws, so the picture changes at once. No second save path.
-- [ ] **Step 6:** Tests, check, commit "Let the camera's size, lens and move win over the layout".
+- [x] **Step 4:** The PATCH route calls it with the stored camera as `before` (or `seedPrevisShot(plan, …).camera`), and stores the result in this shot's `changes` through `shotChanges(inheritedLayout(...), …)`. The scene's set is never edited. Checking, drawing, `rehearsalCameraDefaults` and `effectiveOptics` read `effectivePlan`. The comparison that says "the plan changed since approval" keeps reading the plan as written: laid under the camera, a changed lens, size or move would go unseen. Route test: a layout with `lensMm: 24` and a plan with `24mm`, PATCH 85 mm, approve: 200, a narrower field of view, `plan.lens` still `24mm`.
+- [x] **Step 5:** The panel applies `reframe` to the draft it draws, so the picture changes at once. No second save path.
+- [x] **Step 6:** Tests, check, commit "Let the camera's size, lens and move win over the layout".
 
 ## Task 3: Words measured from the camera
 
@@ -229,19 +229,19 @@ export function cameraMoveWords(frames: CameraKeyframe[], lead?: { start: Vec3; 
 
 `CreativePlanInput` gains `cameraMoveWords?: string`; when set, it replaces the move's `narrative`, and the provider tags are left out.
 
-- [ ] **Step 1: Failing tests:** the four real settings Low, Eye level, High and Overhead, planned with `planPrevisCamera`, each give their own word, and the finished prompt never says "angle angle"; a path that turns left then moves toward the lead reads "Turns left, then pushes in"; a still path reads "Holds still"; no digit in any result.
-- [ ] **Step 2: Write it.** Height: pitch of the first frame's gaze, up more than 4° is low, down more than 20° high, down more than 60° overhead. Low is only 6.9° up today. Move: split the frames where the kind of motion changes; for each part take the largest of: distance along the gaze (pushes in / pulls back), sideways (drifts left / right), up or down (rises / sinks), turning (turns left / right, looks up / down), change of field of view (zooms in / out); ignore parts under 0.15 m, 3° or 10% of the shot; add "slowly" under 0.4 m/s or 8°/s, "fast" over 2 m/s or 45°/s; join at most three with "then".
-- [ ] **Step 3:** For an approved camera, both callers pass the height from `rehearsalCameraFrames(rehearsal)`, and the move words when `camera.path` is set. `rehearsalCameraFrames` can be empty for an approved camera: then use the trajectory that was drawn (`createRehearsalTrajectory`). A path wins over the plan's move everywhere: in the bundle's motion, its locked flag, the prompt and the provider's preset, which is left out. Ready moves keep their descriptor. Without an approved camera nothing changes.
-- [ ] **Step 4:** A test through `resolveNodeCreativePlan`: a high approved camera gives "high angle", a drawn path gives its words. One through each adapter's output: a moving path on a plan that says Static is not "locked" and sends no preset. Commit "Tell the video model the height and the move that were really set up".
+- [x] **Step 1: Failing tests:** the four real settings Low, Eye level, High and Overhead, planned with `planPrevisCamera`, each give their own word, and the finished prompt never says "angle angle"; a path that turns left then moves toward the lead reads "Turns left, then pushes in"; a still path reads "Holds still"; no digit in any result.
+- [x] **Step 2: Write it.** Height: pitch of the first frame's gaze, up more than 4° is low, down more than 20° high, down more than 60° overhead. Low is only 6.9° up today. Move: split the frames where the kind of motion changes; for each part take the largest of: distance along the gaze (pushes in / pulls back), sideways (drifts left / right), up or down (rises / sinks), turning (turns left / right, looks up / down), change of field of view (zooms in / out); ignore parts under 0.15 m, 3° or 10% of the shot; add "slowly" under 0.4 m/s or 8°/s, "fast" over 2 m/s or 45°/s; join at most three with "then".
+- [x] **Step 3:** For an approved camera, both callers pass the height from `rehearsalCameraFrames(rehearsal)`, and the move words when `camera.path` is set. `rehearsalCameraFrames` can be empty for an approved camera: then use the trajectory that was drawn (`createRehearsalTrajectory`). A path wins over the plan's move everywhere: in the bundle's motion, its locked flag, the prompt and the provider's preset, which is left out. Ready moves keep their descriptor. Without an approved camera nothing changes.
+- [x] **Step 4:** A test through `resolveNodeCreativePlan`: a high approved camera gives "high angle", a drawn path gives its words. One through each adapter's output: a moving path on a plan that says Static is not "locked" and sends no preset. Commit "Tell the video model the height and the move that were really set up".
 
 ## Task 4: Preview quality stops touching approvals
 
 **Files:** `server/src/domain/shotRehearsal.ts`, approve route in `index.ts`, `client/src/services/rehearsalApproval.ts`, `client/src/utils/three/previsFrames.ts`, `PrevisFloatingHud.tsx`. Test: `server/test/routes/previsShotSync.test.ts`.
 
-- [ ] **Step 1: Failing test:** approve, change `previsDetailLevel`, expect `rehearsalChange(...)` to be `'current'`.
-- [ ] **Step 2:** Drop `detailLevel` from `sceneInputs` and from the comparison. Approval always stores and captures `'look'`. The menu stays until phase 3 and says "Preview only".
-- [ ] **Step 3:** Remove the "Without people" switch with its state. The clip shown is the one with people; both files are still made, because a workflow can use either.
-- [ ] **Step 4:** Commit "Keep approvals when the preview quality changes".
+- [x] **Step 1: Failing test:** approve, change `previsDetailLevel`, expect `rehearsalChange(...)` to be `'current'`.
+- [x] **Step 2:** Drop `detailLevel` from `sceneInputs` and from the comparison. Approval always stores and captures `'look'`. The menu stays until phase 3 and says "Preview only".
+- [x] **Step 3:** Remove the "Without people" switch with its state. The clip shown is the one with people; both files are still made, because a workflow can use either.
+- [x] **Step 4:** Commit "Keep approvals when the preview quality changes".
 
 ## Phase check
 

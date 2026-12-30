@@ -1,5 +1,7 @@
 # Shots and the 3D set: roadmap
 
+Status: **all phases built**, 2026-12-31.
+
 Two pieces of work, built as one line of phases:
 
 - the rules and data: [One 3D set per location](../specs/2026-12-30-one-3d-set-design.md) ("the spec")

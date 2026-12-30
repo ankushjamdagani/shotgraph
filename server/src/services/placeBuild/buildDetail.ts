@@ -2,8 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
 import { PLACE_BUDGET, type BuiltPlaceCost } from '../../domain/builtPlace.js';
-import { containedPath } from '../fileSafety.js';
-import { locationPictures } from '../placePlan/plan.js';
 import { readPlacePlan } from '../placePlan/store.js';
 import { ATTR, withSpan } from '../../observability/trace.js';
 import { runCodexFolder } from '../../runners/codexRunner.js';
@@ -43,8 +41,6 @@ export interface BuildPlaceDetailOptions {
   engine?: string;
   model?: string;
   jobId?: string;
-  /** On trial (`scripts/model-tests`): the first round sees the location's picture. */
-  useLocationPicture?: boolean;
   signal?: AbortSignal;
   onPhase?: (phase: string) => void;
   runFolder?: typeof runCodexFolder;
@@ -177,9 +173,6 @@ export async function buildPlaceDetail(
     .filter((a) => a.category === 'environment' && a.builtPlaceId === options.placeId)
     .map((a) => a.id);
 
-  const pictures = options.useLocationPicture
-    ? locationPictures(project, linkedAssetIds).map((picture) => containedPath(project.projectRoot, picture)) : [];
-
   const jobKey = options.jobId ?? `build_${nanoid(8)}`;
   const workDir = await createPlaceWorkDir(project.projectRoot, jobKey);
 
@@ -292,7 +285,7 @@ export async function buildPlaceDetail(
 
           const prompt =
             round === 1
-              ? buildFirstPrompt(rounds, pictures.length > 0)
+              ? buildFirstPrompt(rounds)
               : buildNextPrompt({
                   round,
                   totalRounds: rounds,
@@ -306,7 +299,7 @@ export async function buildPlaceDetail(
           try {
             const res = await runFolder(prompt, {
               cwd: workDir,
-              images: round > 1 ? lastImages : pictures.length ? pictures : undefined,
+              images: round === 1 ? undefined : lastImages,
               sessionId,
               model: options.model,
               signal: options.signal,

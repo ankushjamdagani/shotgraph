@@ -9,9 +9,20 @@ import { openShot, switchTheme } from './steps';
 
 // Cameras in a set are planned by the language model.
 let model: Awaited<ReturnType<typeof fakeLanguageModel>>;
-test.beforeAll(async ({ ports }) => { model = await fakeLanguageModel(ports.language, (prompt) => prompt.includes('The attached sketch')
+test.beforeAll(async ({ ports }) => { model = await fakeLanguageModel(ports.language, (prompt) => prompt.includes('Alice drives the car') ? aliceDrives : prompt.includes('The attached sketch')
   ? { ...aliceWalks, sketchedCamera: [{ at: 0, position: [-2, 1.5, 5], target: [0, 1, 1] }] } : aliceWalks); });
 test.afterAll(() => model.close());
+
+/** Alice drives through the yard, filmed from the dashboard. */
+const along = (x: number, y: number, z: number) => ({ position: [x, y, z - 3], motion: [{ at: 0, position: [x, y, z - 3] }, { at: 1, position: [x, y, z] }] });
+const aliceDrives = {
+  objects: [
+    { name: 'Car', kind: 'vehicle', shape: 'box', color: '#101010', size: [1.8, 1.5, 4.4], facingDeg: 0, ...along(0, 0.75, 0) },
+    { name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b', size: [0.5, 1.7, 0.36], stance: 'sit', facingDeg: 0, attachedTo: 'Car', ...along(-0.35, 0.95, 0) },
+  ],
+  camera: { subjects: ['Car', 'Alice'], angle: 'eye', side: 'front', mount: 'interior' },
+  needsFromSet: [],
+};
 
 const view = (position: number[], target = [0, 1, 0]) => ({ position, target, mm: 35 });
 const YARD = {
@@ -350,4 +361,36 @@ test('a sketch gives its framing to a new camera, only when somebody asks', asyn
   await expect(tools.getByRole('button', { name: /^Use this framing/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('the view from inside a car in a set shows the driver, not the car around the camera', async ({ page, request, project }) => {
+  test.slow();
+  const { base, load, scene, room, shotOf, tab, loaded } = await film(page, request, project);
+  const shotList = (await load()).nodes[scene.id].shotList.map((plan: any) => plan.id === 'one' ? { ...plan, action: 'Alice drives the car.' } : plan);
+  const planned = await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList } });
+  expect(planned.ok(), await planned.text()).toBeTruthy();
+  await page.reload();
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+  expect(cameraOf(await shotOf('one'))).toMatchObject({ stagedIn: {}, changes: { camera: { mount: 'interior' } } });
+  await room.getByRole('button', { name: /Approve/ }).click();
+  await expect.poll(async () => cameraOf(await shotOf('one')).approvedRehearsal?.frames?.startUrl, { timeout: 30_000 }).toBeTruthy();
+  const file = path.join(project.projectRoot, cameraOf(await shotOf('one')).approvedRehearsal.frames.startUrl);
+  await fs.copyFile(file, test.info().outputPath('still.png'));
+  const seen = await page.evaluate(async (url) => {
+    const picture = new Image();
+    picture.src = url;
+    await picture.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), context = canvas.getContext('2d')!;
+    context.drawImage(picture, 0, 0, 64, 64);
+    const { data } = context.getImageData(0, 0, 64, 64);
+    const at = (x: number, y: number) => Array.from(data.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3));
+    return { corner: at(3, 3), middle: at(32, 32) };
+  }, `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`);
+  // The sky, which the roof of the car would hide.
+  expect(Math.min(...seen.corner)).toBeGreaterThan(80);
+  // Alice, who is bluer than anything behind her.
+  expect(seen.middle[2]).toBeGreaterThan(seen.middle[0] * 1.3);
 });

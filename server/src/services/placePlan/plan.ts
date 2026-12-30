@@ -2,7 +2,6 @@ import { ATTR, recordEvent, withSpan } from '../../observability/trace.js';
 import { runModelJson } from '../../runners/modelRunner.js';
 import { PLACE_NOTE_MAX } from '../../domain/builtPlace.js';
 import type { PlacePlan, PlacePlanInput, PlacePlanProblem } from '../../domain/placePlan.js';
-import { resolveAssetVariant } from '../../domain/assets.js';
 import type { FilmProject } from '../projectService.js';
 import { saveBuiltPlace, type ExpectedSet, type SaveBuiltPlaceOptions, type SaveBuiltPlaceResult } from '../builtPlaces.js';
 import { planBoxes } from './boxes.js';
@@ -25,7 +24,6 @@ export type PlanModelCall = (
     signal?: AbortSignal;
     timeoutMs: number;
     cwd?: string;
-    images?: string[];
   },
 ) => Promise<unknown>;
 
@@ -39,8 +37,6 @@ export interface PlanBuiltPlaceOptions {
   previousPlan?: PlacePlan;
   /** Things the set lacks. They are added to `previousPlan`, and nothing that is there changes. */
   needs?: string[];
-  /** On trial (`scripts/model-tests`): a new set is designed after the location's picture. */
-  useLocationPicture?: boolean;
   signal?: AbortSignal;
   onPhase?: (phase: string) => void;
   expected?: ExpectedSet;
@@ -63,27 +59,19 @@ function isInvalidJson(err: unknown): err is Error {
 
 function defaultCallModel(
   prompt: string,
-  options: { engine?: string; model?: string; signal?: AbortSignal; timeoutMs: number; cwd?: string; images?: string[] },
+  options: { engine?: string; model?: string; signal?: AbortSignal; timeoutMs: number; cwd?: string },
 ): Promise<unknown> {
   return runModelJson<unknown>(prompt, options.engine, {
     cwd: options.cwd,
     model: options.model,
     signal: options.signal,
     timeoutMs: options.timeoutMs,
-    images: options.images,
   });
 }
 
 /** What a version of a set was made for, in the user's words. */
 export const setNote = ({ change, needs }: Pick<PlanBuiltPlaceOptions, 'change' | 'needs'>): string | undefined =>
   (needs ? `Added: ${needs.join(', ')}` : change?.trim())?.slice(0, PLACE_NOTE_MAX) || undefined;
-
-/** The picture in use of each location. */
-export const locationPictures = (project: FilmProject, assetIds: string[]): string[] => assetIds.flatMap((id) => {
-  const asset = project.assets?.[id];
-  const url = asset && resolveAssetVariant(asset).media?.mediaUrl;
-  return url ? [url] : [];
-});
 
 /** Has the model design or change a plan until it passes every check. Saves nothing. */
 export async function designPlan(project: FilmProject, options: PlanBuiltPlaceOptions): Promise<{ input: PlacePlanInput; plan: PlacePlan }> {
@@ -117,11 +105,8 @@ export async function designPlan(project: FilmProject, options: PlanBuiltPlaceOp
         throwIfAborted(options.signal);
         options.onPhase?.(attempt === 1 ? 'Planning' : `Fixing the plan (${attempt} of ${PLACE_PLAN_MAX_ATTEMPTS})`);
 
-        // Repairs and changes work from the plan, which the picture is already in.
-        const images = options.useLocationPicture && best === undefined ? locationPictures(project, options.assetIds) : [];
         const prompt = buildPlanPrompt({
           input,
-          pictured: images.length > 0,
           plan: best,
           change: best === undefined ? undefined
             : extend ? extend.ask
@@ -140,7 +125,6 @@ export async function designPlan(project: FilmProject, options: PlanBuiltPlaceOp
             signal: options.signal,
             timeoutMs: PLACE_PLAN_ATTEMPT_TIMEOUT_MS,
             cwd: project.projectRoot,
-            ...(images.length ? { images } : {}),
           });
         } catch (err: unknown) {
           // Only an unreadable answer is worth another try. A usage limit, a missing sign-in or a timeout is not.

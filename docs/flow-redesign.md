@@ -2,6 +2,8 @@
 
 Decided 2026-12-15 in a filmmaker review of every node and field. This document is the target. Where the code disagrees, the code is out of date. Pre-release: no migration, no legacy aliases. Old projects may stop opening.
 
+> **Partly replaced.** How 3D sets, cameras, sketches, frames and approvals work is decided in [One 3D set per location](superpowers/specs/2026-12-30-one-3d-set-design.md): a location has one 3D set, a shot can have several cameras and one approved, and Camera, Frame and Take are the stages of a shot. What this document says under Previs, Shot and "The film stage" about those is history. In Linear, Scenes, Previs and Takes became one step, [Shots](superpowers/plans/2026-12-29-shots-board.md).
+
 ## Principles
 
 1. **The graph is for creative decisions.** Nodes are things a filmmaker writes and branches. Generated outputs live inside nodes as versions. Assembly and delivery live in workspaces, not nodes.
