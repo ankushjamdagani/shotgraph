@@ -142,7 +142,7 @@ The frame prompt takes its light from the scene (`storyboardFramePrompt.ts:264,3
 
 | File | Holds |
 |---|---|
-| `layout/StepRoom.tsx` | Picture, the bar under it, the side panel, the main button. Shared by the four steps |
+| `RoomLayout.tsx` (exists) | Gains a bar over the picture and a play bar under it. Shared by the four steps |
 | `layout/VersionBar.tsx` | "Camera 2 of 3", previous, next, "…"; the same for sketches, frames, takes |
 | `layout/CompareView.tsx` | Two pictures side by side, with what to compare with |
 | `layout/PlayBar.tsx` | Play, time, scrub |
@@ -155,6 +155,24 @@ The frame prompt takes its light from the scene (`storyboardFramePrompt.ts:264,3
 | `camera/CameraNotes.tsx` | Missing thing, no place yet, checks, rough set |
 
 `PrevisViewport3D` stays the only 3D view. The node canvas keeps `PrevisFloatingHud`; it loses what the spec removes.
+
+### What the code says about Part B (checked 2026-12-30 at `3798c27`)
+
+| Task | The plan assumed | The code | So |
+|---|---|---|---|
+| 7 | The four steps need a new shared layout | Plan, Camera, Frame and Take already share `RoomLayout` (picture, tray, fields, action) | Extend `RoomLayout` with a bar over the picture and a play bar. No `StepRoom` beside it |
+| 7 | `VersionBar` replaces every picker | `CameraBar` holds the camera picker; Frame and Take have their own, with ratings and deletion | Only Camera moves to `VersionBar` now. Frame and Take follow when their own screens are built |
+| 7 | The editor can be split by screen | `PrevisShotWorkspace` holds draft, save, approval, capture and three layouts (panel, workspace, room) in one function | First move draft, save, approval and capture to `useCameraDraft.ts`, used by both the node canvas and the room. The `room` layout then leaves `PrevisFloatingHud` |
+| 8 | Opening is one event | `go()` is the only way in from inside the room, but `openShot` keeps the Camera tab while passing, and `handleInitializePrevis` creates the Previs first | `RoomTarget.opened` is set by `go`'s caller and is never kept: a second render or a reload counts as passing. `ifNone` is sent once per shot and opening |
+| 8 | `making` says it all | A camera left by a server that stopped still says `making`; `useMaking` in `CameraBar` asks the job | `cameraStepState` takes the job's answer as input and never reads `making` alone |
+| 9 | Dials slide freely | Size, side and angle are fixed names (`side` has six, `angle` four) | A dial has named stops and snaps to them. In between is what dragging the picture is for |
+| 9 | "Over his shoulder" and "his eyes" exist | `shoulder: true` films the first subject over the second; `mount: 'pov'` is someone's eyes | Which side sets `subjects` order, `shoulder` or `mount`, and clears the other two. With one person those stops are absent |
+| 9 | "How far" exists | Every move has one fixed amount in `planPrevisCamera` (push 1.15 to 0.85, turn 26°, rise 0.55 rad) | New `camera.amount?: 'little' \| 'lot'`; left out is "Some", which is today's move exactly |
+| 9 | People and dials save together | People go through `useShotSet` (blocking), dials through the camera's settings; both open at once is what `rebaseFraming` is for | Side, height and amount stay framing edits (`forceShot`). Size, lens and move stay settings |
+| 10 | The words must be stored | `cameraMoveWords` works them out from the path, and the server does so again for the take | Shown, not edited and not saved, so they can never differ from the move |
+| 10 | Arrow keys and scrolling | The recorder knows W A S D, Q and E, and dragging | Add arrows and the wheel to `move()` in `VirtualCamera` |
+| 11 | "Move it out" is there | Nothing moves a camera out of a wall | The button pulls the solved camera toward its subject until `checkShotCamera` is content, and saves it as a path. It is not shown if no such point exists |
+| 12 | Dropped moves can go | `REHEARSAL_MOVES` also reads the words of a script | Only the choices go. `parseRehearsalMove` and the solver stay as they are |
 
 ### Tasks 7–12, one commit each
 
