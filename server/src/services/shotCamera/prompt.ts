@@ -41,6 +41,8 @@ export interface ShotCameraInput {
   /** Things earlier shots here had with them: for their size and colour, not to be drawn because of this. */
   earlierThings: Array<{ name: string; kind?: string; size: number[]; color: string; moved?: { from: number[]; to: number[] } }>;
   set: { area: PlacePlan['area']; objects: Array<{ id: string; what: string; center: number[]; size: number[]; turn: number; solid: boolean }> };
+  /** What the lens sees, for a camera that is set up after a sketch. */
+  lensSees?: { horizontalDeg: number; verticalDeg: number };
   suggestion?: { camera: Array<{ position: number[]; target: number[] }>; people: Array<{ name: string; feet: number[]; stance?: string }> };
 }
 
@@ -76,6 +78,7 @@ export function buildShotCameraPrompt(input: ShotCameraInput, problems: string[]
     LAYOUT_RULES.action_camera, LAYOUT_RULES.spec,
     'suggestion is a camera and standing places this set was tested with. `feet` is where the feet are. Stage people at those places, in those stances, unless the action says otherwise: the tested camera is used when it still sees them. For somebody who sits, the body is over the seat, just behind the feet.',
     'Everything that moves in the action comes with the shot, also a vehicle that drives past or that the camera rides on: return it with motion. earlierThings.moved is the way something went in the shot before: it goes the same way along the same line here, unless the action turns it round, and an action that shows the same moment again starts where that moment does, not where the last shot ended. A camera on or in a moving vehicle uses mount, with that vehicle as the first subject; suggestion.camera then shows where the vehicle is and which way the camera on it looks.',
+    ...(input.lensSees ? ['The attached sketch shows the framing the user wants for this shot. Set the camera up so that its picture has the same composition: who or what is where in the frame, how large, from which side and height, and what lies behind them. Return it as sketchedCamera: an array of 1 to 4 keys {at, position, target}, at from 0 through 1, position and target in the coordinates of the set. One key is a camera that stands still; follow the movement of the shot with more, starting from the sketch. The lens is fixed: lensSees gives the angles it covers, so work the distance out from them. Keep the camera inside the set and clear of solid boxes, and people in view. Stage people where the sketch has them, as long as the action and the set allow it. The set is as it is: take no buildings, furniture, faces or light from the sketch. panelSpec still counts.'] : []),
     'The input:',
     JSON.stringify(input, (_, value) => typeof value === 'string' ? value.slice(0, 600) : value),
     ...(problems.length ? ['Your last answer had these problems. Answer again in full and correct them:', ...problems.map((problem) => `- ${problem}`)] : []),

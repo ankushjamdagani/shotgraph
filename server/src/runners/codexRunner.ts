@@ -17,6 +17,7 @@ export async function runCodexJsonDetailed<T>(
 ): Promise<{ data: T } & CliTelemetry> {
   const args = codexArgs('read-only');
   if (options.model) args.push('--model', options.model);
+  for (const image of options.images ?? []) args.push('--image', image);
   args.push('--', prompt + '\nReturn only valid JSON. Do not use tools.');
   const result = await executeProcess('codex', args, { ...options, onStdoutChunk: undefined, timeoutMs: options.timeoutMs ?? 120000 });
   if (result.exitCode !== 0) throw withProcessOutput(new Error('Codex CLI failed. Check its installation and authentication.'), result);

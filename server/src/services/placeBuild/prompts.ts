@@ -43,7 +43,7 @@ export function formatTopZonesLines(topZones: readonly ZoneCostSummary[]): strin
   return lines.join('\n');
 }
 
-export function buildFirstPrompt(rounds: number): string {
+export function buildFirstPrompt(rounds: number, pictured = false): string {
   return `You are building a detailed 3D set for film previs. Read brief.md (the place), site.json (the cameras and required ids, fixed; \`track\` holds camera keys with eased motion between them) and KIT.md (shared parts and the format; the sources are kit.js and describe.js if you need exact behaviour). Do not edit those files.
 
 Write exactly one file: world.json. It is a JSON scene description, read by describe.js. No code. The shared parts were made for other places, so most of this one needs your own shapes: use components, repeat, extrude, lathe and tube. You may write a throwaway script to produce the file, but world.json must stand alone and stay readable by zone.
@@ -59,7 +59,7 @@ How to work:
 - Budget for the whole place after saving: 1500 meshes, 2.5 million triangles, 40 MB. Saving merges pieces that share a material and repeats identical groups, so use few materials, and build repeated things as components placed with position, rotation and even scale.
 - Before you finish, check the file against describe.js for unknown types, wrong argument names and wrong coordinates, and check that no camera in site.json starts or passes inside an object.
 
-Finish with a short list of what you built and what you know is weak.`;
+Finish with a short list of what you built and what you know is weak.${pictured ? '\n\nThe attached picture shows this place as the film sees it. Take materials, colours, wear, period and the kind of building from it. Positions, sizes and ids come from brief.md and site.json alone. Build no people.' : ''}`;
 }
 
 export function buildNextPrompt(opts: {

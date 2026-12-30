@@ -15,15 +15,15 @@ const alice = { name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b
 const camera = { subjects: ['Alice'], angle: 'eye', side: 'front' };
 const good = { objects: [alice], camera, needsFromSet: [] };
 
-function run(answers: unknown[], { change, set = {}, input, signal }: { change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; input?: PlacePlanInput; signal?: AbortSignal } = {}) {
+function run(answers: unknown[], { change, set = {}, input, signal, framing }: { framing?: { path: string }; change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; input?: PlacePlanInput; signal?: AbortSignal } = {}) {
   const project = makeProject();
   project.nodes['previs-1'].modelEngine = 'claude-cli';
   project.nodes['scene-1'].assetBindings = [{ assetId: 'char-1' }];
   change?.(project);
-  const callModel = vi.fn(async (_prompt: string) => structuredClone(answers[Math.min(callModel.mock.calls.length, answers.length) - 1]));
+  const callModel = vi.fn(async (_prompt: string, _engine?: string, _options?: { images?: string[] }) => structuredClone(answers[Math.min(callModel.mock.calls.length, answers.length) - 1]));
   const result = planShotCamera({
     project, projectRoot, previsId: 'previs-1', planId: 'shot-1', placeId: 'place-1',
-    set: { ...makePlacePlan(), ...set }, input, signal, callModel: callModel as never,
+    set: { ...makePlacePlan(), ...set }, input, signal, framing, callModel: callModel as never,
   });
   return { result, callModel };
 }
@@ -151,5 +151,30 @@ describe('planning a camera in a set', () => {
     const cancelled = run([good], { signal: stop.signal });
     await expect(cancelled.result).rejects.toThrow();
     expect(cancelled.callModel).not.toHaveBeenCalled();
+  });
+});
+
+describe('a camera after a sketch', () => {
+  const framing = { path: 'assets/sketch.png' };
+  const from = (position: number[]) => ({ ...good, sketchedCamera: [{ at: 0, position, target: [0, 1.4, 0] }] });
+
+  it('sends the sketch and takes the camera of the answer, not the tested one', async () => {
+    const input: PlacePlanInput = { aspectRatio: '2.39:1', places: [], scenes: [{ shots: [{ id: 'shot-1', action: 'Alice walks', duration: 4 }] }] };
+    const { result, callModel } = run([from([3, 1.5, 2])], { framing, input, set: { shots: [{ id: 'shot-1', why: '', camera: [{ t: 0, position: [-4, 1.5, 0], target: [0, 1.4, 0], mm: 36 }], marks: [] }] } });
+    const made = await result;
+    expect(callModel.mock.calls[0][2]?.images).toEqual(['assets/sketch.png']);
+    expect(callModel.mock.calls[0][0]).toContain('"lensSees"');
+    expect(callModel.mock.calls[0][0]).toContain('"suggestion":{"camera":[]');
+    expect(made).toMatchObject({ sketched: true, problems: [] });
+    expect(made.path?.keys[0].position).toEqual([3, 1.5, 2]);
+  });
+
+  it('asks again when that camera sees nobody, and when the answer has none', async () => {
+    const wall = { id: 'wall', what: 'wall', center: [-2, 2, 0] as [number, number, number], size: [0.2, 4, 6] as [number, number, number], turn: 0, solid: true, part: 'main' };
+    const hidden = run([from([-4, 1.5, 0]), from([3, 1.5, 2])], { framing, set: { objects: [wall] } });
+    expect((await hidden.result).path?.keys[0].position).toEqual([3, 1.5, 2]);
+    expect(hidden.callModel).toHaveBeenCalledTimes(2);
+    const none = run([good, from([3, 1.5, 2])], { framing });
+    expect((await none.result).sketched).toBe(true);
   });
 });

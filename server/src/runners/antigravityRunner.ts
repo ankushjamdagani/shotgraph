@@ -6,6 +6,8 @@ export interface ModelPromptOptions extends RunOptions {
     model?: string;
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     mode?: 'accept-edits' | 'auto' | 'plan';
+    /** Pictures the model looks at, relative to `cwd`. Only for an engine that `takesPictures`. */
+    images?: string[];
 }
 const AGY_BIN_PATH = process.env.AGY_BIN_PATH || 'agy';
 /**

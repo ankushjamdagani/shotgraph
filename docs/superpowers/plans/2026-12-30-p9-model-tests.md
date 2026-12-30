@@ -12,32 +12,33 @@
 
 **Needs:** phases 4 and 5.
 
-## Task 0: Refresh
+## Refreshed 2026-12-30: what the code showed
 
-- [ ] Check files and signatures against the code, write out the steps with code, commit the plan.
+- No trial film had a picture of its location or a sketch, so both have to be made first (14 pictures).
+- A rough set is drawn as plain boxes. It shows layout and cameras, never materials. Whether a set *looks* like the picture shows only in a detailed one. So the comparison has two steps, and the dear one runs only if the first does not already say no.
+- The pictures that sets are saved with leave people out. The sheets for the judge put them in (`withPeople`).
+- A sketch cannot steer a camera through side and height alone. With one, the model returns the camera itself (`sketchedCamera`), held against the set like a tested one.
+
+**Measured in earlier trials (Codex, `gpt-6.3-astra`):** a call for a set about 14,500 tokens and 25 to 136 s, 1.75 calls a set; a camera about 11,000 tokens and 11 to 26 s. Pictures and detailed builds were not measured.
 
 ## Task 1: Pictures for a text model
 
-**Files:** `antigravityRunner.ts` (declares `ModelPromptOptions`, which gains `images?: string[]`), `modelRunner.ts` (`runModelJson`), `codexRunner.ts` (`runCodexJsonDetailed` sends none today; only `runCodexFolder` has `images`), `placePlan/plan.ts` (`PlanModelCall`, `defaultCallModel` rebuild the options and would drop it), Create `takesPictures(engine): boolean`. Test `server/test/modelRunner.test.ts`.
-
-- Paths go through `containedPath` with the project's root. The default engine is resolved before `takesPictures` is asked. An engine that takes none throws before the call, it never drops them in silence; callers ask `takesPictures` first.
-- The trace records which pictures were sent.
-- [ ] Tests: Codex gets `--image` once per picture; another engine with pictures throws; a path outside the project is refused.
+- [x] `ModelPromptOptions.images`, relative to `cwd`; `takesPictures(engine)` in `modelRunner.ts` (Codex only). Another engine is refused before the call, also when it is the default. The trace names the pictures. Tests: `server/test/modelRunner.test.ts`.
 
 ## Task 2: The location's picture for the set
 
-**Files:** `placePlan/plan.ts`, `prompt.ts`, `placeBuild/buildDetail.ts` (first round only), behind an option `useLocationPicture`.
-
-- The prompt says what the picture is for: materials, period, layout where it shows it; the shots' needs win where they differ.
-- [ ] `scripts/compare-sets.ts`: for four locations (small room, street, car interior, open land), two sets with and two without the picture. It saves contact sheets, attempts, minutes and check results in a folder, side by side and with the names hidden.
-- [ ] The user judges without knowing which is which: which set looks more like the picture, which has the better cameras. **Keep it** if it is preferred in at least three of the four locations and does not need more attempts on average.
-- [ ] Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
+- [x] `useLocationPicture` in `designPlan` (new designs only, not repairs) and in `buildPlaceDetail` (first round). Off everywhere in the app.
+- [x] `scripts/model-tests/make-pictures.ts` and `compare-sets.ts`: four locations, two pairs each. Dry without `--go`; `--max-calls` is a hard stop; a finished answer is never paid for twice.
+- [ ] **Ask the user** for the pictures and the rough sets, with number and cost. Run them.
+- [ ] The user judges the rough pairs (layout, cameras), names hidden. A location counts for the picture when it wins more pairs than it loses. Lost in two or more locations, or more attempts on average: stop here and drop it.
+- [ ] Otherwise **ask again** for `--detail`: one pair per location, two rounds each. The user judges the looks.
+- [ ] **Keep it** if it is preferred in at least three of the four locations and does not need more attempts on average. Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
 
 ## Task 3: "Use this framing"
 
-**Files:** `shotCamera/plan.ts` gains `framing?: { path: string }`, behind the test script.
-
-- [ ] `scripts/compare-framings.ts`: ten shots of one film with a drawn, imported or AI sketch. Cameras with and without the sketch, next to the sketch.
+- [x] `framing?: { path }` in `planShotCamera`. The lens is fixed, so the prompt says what it sees (`lensSees`), and the tested camera is left out of the suggestion.
+- [x] `scripts/model-tests/compare-framings.ts`: ten shots of the trial films (kitchen 4, taxi 4, street, moor), in the sets they have.
+- [ ] **Ask the user** together with task 2. Run them.
 - [ ] The user marks for each: closer to the sketch, same, or worse. **Keep it** if at least seven of ten are closer and none adds a blocking problem.
 - [ ] Kept: a button on a sketch, "Use this framing", which makes a new camera, never by itself and never replacing one. A sketch still outdates nothing. It gets an e2e test with a fake model. Not kept: delete it and note why in the spec.
 
@@ -50,5 +51,5 @@
 
 | Risk | Answer |
 |---|---|
-| Two runs per case prove little | They only decide between keeping and dropping; when it is close, drop it |
+| Two pairs per location prove little | They only decide between keeping and dropping; when it is close, drop it |
 | The judge knows which is which | Names are hidden until all are judged |

@@ -1,9 +1,9 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { z } from 'zod';
 import { planCast } from '../../domain/assets.js';
 import type { PlacePlan, PlacePlanInput } from '../../domain/placePlan.js';
 import { isFeetInsideSolid, pointInTurnedBox, toLocalBox } from '../../domain/placeGeometry.js';
-import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, previsHoldsScreenDirection, type CameraPath } from '../../domain/previs/camera.js';
+import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, previsHoldsScreenDirection, verticalFov, type CameraPath } from '../../domain/previs/camera.js';
 import { previsStanceAtMark, samplePrevisObject } from '../../domain/previs/motion.js';
 import { createRehearsalTrajectory } from '../../domain/previs/trajectory.js';
 import { inferPerformerBody } from '../../domain/placeStaging.js';
@@ -44,8 +44,14 @@ export interface ShotCameraResult {
   missing: MissingThing[];
   unplaced: UnplacedPerson[];
   problems: CameraProblem[];
+  /** The camera has the framing of the sketch it was asked for. */
+  sketched?: boolean;
   traceId?: string;
 }
+
+const point = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+const sketchedCameraSchema = z.array(z.object({ at: z.number().min(0).max(1), position: point, target: point })).min(1).max(4)
+  .refine((keys) => keys.every((entry, index) => !index || entry.at > keys[index - 1].at), 'The keys must be in order of time.');
 
 /** Feet this close to what is under them were meant to stand on it. */
 const SNAP = 0.15;
@@ -115,6 +121,8 @@ export function planShotCamera(options: {
   input?: PlacePlanInput;
   /** The side and height the camera has to keep, from one that was set up without the set. */
   keep?: Pick<NonNullable<PrevisLayout['camera']>, 'side' | 'angle'>;
+  /** On trial (`scripts/model-tests`): a sketch, relative to the project, whose framing the camera should have. */
+  framing?: { path: string };
   signal?: AbortSignal; callModel?: typeof runModelJson;
 }): Promise<ShotCameraResult> {
   const { project, projectRoot, previsId, planId, set } = options;
@@ -174,6 +182,8 @@ export function planShotCamera(options: {
       set: setInput(set),
       suggestion: suggestionInput(set, planId),
     };
+    // The tested camera would argue against the sketch.
+    if (options.framing && input.suggestion) input.suggestion.camera = [];
 
     const story = project.nodes[project.activeStoryId ?? ''];
     const said = [
@@ -189,7 +199,12 @@ export function planShotCamera(options: {
     const trajectoryOf = (layout: PrevisLayout, path?: CameraPath) => createRehearsalTrajectory(
       move, durationSec, settings.lensFocalLength, undefined, undefined, settings.shotType, layout, aspect, optics, path);
 
-    const tested = options.keep ? undefined : plannedCamera({ set, input: options.input, plan: filmed, film: project, aspectRatio });
+    const tested = options.keep || options.framing ? undefined : plannedCamera({ set, input: options.input, plan: filmed, film: project, aspectRatio });
+    if (options.framing) {
+      const vertical = verticalFov(parseFloat(settings.lensFocalLength ?? '') || 35, optics);
+      const horizontal = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(vertical) / 2) * aspect));
+      input.lensSees = { horizontalDeg: Math.round(horizontal), verticalDeg: Math.round(vertical) };
+    }
     /** How many reasons approval would have against the camera. */
     const refusals = (layout: PrevisLayout, path?: CameraPath) => {
       const frames = path ? pathFrames(path, durationSec)
@@ -200,7 +215,9 @@ export function planShotCamera(options: {
     };
 
     const read = (raw: unknown): ShotCameraResult => {
-      const { needsFromSet, ...drawn } = z.object({ needsFromSet: needsFromSetSchema }).passthrough().parse(raw);
+      const { needsFromSet, sketchedCamera, ...drawn } = z.object({
+        needsFromSet: needsFromSetSchema, sketchedCamera: options.framing ? sketchedCameraSchema : z.unknown(),
+      }).passthrough().parse(raw);
       const answer = correctCreatureKinds(normalizeGeneratedPrevis(drawn, earlier), said);
       const { layout: own, missing } = shotThings({ layout: answer, needsFromSet }, set);
       const known = settlePeople({
@@ -247,6 +264,13 @@ export function planShotCamera(options: {
           }
         }
       }
+      if (options.framing && !layout.camera.mount) {
+        const fov = verticalFov(parseFloat(settings.lensFocalLength ?? '') || 35, optics);
+        const wanted: CameraPath = { easing: 'smooth', keys: (sketchedCamera as z.infer<typeof sketchedCameraSchema>).map((entry) => ({ ...entry, fov })) };
+        const fit = fitPlanned(layout, wanted);
+        // Its problems are told to the model, so that the next answer still follows the sketch.
+        if (refusals(fit.layout, fit.path) <= refusals(layout)) return { ...result, ...fit, problems: check(fit.path, fit.layout), sketched: true };
+      }
       if (!problems.some(({ code }) => code === 'camera.in_solid' || code === 'lead.hidden')) return result;
 
       // The move is worked out without the set. Work it out again around the set's boxes, and keep that one if it is better.
@@ -266,6 +290,7 @@ export function planShotCamera(options: {
       options.signal?.throwIfAborted();
       const answer = await (options.callModel ?? runModelJson)(buildShotCameraPrompt(input, problems), engine.data, {
         cwd: projectRoot, model: model || undefined, timeoutMs: generationBudget('previs', engine.data), signal: options.signal,
+        ...(options.framing ? { images: [options.framing.path] } : {}),
       });
       options.signal?.throwIfAborted();
       return answer;

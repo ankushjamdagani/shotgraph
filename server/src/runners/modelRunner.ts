@@ -1,4 +1,5 @@
 import { getProviderPreferences, requireProviderAccess } from '../services/providerPreferences.js';
+import { containedPath } from '../services/fileSafety.js';
 import { runCodexJsonDetailed } from './codexRunner.js';
 import { runAntigravityCLIJson, ModelPromptOptions } from './antigravityRunner.js';
 import { runClaudeCLIJson } from './claudeRunner.js';
@@ -11,6 +12,17 @@ export async function defaultLanguageEngine() {
   return 'antigravity-cli';
 }
 
+/** Whether pictures can go to this engine with a text prompt. Ask first: sending them to another one throws. */
+export const takesPictures = (engine: string) => engine === 'codex-cli';
+
+/** The files to send, inside the project. An engine that takes none is refused, so that no picture is dropped in silence. */
+function picturesFor(engine: string, { images, cwd }: ModelPromptOptions): string[] | undefined {
+  if (!images?.length) return undefined;
+  if (!takesPictures(engine)) throw new Error('This language model takes no pictures. Choose Codex.');
+  if (!cwd) throw new Error('Pictures need the folder of their project.');
+  return images.map((image) => containedPath(cwd, image));
+}
+
 /**
  * Single entry point for every server-side text generation. Each call is an `llm.call` span holding the
  * exact prompt, engine, model and parsed output; the CLI's raw stdout/stderr land on its `process.exec` child.
@@ -18,9 +30,10 @@ export async function defaultLanguageEngine() {
 export async function runModelJson<T>(prompt: string, engine: string | undefined, options: ModelPromptOptions = {}): Promise<T> {
   engine ||= await defaultLanguageEngine();
   const resolvedEngine = engine;
+  const images = picturesFor(resolvedEngine, options);
   return withSpan('llm.call', 'llm', { [ATTR.provider]: resolvedEngine, [ATTR.model]: options.model ?? (resolvedEngine.endsWith('-cli') ? 'default' : undefined), 'studio.timeout_ms': options.timeoutMs }, async span => {
-    recordPrompt({ prompt });
-    const result = await runModelJsonUntraced<T>(prompt, resolvedEngine, options, raw => recordEvent('llm.raw_response', { [ATTR.rawResponse]: raw }));
+    recordPrompt({ prompt, references: options.images });
+    const result = await runModelJsonUntraced<T>(prompt, resolvedEngine, { ...options, images }, raw => recordEvent('llm.raw_response', { [ATTR.rawResponse]: raw }));
     if (result.requestModel) setAttrs({ [ATTR.model]: result.requestModel }, span);
     if (result.model && result.model !== 'default') setAttrs({ [ATTR.responseModel]: result.model }, span);
     recordUsage(result.usage, span);
