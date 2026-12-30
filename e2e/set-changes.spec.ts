@@ -83,7 +83,7 @@ test('after the set changed, the cameras that still fit are kept together and th
 
   await clickOnStage(page.getByRole('button', { name: 'Yard: look at 2 cameras' }));
   const list = page.getByRole('dialog', { name: 'The 3D set changed. Look at 1 camera.' });
-  await expect(list).toContainText('A yard shed was added.');
+  await expect(list).toContainText('A shed was added.');
   await expect(list.getByRole('region', { name: 'Still fit' })).toContainText('5.1');
   await expect(list.getByRole('region', { name: 'Need a look' }).getByRole('listitem')).toContainText(/5\.2 Closer.*shed/);
   await page.screenshot({ path: test.info().outputPath('list.png') });
@@ -98,7 +98,7 @@ test('after the set changed, the cameras that still fit are kept together and th
   await list.getByRole('button', { name: 'Open camera of 5.2' }).click();
   const room = page.getByRole('region', { name: 'Shot room' });
   await expect(room.getByText('The 3D set changed')).toBeVisible();
-  await expect(room.getByText('A yard shed was added.')).toBeVisible();
+  await expect(room.getByText('A shed was added.')).toBeVisible();
   await expect(room.getByText('Fix this before you approve.')).toBeVisible();
   await expect(room.getByText(/Approve it again/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('camera.png') });

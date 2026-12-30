@@ -48,13 +48,13 @@ async function extend(answers: object[], { needs = ['ladder'], input = makeBaseI
 describe('adding to a set that is filmed in', () => {
   it('names everything that is not only added', () => {
     const before = makeBasePlan(), crate = before.objects[1];
-    const how = (change: Partial<PlacePlanObject>) => brokenByExtension(before, { ...before, objects: before.objects.map((object) => object === crate ? { ...object, ...change } : object) });
+    const how = (change: Partial<PlacePlanObject>) => brokenByExtension(before, { ...before, objects: before.objects.map((object) => object === crate ? { ...object, ...change } : object) }).map(({ id, how }) => ({ id, how }));
     expect(how({ center: [3.002, 0.4, 2] })).toEqual([{ id: 'crate.low', how: 'moved' }]);
     expect(how({ size: [1.2, 0.8, 1.3] })).toEqual([{ id: 'crate.low', how: 'resized' }]);
     expect(how({ turn: 1 })).toEqual([{ id: 'crate.low', how: 'turned' }]);
     expect(how({ what: 'New crate' })).toEqual([{ id: 'crate.low', how: 'redescribed' }]);
     expect(how({ center: [3.0005, 0.4, 2] })).toEqual([]);
-    expect(brokenByExtension(before, { ...before, objects: before.objects.slice(1) })).toEqual([{ id: 'ground.pad', how: 'removed' }]);
+    expect(brokenByExtension(before, { ...before, objects: before.objects.slice(1) })).toMatchObject([{ id: 'ground.pad', how: 'removed' }]);
     expect(brokenByExtension(before, { ...before, objects: [...before.objects, ladder] })).toEqual([]);
   });
 

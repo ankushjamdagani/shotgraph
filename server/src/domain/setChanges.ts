@@ -1,7 +1,18 @@
 import type { PlacePlan, PlacePlanObject } from './placePlan.js';
 
 export type ThingChange = 'added' | 'removed' | 'moved' | 'resized' | 'turned' | 'made_solid' | 'redescribed';
-export interface SetChange { id: string; how: ThingChange }
+export interface SetChange { id: string; how: ThingChange; /** What to call it, where its id does not say so. */ name?: string }
+
+const idWords = (id: string) => id.replace(/[._-]+/g, ' ').trim();
+/** A thing by the first words of its description, such as "step ladder". The id serves where those go on too long. */
+export function changedThing({ id, what }: Pick<PlacePlanObject, 'id' | 'what'>, how: ThingChange): SetChange {
+  const few = (text: string) => text.split(/\s+/).length <= 4;
+  const phrase = what.split(/[,.;:(]/)[0].trim().replace(/^(an?|the)\s+/i, '');
+  // "wooden bench of weathered oak with a slab seat" is a wooden bench.
+  const words = few(phrase) ? phrase : phrase.split(/\s+(?:of|with|in|on|at|for|from|that|which|filled|holding|made)\s/)[0];
+  const name = words.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
+  return { id, how, ...(name && few(name) && name !== idWords(id) ? { name } : {}) };
+}
 
 /** Below this a thing counts as standing where it stood. */
 const MILLIMETRE = 0.001;
@@ -29,9 +40,9 @@ export function setChanges(before: PlacePlan, after: PlacePlan): SetChange[] {
     ...before.objects.flatMap((object): SetChange[] => {
       const next = now.get(object.id);
       const how = next ? thingChange(object, next) : 'removed';
-      return how ? [{ id: object.id, how }] : [];
+      return how ? [changedThing(next ?? object, how)] : [];
     }),
-    ...after.objects.filter(({ id }) => !known.has(id)).map(({ id }): SetChange => ({ id, how: 'added' })),
+    ...after.objects.filter(({ id }) => !known.has(id)).map((object) => changedThing(object, 'added')),
   ];
 }
 
@@ -49,13 +60,14 @@ const GROUPS: Array<[ThingChange[], string, string]> = [
 
 /** A sentence for the user: "The cabin door moved and a bench was added." */
 export function setChangeSentence(changes: readonly SetChange[]): string {
-  const name = (id: string) => id.replace(/[._-]+/g, ' ').trim();
+  const names = new Map(changes.map(({ id, name }) => [id, name ?? idWords(id)]));
+  const name = (id: string) => names.get(id)!;
   const parts = GROUPS.flatMap(([hows, one, many]) => {
     const ids = [...new Set(changes.filter(({ how }) => hows.includes(how)).map(({ id }) => id))];
     if (!ids.length) return [];
     if (ids.length > 2) return [`${ids.length} things ${many}`];
     const added = hows[0] === 'added';
-    return [`${ids.map((id) => added ? `${/^[aeiou]/i.test(id) ? 'an' : 'a'} ${name(id)}` : `the ${name(id)}`).join(' and ')} ${ids.length > 1 ? many : one}`];
+    return [`${ids.map((id) => added ? `${/^[aeiou]/i.test(name(id)) ? 'an' : 'a'} ${name(id)}` : `the ${name(id)}`).join(' and ')} ${ids.length > 1 ? many : one}`];
   });
   if (!parts.length) return '';
   const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];

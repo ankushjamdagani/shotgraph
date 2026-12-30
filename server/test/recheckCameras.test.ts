@@ -134,6 +134,14 @@ describe('what changed between two plans', () => {
     expect(setChanges(plan(wall), plan(box('wall', [0, 1.5, 0], [4, 3, 0.3])))).toEqual([{ id: 'wall', how: 'resized' }]);
     expect(setChanges(plan(wall), plan(box('wall', [0, 1.5, 0], undefined, { turn: 1 })))).toEqual([{ id: 'wall', how: 'turned' }]);
   });
+  it('calls a thing what its description calls it, unless that goes on too long', () => {
+    const added = (id: string, what: string) => setChangeSentence(setChanges(plan(), plan(box(id, [0, 1, 0], undefined, { what }))));
+    expect(added('ladder.kitchen', 'step ladder, a folding beech ladder.')).toBe('A step ladder was added.');
+    expect(added('yard.shed', 'An old shed')).toBe('An old shed was added.');
+    expect(added('jar.oats', 'Glass preserving jar filled halfway with oats')).toBe('A glass preserving jar was added.');
+    expect(added('bench.waiting', 'wooden bench of weathered honey-brown oak with a thick slab seat, facing the crossing')).toBe('A wooden bench was added.');
+    expect(added('jar.oats', 'Very old chipped green enamel jar')).toBe('A jar oats was added.');
+  });
   it('says it in a sentence', () => {
     expect(setChangeSentence([{ id: 'cabin-door', how: 'moved' }, { id: 'bench', how: 'added' }])).toBe('The cabin door moved and a bench was added.');
     expect(setChangeSentence(['a', 'b', 'c'].map((id) => ({ id, how: 'added' as const })))).toBe('3 things were added.');

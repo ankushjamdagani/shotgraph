@@ -103,12 +103,7 @@ export function brokenByExtension(before: PlacePlan, after: PlacePlan): Array<{ 
 
 - `npm run check`, `npm run lint`, `npm test`
 - New `e2e/set-changes.spec.ts` with fake planner and builder: extend, the list, Keep all, open a blocked one; undo Keep. Then `places`, `camera-step`, `make-set`, `shoot-and-previs`.
-- Still open. By eye: extend a real rough set and a real detailed one. Both call real text models: **ask the user first**.
-
-## Risks to check by hand
-
-| Risk | Check |
-|---|---|
-| "Fits" is wrong and a frame shows a changed place | Compare old and new camera pictures for ten cameras marked as fitting |
-| Two set jobs for one place | The second is refused while the first runs, extending included |
-| Keep during a set job | Keep names the version; the server refuses an old one |
+- By eye, with Codex: a step ladder and a wall shelf with jars were added to the rough trial kitchen (27 s), a bench and a pillar box to
+  the trial street (4 min). All old things and saved parts stayed the same, byte for byte, and all eight cameras were listed for a look.
+  The street was a detailed version made of plain boxes, so how well new parts match a finished set's style is not known yet.
+  The bench came out as a closed chest: the plan gave it one solid box, and the builder filled it.
