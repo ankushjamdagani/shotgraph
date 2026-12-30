@@ -746,6 +746,14 @@ describe('placePlan ported rules and input', () => {
     ).toMatch(/"Scout" walks through solid/);
   });
 
+  it.each([1.5, 15, 400])('planBoxes gives a set of any size a sun the runtime accepts, at %f m', (half) => {
+    const plan = makeBasePlan();
+    plan.area = { min: [-half, -half], max: [half, half] };
+    const { environment } = planBoxes(plan) as { environment: { sun: { size: number } } };
+    expect(environment.sun.size).toBeGreaterThanOrEqual(5);
+    expect(environment.sun.size).toBeLessThanOrEqual(200);
+  });
+
   it('planBoxes draws every object where the plan puts it', () => {
     const plan = makeBasePlan();
     plan.objects[1].turn = 30;

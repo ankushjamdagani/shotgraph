@@ -64,11 +64,13 @@ export function planBoxes(plan: PlacePlan): Record<string, unknown> {
   }));
   const [x, z] = [0, 1].map((i) => (plan.area.min[i] + plan.area.max[i]) / 2);
   const reach = Math.max(plan.area.max[0] - plan.area.min[0], plan.area.max[1] - plan.area.min[1]) / 2;
+  // The sun's shadows cover 5 to 200 m. A kitchen is smaller than that, open land may be larger.
+  const lit = Math.min(200, Math.max(5, Math.ceil(reach)));
   const environment = {
     sky: [[0, '#b9c6d2'], [0.5, '#e4e6e6'], [1, '#8b8780']],
     skyLight: 1,
     ambient: { sky: '#e8eef5', ground: '#a8a29a', intensity: 2.2 },
-    sun: { color: '#fff3e0', intensity: 3, from: [x + 30, 45, z + 20], center: [x, 0, z], size: Math.ceil(reach) },
+    sun: { color: '#fff3e0', intensity: 3, from: [x + 30, 45, z + 20], center: [x, 0, z], size: lit },
     fog: { color: '#e4e6e6', near: 80, far: 300 },
     exposure: 1,
   };
