@@ -1,4 +1,4 @@
-import type { PlacePlan } from '../domain/placePlan.js';
+import type { PlacePlan, PlacePlanInput } from '../domain/placePlan.js';
 import { shotPlaceId } from '../domain/assets.js';
 import { shotBuiltPlace } from '../domain/placeStaging.js';
 import type { CameraReason } from '../domain/cameraReasons.js';
@@ -14,6 +14,8 @@ export interface SetOfShot {
   placeId: string;
   versionId: string;
   plan?: PlacePlan;
+  /** What the set was planned from. */
+  input?: PlacePlanInput;
 }
 
 /** The 3D set of the shot's location, with its plan when that can be read. */
@@ -26,7 +28,7 @@ export async function setOfShot(
   if (!placeId || !place) return undefined;
   const { versionId } = place;
   const data = await read(project.projectRoot, placeId, versionId);
-  return { placeId, versionId, plan: data?.plan };
+  return { placeId, versionId, plan: data?.plan, ...(data?.input ? { input: data.input } : {}) };
 }
 
 /** The plan of the set a camera stands in, as the set is now. Throws when there is a set and its plan cannot be read. */

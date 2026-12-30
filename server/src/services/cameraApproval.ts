@@ -85,7 +85,7 @@ export function checkAgainstSet(project: FilmProject, target: FilmedTarget, came
   const { durationSec, settings, effective, filmed, aspect, layout, optics } = camera;
   if (!target.set || !layout) return [];
   const inSet: ApprovalIssue[] = checkShotCamera({
-    layout, set: target.set, plan: effective, durationSec, unplaced: target.camera.unplaced?.map(({ name }) => name),
+    layout, set: target.set, plan: effective, durationSec, aspect, unplaced: target.camera.unplaced?.map(({ name }) => name),
     trajectory: createRehearsalTrajectory(filmed.cameraMovement, durationSec, filmed.lensFocalLength, filmed.cameraOffset, filmed.targetOffset,
       settings?.shotType, layout, aspect, optics, filmed.path),
   }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));

@@ -3,7 +3,7 @@ import { Circle, MoreHorizontal, Square, TriangleAlert } from 'lucide-react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraMoveWords } from '../../../../../../server/src/domain/previs/cameraWords';
 import { createRehearsalTrajectory } from '../../../../../../server/src/domain/previs/trajectory';
-import { effectiveOptics } from '../../../../../../server/src/domain/previs/camera';
+import { effectiveOptics, pathStands } from '../../../../../../server/src/domain/previs/camera';
 import { invalidActionMarks, sortActionMarks } from '../../../../../../server/src/domain/generationTiming';
 import { rehearsalPanelAspectRatio } from '../../../../../../server/src/domain/rehearsalIntent';
 import { rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
@@ -141,10 +141,10 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const setPlan = useSetPlan(project.id, stagedPlaceRef);
   const inSet = useMemo(() => {
     if (!setPlan || !stageLayout) return undefined;
-    const held = { layout: stageLayout, set: setPlan, plan: effective, durationSec: Math.max(0.1, plannedDuration || 0.1) };
+    const held = { layout: stageLayout, set: setPlan, plan: effective, aspect: viewAspect, durationSec: Math.max(0.1, plannedDuration || 0.1) };
     const found = checkShotCamera({ ...held, trajectory });
     return { held, problems: found.filter(({ severity }) => severity === 'block'), warnings: found.filter(({ severity }) => severity === 'warn') };
-  }, [setPlan, stageLayout, effective, plannedDuration, trajectory]);
+  }, [setPlan, stageLayout, effective, viewAspect, plannedDuration, trajectory]);
   const blockedBySet = Boolean(inSet?.problems.length);
   const wayOut = useMemo(() => inSet && inSet.problems.length > 0 ? moveOut(inSet.held, trajectory, (clear) => createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], inSet.held.durationSec, lens,
     cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, clear), path?.easing) : undefined, [inSet, trajectory, moveType, lens, cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, path?.easing]);
@@ -189,15 +189,18 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
 
   const { around } = sideSubjects(stageLayout, framing);
   const things = (stageLayout?.objects ?? []).map(({ name }) => [name, name] as const);
-  const dialOff = busy || Boolean(path);
+  // The camera a set was tested with stands on a path of one spot. The dials work on it: turning one frames the shot anew.
+  const ownMove = path && !pathStands(path) ? path : undefined;
+  const dialOff = busy || Boolean(ownMove);
+  const anew = <T,>(set: (value: T) => void) => (value: T) => { if (path) changePath(); set(value); };
   const dialShown = !recording && !full && !fine && (
     shown === 'light' ? <Dial label="Light" value={lightName(light.rig)} stops={LIGHTS} disabled={busy} onChange={(name) => LIGHTS.some(([id]) => id === name) && light.set(lightNamed(name))} />
-      : path ? null
-      : shown === 'close' ? <Dial label="How close" value={shotType} stops={SIZES} disabled={dialOff} onChange={(value) => setShotType(value as typeof shotType)} />
-      : shown === 'side' && framing ? <Dial label="Which side" value={sideOf(framing)} stops={sideStops(stageLayout, framing)} disabled={dialOff} onChange={(value) => editFraming(toSide(stageLayout, framing, value))} />
-      : shown === 'high' && framing ? <Dial label="How high" value={framing.angle} stops={HEIGHTS} disabled={dialOff} onChange={(value) => editFraming({ angle: value as typeof framing.angle })} />
+      : ownMove ? null
+      : shown === 'close' ? <Dial label="How close" value={shotType} stops={SIZES} disabled={dialOff} onChange={anew((value) => setShotType(value as typeof shotType))} />
+      : shown === 'side' && framing ? <Dial label="Which side" value={sideOf(framing)} stops={sideStops(stageLayout, framing)} disabled={dialOff} onChange={anew((value) => editFraming(toSide(stageLayout, framing, value)))} />
+      : shown === 'high' && framing ? <Dial label="How high" value={framing.angle} stops={HEIGHTS} disabled={dialOff} onChange={anew((value) => editFraming({ angle: value as typeof framing.angle }))} />
       : null);
-  const ownPath = path && <p className="text-text-secondary">This camera follows a path of its own.{' '}
+  const ownPath = ownMove && <p className="text-text-secondary">This camera follows a path of its own.{' '}
     <button type="button" disabled={pending} className="text-text-primary underline underline-offset-4" onClick={() => changePath()}>Use a simple move</button></p>;
   const map = (side = false) => <CameraMap layout={stageLayout} set={setPlan} pose={pose} progress={progress} aspect={viewAspect} side={side} selected={shown === 'people' ? selected : undefined}
     disabled={busy || playing} onSelect={setSelected} onMoveCamera={moveCamera} onMoveObject={moveObject} />;
@@ -213,12 +216,12 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       <p className="text-xs text-text-secondary">Drag to look. Arrow keys or the wheel to move, Q and E for lower and higher.</p>
     </> : <>
       <div className="flex items-center gap-3">
-        <IconButton label={path ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger text-white hover:bg-danger/80" onClick={() => { setPlaying(false); recorder.current?.record(); }}><Circle className="size-4 fill-current" /></IconButton>
-        <p className="text-xs text-text-secondary">{path ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
+        <IconButton label={ownMove ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger text-white hover:bg-danger/80" onClick={() => { setPlaying(false); recorder.current?.record(); }}><Circle className="size-4 fill-current" /></IconButton>
+        <p className="text-xs text-text-secondary">{ownMove ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
       </div>
-      {path && <>
+      {ownMove && <>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" disabled={pending || path.keys.length < 3} onClick={() => changePath({ ...simplifyCameraPath(path, 6), easing: 'smooth' })}>Make it smoother</Button>
+          <Button size="sm" variant="secondary" disabled={pending || ownMove.keys.length < 3} onClick={() => changePath({ ...simplifyCameraPath(ownMove, 6), easing: 'smooth' })}>Make it smoother</Button>
           <Button size="sm" variant="secondary" disabled={pending} onClick={() => setFine(true)}>Change its points</Button>
         </div>
         <div className="space-y-1 rounded-lg bg-card p-3"><h4 className="text-xs text-text-secondary">In words</h4><p>{cameraMoveWords(trajectory.keyframes)}</p></div>
@@ -227,13 +230,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   </div>;
 
   const panels: Record<CameraDial, ReactNode> = {
-    close: <>{map()}{!path && <Chips label="Lens" value={lens} options={LENSES} disabled={dialOff} onChange={setLens} />}</>,
-    side: <>{map()}{!path && framing && things.length > 1 && <Chips label="Goes around" value={around} options={things} disabled={dialOff} onChange={(name) => editFraming(goAround(stageLayout, framing, name))} />}</>,
+    close: <>{map()}{!ownMove && <Chips label="Lens" value={lens} options={LENSES} disabled={dialOff} onChange={anew(setLens)} />}</>,
+    side: <>{map()}{!ownMove && framing && things.length > 1 && <Chips label="Goes around" value={around} options={things} disabled={dialOff} onChange={anew((name) => editFraming(goAround(stageLayout, framing, name)))} />}</>,
     high: map(true),
     move: <>
-      {!path && <Chips label="Ready moves" value={moveType} options={MOVES} disabled={dialOff} onChange={setMoveType} />}
-      {!path && framing && HAS_AMOUNT.has(moveType) && <Chips label="How far" value={framing.amount ?? 'some'} options={[['little', 'A little'], ['some', 'Some'], ['lot', 'A lot']]} disabled={dialOff}
-        onChange={(value) => editFraming({ amount: value === 'some' ? undefined : value as 'little' | 'lot' })} />}
+      {!ownMove && <Chips label="Ready moves" value={moveType} options={MOVES} disabled={dialOff} onChange={anew(setMoveType)} />}
+      {!ownMove && framing && HAS_AMOUNT.has(moveType) && <Chips label="How far" value={framing.amount ?? 'some'} options={[['little', 'A little'], ['some', 'Some'], ['lot', 'A lot']]} disabled={dialOff}
+        onChange={anew((value) => editFraming({ amount: value === 'some' ? undefined : value as 'little' | 'lot' }))} />}
       <label className="flex items-center justify-between gap-3 text-text-secondary">Seconds
         <input type="number" min={0.5} max={300} step={0.5} value={plannedDuration} disabled={busy || playing} className="h-8 w-20 rounded-md bg-card px-2 text-text-primary"
           onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) { setPlannedDuration(value); seekTo(0); } }} /></label>
@@ -269,9 +272,9 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const notes = <>
     {!blockedBySet && inSet?.warnings.map((problem) => <Note key={problem.code + problem.who} title={cameraProblemWords(problem).replace(/\.$/, '')} actions={problem.atSec !== undefined &&
       <Button size="sm" variant="secondary" onClick={() => seekTo(problem.atSec!)}>Go to {problem.atSec.toFixed(1)}s</Button>}>You can approve it like this.</Note>)}
-    {outside && !fine && !recording && <Note title={`${outside.who} is partly out of the picture`} actions={<>
+    {outside && !inSet?.warnings.some(({ code }) => code === 'lead.out_of_frame') && !fine && !recording && <Note title={`${outside.who} is partly out of the picture`} actions={<>
       <Button size="sm" variant="secondary" onClick={() => seekTo(outside.atSec)}>Go to {outside.atSec.toFixed(1)}s</Button>
-      {!path && moveType === 'static' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setMoveType('tracking')}>Follow {outside.who}</Button>}
+      {!ownMove && moveType === 'static' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => anew(setMoveType)('tracking')}>Follow {outside.who}</Button>}
     </>}>You can approve it like this.</Note>}
     {late.length > 0 && <Note title={`${late.map(({ label }) => label || 'A beat').join(', ')} ${late.length === 1 ? 'comes' : 'come'} after the end`} actions={
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => setActionMarks(sortActionMarks(actionMarks.map((mark) => late.includes(mark) ? { ...mark, atSec: plannedDuration } : mark)))}>Move to the end</Button>

@@ -59,6 +59,13 @@ describe('who a shot shows', () => {
     expect(planCast(project, project.nodes.scene, plan({ subjectAssetIds: ['tom', 'mara'] })).map((e) => e.asset.id)).toEqual(['mara', 'pier']);
   });
 
+  it('films over the shoulder the plan names, else over that of the first person', () => {
+    const assets = { mara: { name: 'Mara' }, leon: { name: 'Leon' } }, subjectAssetIds = ['mara', 'leon'];
+    expect(shotViewpointSubject(assets, { shotType: 'OTS', subjectAssetIds, action: 'Over Leon’s shoulder: Mara pushes the bowl.' })).toBe('Leon');
+    expect(shotViewpointSubject(assets, { shotType: 'OTS', subjectAssetIds, action: 'Mara looks over at Leon.' })).toBe('Mara');
+    expect(shotViewpointSubject(assets, { shotType: 'OTS', subjectAssetIds })).toBe('Mara');
+  });
+
   it('has no lead when it shows only the place', () => {
     expect(shotViewpointSubject({ mara: { name: 'Mara' } }, { shotType: 'OTS', subjectAssetIds: [] })).toBeUndefined();
   });

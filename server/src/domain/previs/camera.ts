@@ -864,3 +864,10 @@ export function pathFrames(path: CameraPath, duration: number): CameraKeyframe[]
   if (frames[frames.length - 1].timeSec < duration) frames.push({ ...frames[frames.length - 1], timeSec: duration });
   return frames;
 }
+
+/** Whether the camera stands still and looks at one point all the time. */
+export function pathStands({ keys }: CameraPath): boolean {
+  const near = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((value, axis) => value - b[axis])) < 0.01;
+  return keys.every((entry) => near(entry.position, keys[0].position) && near(entry.target, keys[0].target)
+    && Math.abs(entry.fov - keys[0].fov) < 0.1 && Math.abs((entry.roll ?? 0) - (keys[0].roll ?? 0)) < 0.1);
+}

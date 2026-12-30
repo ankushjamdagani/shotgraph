@@ -12,6 +12,15 @@ const baseActor: PrevisObject = {
 };
 
 describe('samplePrevisStance', () => {
+  it('keeps somebody seated who only turns, until a mark says otherwise', () => {
+    const turns = { name: 'Mara', kind: 'actor', shape: 'box', color: '#888888', size: [0.5, 1.7, 0.4], position: [0, 0.85, 0], stance: 'sit',
+      motion: [{ at: 0, position: [0, 0.85, 0] }, { at: 0.4, position: [0, 0.85, 0], facingDeg: 40 }, { at: 0.6, position: [0, 0.85, 0] }, { at: 1, position: [0, 0.85, 0], stance: 'stand' }],
+    } as Parameters<typeof samplePrevisStance>[0];
+    expect(samplePrevisStance(turns, 0.5, 4).sit).toBe(1);
+    expect(samplePrevisStance(turns, 0.7, 4).sit).toBe(1);
+    expect(samplePrevisStance(turns, 1, 4).stand).toBe(1);
+  });
+
   it('holds the previous mark stance until at most 0.5 s before the next mark, then eases to it', () => {
     const actor: PrevisObject = {
       ...baseActor,

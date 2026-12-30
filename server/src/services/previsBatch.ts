@@ -706,7 +706,7 @@ async function runPrevisBatchJob(
               // Generate outside the project save lock.
               const inSet = set?.plan && await options.planCamera({
                 project: planned, projectRoot: options.projectRoot, previsId, planId: panelState.planId, cameraId: plannedId,
-                set: set.plan, placeId: set.placeId, signal,
+                set: set.plan, input: set.input, placeId: set.placeId, signal,
               });
               const generated = inSet || await options.generateLayout({
                 project: planned,
@@ -899,7 +899,7 @@ export function startCameraJob(options: {
     if (set) {
       if (!set.plan) throw new Error(skippedShotWords('set.no_plan', start.builtPlaces?.[set.placeId]?.name));
       const made = await (options.planCamera ?? planShotCamera)({
-        project: start, projectRoot, previsId, planId, cameraId, set: set.plan, placeId: set.placeId, signal: controller.signal,
+        project: start, projectRoot, previsId, planId, cameraId, set: set.plan, input: set.input, placeId: set.placeId, signal: controller.signal,
       });
       const appliedDrafts = made.traceId ? await resolveAppliedDraftEntries(projectRoot, [made.traceId], 'previs-layout') : undefined;
       return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {

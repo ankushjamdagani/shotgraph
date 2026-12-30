@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { planCast } from '../../domain/assets.js';
-import type { PlacePlan } from '../../domain/placePlan.js';
+import type { PlacePlan, PlacePlanInput } from '../../domain/placePlan.js';
 import { isFeetInsideSolid, pointInTurnedBox, toLocalBox } from '../../domain/placeGeometry.js';
-import { effectiveOptics, planPrevisCamera, type CameraPath } from '../../domain/previs/camera.js';
-import { samplePrevisObject } from '../../domain/previs/motion.js';
+import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, previsHoldsScreenDirection, type CameraPath } from '../../domain/previs/camera.js';
+import { previsStanceAtMark, samplePrevisObject } from '../../domain/previs/motion.js';
 import { createRehearsalTrajectory } from '../../domain/previs/trajectory.js';
 import { inferPerformerBody } from '../../domain/placeStaging.js';
 import { effectivePlan } from '../../domain/reframe.js';
@@ -23,12 +23,13 @@ import { effectiveTreatment } from '../directorSequence.js';
 import { generationBudget } from '../generationPolicy.js';
 import {
   completePrevisCamera, constrainPrevisToSpec, correctCreatureKinds, normalizeGeneratedPrevis, previsContinuityObjects,
-  previsLayoutSchema, previsSubjectKey, standInSize, type PrevisLayout, type PrevisObject,
+  previsLayoutSchema, previsSubjectKey, standInSize, validatePrevisAgainstSpec, type PrevisLayout, type PrevisObject,
 } from '../previsLayout.js';
 import type { FilmProject, ShotCamera } from '../projectService.js';
 import { resolveRehearsalContext } from '../rehearsalContext.js';
 import { cameraProblemWords, checkShotCamera, type CameraProblem } from './check.js';
 import { needsFromSetSchema, setThingName, shotThings, type MissingThing } from './ownership.js';
+import { fitPlanned, plannedCamera } from './planned.js';
 import { buildShotCameraPrompt, panelSpecInput, setInput, suggestionInput, type ShotCameraInput } from './prompt.js';
 
 type Vec3 = [number, number, number];
@@ -37,7 +38,7 @@ export interface UnplacedPerson { name: string; suggest: Vec3 }
 
 export interface ShotCameraResult {
   layout: PrevisLayout;
-  /** Only when the move worked out from the layout runs into the set, and one that keeps clear of it was found. */
+  /** The camera the set was tested with, or one led around what is in the way. Without it the camera is worked out from the layout. */
   path?: CameraPath;
   missing: MissingThing[];
   unplaced: UnplacedPerson[];
@@ -109,6 +110,8 @@ export function planShotCamera(options: {
   /** The camera to make, when not the one in use. Its size, lens and move are the ones to film. */
   cameraId?: string;
   set: PlacePlan; placeId: string;
+  /** What the set was planned from. With it, the camera it was tested with can be used. */
+  input?: PlacePlanInput;
   signal?: AbortSignal; callModel?: typeof runModelJson;
 }): Promise<ShotCameraResult> {
   const { project, projectRoot, previsId, planId, set } = options;
@@ -157,7 +160,7 @@ export function planShotCamera(options: {
         const end = samplePrevisObject(object, 1);
         return {
           name: object.name, kind: object.kind, position: end.position.toArray().map((value) => Number(value.toFixed(2))),
-          facingDeg: Math.round(end.yaw * 180 / Math.PI), stance: object.motion?.at(-1)?.stance ?? object.stance,
+          facingDeg: Math.round(end.yaw * 180 / Math.PI), stance: previsStanceAtMark(object),
         };
       }),
       earlierThings: earlier.filter((object) => !isPerformer(object)).slice(0, 20).map(({ name, kind, size, color }) => ({ name, kind, size, color })),
@@ -178,6 +181,16 @@ export function planShotCamera(options: {
     const optics = effectiveOptics(project.camera, settings.cameraBody, aspect, settings.lensFocalLength);
     const trajectoryOf = (layout: PrevisLayout, path?: CameraPath) => createRehearsalTrajectory(
       move, durationSec, settings.lensFocalLength, undefined, undefined, settings.shotType, layout, aspect, optics, path);
+
+    const tested = plannedCamera({ set, input: options.input, plan: filmed, film: project, aspectRatio });
+    /** How many reasons approval would have against the camera. */
+    const refusals = (layout: PrevisLayout, path?: CameraPath) => {
+      const frames = path ? pathFrames(path, durationSec)
+        : planPrevisCamera(layout, move, durationSec, settings.lensFocalLength, aspect, settings.shotType, undefined, undefined, optics);
+      return validatePrevisAgainstSpec(layout, spec, { lensFocalLength: settings.lensFocalLength, aperture: settings.aperture }, {
+        holdsDirection: Boolean(path) || previsHoldsScreenDirection(layout, move, settings.shotType), ...plannedDirections(layout, frames),
+      }).filter(({ severity }) => severity === 'block').length;
+    };
 
     const read = (raw: unknown): ShotCameraResult => {
       const { needsFromSet, ...drawn } = z.object({ needsFromSet: needsFromSetSchema }).passthrough().parse(raw);
@@ -207,11 +220,21 @@ export function planShotCamera(options: {
           taken.push(suggest);
           return { name: asset.name, suggest };
         });
-      const check = (path?: CameraPath) => checkShotCamera({
-        layout, set, plan: filmed, durationSec, trajectory: trajectoryOf(layout, path), unplaced: unplaced.map(({ name }) => name),
+      const check = (path?: CameraPath, staged = layout) => checkShotCamera({
+        layout: staged, aspect, set, plan: filmed, durationSec, trajectory: trajectoryOf(staged, path), unplaced: unplaced.map(({ name }) => name),
       });
       const problems = check();
       const result = { layout, missing, unplaced, problems };
+      // The set was built around a camera that was tested in it. As long as it films these people as well, it is the one.
+      if (tested && !layout.camera.mount) {
+        for (const aim of [false, true]) {
+          const fit = fitPlanned(layout, tested, aim);
+          const found = check(fit.path, fit.layout);
+          if (!found.some(({ code }) => code.startsWith('lead.')) && !worse(found, problems) && refusals(fit.layout, fit.path) <= refusals(layout)) {
+            return { ...result, ...fit, problems: found };
+          }
+        }
+      }
       if (!problems.some(({ code }) => code === 'camera.in_solid' || code === 'lead.hidden')) return result;
 
       // The move is worked out without the set. Work it out again around the set's boxes, and keep that one if it is better.
@@ -223,7 +246,7 @@ export function planShotCamera(options: {
       if (!frames?.length) return result;
       const path: CameraPath = { easing: 'linear', keys: frames.map(({ timeSec, ...pose }) => ({ ...pose, at: Math.min(1, timeSec / durationSec) })) };
       const around = check(path);
-      return blocking(around) < blocking(problems) || (blocking(around) === blocking(problems) && around.length < problems.length)
+      return worse(problems, around)
         ? { ...result, path, problems: around } : result;
     };
 
@@ -250,8 +273,7 @@ export function planShotCamera(options: {
       recordEvent('previs.shot_camera.retry', { problems: complaints.join('\n') });
       try {
         const second = read(await ask(complaints));
-        if (!first || blocking(second.problems) < blocking(first.problems)
-          || (blocking(second.problems) === blocking(first.problems) && second.problems.length <= first.problems.length)) result = second;
+        if (!first || !worse(second.problems, first.problems)) result = second;
       } catch (error) {
         // The first answer can be used, with its problems shown, unless the user stopped.
         if (!first || options.signal?.aborted) {
@@ -270,3 +292,6 @@ export function planShotCamera(options: {
 }
 
 const blocking = (problems: CameraProblem[]) => problems.filter(({ severity }) => severity === 'block').length;
+/** Whether these problems weigh more than those. */
+const worse = (these: CameraProblem[], those: CameraProblem[]) => blocking(these) !== blocking(those)
+  ? blocking(these) > blocking(those) : these.length > those.length;

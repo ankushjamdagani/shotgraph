@@ -754,6 +754,14 @@ describe('placePlan ported rules and input', () => {
     expect(environment.sun.size).toBeLessThanOrEqual(200);
   });
 
+  it('planBoxes lets the camera see through what is not solid, but not through the ground', () => {
+    const plan = makeBasePlan();
+    const make = (id: string, height: number, solid: boolean) => ({ ...plan.objects[0], id, center: [0, height / 2, 0] as [number, number, number], size: [2, height, 2] as [number, number, number], solid });
+    plan.objects = [make('wall', 3, true), make('window', 2, false), make('road', 0.1, false)];
+    const world = planBoxes(plan) as { materials: Record<string, { type: string }>; nodes: Array<{ children: Array<{ material: string }> }> };
+    expect(world.nodes.map(({ children }) => world.materials[children[0].material].type)).toEqual(['paint', 'glass', 'paint']);
+  });
+
   it('planBoxes draws every object where the plan puts it', () => {
     const plan = makeBasePlan();
     plan.objects[1].turn = 30;

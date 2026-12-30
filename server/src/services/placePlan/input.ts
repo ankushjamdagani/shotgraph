@@ -1,6 +1,7 @@
 import { activeScenes } from '../../domain/activeChoices.js';
 import { shotPlaceId } from '../../domain/assets.js';
 import { needsNoCamera } from '../../domain/shotSpec.js';
+import type { ShotPlan } from '../../domain/storyboard.js';
 import type { FilmProject, VersionNode } from '../projectService.js';
 import { PLACE_SENSOR_WIDTH_MM } from '../../domain/builtPlace.js';
 import type { CameraPackage } from '../../domain/cameraPackage.js';
@@ -94,7 +95,8 @@ function placeLens(lens: unknown, camera: CameraPackage | undefined, aspectRatio
   return `${Number((mm * PLACE_SENSOR_WIDTH_MM / optics.gate.widthMm).toFixed(1))}mm`;
 }
 
-function pickShotFields(shot: Record<string, unknown>, camera: CameraPackage | undefined, aspectRatio: string): PlacePlanInputShot {
+/** What the planner of a set is told about a shot. */
+export function placeShotInput(shot: Record<string, unknown> | ShotPlan, camera: CameraPackage | undefined, aspectRatio: string): PlacePlanInputShot {
   return {
     id: shot.id as string,
     label: shot.label as string | undefined,
@@ -197,7 +199,7 @@ export function extractPlaceInput(project: unknown, placeIds: string[]): PlacePl
       weather: env?.weather as string | undefined,
       practicals: env?.practicals as string[] | undefined,
       elements,
-      shots: matchingShots.map((shot) => pickShotFields(shot, proj.camera, proj.aspectRatio ?? '16:9')),
+      shots: matchingShots.map((shot) => placeShotInput(shot, proj.camera, proj.aspectRatio ?? '16:9')),
     });
   }
 

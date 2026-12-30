@@ -39,12 +39,22 @@ function growToSeparate(objects: readonly PlacePlanObject[]): Map<string, number
   return grown;
 }
 
+/** What rises higher than this can hide something behind it. Ground, roads and mats lie lower. */
+const RISES = 0.3;
+
+/**
+ * One box stands for a whole window front, a tree crown or a row of masts. The camera sees through or past those in
+ * the finished set, so their boxes must not hide what is behind them.
+ */
+const seesThrough = (object: PlacePlanObject) => !object.solid && object.center[1] + object.size[1] / 2 > RISES;
+
 /** The plan as plain boxes: shows every camera before a model spends time on detail. */
 export function planBoxes(plan: PlacePlan): Record<string, unknown> {
   const shades = ['#d8d3c8', '#d9bf97', '#a9c3d1', '#d3a996', '#b3c7a2'];
-  const materials = Object.fromEntries(
-    shades.map((color, i) => [`shade${i}`, { type: 'paint', color, rough: 0.9, wear: 0 }]),
-  );
+  const materials = Object.fromEntries(shades.flatMap((color, i) => [
+    [`shade${i}`, { type: 'paint', color, rough: 0.9, wear: 0 }],
+    [`clear${i}`, { type: 'glass', tint: color, opacity: 0.16 }],
+  ]));
   const parts = [...new Set(plan.objects.map((o) => o.part))];
   const grown = growToSeparate(plan.objects);
   const nodes = plan.objects.map((o) => ({
@@ -58,7 +68,7 @@ export function planBoxes(plan: PlacePlan): Record<string, unknown> {
         at: [0, 0, 0],
         size: o.size.map((n) => n + 2 * grown.get(o.id)!),
         bevel: 0,
-        material: `shade${parts.indexOf(o.part) % shades.length}`,
+        material: `${seesThrough(o) ? 'clear' : 'shade'}${parts.indexOf(o.part) % shades.length}`,
       },
     ],
   }));

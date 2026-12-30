@@ -16,7 +16,7 @@ const away = [key(0, [3, 1.5, 8]), key(4, [3, 1.5, 8])];
 function check({ objects = [wall], people = [] as PrevisObject[], camera, keys = away, plan = {}, linear = false }: {
   objects?: PlacePlanObject[]; people?: PrevisObject[]; camera?: Partial<NonNullable<PrevisLayout['camera']>>; keys?: CameraKeyframe[]; plan?: Partial<ShotPlan>; linear?: boolean;
 }) {
-  const set: PlacePlan = { name: 'Room', period: '', summary: '', area: { min: [-9, -9], max: [9, 9] }, objects, small: [], light: '', performers: [], shots: [] };
+  const set: PlacePlan = { name: 'Room', period: '', summary: '', area: { min: [-50, -50], max: [50, 50] }, objects, small: [], light: '', performers: [], shots: [] };
   return checkShotCamera({
     set, durationSec: 4, plan: { id: 'p', action: '', notes: '', ...plan } as ShotPlan, trajectory: new CameraSplineTrajectory(structuredClone(keys), 4, linear),
     layout: { objects: people, ...(camera ? { camera: { subjects: ['Mara'], angle: 'eye', side: 'front', ...camera } } : {}) },
@@ -70,6 +70,33 @@ describe('people in the set', () => {
     expect(check({ people: walk(3.2) })).toEqual([]);
     expect(check({ people: walk(0), objects: [box('front-door', [0, 1, 0], [0.9, 2, 0.1])] })).toEqual([]);
     expect(check({ people: [actor([0, 0.85, 0])] })[0]).toMatchObject({ code: 'path.through_wall' });
+  });
+
+  it('warns when the main person is out of the picture, a speck, or filmed from outside the set', () => {
+    const mara = [actor([0, 0.85, -4])], codes = (options: Parameters<typeof check>[0]) => check({ objects: [], people: mara, camera: {}, ...options }).map(({ code }) => code);
+    const still = (position: CameraKeyframe['position'], target?: CameraKeyframe['target']) => [key(0, position, target), key(4, position, target)];
+    expect(codes({ keys: still([0, 1.5, 0]) })).toEqual([]);
+    // The body is in the picture, the head is cut off.
+    expect(codes({ keys: still([0, 0.6, -2.4], [0, 0.3, -4]) })).toEqual(['lead.out_of_frame']);
+    expect(codes({ keys: still([0, 1.5, 40]), plan: { shotType: 'WS' } })).toEqual(['lead.tiny']);
+    expect(codes({ keys: still([0, 1.5, 40]), plan: { shotType: 'EWS' as never } })).toEqual([]);
+    expect(codes({ keys: still([0, 1.5, 52]), plan: { shotType: 'EWS' as never } })).toEqual(['camera.outside']);
+  });
+
+  it('misses a vehicle behind the camera, and somebody who is revealed out of the picture', () => {
+    const van: PrevisObject = { name: 'Van', kind: 'vehicle', shape: 'box', color: '#888888', position: [0, 1.1, 14], size: [2, 2.2, 5] };
+    expect(check({ objects: [], people: [van], camera: { subjects: ['Van'] }, keys: [key(0, [0, 1.5, 4]), key(4, [0, 1.5, 4])] })).toEqual([expect.objectContaining({ code: 'lead.out_of_frame', who: 'Van' })]);
+    const reveal = { subject: 'Mara', at: 0.5 };
+    const seen = (x: number) => check({ objects: [], people: [actor([x, 0.85, -4])], camera: { reveal }, keys: [key(0, [0, 1.5, 2]), key(4, [0, 1.5, 2])] });
+    expect(seen(0)).toEqual([]);
+    expect(seen(9)).toEqual([expect.objectContaining({ code: 'lead.out_of_frame' })]);
+  });
+
+  it('lets a filmed thing of the set not hide itself', () => {
+    const targets = [{ name: 'wall', position: [0, 1.5, 0] as [number, number, number], size: [6, 3, 0.1] as [number, number, number], facingDeg: 0 }];
+    const keys = [key(0, [0, 1.5, 8]), key(4, [0, 1.5, 8])];
+    expect(check({ camera: { subjects: ['wall'], targets }, keys })).toEqual([]);
+    expect(check({ objects: [wall, box('fence', [0, 1.5, 3], [6, 3, 0.1])], camera: { subjects: ['wall'], targets }, keys })).toEqual([expect.objectContaining({ code: 'lead.hidden', what: 'fence' })]);
   });
 
   it('warns when the main person is hidden for more than half the shot', () => {

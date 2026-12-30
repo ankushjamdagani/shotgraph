@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PlacePlan } from '../../src/domain/placePlan.js';
+import type { PlacePlan, PlacePlanInput } from '../../src/domain/placePlan.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { planShotCamera } from '../../src/services/shotCamera/plan.js';
 import { makePlacePlan, makeProject } from '../helpers/placeProject.js';
@@ -15,7 +15,7 @@ const alice = { name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b
 const camera = { subjects: ['Alice'], angle: 'eye', side: 'front' };
 const good = { objects: [alice], camera, needsFromSet: [] };
 
-function run(answers: unknown[], { change, set = {}, signal }: { change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; signal?: AbortSignal } = {}) {
+function run(answers: unknown[], { change, set = {}, input, signal }: { change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; input?: PlacePlanInput; signal?: AbortSignal } = {}) {
   const project = makeProject();
   project.nodes['previs-1'].modelEngine = 'claude-cli';
   project.nodes['scene-1'].assetBindings = [{ assetId: 'char-1' }];
@@ -23,10 +23,39 @@ function run(answers: unknown[], { change, set = {}, signal }: { change?: (proje
   const callModel = vi.fn(async (_prompt: string) => structuredClone(answers[Math.min(callModel.mock.calls.length, answers.length) - 1]));
   const result = planShotCamera({
     project, projectRoot, previsId: 'previs-1', planId: 'shot-1', placeId: 'place-1',
-    set: { ...makePlacePlan(), ...set }, signal, callModel: callModel as never,
+    set: { ...makePlacePlan(), ...set }, input, signal, callModel: callModel as never,
   });
   return { result, callModel };
 }
+
+describe('the camera a set was tested with', () => {
+  const told = { id: 'shot-1', action: 'Alice walks', duration: 4 };
+  const input = (shot = {}): PlacePlanInput => ({ aspectRatio: '2.39:1', places: [], scenes: [{ shots: [{ ...told, ...shot }] }] });
+  const shots = (position: [number, number, number], target: [number, number, number] = [0, 1.4, 0]): PlacePlan['shots'] =>
+    [{ id: 'shot-1', why: '', camera: [{ t: 0, position, target, mm: 36 }], marks: [] }];
+
+  it('is used when it sees the person, with the side it films from', async () => {
+    const made = await run([good], { set: { shots: shots([-4, 1.5, 0]) }, input: input() }).result;
+    expect(made.path?.keys[0].position).toEqual([-4, 1.5, 0]);
+    // It focuses on Alice, not on where it happened to aim.
+    expect(made.path!.keys[0].target[0]).toBeCloseTo(0, 1);
+    expect(made.layout.camera).toMatchObject({ side: 'left', angle: 'eye' });
+    expect(made.problems).toEqual([]);
+  });
+
+  it('turns to a person who is not where it was tested', async () => {
+    const made = await run([good], { set: { shots: shots([-4, 1.5, 0], [-4, 1.5, 9]) }, input: input() }).result;
+    expect(made.path?.keys[0].position).toEqual([-4, 1.5, 0]);
+    expect(made.path!.keys[0].target[0]).toBeCloseTo(0, 1);
+  });
+
+  it('is not used for a shot that changed, or when something hides the person from it', async () => {
+    expect((await run([good], { set: { shots: shots([-4, 1.5, 0]) }, input: input({ action: 'Alice runs' }) }).result).path).toBeUndefined();
+    expect((await run([good], { set: { shots: shots([-4, 1.5, 0]) }, input: input({ movement: 'push in' }) }).result).path).toBeUndefined();
+    const wall = { id: 'wall', what: 'wall', center: [-2, 2, 0] as [number, number, number], size: [0.2, 4, 6] as [number, number, number], turn: 0, solid: true, part: 'main' };
+    expect((await run([good], { set: { shots: shots([-4, 1.5, 0]), objects: [wall] }, input: input() }).result).path?.keys[0].position).not.toEqual([-4, 1.5, 0]);
+  });
+});
 
 describe('planning a camera in a set', () => {
   it('keeps scenery out, whatever the model draws, and asks once when nothing is wrong', async () => {

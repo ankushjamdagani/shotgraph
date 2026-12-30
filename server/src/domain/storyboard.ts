@@ -21,12 +21,17 @@ export function shotFraming(shotType: ShotType | undefined): { shotSize?: Storyb
   return { shotSize: shotType, viewpoint: 'standard' };
 }
 
-/** Whose shoulder or eyes an OTS/POV shot uses: the first shot subject, by its Asset name. */
+/** Whose shoulder or eyes an OTS/POV shot uses: whose shoulder the plan names, else the first shot subject, by its Asset name. */
 export function shotViewpointSubject(
   assets: Record<string, { name: string }> | undefined,
-  panel: Pick<ShotPlan, 'shotType' | 'subjectAssetIds'>,
+  panel: Pick<ShotPlan, 'shotType' | 'subjectAssetIds'> & Partial<Pick<ShotPlan, 'action' | 'notes'>>,
 ): string | undefined {
   if (panel.shotType !== 'OTS' && panel.shotType !== 'POV') return undefined;
+  if (panel.shotType === 'OTS') {
+    const said = `${panel.action ?? ''}. ${panel.notes ?? ''}`.match(/\bover ([^.,;:]{1,60}?)(?:[’']s?)? shoulder\b/i)?.[1].toLowerCase();
+    const named = said && panel.subjectAssetIds?.map((id) => assets?.[id]?.name).find((name) => name && ` ${said} `.includes(` ${name.toLowerCase()} `));
+    if (named) return named;
+  }
   const first = panel.subjectAssetIds?.[0];
   return first ? assets?.[first]?.name : undefined;
 }

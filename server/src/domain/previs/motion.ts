@@ -172,9 +172,15 @@ const zeroStanceWeights = (): PrevisStanceWeights => ({
   air: 0,
 });
 
+/** The stance at a mark: its own, or the last one named before it. Without an index, the one somebody ends in. */
+export function previsStanceAtMark(object: PrevisObject, index = (object.motion?.length ?? 0) - 1): PrevisStance {
+  const named = object.motion?.slice(0, index + 1).reverse().find(({ stance }) => stance)?.stance ?? object.stance;
+  return named && PREVIS_STANCES.includes(named) ? named : 'stand';
+}
+
 /**
  * Pure stance and jump-air weights at shot progress `progress` in [0, 1].
- * Stance weights sum to 1; each mark's stance is reached at that mark with an eased transition
+ * Stance weights sum to 1; a mark without a stance keeps the last one; each mark's stance is reached at that mark with an eased transition
  * starting at most 0.5 s before it. `air` is in [0, 1] only when feet rise above a level/linear
  * path between surrounding support marks.
  */
@@ -186,8 +192,7 @@ export function samplePrevisStance(
   const weights = zeroStanceWeights();
   const marks = object.motion;
   if (!marks || marks.length === 0) {
-    const stance: PrevisStance = object.stance && PREVIS_STANCES.includes(object.stance) ? object.stance : 'stand';
-    weights[stance] = 1;
+    weights[previsStanceAtMark(object)] = 1;
     return weights;
   }
 
@@ -199,8 +204,9 @@ export function samplePrevisStance(
   const prevMark = marks[prevIdx];
   const nextMark = marks[nextIdx];
 
-  const prevStance: PrevisStance = prevMark.stance ?? (prevIdx === 0 ? object.stance : undefined) ?? 'stand';
-  const nextStance: PrevisStance = nextMark.stance ?? 'stand';
+  // A mark that names no stance keeps the one before it: somebody who sits and turns stays seated.
+  const prevStance = previsStanceAtMark(object, prevIdx);
+  const nextStance = nextMark.stance ?? prevStance;
 
   const segSec = Math.max(0, (nextMark.at - prevMark.at) * dur);
   const transSec = Math.min(0.5, segSec);
