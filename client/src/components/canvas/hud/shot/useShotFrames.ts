@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { StoryboardFrame } from '../../../../../../server/src/domain/storyboard';
 import type { StyleConflict, StyleConflictSource } from '../../../../../../server/src/domain/styleConflicts';
 import { ApiError, apiFetch, decisionRequired } from '../../../../services/api';
@@ -8,13 +8,20 @@ import { parseImageModelId, useAiAction } from '../../../ai/useAiAction';
 
 export type KeyframeEnd = 'start' | 'end';
 
+type FrameState = 'fresh' | 'stale' | 'missing' | 'imported';
+
 export interface KeyframesStatusResponse {
   approval: {
     status: 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
     reasons: string[];
+    /** How each approved frame stands on its own. */
+    start?: FrameState;
+    end?: FrameState;
   };
   takes: Record<string, 'fresh' | 'stale' | 'imported'>;
   composition: { start?: string; end?: string };
+  /** The same of a newer approved camera, which the next frame is made with. */
+  next?: { start?: string; end?: string };
   rehearsal: {
     kind: 'unrehearsed' | 'adopted' | 'update_available' | 'outdated';
     rehearsalId?: string;
@@ -30,8 +37,16 @@ export interface FrameStyleConflict {
   source: StyleConflictSource;
 }
 
-/** What was written for a frame that is not made yet, kept while another step or shot is open. */
-const unsentWords = new Map<string, Record<string, FrameRefinement>>();
+type Words = Record<string, FrameRefinement>;
+/** What was written for frames that are not made yet, by shot. Outside the component: a frame may be done while another shot is open. */
+const unsentWords = new Map<string, Words>();
+const noWords: Words = {};
+const listeners = new Set<() => void>();
+const onWords = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+function changeWords(shotId: string, change: (words: Words) => Words) {
+  unsentWords.set(shotId, change(unsentWords.get(shotId) ?? noWords));
+  listeners.forEach((listener) => listener());
+}
 
 export function useShotFrames({
   project,
@@ -47,8 +62,7 @@ export function useShotFrames({
   onEndToggled?: (endWanted: boolean) => void;
 }) {
   const [status, setStatus] = useState<KeyframesStatusResponse>();
-  const [edits, setEdits] = useState<Record<string, FrameRefinement>>(() => unsentWords.get(node.id) ?? {});
-  useEffect(() => { unsentWords.set(node.id, edits); }, [node.id, edits]);
+  const edits = useSyncExternalStore(onWords, () => unsentWords.get(node.id) ?? noWords);
   const [statusError, setStatusError] = useState('');
   const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
@@ -68,17 +82,17 @@ export function useShotFrames({
   }, []);
 
   const startKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
-    requireReference: Boolean(status?.composition?.start),
+    requireReference: Boolean((status?.next ?? status?.composition)?.start),
   });
   const endKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
-    requireReference: Boolean(status?.composition?.end),
+    requireReference: Boolean((status?.next ?? status?.composition)?.end),
   });
 
   const editKey = (which: KeyframeEnd, take?: StoryboardFrame) => which + ':' + (take?.id ?? 'new');
   const settings = (which: KeyframeEnd, take?: StoryboardFrame) => edits[editKey(which, take)] ?? take?.refinement ?? {};
   const updateRefinement = (which: KeyframeEnd, take: StoryboardFrame | undefined, patch: Partial<FrameRefinement>) => {
     const current = settings(which, take);
-    setEdits((old) => ({ ...old, [editKey(which, take)]: { ...current, ...patch } }));
+    changeWords(node.id, (old) => ({ ...old, [editKey(which, take)]: { ...current, ...patch } }));
   };
 
   const statusAbortRef = useRef<AbortController | null>(null);
@@ -172,12 +186,12 @@ export function useShotFrames({
         if (!res.ok || controller.signal.aborted) return;
         const data = await res.json().catch(() => ({}));
         const running = (data.jobs ?? []).find(
-          (j: { registry?: string; nodeId?: string; kind?: string; status?: string; jobId?: string }) =>
+          (j: { registry?: string; nodeId?: string; kind?: string; status?: string; jobId?: string; which?: KeyframeEnd }) =>
             j.registry === 'plan' && j.nodeId === node.id && j.kind === 'keyframe' && j.status === 'waiting',
         );
         if (!running?.jobId || activePollRef.current.has(running.jobId)) return;
         activePollRef.current.add(running.jobId);
-        const which: KeyframeEnd = 'start';
+        const which: KeyframeEnd = running.which ?? 'start';
         setGenerating((prev) => ({ ...prev, [which]: true }));
         try {
           const final = await pollKeyframeJob(running.jobId, controller.signal);
@@ -227,7 +241,7 @@ export function useShotFrames({
     }
     const parsed = parseImageModelId(action.model?.id);
     if (!parsed) return;
-    if (which === 'end' && !status?.composition?.end) return;
+    if (which === 'end' && !(status?.next ?? status?.composition)?.end) return;
 
     const sent = settings(which, workingTake);
     setGenerating((prev) => ({ ...prev, [which]: true }));
@@ -256,7 +270,7 @@ export function useShotFrames({
       if (result.job?.id) activePollRef.current.add(result.job.id);
       try {
         const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
-        if (final?.job?.status === 'complete') setEdits(({ [editKey(which, workingTake)]: now, ...rest }) =>
+        if (final?.job?.status === 'complete') changeWords(node.id, ({ [editKey(which, workingTake)]: now, ...rest }) =>
           // The new frame carries these words now. What was typed meanwhile goes on with it.
           now && now !== sent && final.job.frameId ? { ...rest, [`${which}:${final.job.frameId}`]: now } : rest);
         await applyJobResult(which, final);
@@ -272,12 +286,13 @@ export function useShotFrames({
     }
   };
 
-  const handleImport = async (which: KeyframeEnd, file: File) => {
+  /** False when the picture was not kept. */
+  const handleImport = async (which: KeyframeEnd, file: File): Promise<boolean> => {
     if (file.size > 12 * 1024 * 1024) {
       const msg = 'Frame image must be under 12 MB.';
       setLocalErrors((prev) => ({ ...prev, [which]: msg }));
       toast.error(msg);
-      return;
+      return false;
     }
     setImporting((prev) => ({ ...prev, [which]: true }));
     setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
@@ -299,14 +314,16 @@ export function useShotFrames({
         const message = result.error || `Could not import ${which} frame.`;
         if (mountedRef.current) setLocalErrors((prev) => ({ ...prev, [which]: message }));
         toast.error(message);
-        return;
+        return false;
       }
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : `Could not import ${which} frame.`;
       if (mountedRef.current) setLocalErrors((prev) => ({ ...prev, [which]: message }));
       toast.error(message);
+      return false;
     } finally {
       if (mountedRef.current) setImporting((prev) => ({ ...prev, [which]: false }));
     }

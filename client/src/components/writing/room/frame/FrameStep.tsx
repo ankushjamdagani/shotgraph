@@ -50,7 +50,9 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   const [comparing, setComparing] = useState(false);
   const [against, setAgainst] = useState('');
   const [startedAt, setStartedAt] = useState<number>();
-  const [file, setFile] = useState<File>();
+  /** A picture that could not be imported, for another try. */
+  const [unsaved, setUnsaved] = useState<{ which: 'start' | 'end'; file: File }>();
+  const file = unsaved?.which === which ? unsaved.file : undefined;
 
   const { endWanted, status } = frames;
   const isEnd = which === 'end';
@@ -62,8 +64,9 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   const media = (url?: string) => resolveMediaPreviewSrc(project.id, url);
   const src = media(frame?.mediaUrl);
   const snapshot = node.sourceRehearsal;
-  const cameraSrc = media(status?.composition?.[which] ?? (isEnd ? undefined : snapshot?.frames?.startUrl));
-  const noEndView = isEnd && Boolean(status) && !status?.composition?.end;
+  const view = status?.next ?? status?.composition;
+  const cameraSrc = media(view?.[which] ?? (isEnd ? undefined : snapshot?.frames?.startUrl));
+  const noEndView = isEnd && Boolean(status) && !(status?.next ?? status?.composition)?.end;
 
   const words = frames.settings(which, frame);
   const change = (patch: Parameters<typeof frames.updateRefinement>[2]) => frames.updateRefinement(which, frame, patch);
@@ -84,13 +87,19 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   const making = Boolean(frames.generating.start || frames.generating.end || running);
   const importing = Boolean(frames.importing.start || frames.importing.end);
   const busy = making || importing;
+  /** The end that is being made, which may not be the one on screen. */
+  const makingEnd = running?.which ? running.which === 'end' : Boolean(frames.generating.end);
   const make = async () => {
-    setFile(undefined);
+    setUnsaved(undefined);
     setComparing(false);
     setStartedAt(Date.now());
     try { await onMake(which); } finally { setStartedAt(undefined); }
   };
-  const importFile = (image: File) => { setFile(image); setComparing(false); void frames.handleImport(which, image); };
+  const importFile = async (image: File) => {
+    setUnsaved(undefined);
+    setComparing(false);
+    if (!(await frames.handleImport(which, image))) setUnsaved({ which, file: image });
+  };
   const error = busy ? undefined : frames.localErrors[which] || frames.keyframes?.errors?.[which];
 
   const other = isEnd ? frames.startWorkingTake : endWanted ? frames.endWorkingTake : undefined;
@@ -104,7 +113,12 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
 
   const start = frames.startWorkingTake, end = frames.endWorkingTake;
   const conflict = frames.styleConflict?.startFrameId === start?.id && frames.styleConflict?.endFrameId === (endWanted ? end?.id : undefined) ? frames.styleConflict : undefined;
-  const older = flag && flag.kind !== 'rehearsal_outdated' && flag.redoKind === 'frame' ? flag : undefined;
+  const outdated = flag && flag.kind !== 'rehearsal_outdated' && flag.redoKind === 'frame' ? flag : undefined;
+  // The flag speaks for both frames. When only one of them is older, only that one says so.
+  const { start: startState, end: endState } = status?.approval ?? {};
+  const oneOlder = startState === 'stale' !== (endState === 'stale') && endWanted ? startState === 'stale' ? 'start' as const : 'end' as const : undefined;
+  const older = !oneOlder || oneOlder === which ? outdated : undefined;
+  const otherOlder = older ? undefined : outdated;
   const leaveOutEnd = () => { void frames.handleToggleEndIntent(); onWhich('start'); };
   const close = () => setOver(undefined);
 
@@ -123,16 +137,16 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
           : !snapshot && scene ? <PlanDiagram project={project} scene={scene} plan={plan} ratio={plan.aspectRatio ?? project.aspectRatio} />
             : isEnd && start && !cameraSrc ? <img src={media(start.mediaUrl)} alt="How it starts" className="absolute inset-0 size-full object-contain opacity-40" />
               : <ApprovedCamera project={project} node={node} still={cameraSrc} />}
-        {busy && <MakingPicture title={importing ? 'Importing the frame' : `Making ${what.toLowerCase()} ${versions.length + 1}`} since={startedAt ?? running?.startedAt ?? Date.now()}
+        {busy && <MakingPicture title={importing ? 'Importing the frame' : makingEnd ? `Making end ${frames.endTakes.length + 1}` : `Making frame ${frames.startTakes.length + 1}`} since={startedAt ?? running?.startedAt ?? Date.now()}
           onCancel={running ? () => void apiJson(`/api/projects/${project.id}/jobs/${running.id}/cancel`, { method: 'POST' }).catch(() => undefined) : undefined} />}
         {over === 'pick' && <PickPictures project={project} picked={picked} without={unpicked?.pictures} now={inputs?.pictures} onChange={(references) => change({ references })} onDone={close} />}
         {over === 'next' && inputs && <WhatIsSent projectId={project.id} title="What the model gets" pictures={inputs.pictures} rows={sentRows(inputs)} copy={`${inputs.prompt}\n\nLeave out: ${inputs.negative}`} onClose={close} />}
-        {over === 'made' && frame && <WhatIsSent projectId={project.id} title={`What ${name.toLowerCase()} was sent`} pictures={frame.madeFrom} onClose={close} copy={frame.prompt ?? ''}
-          rows={[{ name: 'Words', text: frame.prompt ?? '' }, { name: 'Leave out', text: frame.refinement?.negative ?? '' }].filter(({ text }) => text)} />}
+        {over === 'made' && frame && <WhatIsSent projectId={project.id} title={`What ${name.toLowerCase()} was sent`} pictures={frame.madeFrom} onClose={close} copy={[frame.prompt, frame.negativePrompt && `Leave out: ${frame.negativePrompt}`].filter(Boolean).join('\n\n')}
+          rows={[{ name: 'Words', text: frame.prompt ?? '' }, { name: 'Leave out', text: frame.negativePrompt ?? frame.refinement?.negative ?? '' }].filter(({ text }) => text)} />}
       </>}
       bar={over ? undefined : <>
         <StartAndEnd which={which} endWanted={endWanted} busy={busy || frames.togglingEndIntent} onWhich={(to) => { setComparing(false); onWhich(to); }}
-          onAddEnd={() => { void frames.handleToggleEndIntent(); onWhich('end'); }} onRemoveEnd={leaveOutEnd} onImport={importFile}
+          onAddEnd={() => { void frames.handleToggleEndIntent(); onWhich('end'); }} onRemoveEnd={leaveOutEnd} onImport={(image) => void importFile(image)}
           onCompare={src && beside ? () => setComparing(!comparing) : undefined} />
         {frame && <VersionBar what={what} number={at + 1} index={at} count={versions.length} disabled={busy || frames.selecting}
           onStep={(by) => { const to = versions[at + by]; if (to) void frames.handleSelectTake(which, to.id); }}
@@ -158,8 +172,10 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}
         {older && frame && <Note title={`${name} still shows the old ${older.kind === 'frame_camera' ? 'camera' : 'plan'}`} actions={<>
           <Button size="sm" disabled={busy || !action.ready || noEndView} onClick={() => void make()}>Make it again</Button>
-          <Button size="sm" variant="secondary" disabled={busy || frames.keeping} onClick={onKeep}>Keep {name.toLowerCase()}</Button>
+          <Button size="sm" variant="secondary" disabled={busy || frames.keeping} onClick={onKeep}>{endWanted && !oneOlder ? 'Keep both frames' : `Keep ${name.toLowerCase()}`}</Button>
         </>}>{older.kind === 'frame_camera' ? 'Another camera was approved after it.' : 'The plan, the people or the film look changed after it.'}</Note>}
+        {otherOlder && <Note title={`${oneOlder === 'end' ? 'How it ends' : 'How it starts'} still shows the old ${otherOlder.kind === 'frame_camera' ? 'camera' : 'plan'}`}
+          actions={<Button size="sm" variant="secondary" onClick={() => onWhich(oneOlder!)}>Look at it</Button>}>This frame is up to date.</Note>}
         {conflict && <Note title="The film look contradicts itself" actions={<Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-settings'))}>Open the look</Button>}>
           {conflict.conflicts.map(({ negative, shared }) => <p key={negative}>It asks for {shared.join(', ') || negative}, and also leaves out {negative}.</p>)}
         </Note>}
@@ -167,7 +183,7 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         <label className="block font-semibold">{isEnd ? 'How is the end different?' : frame ? 'What should be different?' : 'What should it look like?'}
           <textarea rows={2} maxLength={1000} placeholder={isEnd || frame ? 'Optional' : 'Light, colour, mood'} value={words.direction ?? ''} onChange={(event) => change({ direction: event.target.value })} className={field} />
         </label>
-        {!noEndView && <MadeFrom projectId={project.id} pictures={inputs?.pictures} failed={failed && !inputs} notes={notes} picked={picked.length} onSeeAll={() => setOver('next')}
+        {!noEndView && <MadeFrom projectId={project.id} pictures={inputs?.pictures} failed={Boolean(failed)} notes={notes} picked={picked.length} onSeeAll={() => setOver('next')}
           onPick={picked.length || (inputs && inputs.pictures.limit > (inputs.pictures.sent[0]?.role === 'camera' ? 1 : 0) && pickable(project).length) ? () => setOver('pick') : undefined} />}
         <label className="block font-semibold">Leave out
           <textarea rows={1} maxLength={500} placeholder="Optional" value={words.negative ?? ''} onChange={(event) => change({ negative: event.target.value })} className={field} />
@@ -176,7 +192,7 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         {frame && !older && !noEndView && makeButton(`Make another ${isEnd ? 'end frame' : 'frame'}`, false)}
       </>}
       action={<>
-        {error && <Note alert title={file ? 'The frame was not imported' : 'The frame was not made'} actions={<Button size="sm" variant="secondary" onClick={() => (file ? importFile(file) : void make())}>Try again</Button>}>{error} Your words are safe.</Note>}
+        {error && <Note alert title={file ? 'The frame was not imported' : 'The frame was not made'} actions={<Button size="sm" variant="secondary" onClick={() => void (file ? importFile(file) : make())}>Try again</Button>}>{error} Your words are safe.</Note>}
         {making && <p className="text-xs text-text-secondary">You can leave. The frame waits here when it is done.</p>}
         {endWanted && !approved && !making && <p className="text-xs text-text-secondary">Both frames are approved together.</p>}
         {making ? null : !frame ? noEndView ? <Button className="w-full" variant="secondary" disabled={frames.togglingEndIntent} onClick={leaveOutEnd}>Leave out the end frame</Button>
@@ -184,8 +200,8 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
           : approved ? <Button className="w-full" onClick={onTake}>Go to the take<ArrowRight aria-hidden /></Button>
             : !start ? <Button className="w-full" onClick={() => onWhich('start')}>Go to how it starts</Button>
               : endWanted && !end ? <Button className="w-full" onClick={() => onWhich('end')}>Go to how it ends</Button>
-                : conflict ? <Button className="w-full" disabled={busy || frames.approving} onClick={() => { frames.setStyleConflict(null); void frames.handleApproval(true, { startFrameId: conflict.startFrameId, endFrameId: conflict.endFrameId }); }}>Approve anyway</Button>
-                  : <Button className="w-full" disabled={busy || frames.approving} onClick={() => void frames.handleApproval(true)}>{endWanted ? 'Approve both, go to the take' : 'Approve, go to the take'}</Button>}
+                : conflict ? <Button className="w-full" disabled={busy || frames.selecting || frames.approving} onClick={() => { frames.setStyleConflict(null); void frames.handleApproval(true, { startFrameId: conflict.startFrameId, endFrameId: conflict.endFrameId }); }}>Approve anyway</Button>
+                  : <Button className="w-full" disabled={busy || frames.selecting || frames.approving} onClick={() => void frames.handleApproval(true)}>{endWanted ? 'Approve both, go to the take' : 'Approve, go to the take'}</Button>}
         {next}
       </>}
     />

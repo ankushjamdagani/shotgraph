@@ -11,6 +11,7 @@ export interface ProjectJob {
   planId?: string;
   title?: string;
   kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';
+  which?: 'start' | 'end';
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
   cancellationRequested?: boolean;

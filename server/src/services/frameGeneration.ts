@@ -115,6 +115,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     aspectRatio: prompt.aspectRatio,
     renderAspectRatio: prompt.renderAspectRatio,
     prompt: prompt.prompt,
+    negativePrompt: prompt.negativePrompt,
     promptHash: prompt.promptHash,
     refinement:frameOptions.keyframe?.refinement,
     panelSignature: prompt.panelSignature,

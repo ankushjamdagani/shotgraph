@@ -29,6 +29,7 @@ export interface PersistStoryboardFrameOptions {
   aspectRatio?: string;
   renderAspectRatio?: string;
   prompt?: string;
+  negativePrompt?: string;
   promptHash?: string;
   refinement?: StoryboardFrame['refinement'];
   panelSignature?: string;
@@ -111,6 +112,7 @@ export async function persistStoryboardFrame(
     ...(options.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
     ...(options.renderAspectRatio ? { renderAspectRatio: options.renderAspectRatio } : {}),
     ...(options.prompt ? { prompt: options.prompt } : {}),
+    ...(options.negativePrompt ? { negativePrompt: options.negativePrompt } : {}),
     ...(options.refinement ? {refinement:options.refinement}:{}),
     ...(options.promptHash ? { promptHash: options.promptHash } : {}),
     ...(options.styleHash ? { styleHash: options.styleHash } : {}),

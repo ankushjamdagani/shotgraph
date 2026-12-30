@@ -172,13 +172,12 @@ describe('take batch', () => {
 
   it('stops: the running shot is cancelled and the rest are not started', async () => {
     const project = await film();
-    const { value, cancelled } = provider([], false);
+    const { value, cancelled, started } = provider([], false);
     const save = vi.fn();
     const job = startTakeBatch({ project, projectRoot: project.projectRoot, sceneId: 'scene', provider: value, modelId: 'wf', pollMs: 5, save });
     // The same shots are not queued twice.
     expect(shotsForTakes(project, 'scene')).toEqual([]);
-    await vi.waitFor(() => expect(job.shots[0].status).toBe('running'));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(started).toHaveLength(1));
     await cancelProjectJob(project, job.id);
     await waitForTakeBatch(job.id);
     expect(job.status).toBe('cancelled');

@@ -220,6 +220,23 @@ describe('buildStoryboardFramePrompt', () => {
     expect(afterFrame.promptHash).toBe(alone.promptHash);
   });
 
+  it('keeps a held prop in the words of every shot that has it, also when its picture has no room', () => {
+    const { project, node } = makeProject();
+    project.assets!.asset_lantern = { ...project.assets!.asset_hero, id: 'asset_lantern', name: 'Lantern', category: 'prop', coreDescription: 'Dented brass lantern, cracked glass',
+      variants: [{ id: 'var_default', label: 'Default', media: { mediaUrl: 'assets/library/asset_lantern/ref.png' } }] } as any;
+    const panels = ['lights the lantern', 'raises the lantern', 'drops the lantern'].map((does, i) => ({
+      id: `held_${i}`, label: `Held ${i}`, shotType: 'MCU', action: `Mara ${does}`, notes: '', subjectAssetIds: ['asset_hero', 'asset_lantern'],
+    } as ShotPlan));
+    node.shotList = panels;
+    node.assetBindings = [...(node.assetBindings ?? []), { assetId: 'asset_lantern' }] as any;
+    for (const panel of panels) {
+      const { prompt, pictures } = buildStoryboardFramePrompt({ project, node, panel, style: 'cinematic_frame', keyframe: true, supportedAspectRatios: ['16:9'], referenceLimit: 1 });
+      expect(pictures!.noRoom.map(({ name }) => name)).toContain('Lantern');
+      expect(prompt).toContain('Dented brass lantern, cracked glass');
+      expect(prompt).toContain(panel.action);
+    }
+  });
+
   it('uses the whole inherited pool when no cast is set and never leaks remote URLs as local refs', () => {
     const { project, node } = makeProject();
     const result = buildStoryboardFramePrompt({

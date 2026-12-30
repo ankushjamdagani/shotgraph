@@ -48,6 +48,16 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **What the Camera step shows** comes only from `cameraStepState` (`room/camera/cameraState.ts`). A camera sets itself up when somebody opens Camera on purpose: the caller passes `opened: 'asked'`, and it is never kept, so Next, the filmstrip and a reload start nothing. The check for a camera in a wall runs in the browser (`useSetPlan` with `checkShotCamera`) and again on approval.
 
+**The pictures of a frame** are decided only by `framePictures` (`server/src/domain/framePictures.ts`). The prompt, "Made from", "What the model gets" and the picker read its answer through `POST …/keyframes/inputs`, which saves nothing and is exempt from the revision check. A frame keeps what it was made from in `madeFrom`; freshness needs its `limit`, or a frame of a one-picture model looks old at once. Sketches choose their pictures themselves (`sketchReferences`), and a frame never gets the shot's sketch.
+
+**Which camera a frame is made with**: a shot takes over a newer approved camera only when a frame is made, so until then `composition` in `keyframes/status` is the old camera's and `next` the newer one's. Read `next ?? composition` for what the next frame gets. The approval covers both ends at once; `approval.start` and `approval.end` in the same answer say which of the two is older. Words for a frame that is not made yet live outside React (`changeWords` in `useShotFrames.ts`), because the frame may be done while another shot is open.
+
+**A shot without a sketch shows a diagram** (`planDiagram` in `planPicture.ts`), drawn from the draft as it is typed. It is no sketch: never put it in `plan.frame`, count it or send it to a model.
+
+**What lies over the picture of the shot room** (picker, "What the model gets", the drawing pad) carries `data-room-overlay`, and its way out `data-room-cancel`. Escape then presses that button instead of closing the room.
+
+**A new version of a picture in e2e needs new bytes**: importing the same file twice keeps one sketch or frame.
+
 **Dials stay enabled while a save runs**: disabling a focused control drops the keyboard focus. The drafts keep what is changed meanwhile, so disable them only while recording, approving or generating.
 
 **The room's camera in e2e**: `cameraControls`, `cameraDial` and `cameraMore` in `e2e/steps.ts`. A place without a 3D set first asks; `cameraControls` answers "Set it up myself".

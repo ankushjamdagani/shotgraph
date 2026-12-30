@@ -87,12 +87,26 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     return { project, projectRoot };
   }
 
+  /** The project as it is once the shot takes over the newest approved camera, which it does when a frame is made. */
+  function withNewestCamera(loaded: FilmProject, shotId: string) {
+    const project = { ...loaded, nodes: { ...loaded.nodes, [shotId]: structuredClone(loaded.nodes[shotId]) } };
+    const { shot } = target(project, shotId);
+    if (shotRehearsalState(project, shot).kind === 'update_available') adoptRehearsal(project, shot);
+    return project;
+  }
+  function nextComposition(loaded: FilmProject, shotId: string) {
+    const project = withNewestCamera(loaded, shotId);
+    const { shot } = target(project, shotId);
+    return { start: resolveShotComposition(project, shot, 'start')?.path, end: resolveShotComposition(project, shot, 'end')?.path };
+  }
+
   server.get<{ Params: Params }>(url + '/status', async ({ params }) => {
     const { project } = await load(params.id);
     const { shot } = target(project, params.shotId);
     return {
       approval: shotApprovalState(project, shot), rehearsal: shotRehearsalState(project, shot),
       composition: { start: resolveShotComposition(project, shot, 'start')?.path, end: resolveShotComposition(project, shot, 'end')?.path },
+      ...(shotRehearsalState(project, shot).kind === 'update_available' ? { next: nextComposition(project, params.shotId) } : {}),
       takes: Object.fromEntries((shot.keyframes?.takes ?? []).map(t => [t.id, shotKeyframeFreshness(project, shot, t, t.which!)])),
     };
   });
@@ -101,10 +115,8 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
   server.post<{ Params: Params }>(url + '/inputs', async ({ params, body }) => {
     const input = z.object({ which: whichSchema, providerId: z.string().min(1).max(80).optional(), refinement: frameRefinementSchema.optional() }).strict().parse(body);
     const { project: loaded } = await load(params.id);
-    // The newest approved camera counts, as it will when the frame is made.
-    const project = { ...loaded, nodes: { ...loaded.nodes, [params.shotId]: structuredClone(loaded.nodes[params.shotId]) } };
+    const project = withNewestCamera(loaded, params.shotId);
     const { shot, plan, planOwner } = target(project, params.shotId);
-    if (shotRehearsalState(project, shot).kind === 'update_available') adoptRehearsal(project, shot);
     const capabilities = input.providerId ? deps.imageRegistry.get(input.providerId).capabilities : undefined;
     const built = buildStoryboardFramePrompt({
       ...framePromptCut(project, planOwner, plan, shot), panel: plan, style: 'cinematic_frame', keyframe: true,
@@ -145,7 +157,10 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     const { project: loaded, projectRoot } = await load(params.id);
     const name = loaded.nodes[params.shotId]?.title ?? 'a shot';
     const project = await ProjectService.mutateProject(projectRoot, fresh => {
-      keysFor(target(fresh, params.shotId).shot).endFrame = endFrame;
+      const keys = keysFor(target(fresh, params.shotId).shot);
+      keys.endFrame = endFrame;
+      // A take must not end on a picture somebody took out.
+      if (endFrame === 'none') delete keys.approval?.endFrameId;
     }, asStep(headers, { label: `${endFrame === 'wanted' ? 'Asked for' : 'Left out'} an end frame of ${name}` }));
     return { success: true, project };
   });

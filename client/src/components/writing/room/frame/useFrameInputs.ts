@@ -6,7 +6,7 @@ import type { FrameInputs } from './frameNotes';
 
 /** What a frame would be made from right now. The server works it out the way it does when the frame is made; nothing is saved. */
 export function useFrameInputs(project: Pick<FilmProject, 'id' | 'revision'>, shotId: string, which: 'start' | 'end', providerId: string | undefined, refinement: FrameRefinement, active = true) {
-  const [answer, setAnswer] = useState<{ inputs?: FrameInputs; failed?: boolean }>({});
+  const [answer, setAnswer] = useState<{ inputs?: FrameInputs; failed?: boolean; which?: string }>({});
   const body = JSON.stringify({ which, providerId, refinement });
   useEffect(() => {
     if (!active) return;
@@ -16,10 +16,11 @@ export function useFrameInputs(project: Pick<FilmProject, 'id' | 'revision'>, sh
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: controller.signal, errorToast: false,
       }).then(async (response) => {
         const inputs = await response.json() as FrameInputs;
-        if (!controller.signal.aborted) setAnswer({ inputs });
-      }).catch(() => { if (!controller.signal.aborted) setAnswer(({ inputs }) => ({ inputs, failed: true })); });
+        if (!controller.signal.aborted) setAnswer({ inputs, which });
+      }).catch(() => { if (!controller.signal.aborted) setAnswer({ failed: true, which }); });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [active, project.id, project.revision, shotId, body]);
-  return answer;
+  }, [active, project.id, project.revision, shotId, which, body]);
+  // What the other end is made from says nothing about this one, and neither does a list from before a failed try.
+  return answer.which === which ? answer : {};
 }

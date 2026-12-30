@@ -201,11 +201,10 @@ export function RoomShoot({
   const failedFrame = (['end', 'start'] as const).find((which) => frames.localErrors[which] || frames.keyframes?.errors?.[which]);
   const frameError = failedFrame && (frames.localErrors[failedFrame] || frames.keyframes?.errors?.[failedFrame]);
   const takeError = takeGen.error || (takeGen.job?.status === 'failed' ? takeGen.job.error || 'The take could not be generated.' : '');
-  const activeError = step.action.kind !== 'working_frame' && step.action.kind !== 'working_take' ? frameError || takeError : '';
+  const activeError = step.action.kind !== 'working_frame' && step.action.kind !== 'working_take' ? takeError || frameError : '';
 
   /** Draws against the newest approved camera, never the one this shot happened to hold. */
   const generateFrame = async (which: 'start' | 'end') => {
-    lastRetryRef.current = () => void generateFrame(which);
     const rehearsal = frames.status?.rehearsal;
     if (rehearsal?.kind === 'update_available' && rehearsal.rehearsalId) {
       if (!(await takes.updateTakes('pull', rehearsal.rehearsalId))) return;
@@ -218,9 +217,10 @@ export function RoomShoot({
   };
   const retry = () => {
     // A finished job whose take could not be saved only needs saving again.
-    if (!frameError && takeGen.job?.status === 'complete') void takeGen.attach();
+    if (takeError && takeGen.job?.status === 'complete') void takeGen.attach();
+    // Frame knows whether it was a picture or an import that failed.
+    else if (!takeError && failedFrame) { setWhich(failedFrame); onView('frame'); }
     else if (lastRetryRef.current) lastRetryRef.current();
-    else if (failedFrame) void generateFrame(failedFrame);
     else generateTake(takes.takes.length > 0);
   };
 
@@ -599,7 +599,7 @@ export function RoomShoot({
             <p role="alert" className="text-danger">
               {activeError}{' '}
               <button type="button" className="underline" onClick={retry}>
-                Retry
+                {takeError ? 'Retry' : 'Go to the frame'}
               </button>
             </p>
           )}

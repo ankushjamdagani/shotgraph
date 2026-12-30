@@ -76,6 +76,8 @@ export const storyboardFrameSchema = z
     /** Ratio actually requested from the provider, e.g. "16:9" when 2.39:1 is unsupported. */
     renderAspectRatio: z.string().trim().max(40).optional(),
     prompt: z.string().max(12000).optional(),
+    /** Everything it was told to leave out: the app's own list, the film's and the user's. */
+    negativePrompt: z.string().max(12000).optional(),
     promptHash: z.string().max(128).optional(),
     refinement: frameRefinementSchema.optional(),
     /** The pictures it was made from. Its files stay deletable: `mediaReferences` skips them. */

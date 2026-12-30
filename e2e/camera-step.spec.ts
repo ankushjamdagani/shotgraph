@@ -207,6 +207,7 @@ test('without a 3D set the step says so, and a shot can go on without a camera',
   await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible();
   await shoot(page, 'by-hand-light');
   await openShot(page, 5, 2);
+  await tab('Camera').click();
   await room.getByRole('button', { name: 'No camera needed' }).click();
   await expect.poll(async () => (await load()).nodes[scene.id].shotList[1].noCamera).toBe(true);
   await tab('Camera').click();

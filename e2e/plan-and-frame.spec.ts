@@ -208,7 +208,14 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await expect(room.getByLabel('What should it look like?')).toHaveValue('Blue night, one warm lamp');
     await main('Make the frame').click();
     await expect(room.getByText('Making frame 1')).toBeVisible();
+    // Words typed meanwhile go on with the new frame, also when it is done while another shot is open.
+    await room.getByLabel('What should it look like?').fill('Colder than that');
+    await openShot(page, 5, 2);
     release = true;
+    await expect.poll(async () => (await shot()).keyframes?.takes.length, { timeout: 30_000 }).toBe(1);
+    await openShot(page, 5, 1);
+    await tab(room, 'Frame').click();
+    await expect(room.getByLabel('What should be different?')).toHaveValue('Colder than that', { timeout: 15_000 });
     await expect(room.getByRole('group', { name: 'Frames of this shot' })).toHaveText('Frame 1', { timeout: 30_000 });
     // Once for the one that was cancelled.
     expect(uploads).toHaveLength(2);
@@ -228,7 +235,6 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await look(page, 'frame-list');
     await page.getByRole('menuitemradio', { name: /Frame 1 Blue night, one warm lamp/ }).click();
     await expect(versions).toContainText('Frame 1 of 2');
-    await expect(room.getByLabel('What should be different?')).toHaveValue('Blue night, one warm lamp');
     await versions.getByRole('button', { name: 'Next frame' }).click();
     await expect(versions).toContainText('Frame 2 of 2');
     await main('Compare').click();
@@ -238,6 +244,7 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await room.getByRole('button', { name: 'More for this frame' }).click();
     await page.getByRole('menuitem', { name: 'What this frame was sent' }).click();
     await expect(room.getByRole('region', { name: 'What frame 2 was sent' })).toContainText('Warmer light from the corridor');
+    await expect(room.getByRole('region', { name: 'What frame 2 was sent' })).toContainText('text, watermark');
     await page.keyboard.press('Escape');
 
     // How it ends: both are approved together, or the end is left out again.
@@ -246,10 +253,16 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await look(page, 'frame-end');
     await room.getByLabel('Import a frame').setInputFiles({ ...png, buffer: Buffer.concat([png.buffer, Buffer.from('end')]) });
     await expect(room.getByRole('group', { name: 'Ends of this shot' })).toHaveText('End 1');
-    await expect(main('Approve both, go to the take')).toBeEnabled();
+    await main('Approve both, go to the take').click();
+    await expect(tab(room, 'Take')).toHaveAttribute('aria-selected', 'true');
+    expect((await shot()).keyframes.approval.endFrameId).toBeTruthy();
+    // Taken out again, no take may end on it. The start stays approved.
+    await tab(room, 'Frame').click();
+    await main('How it ends').click();
     await main('Remove').click();
     await expect(main('Set how it ends')).toBeVisible();
-    await main('Approve, go to the take').click();
+    expect((await shot()).keyframes.approval.endFrameId).toBeUndefined();
+    await main('Go to the take').click();
     await expect(tab(room, 'Take')).toHaveAttribute('aria-selected', 'true');
     const approved = (await shot()).keyframes.approval.startFrameId;
 

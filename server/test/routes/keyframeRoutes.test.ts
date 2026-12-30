@@ -157,7 +157,7 @@ describe('keyframes', () => {
     expect(asked.pictures.sent.map((picture: { path: string }) => picture.path)).toEqual(call!.referenceImagePaths);
     expect(asked).toMatchObject({ prompt: call!.prompt, negative: call!.negativePrompt });
     expect(asked.sections.find(({ key }: { key: string }) => key === 'frame_direction').text).toContain('Warmer light');
-    expect(project.nodes.shot_1.keyframes!.takes[0].madeFrom).toEqual(asked.pictures);
+    expect(project.nodes.shot_1.keyframes!.takes[0]).toMatchObject({ madeFrom: asked.pictures, negativePrompt: asked.negative });
   });
 
   it('draws a keyframe in the film look even when the board style is a sketch', async () => {
@@ -196,6 +196,20 @@ describe('keyframes', () => {
     expect(keys.selection.startFrameId).toBe(start.id);
     expect(keys.takes[1]).toMatchObject({ kind: 'keyframe', which: 'end', compositionSource: { which: 'end', frameUrl: 'assets/rehearsal/previs_1/end.png' } });
     expect(keys.takes).toHaveLength(2);
+  });
+
+  it('says which views the newest approved camera has, before the shot takes it over', async () => {
+    const status = async () => (await app.inject({ url: `${shotUrl}/keyframes/status` })).json();
+    const now = structuredClone(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')!);
+    project.nodes.shot_1.sourceRehearsal = now;
+    expect((await status()).next).toBeUndefined();
+    project.nodes.shot_1.sourceRehearsal = { ...now, id: 'rehearsal_0', frames: { startUrl: 'assets/rehearsal/previs_1/old.png', endUrl: '', capturedAt: now.frames!.capturedAt } };
+    expect(await status()).toMatchObject({
+      rehearsal: { kind: 'update_available' }, composition: { start: 'assets/rehearsal/previs_1/old.png' },
+      next: { start: 'assets/rehearsal/previs_1/start.png', end: 'assets/rehearsal/previs_1/end.png' },
+    });
+    expect((await status()).composition.end).toBeUndefined();
+    expect(project.nodes.shot_1.sourceRehearsal!.id).toBe('rehearsal_0');
   });
 
   it('an unrehearsed Shot draws an uncomposed start, and cannot draw an end keyframe', async () => {
@@ -290,6 +304,10 @@ describe('keyframes', () => {
     expect((await app.inject({ url: projectUrl + '/shot-approvals' })).json()).toMatchObject({
       approvals: { shot_1: 'approved' },
     });
+    // Taking the end out takes it out of the approval too, or the next take would still end on it.
+    expect((await post('/keyframes/end-intent', { endFrame: 'none' })).statusCode).toBe(200);
+    expect(project.nodes.shot_1.keyframes!.approval).toMatchObject({ startFrameId });
+    expect(project.nodes.shot_1.keyframes!.approval).not.toHaveProperty('endFrameId');
   });
 
   it('deduplicates and cancels a Shot job before it can select a result', async () => {
