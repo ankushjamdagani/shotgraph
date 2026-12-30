@@ -9,7 +9,7 @@ import { shotSpecFromPanel } from '../../domain/shotSpec.js';
 import { previsSubjectKey, type PrevisLayout, type PrevisObject } from '../previsLayout.js';
 import { isDoor, setThingName } from './ownership.js';
 
-export type CameraProblemCode = 'camera.in_solid' | 'feet.in_air' | 'path.through_wall' | 'camera.outside' | 'lead.hidden' | 'lead.out_of_frame' | 'lead.tiny' | 'person.unplaced';
+export type CameraProblemCode = 'camera.in_solid' | 'feet.in_air' | 'path.through_wall' | 'camera.outside' | 'camera.turned' | 'lead.hidden' | 'lead.out_of_frame' | 'lead.tiny' | 'person.unplaced';
 export interface CameraProblem { severity: 'block' | 'warn'; code: CameraProblemCode; who?: string; what?: string; atSec?: number }
 
 type Point = [number, number, number];
@@ -159,6 +159,7 @@ export function cameraProblemWords({ code, who, what, atSec }: CameraProblem): s
     case 'path.through_wall': return `${who} is inside or goes through the ${what}${seconds(atSec)}.`;
     case 'lead.hidden': return `${who} is behind the ${what} for most of the shot.`;
     case 'camera.outside': return `The camera stands outside the 3D set${seconds(atSec)}.`;
+    case 'camera.turned': return `The camera on ${who} looks the wrong way: this 3D set was made to be filmed in the other direction.`;
     case 'lead.out_of_frame': return `${who} is out of the picture for most of the shot.`;
     case 'lead.tiny': return `${who} is very small in the picture.`;
     case 'person.unplaced': return `${who} has no place yet.`;

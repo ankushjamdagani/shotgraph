@@ -57,6 +57,29 @@ describe('the camera a set was tested with', () => {
   });
 });
 
+describe('a camera on a vehicle', () => {
+  const van = (from: number, to: number) => ({ name: 'Van', kind: 'vehicle', shape: 'box', color: '#227744', position: [0, 1.1, from], size: [2, 2.2, 5],
+    motion: [{ at: 0, position: [0, 1.1, from] }, { at: 1, position: [0, 1.1, to] }] });
+  const ride = (from: number, to: number) => ({ objects: [van(from, to), { ...alice, position: [2, 0.8, 0] }], camera: { subjects: ['Van', 'Alice'], angle: 'eye', side: 'front', mount: 'hood' }, needsFromSet: [] });
+  const options = {
+    input: { aspectRatio: '2.39:1', places: [], scenes: [{ shots: [{ id: 'shot-1', action: 'Alice walks', duration: 4 }] }] } as PlacePlanInput,
+    set: { shots: [{ id: 'shot-1', why: '', camera: [{ t: 0, position: [0, 1.5, -8] as [number, number, number], target: [0, 1.4, 0] as [number, number, number], mm: 36 }], marks: [] }] },
+  };
+
+  it('asks again when it drives the other way than the set was tested for', async () => {
+    const { result, callModel } = run([ride(12, 6), ride(-12, -6)], options);
+    const made = await result;
+    expect(callModel.mock.calls[1][0]).toContain('The camera on Van looks the wrong way');
+    expect(made.problems.some(({ code }) => code === 'camera.turned')).toBe(false);
+    expect(made.layout.objects[0].motion?.at(-1)?.position[2]).toBe(-6);
+  });
+
+  it('does not complain when it drives the right way', async () => {
+    const made = await run([ride(-12, -6)], options).result;
+    expect(made.problems.some(({ code }) => code === 'camera.turned')).toBe(false);
+  });
+});
+
 describe('planning a camera in a set', () => {
   it('keeps scenery out, whatever the model draws, and asks once when nothing is wrong', async () => {
     const wall = { name: 'Wall', kind: 'wall', shape: 'box', color: '#333333', position: [0, 1.5, -3], size: [6, 3, 0.2] };

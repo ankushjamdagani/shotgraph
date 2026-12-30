@@ -1,3 +1,4 @@
+import { PerspectiveCamera, Vector3 } from 'three';
 import { z } from 'zod';
 import { planCast } from '../../domain/assets.js';
 import type { PlacePlan, PlacePlanInput } from '../../domain/placePlan.js';
@@ -163,7 +164,11 @@ export function planShotCamera(options: {
           facingDeg: Math.round(end.yaw * 180 / Math.PI), stance: previsStanceAtMark(object),
         };
       }),
-      earlierThings: earlier.filter((object) => !isPerformer(object)).slice(0, 20).map(({ name, kind, size, color }) => ({ name, kind, size, color })),
+      earlierThings: earlier.filter((object) => !isPerformer(object)).slice(0, 20).map((object) => {
+        const { name, kind, size, color } = object;
+        const [from, to] = [0, 1].map((at) => samplePrevisObject(object, at).position.toArray().map((value) => Number(value.toFixed(2))));
+        return { name, kind, size, color, ...(Math.hypot(...to.map((value, axis) => value - from[axis])) > 1 ? { moved: { from, to } } : {}) };
+      }),
       set: setInput(set),
       suggestion: suggestionInput(set, planId),
     };
@@ -224,6 +229,10 @@ export function planShotCamera(options: {
         layout: staged, aspect, set, plan: filmed, durationSec, trajectory: trajectoryOf(staged, path), unplaced: unplaced.map(({ name }) => name),
       });
       const problems = check();
+      // A vehicle that drives the wrong way takes the camera on it along, and nothing else would show it.
+      if (tested && layout.camera.mount && turnedAway(tested.keys[0], trajectoryOf(layout))) {
+        problems.push({ severity: 'warn', code: 'camera.turned', who: layout.camera.subjects[0] ?? 'The vehicle' });
+      }
       const result = { layout, missing, unplaced, problems };
       // The set was built around a camera that was tested in it. As long as it films these people as well, it is the one.
       if (tested && !layout.camera.mount) {
@@ -289,6 +298,15 @@ export function planShotCamera(options: {
     }
     return { ...result!, ...(traceId ? { traceId } : {}) };
   });
+}
+
+/** Whether a camera starts out looking the opposite way, seen from above. */
+function turnedAway(tested: CameraPath['keys'][number], trajectory: ReturnType<typeof createRehearsalTrajectory>): boolean {
+  const lens = new PerspectiveCamera();
+  trajectory.evaluate(0, lens);
+  const gaze = lens.getWorldDirection(new Vector3()).setY(0);
+  const planned = new Vector3(...tested.target).sub(new Vector3(...tested.position)).setY(0);
+  return gaze.length() > 0.1 && planned.length() > 0.1 && gaze.angleTo(planned) > Math.PI * 0.6;
 }
 
 const blocking = (problems: CameraProblem[]) => problems.filter(({ severity }) => severity === 'block').length;

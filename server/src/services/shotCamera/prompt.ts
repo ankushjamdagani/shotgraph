@@ -39,7 +39,7 @@ export interface ShotCameraInput {
   /** Where people stood when the shot before ended. */
   endedAt: Array<{ name: string; kind?: string; position: number[]; facingDeg?: number; stance?: string }>;
   /** Things earlier shots here had with them: for their size and colour, not to be drawn because of this. */
-  earlierThings: Array<{ name: string; kind?: string; size: number[]; color: string }>;
+  earlierThings: Array<{ name: string; kind?: string; size: number[]; color: string; moved?: { from: number[]; to: number[] } }>;
   set: { area: PlacePlan['area']; objects: Array<{ id: string; what: string; center: number[]; size: number[]; turn: number; solid: boolean }> };
   suggestion?: { camera: Array<{ position: number[]; target: number[] }>; people: Array<{ name: string; feet: number[]; stance?: string }> };
 }
@@ -75,7 +75,7 @@ export function buildShotCameraPrompt(input: ShotCameraInput, problems: string[]
     'The camera may also film a part of the set: name its id from set.objects as a subject. Do that for an empty place, a door or a sign, not for something that is only in the background. Choose the side and angle that leave room for the camera inside the set, clear of solid boxes.',
     LAYOUT_RULES.action_camera, LAYOUT_RULES.spec,
     'suggestion is a camera and standing places this set was tested with. `feet` is where the feet are. Stage people at those places, in those stances, unless the action says otherwise: the tested camera is used when it still sees them. For somebody who sits, the body is over the seat, just behind the feet.',
-    'Everything that moves in the action comes with the shot, also a vehicle that drives past or that the camera rides on: return it with motion. A camera on or in a moving vehicle uses mount, with that vehicle as the first subject.',
+    'Everything that moves in the action comes with the shot, also a vehicle that drives past or that the camera rides on: return it with motion. earlierThings.moved is the way something went in the shot before: it goes the same way along the same line here, unless the action turns it round, and an action that shows the same moment again starts where that moment does, not where the last shot ended. A camera on or in a moving vehicle uses mount, with that vehicle as the first subject; suggestion.camera then shows where the vehicle is and which way the camera on it looks.',
     'The input:',
     JSON.stringify(input, (_, value) => typeof value === 'string' ? value.slice(0, 600) : value),
     ...(problems.length ? ['Your last answer had these problems. Answer again in full and correct them:', ...problems.map((problem) => `- ${problem}`)] : []),
