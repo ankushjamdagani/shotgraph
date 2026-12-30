@@ -16,8 +16,8 @@ function extent(points: ReadonlyArray<readonly [number, number]>) {
 const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /** The shot from above, or from the side for how high the camera hangs. People and the camera can be dragged from above. */
-export function CameraMap({ layout, set, pose, progress, aspect, side = false, selected, disabled, onSelect, onMoveCamera, onMoveObject }: {
-  layout: PrevisLayout | undefined; /** The 3D set the camera stands in. */ set?: PlacePlan; pose: CameraPose; progress: number; aspect: number; side?: boolean; selected?: number; disabled: boolean;
+export function CameraMap({ layout, set, pose, progress, aspect, side = false, whole: onWhole, selected, disabled, onSelect, onMoveCamera, onMoveObject }: {
+  layout: PrevisLayout | undefined; /** The 3D set the camera stands in. */ set?: PlacePlan; pose: CameraPose; progress: number; aspect: number; side?: boolean; /** It takes all of the place it is in, instead of a strip of the panel. */ whole?: boolean; selected?: number; disabled: boolean;
   onSelect?: (index: number) => void; onMoveCamera: (dx: number, dz: number) => void; onMoveObject?: (index: number, dx: number, dz: number) => void;
 }) {
   const [drag, setDrag] = useState<Drag>();
@@ -75,7 +75,7 @@ export function CameraMap({ layout, set, pose, progress, aspect, side = false, s
   const [mx, my] = shift('camera');
   return (
     <svg ref={svg} role={side ? 'img' : 'group'} aria-label={side ? `From the side. The camera is ${y.toFixed(1)} metres high.` : 'From above'}
-      viewBox={`${cx - radius * 1.35} ${cy - radius} ${radius * 2.7} ${radius * 2}`} className="h-56 w-full touch-none rounded-lg border border-subtle bg-canvas">
+      viewBox={`${cx - radius * 1.35} ${cy - radius} ${radius * 2.7} ${radius * 2}`} className={onWhole ? 'absolute inset-0 size-full touch-none bg-canvas' : 'h-56 w-full touch-none rounded-lg border border-subtle bg-canvas'}>
       {side && <line x1={cx - radius * 2} x2={cx + radius * 2} y1={0} y2={0} className="stroke-text-muted" strokeWidth={unit} />}
       {set && !side && <g className="pointer-events-none fill-text-primary/10 stroke-text-muted" strokeWidth={unit * 0.6}>
         <rect x={set.area.min[0]} y={set.area.min[1]} width={set.area.max[0] - set.area.min[0]} height={set.area.max[1] - set.area.min[1]} className="fill-none" />

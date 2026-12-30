@@ -1,3 +1,4 @@
+import { isPhone } from '../../ui/usePhone';
 import type { CameraOptics } from '../../../../../server/src/domain/previs/camera';
 import type { PrevisRenderConfig } from '../../../../../server/src/domain/lightingRig';
 import type { LightRig } from '../../../../../server/src/domain/scene';
@@ -271,7 +272,8 @@ export function PrevisViewport3D({
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // It is drawn 960 wide whatever its size on the page, which is enough for the whole width of a phone.
+    renderer.setPixelRatio(isPhone() ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     rendererRef.current = renderer;
     cameraRef.current = new THREE.PerspectiveCamera(42.5, 1, 0.1, 2000);
 

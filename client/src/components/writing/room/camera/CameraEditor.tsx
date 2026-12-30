@@ -26,6 +26,9 @@ import { AiActionButton } from '../../../ai/AiActionButton';
 import { textModelEngine, type AiActionState } from '../../../ai/useAiAction';
 import { Button, IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
+import { Popover, PopoverAnchor } from '../../../ui/popover';
+import { holdPhone, usePhone } from '../../../ui/usePhone';
+import { roughForPhone } from '../../../../../../server/src/domain/builtPlace';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
 import { CompareView } from '../layout/CompareView';
 import { PlayBar } from '../layout/PlayBar';
@@ -36,6 +39,8 @@ import { Chips, Dial } from './Dial';
 import { planChangeWords } from '../../../canvas/hud/previs/CameraBar';
 import { Note } from '../layout/Note';
 import { OtherCamera } from './OtherCamera';
+import { OtherStill } from './OtherStill';
+import { PhoneAsks, PhoneRecorder, useRecordWith, type RecordWith } from './PhoneRecorder';
 import { goAround, HAS_AMOUNT, HEIGHTS, LENSES, MOVES, sideOf, sideStops, sideSubjects, SIZES, toSide } from './dials';
 import { FineControl } from './FineControl';
 import { cameraProblemWords, moveOut, outOfPicture } from './inSet';
@@ -55,6 +60,14 @@ const HINTS: Partial<Record<CameraDial, string>> = {
   side: 'Slide to go around. Drag the camera here to put it anywhere.',
   high: 'Slide to go up or down.',
   people: 'Drag people here. They move from where they are at this moment of the shot.',
+};
+
+/** A phone has the map in place of the picture, not beside it. */
+const PHONE_HINTS: typeof HINTS = {
+  close: 'Slide to go closer, or drag the picture to look around.',
+  side: 'Slide to go around. From above, you can drag the camera anywhere.',
+  high: 'Slide to go up or down.',
+  people: 'Press From above to drag people. They move from where they are at this moment of the shot.',
 };
 
 export interface CameraEditorProps {
@@ -88,6 +101,15 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const panelLocationId = shotPlaceId(project, scene, panel);
   const light = useCameraLight({ project, node, planId, locationId: panel.locationId, camera: inUse, cameraKey, draft: lightDraft, setDraft: onLight, onUpdateProject });
   const recorder = useRef<CameraRecorder>(null);
+  const phone = usePhone();
+  /** On a phone: the map takes the place of the picture, which goes into its corner. */
+  const [fromAbove, setFromAbove] = useState(false);
+  const recordWith = useRecordWith();
+  const [asking, setAsking] = useState(false);
+  const onPhone = phone && recording;
+  useEffect(() => (onPhone ? holdPhone() : undefined), [onPhone]);
+  const rough = phone && stagedPlaceRef ? roughForPhone(project.builtPlaces?.[stagedPlaceRef.placeId], stagedPlaceRef.versionId) : undefined;
+  const shownPlace = useMemo(() => (viewportPlace && rough ? { ...viewportPlace, versionId: rough } : viewportPlace), [viewportPlace, rough]);
   const takeId = JSON.stringify([project.id, node.id, cameraKey]);
   const [kept, setKept] = useState(() => interruptedTake(takeId));
   const [selected, setSelected] = useState(0);
@@ -173,6 +195,9 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const [otherPlan, otherCamera] = other === 'before' ? [before, cameraBefore] : [panel, others.find(({ id }) => id === other)];
   const shown = dial === 'compare' && (!other || fine) ? 'close' : dial;
 
+  const seenFromAbove = phone && fromAbove && !recording && !full && !fine && shown !== 'compare';
+  const hint = seenFromAbove ? 'Drag the camera or a person. The small picture follows. Tap it to go back.' : (phone ? PHONE_HINTS : HINTS)[shown];
+
   const { around } = sideSubjects(stageLayout, framing);
   const things = (stageLayout?.objects ?? []).map(({ name }) => [name, name] as const);
   // The camera a set was tested with stands on a path of one spot. The dials work on it: turning one frames the shot anew.
@@ -188,10 +213,20 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       : null);
   const ownPath = ownMove && <p className="text-text-secondary">This camera follows a path of its own.{' '}
     <button type="button" disabled={pending} className="text-text-primary underline underline-offset-4" onClick={() => changePath()}>Use a simple move</button></p>;
-  const map = (side = false) => <CameraMap layout={stageLayout} set={setPlan} pose={pose} progress={progress} aspect={viewAspect} side={side} selected={shown === 'people' ? selected : undefined}
+  const map = (side = false, whole = false) => (!phone || side || whole) && <CameraMap layout={stageLayout} set={setPlan} pose={pose} progress={progress} aspect={viewAspect} side={side} whole={whole} selected={shown === 'people' || whole ? selected : undefined}
     disabled={busy || playing} onSelect={setSelected} onMoveCamera={moveCamera} onMoveObject={moveObject} />;
 
-  const recordButtons = <div className="space-y-3 border-t border-subtle pt-5">
+  const startRecording = () => { setFromAbove(false); setPlaying(false); recorder.current?.record(); };
+  const pressRecord = () => (phone && recordWith.mustAsk() ? setAsking(true) : startRecording());
+  const recordChoice = phone && <div className="space-y-2">
+    <div role="group" aria-label="Record with" className="grid grid-cols-2 gap-1.5">
+      {([['turn', 'Turn the phone'], ['fingers', 'Fingers only']] as const satisfies readonly (readonly [RecordWith, string])[]).map(([id, name]) => <button key={id} type="button" aria-pressed={recordWith.by === id} disabled={busy || (id === 'turn' && Boolean(recordWith.refused))} onClick={() => recordWith.choose(id)}
+        className="h-11 rounded-md bg-card text-sm font-medium text-text-secondary disabled:opacity-50 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus">{name}</button>)}
+    </div>
+    {recordWith.refused && <p role="status" className="text-xs text-text-secondary">{recordWith.refused} You can record with your fingers.</p>}
+  </div>;
+
+  const recordButtons = <div className="space-y-3 border-subtle max-sm:border-b max-sm:pb-5 sm:border-t sm:pt-5">
     {!recording && kept && <Note title="A recording was interrupted" actions={<>
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => { changePath(kept); forgetTake(takeId); setKept(undefined); }}>Use it</Button>
       <Button size="sm" variant="ghost" onClick={() => { forgetTake(takeId); setKept(undefined); }}>Throw it away</Button>
@@ -201,10 +236,14 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       <Button className="w-full" variant="ghost" onClick={() => recorder.current?.discard()}>Stop and throw away</Button>
       <p className="text-xs text-text-secondary">Drag to look. Arrow keys or the wheel to move, Q and E for lower and higher.</p>
     </> : <>
-      <div className="flex items-center gap-3">
-        <IconButton label={ownMove ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger text-white hover:bg-danger/80" onClick={() => { setPlaying(false); recorder.current?.record(); }}><Circle className="size-4 fill-current" /></IconButton>
-        <p className="text-xs text-text-secondary">{ownMove ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
-      </div>
+      <Popover open={asking} onOpenChange={setAsking}>
+        <PopoverAnchor asChild><div className="flex items-center gap-3">
+          <IconButton label={ownMove ? 'Record again' : 'Record a move'} disabled={pending || failed} className="size-11 shrink-0 rounded-full bg-danger-solid text-white hover:bg-danger-hover max-sm:size-16" onClick={pressRecord}><Circle className="size-4 fill-current max-sm:size-6" /></IconButton>
+          <p className="text-xs text-text-secondary max-sm:text-sm">{ownMove ? 'Record again' : 'Press, then move the camera while the shot plays.'}</p>
+        </div></PopoverAnchor>
+        <PhoneAsks onTurn={() => void recordWith.ask().then((yes) => { setAsking(false); if (yes) startRecording(); })} onFingers={() => { recordWith.choose('fingers'); setAsking(false); startRecording(); }} />
+      </Popover>
+      {recordChoice}
       {ownMove && <>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={pending || ownMove.keys.length < 3} onClick={() => changePath({ ...simplifyCameraPath(ownMove, 6), easing: 'smooth' })}>Make it smoother</Button>
@@ -220,13 +259,14 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     side: <>{map()}{!ownMove && framing && things.length > 1 && <Chips label="Goes around" value={around} options={things} disabled={dialOff} onChange={anew((name) => editFraming(goAround(stageLayout, framing, name)))} />}</>,
     high: map(true),
     move: <>
+      {phone && recordButtons}
       {!ownMove && <Chips label="Ready moves" value={moveType} options={MOVES} disabled={dialOff} onChange={anew(setMoveType)} />}
       {!ownMove && framing && HAS_AMOUNT.has(moveType) && <Chips label="How far" value={framing.amount ?? 'some'} options={[['little', 'A little'], ['some', 'Some'], ['lot', 'A lot']]} disabled={dialOff}
         onChange={anew((value) => editFraming({ amount: value === 'some' ? undefined : value as 'little' | 'lot' }))} />}
       <label className="flex items-center justify-between gap-3 text-text-secondary">Seconds
         <input type="number" min={0.5} max={300} step={0.5} value={plannedDuration} disabled={busy || playing} className="h-8 w-20 rounded-md bg-card px-2 text-text-primary"
           onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) { setPlannedDuration(value); seekTo(0); } }} /></label>
-      {recordButtons}
+      {!phone && recordButtons}
     </>,
     people: <>{map()}<PeoplePanel stage={stage} selected={Math.min(selected, Math.max(0, (stageLayout?.objects.length ?? 1) - 1))} onSelect={setSelected} inSet={Boolean(stagedPlaceRef)} shotsHere={shotsHere} disabled={busy} /></>,
     light: <LightPanel light={light} shotsHere={shotsHere} hasLamps={hasPlaceLights} disabled={busy} />,
@@ -337,7 +377,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     onStage={() => { setPlaying(false); setAbove(true); }} unavailable={failed} inspector={keyPanel} tracks={null} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording} onSeek={seekTo}
     onUndo={history.length ? () => { setPath(history.at(-1)); setHistory(history.slice(0, -1)); } : undefined}
     view={{
-      names: full || recording || playing || names === 'hidden' ? undefined : names, place: viewportPlace, placeLight, onUnavailable: setFailed, showOverlay: thirds && !full,
+      names: full || recording || playing || names === 'hidden' ? undefined : names, place: shownPlace, placeLight, onUnavailable: setFailed, showOverlay: thirds && !full,
       path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType, blocking: stageLayout, moveType: moveType as PrevisViewport3DProps['moveType'],
       durationSec: Math.max(0.1, plannedDuration || 0.1), aspectRatio, lensLabel: lens, apertureLabel: aperture, isPlaying: playing, viewMode: above && fine && !recording ? 'god_view' : 'viewfinder', seek: seekRequest,
       onProgress: (_, sec) => setPlayheadSec(playing ? Math.round(sec * 100) / 100 : sec), onEnded: () => setPlaying(false),
@@ -345,20 +385,30 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
 
   return <>
     <RoomLayout
-      picture={<section aria-label="Previs viewport" className={cn(full ? 'fixed inset-0 z-50' : 'absolute inset-0', 'flex flex-col bg-canvas', recording && 'ring-2 ring-inset ring-danger')}>
+      picture={<section aria-label="Previs viewport" className={cn(full || onPhone ? 'fixed inset-0 z-50' : 'absolute inset-0', 'flex flex-col bg-canvas', onPhone ? 'touch-none select-none bg-black [&_[data-camera-surface]_*]:!outline-none' : recording && 'ring-2 ring-inset ring-danger',
+        shown === 'compare' && phone && !recording && !full && 'relative')}>
         {shown === 'compare' && !recording && !full ? <CompareView leftName={`Camera ${inUse?.number ?? 1}`} left={<div className="absolute inset-0 flex flex-col">{picture}</div>} choices={choices} value={other ?? ''} onChange={setAgainst} onStop={() => onDial('close')}
-          note={other === 'sketch' ? 'The sketch is only here to compare. It never moves the camera, and changing it never undoes an approval.' : undefined}
-          right={otherCamera && otherPlan ? <OtherCamera key={otherCamera.id} project={project} node={node} scene={scene} plans={plans} plan={otherPlan} camera={otherCamera} sec={playheadSec} /> : <img src={referenceSrc} alt="The sketch of this shot" className="absolute inset-0 size-full object-contain p-2" />} />
-          : picture}
+          note={other === 'sketch' ? 'The sketch is only here to compare. It never moves the camera, and changing it never undoes an approval.' : phone ? 'The other camera is shown as it starts.' : undefined}
+          right={otherCamera && otherPlan ? phone ? <OtherStill key={otherCamera.id} project={project} node={node} scene={scene} plan={otherPlan} camera={otherCamera} /> : <OtherCamera key={otherCamera.id} project={project} node={node} scene={scene} plans={plans} plan={otherPlan} camera={otherCamera} sec={playheadSec} /> : <img src={referenceSrc} alt="The sketch of this shot" className="absolute inset-0 size-full object-contain p-2" />} />
+          : <>
+            {seenFromAbove && map(false, true)}
+            {/* The same 3D view, only smaller. */}
+            <div className={cn(seenFromAbove ? 'absolute bottom-2 right-2 z-10 flex h-[38%] flex-col overflow-hidden rounded-md border border-control bg-black [&_[data-camera-surface]]:p-0' : 'contents')} style={seenFromAbove ? { aspectRatio: viewAspect } : undefined}>
+              {picture}
+              {seenFromAbove && <button type="button" aria-label="Back to the picture" className="absolute inset-0 z-10" onClick={() => setFromAbove(false)} />}
+            </div>
+          </>}
         {failed && <Button className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2" size="sm" variant="secondary" onClick={() => { setFailed(false); setRetry((count) => count + 1); }}>Try the 3D view again</Button>}
-        {recording && <span role="status" className="absolute left-4 top-4 z-20 rounded-md bg-danger px-2 py-1 text-xs font-medium text-white">Recording · {Math.max(0, plannedDuration - playheadSec).toFixed(1)}s left</span>}
-        {dialShown && <div className="absolute inset-x-3 bottom-3 z-10 mx-auto max-w-3xl overflow-x-auto rounded-lg bg-black/75 px-2 pb-1 pt-2 backdrop-blur-sm">{dialShown}</div>}
+        {onPhone ? <PhoneRecorder recorder={recorder} by={recordWith.by} sec={playheadSec} duration={plannedDuration} /> : recording && <span role="status" className="absolute left-4 top-4 z-20 rounded-md bg-danger px-2 py-1 text-xs font-medium text-white">Recording · {Math.max(0, plannedDuration - playheadSec).toFixed(1)}s left</span>}
+        {dialShown && !phone && <div className="absolute inset-x-3 bottom-3 z-10 mx-auto max-w-3xl overflow-x-auto rounded-lg bg-black/75 px-2 pb-1 pt-2 backdrop-blur-sm">{dialShown}</div>}
         {full && <Button className="absolute bottom-4 right-4 z-20" size="sm" variant="secondary" onClick={() => setFull(false)}>Close full screen</Button>}
       </section>}
-      bar={!recording && !full && <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5">
+      bar={!recording && !full && <div role="group" aria-label="Camera controls" className="flex max-w-full overflow-x-auto rounded-lg border border-subtle bg-surface p-0.5 max-sm:!grid max-sm:grid-cols-4">
           {CAMERA_DIALS.map(([id, name]) => <button key={id} type="button" aria-pressed={!fine && shown === id} disabled={id === 'compare' && !other} title={id === 'compare' && !other ? 'There is nothing to compare with yet' : undefined}
-            onClick={() => { setFine(false); onDial(id); }}
+            onClick={() => { setFine(false); setFromAbove(false); onDial(id); }}
             className="h-8 shrink-0 rounded-md px-3 text-xs font-medium text-text-primary hover:bg-hover disabled:opacity-40 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">{name}</button>)}
+          {phone && <button type="button" aria-pressed={seenFromAbove} onClick={() => { setFine(false); if (shown === 'compare') onDial('close'); setFromAbove(!seenFromAbove); }}
+            className="h-8 rounded-md px-1 text-xs font-medium text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">From above</button>}
         </div>}
       versions={!recording && !full && shown !== 'compare' && <VersionBar what="Camera" number={inUse?.number ?? 1} index={Math.max(0, index)} count={Math.max(1, here.length)} disabled={pending}
           note={approvedHere && approvedHere.id !== inUse?.id ? `Camera ${approvedHere.number} is approved` : undefined} making={making} onStep={(by) => { const to = here[index + by]; if (to) void cameraAction(`/${to.id}/use`); }} />}
@@ -374,15 +424,18 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
               {isCurrent && <DropdownMenuItem disabled={pending || failed || light.dirty || withoutSet} onSelect={() => void approve()}>Take its pictures again</DropdownMenuItem>}
               {onUndo && <DropdownMenuItem disabled={pending} onSelect={onUndo}>Undo</DropdownMenuItem>}
               <DropdownMenuItem disabled={pending || Boolean(making)} onSelect={() => void cameraAction('', { fromPlan: true })}>Start again from the plan</DropdownMenuItem>
+              {phone && !approvedRehearsal && onNoCamera && <DropdownMenuItem disabled={pending || dirty || blockingDirty} onSelect={onNoCamera}>No camera needed</DropdownMenuItem>}
               {approvedHere && <><DropdownMenuSeparator /><DropdownMenuItem disabled={pending} onSelect={() => void unapprove()}>Take back approval</DropdownMenuItem></>}
             </DropdownMenuContent>
           </DropdownMenu>
         </PlayBar>
+        {phone && dialShown && <div data-dial className="on-cover mt-2 overflow-x-auto rounded-lg bg-black px-2 pb-1 pt-2 [scrollbar-width:none]">{dialShown}</div>}
       </>}
       fields={<>
         {notes}
         {fine && !recording ? <FineControl project={project} camera={camera} selected={selected} onSelect={setSelected} names={names} onNames={setNames} thirds={thirds} onThirds={setThirds} onKeyPanel={setKeyPanel} above={above} onAbove={setAbove} onDone={() => { setFine(false); setAbove(false); }} busy={busy} />
-          : <>{!recording && shown !== 'light' && shown !== 'compare' && ownPath}{recording ? recordButtons : panels[shown]}{!recording && HINTS[shown] && <p className="text-xs text-text-secondary">{HINTS[shown]}</p>}</>}
+          : <>{!recording && shown !== 'light' && shown !== 'compare' && ownPath}{recording ? !onPhone && recordButtons : panels[shown]}{!recording && hint && <p className="text-xs text-text-secondary">{hint}</p>}
+            {rough && !recording && <p className="text-xs text-text-secondary">You see the rough version of the set, which is easier on your phone. The approved pictures show the detailed one.</p>}</>}
       </>}
       action={!recording && <>
         {captureError && problem(captureError, () => void act())}
@@ -394,7 +447,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         {isCurrent && moveClipState?.kind === 'failed' && problem(moveClipState.message, startMoveClip)}
         {done ? <Button className="w-full" disabled={pending || dirty} onClick={onGoToFrame}>Go to the frame</Button>
           : <Button className="w-full" disabled={pending || failed || blockingDirty || light.dirty || specBlocked || blockedBySet || withoutSet || late.length > 0} onClick={() => void act()}>{approving ? 'Approving…' : 'Approve, go to the frame'}</Button>}
-        {!approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={pending || dirty || blockingDirty} onClick={onNoCamera}>No camera needed</Button>}
+        {!phone && !approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={pending || dirty || blockingDirty} onClick={onNoCamera}>No camera needed</Button>}
         {next}
       </>}
     />

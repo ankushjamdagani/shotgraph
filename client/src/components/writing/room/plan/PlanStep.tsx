@@ -24,6 +24,7 @@ import { OtherCamera } from '../camera/OtherCamera';
 import { CompareView } from '../layout/CompareView';
 import { FromTheScript } from '../layout/FromTheScript';
 import { MakingPicture } from '../layout/MakingPicture';
+import { usePhone } from '../../../ui/usePhone';
 import { Note } from '../layout/Note';
 import { VersionBar } from '../layout/VersionBar';
 import { RoomLayout } from '../RoomLayout';
@@ -50,6 +51,7 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
 }) {
   const { draft, panelJobs, failedFrameUrls } = controller;
   const [drawing, setDrawing] = useState(false);
+  const phone = usePhone();
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [startedAt, setStartedAt] = useState<number>();
@@ -138,12 +140,12 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
         ) : (
           <PlanDiagram project={project} scene={scene} plan={plan} ratio={ratio}>
             {!written && <div className="text-center"><p className="font-semibold">Say what we see first</p><p className="text-xs text-text-secondary">The sketch and the camera are made from those words.</p></div>}
-            {sketchTools}
+            {!phone && sketchTools}
           </PlanDiagram>
         )}
         {making && <MakingPicture title="Making a sketch" since={startedAt ?? running?.startedAt ?? Date.now()} note={sketchNote} onCancel={jobId ? () => void apiJson(`/api/projects/${project.id}/jobs/${jobId}/cancel`, { method: 'POST' }).catch(() => {}) : undefined} />}
       </>}
-      bar={drawing ? <div ref={setTools} data-room-overlay /> : sketch ? sketchTools : undefined}
+      bar={drawing ? <div ref={setTools} data-room-overlay /> : sketch || phone ? sketchTools : undefined}
       versions={!drawing && sketch ? <VersionBar what="Sketch" number={at + 1} index={at} count={sketches.length} disabled={making} note={controller.frameIsOutdated(plan) ? 'The plan changed since' : undefined}
           onStep={(by) => { const to = sketches[at + by]; if (to) draft.selectSketchTake(plan.id, to.id); }} />
         : undefined}

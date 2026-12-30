@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { cn } from '../../../ui/cn';
 import { withValue, type Stop } from './dials';
 
@@ -7,8 +8,14 @@ export function Dial({ label, value, stops, disabled, onChange }: {
 }) {
   const shown = withValue(stops, value);
   const at = shown.findIndex(([id]) => id === value);
+  const scale = useRef<HTMLFieldSetElement>(null);
+  // Where the scale is wider than its place, the stop it is at stays in the middle.
+  useEffect(() => {
+    const around = scale.current?.parentElement;
+    if (around) around.scrollLeft = (Math.max(0, at) + 0.5) * (scale.current!.scrollWidth / shown.length) - around.clientWidth / 2;
+  }, [at, shown.length, label]);
   return (
-    <fieldset disabled={disabled} className="relative min-w-full px-2 disabled:opacity-50" style={{ width: shown.length * 76 }}>
+    <fieldset ref={scale} disabled={disabled} className="relative min-w-full px-2 disabled:opacity-50" style={{ width: shown.length * 76 }}>
       <legend className="sr-only">{label}</legend>
       <div aria-hidden="true" className="relative grid h-7 items-end" style={{ gridTemplateColumns: `repeat(${shown.length}, 1fr)` }}>
         {shown.map(([id], index) => (
@@ -25,7 +32,7 @@ export function Dial({ label, value, stops, disabled, onChange }: {
       <div className="grid rounded peer-focus-visible:outline peer-focus-visible:outline-1 peer-focus-visible:outline-white" style={{ gridTemplateColumns: `repeat(${shown.length}, 1fr)` }}>
         {shown.map(([id, name]) => (
           <button key={id} type="button" tabIndex={-1} aria-pressed={id === value} onClick={() => onChange(id)}
-            className="min-h-8 px-0.5 text-center text-xs leading-tight text-white/80 hover:text-white aria-pressed:text-sm aria-pressed:font-semibold aria-pressed:text-white">{name}</button>
+            className="min-h-8 px-0.5 text-center max-sm:min-h-11 text-xs leading-tight text-white/80 hover:text-white aria-pressed:text-sm aria-pressed:font-semibold aria-pressed:text-white">{name}</button>
         ))}
       </div>
     </fieldset>
@@ -42,7 +49,7 @@ export function Chips({ label, value, options, disabled, onChange }: {
       <div className="flex flex-wrap gap-1.5">
         {withValue(options, value).map(([id, name]) => (
           <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}
-            className="h-8 rounded-md bg-card px-3 text-xs font-medium text-text-secondary transition-colors duration-fast hover:text-text-primary disabled:opacity-50 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus">{name}</button>
+            className="h-8 rounded-md bg-card px-3 text-xs max-sm:px-4 max-sm:text-sm font-medium text-text-secondary transition-colors duration-fast hover:text-text-primary disabled:opacity-50 aria-pressed:bg-text-primary aria-pressed:text-app focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focus">{name}</button>
         ))}
       </div>
     </fieldset>

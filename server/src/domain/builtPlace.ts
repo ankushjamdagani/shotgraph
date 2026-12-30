@@ -34,6 +34,9 @@ export const PLACE_BUDGET = {
   lights: 32,
 } as const;
 
+/** What a phone still draws smoothly while a camera is moved. */
+export const PHONE_BUDGET = { draws: 400, triangles: 600_000, bytes: 12_000_000, lights: 12 } as const;
+
 export const builtPlaceCostSchema = z
   .object({
     draws: z.number().int().nonnegative(),
@@ -82,6 +85,15 @@ export type BuiltPlace = z.infer<typeof builtPlaceSchema>;
 export function setHasPlan(place: { versionId: string; versions: Pick<BuiltPlaceVersion, 'id' | 'kind' | 'planned'>[] } | undefined): boolean {
   const version = place?.versions.find(({ id }) => id === place.versionId);
   return Boolean(version && (version.kind === 'plan' || version.planned));
+}
+
+/** The rough version a phone shows instead of a detailed one that is too heavy for it, if there is one. */
+export function roughForPhone(place: { versions: Pick<BuiltPlaceVersion, 'id' | 'kind' | 'cost'>[] } | undefined, versionId: string): string | undefined {
+  const at = place?.versions.findIndex(({ id }) => id === versionId) ?? -1;
+  const version = place?.versions[at];
+  if (!version || version.kind === 'plan') return undefined;
+  if ((Object.keys(PHONE_BUDGET) as (keyof typeof PHONE_BUDGET)[]).every((part) => version.cost[part] <= PHONE_BUDGET[part])) return undefined;
+  return place!.versions.slice(0, at).reverse().find(({ kind }) => kind === 'plan')?.id;
 }
 
 export function assertValidPlaceId(id: string, label = 'id'): string {

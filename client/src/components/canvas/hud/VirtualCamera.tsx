@@ -7,13 +7,20 @@ import { verticalFov, verticalFovToFocalLengthMm, type CameraPath, type CameraPa
 import { samplePrevisObject } from '../../../../../server/src/domain/previs/motion';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
 
+import { follow, type Gaze } from '../../writing/room/camera/phoneCamera';
 import { simplifyCameraPath } from './simplifyCameraPath';
 type Key = CameraPathKey;
 const interruptedTakes = new Map<string, CameraPath>();
 export const interruptedTake = (takeId: string) => interruptedTakes.get(takeId);
 export const forgetTake = (takeId: string) => { interruptedTakes.delete(takeId); };
 /** What a screen with buttons of its own can ask of the recorder. */
-export interface CameraRecorder { record: () => void; stop: () => void; discard: () => void }
+export interface CameraRecorder {
+  record: () => void; stop: () => void; discard: () => void;
+  /** Goes on walking like this until told otherwise: across and forward, at most 1. */
+  walk: (across: number, forward: number) => void;
+  /** Looks this far away from where the recording started, however it was turned before. */
+  gaze: (turned: Gaze) => void;
+}
 type Props = {
   recorder?: Ref<CameraRecorder>;
   tray?: HTMLElement|null;
@@ -80,6 +87,22 @@ function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   return { ...key, position: position.toArray(), target: aim.add(position).toArray() };
 }
 
+/** One step of a camera carried in the hand: it walks over the floor whichever way it looks. */
+function carry(key: Key, [across, forward]: readonly [number, number], aim?: { from: Spherical; turned: Gaze }): Key {
+  const position = new Vector3(...key.position);
+  const look = new Vector3(...key.target).sub(position);
+  if (aim) {
+    const to = new Spherical(look.length(), aim.from.phi - aim.turned.pitch, aim.from.theta + aim.turned.yaw);
+    // Straight up or down there is no side to be on.
+    to.phi = Math.min(Math.PI - 0.05, Math.max(0.05, to.phi));
+    look.setFromSpherical(to);
+  }
+  const ahead = new Vector3(look.x, 0, look.z).normalize();
+  position.addScaledVector(ahead, forward * 0.045);
+  position.addScaledVector(ahead.cross(new Vector3(0, 1, 0)), across * 0.045);
+  return { ...key, position: position.toArray(), target: look.add(position).toArray() };
+}
+
 export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
@@ -112,6 +135,7 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   const retimeStart = useRef<number | undefined>(undefined);
   const drag = useRef<[number,number] | undefined>(undefined);
   const live = useRef<Key | undefined>(undefined);
+  const hand = useRef<{ walk: [number, number]; from?: Spherical; to?: Gaze; at: Gaze }>({ walk: [0, 0], at: { yaw: 0, pitch: 0 } });
   const take = useRef<Key[]>([]);
   useEffect(()=>{
     if (!recording) return;
@@ -151,6 +175,7 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   const record = () => {
     const start = { ...pose(), at: 0 };
     take.current = [start];
+    hand.current = { walk: [0, 0], at: { yaw: 0, pitch: 0 }, from: new Spherical().setFromVector3(new Vector3(...start.target).sub(new Vector3(...start.position))) };
     show(start);
     onSeek(0);
     onRecording(true);
@@ -159,12 +184,19 @@ export function VirtualCamera({ recorder, tray, clean, reveal, fps, takeId, onSt
   const discard = () => {
     show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
   };
-  useImperativeHandle(recorder, () => ({ record, stop: finish, discard }));
+  useImperativeHandle(recorder, () => ({
+    record, stop: finish, discard,
+    walk: (across, forward) => { hand.current.walk = [across, forward]; },
+    gaze: (turned) => { hand.current.to = turned; },
+  }));
   // Input is sampled in fixed simulation steps. The stored take is evaluated only by shot time.
   const tick = useRef(() => {});
   tick.current = () => {
     if (disabled || (!recording && pressed.current.size === Number(pressed.current.has('Shift')))) return;
-    const next = move(pose(), pressed.current);
+    let next = move(pose(), pressed.current);
+    const { walk, from, to } = hand.current;
+    if (recording && from && to) hand.current.at = follow(hand.current.at, to, 0.4);
+    if (recording && (to || walk[0] || walk[1])) next = carry(next, walk, from && to && { from, turned: hand.current.at });
     if (recording) {
       next.at = clamp(next.at + 1 / (30 * duration));
       if (next.at > 1 - 1e-8) next.at = 1;

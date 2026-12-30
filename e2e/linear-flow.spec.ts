@@ -240,7 +240,8 @@ test.describe('on a phone', () => {
     await expect(room.getByRole('tab')).toHaveText(['Plan', 'Camera', 'Frame', 'Take']);
     await expect(page.getByRole('button', { name: 'Projects', exact: true })).toBeHidden();
     await expect(room.getByRole('button', { name: /^(Use take \d, go|Go) / })).toBeInViewport();
-    await view('Shots').click();
+    await expect(views).toHaveCount(0);
+    await room.getByRole('button', { name: 'All shots' }).click();
     await expect(room).toHaveCount(0);
     await expect(section('scene')).toBeVisible();
 

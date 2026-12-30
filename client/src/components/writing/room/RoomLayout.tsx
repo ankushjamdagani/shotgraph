@@ -58,7 +58,7 @@ function WideLayout({ picture, bar, versions, badge, playBar, fields, action }: 
 function PhoneLayout({ picture, bar, versions, badge, playBar, fields, action }: RoomLayoutProps) {
   return (
     <div className="group/phone flex h-full flex-col [@media(max-height:699px)]:block [@media(max-height:699px)]:overflow-y-auto">
-      <div data-room-picture className="relative h-[clamp(200px,calc(100vw/var(--shot-ratio,1.78)),46dvh)] shrink-0 overflow-hidden bg-black has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:overflow-y-auto">
+      <div data-room-picture className="relative h-[clamp(200px,calc(100vw/var(--shot-ratio,1.78)),46dvh)] shrink-0 overflow-hidden bg-black group-data-[typing]/room:h-[38%] has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:overflow-y-auto">
         {picture}
         {versions && <div style={OVER_PICTURE} className="on-cover absolute right-2 top-2 z-20 max-w-[calc(100%-16px)] text-text-primary group-has-[[data-compare]]/phone:hidden">{versions}</div>}
         {badge && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute bottom-2 left-2 z-20 text-text-primary group-has-[[data-compare]]/phone:hidden">{badge}</div>}
@@ -70,7 +70,7 @@ function PhoneLayout({ picture, bar, versions, badge, playBar, fields, action }:
           {fields}
         </div>
       </div>
-      <div className={`sticky bottom-0 z-10 shrink-0 space-y-2 border-t border-subtle bg-app px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 text-sm empty:hidden group-data-[typing]/room:hidden group-has-[[data-compare]]/phone:hidden ${TOUCH}`}>
+      <div className={`sticky bottom-0 z-10 shrink-0 space-y-2 border-t border-subtle bg-app px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 text-sm empty:hidden group-data-[typing]/room:hidden group-has-[[data-compare]]/phone:hidden [&>button]:h-12 [&>button]:text-sm ${TOUCH}`}>
         {action}
       </div>
       {/* It only takes the focus away, which puts the keyboard away. */}

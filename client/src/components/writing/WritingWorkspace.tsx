@@ -1775,7 +1775,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
 
       {/* On a phone the open shot has a header of its own. */}
-      <div className={cn('contents', room && 'max-sm:hidden')}>
+      <div className={room && phone ? 'hidden' : 'contents'}>
       <WorkspaceHeader
         {...header}
         exportFixes={exportFixes}
