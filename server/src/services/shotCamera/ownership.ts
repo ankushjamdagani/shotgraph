@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PlacePlan, PlacePlanObject } from '../../domain/placePlan.js';
 import { isStandingOn } from '../../domain/placeGeometry.js';
 import { isPerformer } from '../../domain/shotSet.js';
+import { samplePrevisObject } from '../../domain/previs/motion.js';
 import { previsSubjectKey, type CameraTarget, type PrevisLayout, type PrevisObject } from '../previsLayout.js';
 
 export interface MissingThing { name: string; kind?: PrevisObject['kind'] }
@@ -78,7 +79,7 @@ export function setTargets(set: PlacePlan): CameraTarget[] {
   });
 }
 
-const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** The set's thing a camera subject means: by its id, else the nearest one of that kind. */
 function targetFor(name: string, set: PlacePlan, targets: CameraTarget[], near?: readonly number[]): CameraTarget | undefined {
@@ -87,6 +88,34 @@ function targetFor(name: string, set: PlacePlan, targets: CameraTarget[], near?:
   if (named) return named;
   const alike = targets.filter((_, index) => sameThing(name, set.objects[index]));
   return near ? alike.sort((a, b) => distance(a.position, near) - distance(b.position, near))[0] : alike[0];
+}
+
+/** What belongs to something that moves goes with it: the seats with the car, the bag with the person. */
+function carriedBy(object: PrevisObject, carrier: PrevisObject): PrevisObject {
+  if (object.motion || object.endPosition || !(carrier.motion || carrier.endPosition)) return object;
+  const start = samplePrevisObject(carrier, 0);
+  const at = (progress: number) => {
+    const now = samplePrevisObject(carrier, progress), turn = now.yaw - start.yaw;
+    const [x, y, z] = object.position.map((value, axis) => value - start.position.getComponent(axis));
+    return {
+      position: [now.position.x + x * Math.cos(turn) + z * Math.sin(turn), now.position.y + y,
+        now.position.z - x * Math.sin(turn) + z * Math.cos(turn)] as [number, number, number],
+      turnDeg: Math.atan2(Math.sin(turn), Math.cos(turn)) * 180 / Math.PI,
+    };
+  };
+  const facing = samplePrevisObject(object, 0).yaw * 180 / Math.PI;
+  if (!carrier.motion) return { ...object, facingDeg: object.facingDeg ?? facing, endPosition: at(1).position };
+  return {
+    ...object,
+    motion: carrier.motion.map((mark) => {
+      const { position, turnDeg } = at(mark.at);
+      return {
+        at: mark.at, position, ...(mark.easing ? { easing: mark.easing } : {}),
+        // Who looks at someone keeps doing so on the way.
+        ...(object.lookAt ? {} : { facingDeg: (facing + turnDeg) % 360 }),
+      };
+    }),
+  };
 }
 
 /**
@@ -134,8 +163,9 @@ export function shotThings({ layout, needsFromSet }: ShotAnswer, set: PlacePlan)
     const next = { ...object };
     // The parsed layout has already turned everyone to what they look at, so the direction stays.
     if (next.lookAt && !names.has(next.lookAt)) delete next.lookAt;
-    if (next.attachedTo && !owner(next)) delete next.attachedTo;
-    return next;
+    const carrier = owner(next);
+    if (next.attachedTo && !carrier) delete next.attachedTo;
+    return carrier ? carriedBy(next, carrier) : next;
   });
   const result: PrevisLayout = { objects };
   if (layout.axis && names.has(layout.axis.a) && names.has(layout.axis.b)) result.axis = layout.axis;

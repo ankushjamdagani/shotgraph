@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacePlan, PlacePlanObject } from '../../src/domain/placePlan.js';
 import { applyChanges, shotChanges } from '../../src/domain/shotSet.js';
+import { samplePrevisObject } from '../../src/domain/previs/motion.js';
 import { planPrevisCamera, resolvePrevisCameraSubjects } from '../../src/domain/previs/camera.js';
 import {
   completePrevisCamera, constrainPrevisToSpec, previsLayoutSchema, validatePrevisAgainstSpec, type PrevisLayout, type PrevisObject,
@@ -56,6 +57,28 @@ describe('whose a thing is', () => {
     expect(names(shotThings(answer([chair(2.5, { endPosition: [4, 0.45, 2] })]), lane))).toEqual(['Blue chairs']);
     expect(names(shotThings(answer([thing('Table lamp', 'prop', [4, 1, 0])]), lane))).toEqual(['Table lamp']);
     expect(names(shotThings(answer([mara, thing('Chair', undefined, [2, 0.45, 2], { attachedTo: 'Mara' })]), lane))).toEqual(['Mara', 'Chair']);
+  });
+
+  it('tells two floors apart', () => {
+    expect(names(shotThings(answer([thing('Chair', 'chair', [2, 3.45, 2])]), lane))).toEqual(['Chair']);
+  });
+
+  it('takes the seats along when the car drives, also around a corner', () => {
+    const car = thing('Car', 'vehicle', [0, 0.7, 0], { size: [1.8, 1.4, 4], motion: [
+      { at: 0, position: [0, 0.7, 0], facingDeg: 0 }, { at: 0.5, position: [0, 0.7, 8], facingDeg: 0, easing: 'ease_in' }, { at: 1, position: [6, 0.7, 8], facingDeg: 90 },
+    ] });
+    const { layout } = shotThings(answer([car, thing('Seat', 'chair', [0.4, 0.6, 1], { attachedTo: 'Car' }), mara]), lane);
+    const seat = layout.objects.find(({ name }) => name === 'Seat')!;
+    const middle = samplePrevisObject(seat, 0.25), body = samplePrevisObject(car, 0.25);
+    expect(middle.position.clone().sub(body.position).toArray().map((value) => Number(value.toFixed(3)))).toEqual([0.4, -0.1, 1]);
+    const end = samplePrevisObject(seat, 1);
+    expect(end.position.toArray().map((value) => Number(value.toFixed(3)))).toEqual([7, 0.6, 7.6]);
+    expect(end.yaw * 180 / Math.PI).toBeCloseTo(90);
+    expect(layout.objects.find(({ name }) => name === 'Mara')!.motion).toBeUndefined();
+    const { endPosition } = shotThings(answer([
+      thing('Cart', 'vehicle', [0, 0.5, 0], { endPosition: [0, 0.5, 5] }), thing('Crate', 'prop', [0, 1.2, -0.5], { attachedTo: 'Cart' }),
+    ]), lane).layout.objects[1];
+    expect(endPosition).toEqual([0, 1.2, 4.5]);
   });
 
   it('treats a huge prop, or one somebody stands on, as part of the set', () => {

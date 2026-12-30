@@ -67,6 +67,8 @@ function addBlocking(scene: THREE.Scene, blocking: PrevisLayout, detailLevel: Pr
   const wearerScale = rig && mount === 'pov' ? Math.max(...rig.size) : 0;
   const unmarked = new Set<PrevisLayout['objects'][number]>(rig ? [rig] : []);
   const nests = new Set<PrevisLayout['objects'][number]>();
+  /** A steering wheel moves with its car. It is not in the wearer's hand. */
+  const ridesAlong = ({ attachedTo }: PrevisLayout['objects'][number]) => blocking.objects.some(({ name, kind }) => kind === 'vehicle' && name === attachedTo);
   for (const proxy of blocking.objects) {
     const object = createPrevisProxy(proxy, detailLevel, {
       bareRoof: proxy.kind === 'building' && previsRoofInhabited(proxy, blocking.objects),
@@ -80,7 +82,7 @@ function addBlocking(scene: THREE.Scene, blocking: PrevisLayout, detailLevel: Pr
       for (const nest of blocking.objects) if (nest.kind === 'prop' && previsBirdNestled(proxy, [nest])) nests.add(nest);
     }
     // Small props the POV wearer picks up (a crust in the beak) would fill the frame from a few centimetres away.
-    if (rig && mount === 'pov' && proxy !== rig && (proxy.motion || proxy.endPosition) && Math.max(...proxy.size) <= wearerScale * 2) {
+    if (rig && mount === 'pov' && proxy !== rig && (proxy.motion || proxy.endPosition) && !ridesAlong(proxy) && Math.max(...proxy.size) <= wearerScale * 2) {
       object.userData.previsPovCarry = { wearer: rig, radius: Math.max(0.3, wearerScale * 1.5) };
       object.userData.rehearsalMotion ??= proxy;
     }

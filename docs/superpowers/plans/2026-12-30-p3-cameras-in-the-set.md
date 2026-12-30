@@ -188,7 +188,7 @@ The frame prompt takes its light from the scene (`storyboardFramePrompt.ts:264,3
 - `npm run check`, `npm run lint`, `npm test`
 - New `e2e/camera-step.spec.ts`: a film with a set gets a camera inside it; opening Camera sets up once, Next and the filmstrip start nothing; light for one shot; two cameras compared; a camera in a wall cannot be approved. Then `shoot-and-previs`, `places`, `previs-handoff`, `where`, `move-clips`, `comfy-move-clip`, `linear-flow`, `undo-film`.
 - By eye in both workspaces: an interior, a street with a moving car, a held prop, a camera inside a car. Keyboard only, once through.
-- A Codex review of Part A before Part B starts.
+- A Codex review of Part A before Part B starts. Done 2026-12-30: 12 findings, all fixed. A plan edited while its camera is made does not throw the camera away: it is saved and marked as older than the plan.
 
 ## Risks to check by hand
 

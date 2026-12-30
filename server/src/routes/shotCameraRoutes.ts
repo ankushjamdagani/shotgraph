@@ -7,10 +7,10 @@ import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
 import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
 import { keepCamera } from '../domain/shotRehearsal.js';
-import { inheritedLayout, shotChanges, shotLayout } from '../domain/shotSet.js';
+import { cameraChanges, shotLayout } from '../domain/shotSet.js';
 import { approveCamera, cameraPathSchema, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
-import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, type PrevisLayoutGenerator } from '../services/previsBatch.js';
+import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, type PrevisLayoutGenerator, locatedSet } from '../services/previsBatch.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
 import { lightRigSchema } from '../domain/scene.js';
 import { needsNoCamera } from '../domain/shotSpec.js';
@@ -94,21 +94,25 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
         const saved = await ProjectService.mutateProject(projectRoot, (fresh) => {
           const freshPrevis = fresh.nodes[previs.id], freshScene = fresh.nodes[scene.id];
           const freshPlan = freshScene?.shotList?.find(entry => entry.id === planId);
-          if (!freshPrevis || !freshPlan || needsNoCamera(freshPlan) || isShotBeingSetUp(fresh.id, scene.id, planId)) return false;
+          if (!freshPrevis || !freshPlan || needsNoCamera(freshPlan) || isShotBeingSetUp(fresh.id, scene.id, planId, previs.id)) return false;
+          // The set was read before this write, and may have gone or changed since.
+          const now = locatedSet(fresh, freshScene, freshPlan);
+          if (now.placeId !== set.placeId || now.versionId !== set.versionId) return false;
           const locationId = shotLocation(fresh, freshPrevis, planId);
           const shot = (freshPrevis.previsShots ??= {})[planId] ??= { cameras: [], lastNumber: 0 };
           if (camerasBeingMade(shot, locationId).some(({ making }) => isPrevisJobRunning(making!))) return false;
           const here = camerasHere(shot, locationId);
           // One that was only looked at is still as the plan made it, so it is the one to set up.
           if (here.some(entry => !isUntouched(entry, freshPlan))) return false;
-          const camera = here.at(-1) ?? addCamera(shot, {
+          const seed = {
             ...seedPrevisShot(freshPlan, freshScene.artifacts.metadata?.aspectRatio, fresh.aspectRatio), locationId, madeFor: planFacts(freshPlan), making: jobId,
-          });
-          camera.making = jobId;
+          };
+          // Nobody worked on the one that is there, but it may be from an older plan, or from before the scene had a location.
+          const camera = here.length ? Object.assign(here.at(-1)!, seed) : addCamera(shot, seed);
           made = { cameraId: camera.id, inUseAtClick: shot.inUse };
         }, { historyLabel: `Started the first camera of ${plan.label || 'a shot'}` });
         if (!made) return { success: true, project: saved };
-        const job = startCameraJob({ project: saved, projectRoot, jobId, previsId: previs.id, planId, ...made, generateLayout: deps.generateLayout });
+        const job = startCameraJob({ project: saved, projectRoot, jobId, previsId: previs.id, planId, ...made, onlyInSet: true, generateLayout: deps.generateLayout });
         return { success: true, project: saved, cameraId: made.cameraId, job };
       } finally {
         release();
@@ -169,7 +173,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       if (layout?.camera) {
         const framing = reframe(layout, plan, before, camera.camera);
         if (framing !== layout.camera) {
-          camera.changes = shotChanges(inheritedLayout(project, previs, scene.shotList, planId, camera.id), { ...layout, camera: framing });
+          camera.changes = cameraChanges(project, previs, scene.shotList, planId, camera, { ...layout, camera: framing });
         }
       }
     }

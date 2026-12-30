@@ -29,10 +29,16 @@ export async function setOfShot(
   return { placeId, versionId, plan: data?.plan };
 }
 
-/** The plan of the set a camera stands in, as the set is now. */
+/** The plan of the set a camera stands in, as the set is now. Throws when there is a set and its plan cannot be read. */
 export async function planOfCamera(project: FilmProject, previs: VersionNode, plan: ShotPlan, cameraId: string): Promise<PlacePlan | undefined> {
   const place = shotBuiltPlace(project, previs, plan, cameraId);
-  return place && (await readPlacePlan(project.projectRoot, place.placeId, place.versionId))?.plan;
+  if (!place) return undefined;
+  const set = (await readPlacePlan(project.projectRoot, place.placeId, place.versionId))?.plan;
+  if (!set) {
+    const name = project.builtPlaces?.[place.placeId]?.name ?? 'the location';
+    throw Object.assign(new Error(`The 3D set of ${name} could not be read, so this camera cannot be checked. Make the set again.`), { statusCode: 422 });
+  }
+  return set;
 }
 
 /** Why a shot in a set gets no camera of its own accord. `replace` is for someone who asked for a new one. */

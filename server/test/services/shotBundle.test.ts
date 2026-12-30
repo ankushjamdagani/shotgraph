@@ -1,4 +1,4 @@
-import { cameraOf } from '../helpers/cameras.js';
+import { cameraOf, oneCamera } from '../helpers/cameras.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,6 +47,20 @@ describe('buildShotBundle', () => {
     // The metric camera report is for the crew, not the prompt.
     expect(bundle!.motion.cameraReport).toMatch(/Super 35, 85 mm at f\/2; camera \d+\.\d m high, \d+\.\d m from Mara/);
     expect(stripCoordinates('Mara moves from (0, 1, 0) to (1.5, 1, 0), 12 m away, 85mm lens')).toBe('Mara moves from to, away, 85mm lens');
+  });
+
+  it('takes no light from a camera nobody approved', () => {
+    const project = shotProject();
+    const shot = project.nodes.shot_1;
+    delete shot.sourceRehearsal;
+    const previs = project.nodes[shot.parentId!];
+    const rig = (source: string) => ({ key: { source, hardness: 'soft' as const }, keyToFill: 4 });
+    previs.lightRig = rig('oil lamp');
+    previs.previsShots = { panel_1: { ...oneCamera({ lightRig: rig('searchlight') }) } };
+    refreshFixtureFrames(project);
+    const { environment } = buildShotBundle(project, 'shot_1').bundle!.text.sections;
+    expect(environment).toContain('oil lamp');
+    expect(environment).not.toContain('searchlight');
   });
 
   it('names the source node and path for each field', () => {

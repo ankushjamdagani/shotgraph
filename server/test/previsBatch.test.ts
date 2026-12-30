@@ -8,6 +8,7 @@ import { buildProjectAsset } from '../src/domain/assets.js';
 import {
   cancelPrevisBatchJob,
   clearPrevisBatchJobs,
+  isShotBeingSetUp,
   startPrevisBatchJob,
   waitForPrevisBatchJob,
 } from '../src/services/previsBatch.js';
@@ -453,6 +454,49 @@ describe('previsBatch in a location with a 3D set', () => {
     expect(again.job.panels[0]).toMatchObject({ status: 'skipped', reason: 'camera.approved' });
     expect(again.generateLayout).not.toHaveBeenCalled();
     expect((await load(project)).nodes[previsId].previsShots![planId]).toEqual(before);
+  });
+
+  it.each(['pnl-1', 'pnl-3'])('plans a second camera of %s with the settings that camera gets', async (planId) => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: [planId] });
+    const previsId = job.panels[0].previsId!;
+    await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+      const camera = cameraOf(fresh.nodes[previsId].previsShots![planId]);
+      camera.camera = { ...camera.camera, lensFocalLength: '135mm', cameraMovement: 'orbit' };
+    });
+    const asked: unknown[] = [];
+    const settingsOf = (at: FilmProject, id?: string) => at.nodes[previsId].previsShots![planId].cameras.find((camera) => camera.id === id)?.camera;
+    const look = (options: { project: FilmProject; cameraId?: string }) => asked.push(settingsOf(options.project, options.cameraId));
+    const again = await run(await load(project), { planIds: [planId], overwrite: true },
+      vi.fn(async (options) => { look(options); return { layout: sampleLayout('Hero') }; }) as never,
+      vi.fn(async (options) => { look(options); return inSet; }) as never);
+    expect(again.job.panels[0]).toMatchObject({ status: 'done' });
+    const shot = (await load(project)).nodes[previsId].previsShots![planId];
+    expect(shot.cameras).toHaveLength(2);
+    expect(asked).toEqual([shot.cameras[1].camera]);
+    expect(shot.cameras[1].camera?.lensFocalLength).not.toBe('135mm');
+    expect(shot.cameras[0].camera?.lensFocalLength).toBe('135mm');
+  });
+
+  it('saves no camera for a shot that was marked as needing none meanwhile', async () => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: ['pnl-1'] }, undefined, vi.fn(async () => {
+      await ProjectService.mutateProject(project.projectRoot, (fresh) => { fresh.nodes.node_scene.shotList![0].noCamera = true; });
+      return inSet;
+    }));
+    expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
+  });
+
+  it('counts a shot as being set up only in the Previs the work is for', async () => {
+    const project = await setProject();
+    const { job } = await run(project, { planIds: ['pnl-1'] });
+    const previsId = job.panels[0].previsId!;
+    const seen: boolean[] = [];
+    await run(await load(project), { planIds: ['pnl-1'], overwrite: true }, undefined, vi.fn(async () => {
+      seen.push(...[previsId, 'another'].map((id) => isShotBeingSetUp(project.id, 'node_scene', 'pnl-1', id)));
+      return inSet;
+    }));
+    expect(seen).toEqual([true, false]);
   });
 
   it('drops a suggested layout when its location gets a set meanwhile', async () => {

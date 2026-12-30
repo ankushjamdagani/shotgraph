@@ -1,4 +1,4 @@
-import { inheritedLayout, previsAt, shotChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
+import { previsAt, cameraChanges, shotLayout, withItemIds, withPlace } from '../domain/shotSet.js';
 import { activePrevis } from '../domain/activeChoices.js';
 import { planById } from '../domain/shotPlan.js';
 import { effectivePlan } from '../domain/reframe.js';
@@ -44,7 +44,7 @@ import {
   previsContinuityObjects, previsSubjectKey, sceneStageSchema, type PrevisObject,
   type PrevisLayout,
 } from './previsLayout.js';
-import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
+import { ProjectService, type FilmProject, type ShotCamera, type VersionNode } from './projectService.js';
 import { LAYOUT_RULES, panelSpecInput } from './shotCamera/prompt.js';
 import { planShotCamera } from './shotCamera/plan.js';
 import { keepsItsCamera, putCameraInSet, setOfShot } from './placeShot.js';
@@ -120,7 +120,12 @@ export function applyPrevisBlocking(
   const stored = options.planId ? shotLayout(project, node, plans, options.planId, shot?.id) : previsAt(node, options.locationId).previsBlocking;
   const changesContent = !isDeepStrictEqual(stored, options.blocking);
   if (shot && options.planId) {
-    shot.changes = shotChanges(inheritedLayout(project, node, plans, options.planId, shot.id), options.blocking);
+    shot.changes = cameraChanges(project, node, plans, options.planId, shot, options.blocking);
+    // Someone who has a place by now is no longer missing one.
+    const unplaced = shot.unplaced?.filter(({ name }) => !options.blocking.objects.some((object) =>
+      [object.name, project.assets?.[object.subjectId ?? '']?.name].some((other) => other && previsSubjectKey(other) === previsSubjectKey(name))));
+    if (unplaced?.length) shot.unplaced = unplaced;
+    else delete shot.unplaced;
   } else Object.assign(node, withPlace(node, options.locationId, { previsBlocking: withItemIds(options.blocking, stored) }));
   applyNodeSaveAttribution(node, {
     appliedDrafts: options.appliedDrafts,
@@ -494,7 +499,7 @@ export async function generatePrevisLayout(options: {
 }
 
 /** Where a shot plays and which version of a 3D set stands there now, if any. */
-function locatedSet(project: FilmProject, board: VersionNode, panel: ShotPlan) {
+export function locatedSet(project: FilmProject, board: VersionNode, panel: ShotPlan) {
   const locationId = shotPlaceId(project, board, panel);
   const placeId = locationId && project.assets?.[locationId]?.builtPlaceId;
   return { locationId, placeId, versionId: placeId ? project.builtPlaces?.[placeId]?.versionId : undefined };
@@ -532,6 +537,7 @@ function previsPanelBasis(
       referenceVariantId: panel.referenceVariantId,
       subjectAssetIds: panel.subjectAssetIds,
       locationId: panel.locationId,
+      needsNoCamera: needsNoCamera(panel),
     },
     cast: castSignature(planCast(project, board, panel, previs)),
     ...effectiveOptics(project.camera, shot?.camera?.cameraBody,
@@ -683,16 +689,31 @@ async function runPrevisBatchJob(
                 return;
               }
 
+              /** A camera somebody worked on is never replaced: making it again adds one, as the plan says. */
+              const target = (project: FilmProject): { camera: ShotCamera; added: boolean } => {
+                const board = project.nodes[job.nodeId], panel = board.shotList!.find((p) => p.id === panelState.planId)!;
+                const previs = project.nodes[previsId!], record = cameraInUseOf(project, previs, panel.id)!;
+                if (isUntouched(record, panel)) return { camera: record, added: false };
+                return { added: true, camera: addCamera(previs.previsShots![panel.id], {
+                  ...seedPrevisShot(panel, options.aspectRatio ?? board.artifacts?.metadata?.aspectRatio, project.aspectRatio),
+                  locationId: record.locationId, madeFor: planFacts(panel),
+                }) };
+              };
+              // Planned with the size, lens, move and length of the camera that will be saved, on a copy that has it already.
+              const planned = structuredClone(linkedProject);
+              const { camera: { id: plannedId }, added } = target(planned);
+
               // Generate outside the project save lock.
               const inSet = set?.plan && await options.planCamera({
-                project: linkedProject, projectRoot: options.projectRoot, previsId, planId: panelState.planId,
+                project: planned, projectRoot: options.projectRoot, previsId, planId: panelState.planId, cameraId: plannedId,
                 set: set.plan, placeId: set.placeId, signal,
               });
               const generated = inSet || await options.generateLayout({
-                project: linkedProject,
+                project: planned,
                 projectRoot: options.projectRoot,
                 nodeId: previsId,
                 planId: panelState.planId,
+                cameraId: plannedId,
               });
               const draftId = ('draftId' in generated ? generated.draftId : undefined) ?? generated.traceId;
               const resolvedDrafts = draftId
@@ -751,11 +772,11 @@ async function runPrevisBatchJob(
                     commitOutcome = 'already.has_changes';
                     return false;
                   }
-                  // A camera somebody worked on is never replaced: making it again adds one.
-                  const camera = isUntouched(freshRecord, freshPanel) ? freshRecord : addCamera(freshPrevis.previsShots![freshPanel.id], {
-                    ...seedPrevisShot(freshPanel, options.aspectRatio ?? freshBoard.artifacts?.metadata?.aspectRatio, fresh.aspectRatio),
-                    locationId: freshRecord.locationId, madeFor: planFacts(freshPanel),
-                  });
+                  if (isUntouched(freshRecord, freshPanel) === added) {
+                    commitOutcome = 'panel.changed';
+                    return false;
+                  }
+                  const { camera } = target(fresh);
                   if (inSet) putCameraInSet(fresh, previsId!, freshPanel.id, camera.id, set, inSet, resolvedDrafts);
                   else applyPrevisBlocking(fresh, previsId!, {
                     blocking: generated.layout,
@@ -820,10 +841,10 @@ export function reserveCameraJob(): { jobId: string; release: () => void } {
 }
 
 /** Whether a batch is setting this shot up, or has it in its queue. */
-export function isShotBeingSetUp(projectId: string, sceneId: string, planId: string): boolean {
+export function isShotBeingSetUp(projectId: string, sceneId: string, planId: string, previsId: string): boolean {
   return [...activePrevisBatchJobs.values()].some((job) => job.projectId === projectId && job.nodeId === sceneId
     && (job.status === 'queued' || job.status === 'running')
-    && job.panels.some((panel) => panel.planId === planId && (panel.status === 'queued' || panel.status === 'running')));
+    && job.panels.some((panel) => panel.planId === planId && (!panel.previsId || panel.previsId === previsId) && (panel.status === 'queued' || panel.status === 'running')));
 }
 
 /** Whether a camera that waits for its job still has one. After a restart of the server it has not. */
@@ -845,6 +866,8 @@ export function startCameraJob(options: {
   cameraId: string;
   /** Another pick made meanwhile stays in use. */
   inUseAtClick: string | undefined;
+  /** Nothing is made when the set has gone by the time the job starts. */
+  onlyInSet?: boolean;
   generateLayout: PrevisLayoutGenerator;
   planCamera?: typeof planShotCamera;
 }): PrevisBatchJob {
@@ -888,6 +911,7 @@ export function startCameraJob(options: {
         fillCamera(shot, cameraId, {}, options.inUseAtClick);
       };
     }
+    if (options.onlyInSet) throw new Error('cancelled');
     const generated = await options.generateLayout({ project: start, projectRoot, nodeId: previsId, planId, cameraId });
     const draftId = generated.draftId ?? generated.traceId;
     const appliedDrafts = draftId ? await resolveAppliedDraftEntries(projectRoot, [draftId], 'previs-layout') : undefined;

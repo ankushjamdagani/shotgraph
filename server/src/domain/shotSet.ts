@@ -93,7 +93,9 @@ export function shotChanges(inherited: PrevisLayout | undefined, next: PrevisLay
 export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}): PrevisLayout | undefined {
   if (!base && !Object.keys(changes).length) return;
   const objects = [
-    ...(base?.objects ?? []).filter((o) => !changes.added?.some((a) => a.id === o.id)).map((o) => {
+    ...(base?.objects ?? []).map((o) => {
+      const own = changes.added?.find((a) => a.id === o.id);
+      if (own) return { ...own };
       const change = changes.items?.[o.id!];
       const { place, gaze, fields, id } = parts(o);
       const result = { id, ...fields, ...(change?.place ?? place), ...(change?.gaze ?? gaze) };
@@ -103,7 +105,7 @@ export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}):
       }
       return result as PrevisObject;
     }),
-    ...(changes.added ?? []).map((o) => ({ ...o })),
+    ...(changes.added ?? []).filter((o) => !base?.objects.some((b) => b.id === o.id)).map((o) => ({ ...o })),
   ].filter((o) => !changes.hidden?.includes(o.id!));
   function subject(name: string) {
     const matches = objects.filter((o) => o.name === name);
@@ -207,6 +209,30 @@ export function inheritedLayout(project: CameraProject, previs: Source, plans: S
     }
   }
   return applyChanges(base);
+}
+
+/**
+ * What a camera keeps of a layout. In a 3D set a person who was given a place is kept whole: their place there has
+ * nothing to do with the scene's stage, so it must outlive their stand-in on that stage.
+ */
+export function cameraChanges(project: CameraProject, previs: Source, plans: ShotPlan[] | undefined, planId: string,
+  camera: { id: string; stagedIn?: unknown }, layout: PrevisLayout): ShotSetChanges | undefined {
+  const inherited = inheritedLayout(project, previs, plans, planId, camera.id);
+  const changes = shotChanges(inherited, layout);
+  if (!camera.stagedIn || !changes?.items) return changes;
+  const { items, ...rest } = changes;
+  const own = new Set(rest.added?.map(({ id }) => id));
+  const whole = withItemIds(layout, inherited).objects.filter(({ id }) => items[id!]?.place || own.has(id)).map((object) => {
+    const kept = { ...object };
+    if (kept.lookAt) delete kept.facingDeg;
+    return kept;
+  });
+  const left = Object.entries(items).filter(([, change]) => !change.place);
+  return {
+    ...rest,
+    ...(left.length ? { items: Object.fromEntries(left) } : {}),
+    ...(whole.length ? { added: whole } : {}),
+  };
 }
 
 /** A shot's people and things through the camera that counts, or through the given one. */
