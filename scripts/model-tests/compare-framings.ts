@@ -15,11 +15,11 @@ import { shotLayout } from '../../server/src/domain/shotSet.js';
 import { bakePlaceVersion } from '../../server/src/services/builtPlaces.js';
 import { planBoxes } from '../../server/src/services/placePlan/boxes.js';
 import { planShotCamera, type ShotCameraResult } from '../../server/src/services/shotCamera/plan.js';
-import { baseFilm, drawSheet, each, hiddenOrder, model, OUT, placeOf, planOf, readJson, withPeople, writeJson, type FilmKey } from './shared.js';
+import { atOnce, baseFilm, drawSheet, each, hiddenOrder, model, OUT, placeOf, planOf, readJson, withPeople, writeJson, type FilmKey } from './shared.js';
 import { SKETCHED_SHOTS } from './shots.js';
 
 interface Run { film: FilmKey; shot: string; sketched: boolean }
-interface Result { made?: ShotCameraResult; attempts: number; blocking?: number; error?: string }
+interface Result { made?: ShotCameraResult; attempts: number; blocking?: number; error?: string; earlier?: Array<{ attempts: number; error?: string }> }
 type Vec3 = [number, number, number];
 const name = ({ shot, sketched }: Run) => `${shot}-${sketched ? 'with' : 'without'}`;
 const resultFile = (run: Run) => path.join(OUT, 'framings', `${name(run)}.json`);
@@ -69,7 +69,7 @@ async function make(run: Run) {
   if (!sketch) throw new Error('The shot has no sketch yet: run make-pictures.ts.');
   // An answer is paid for once: what went wrong after it is only drawn again.
   if (done?.made) return draw(run, done.made, plan);
-  const result: Result = { attempts: 0 };
+  const result: Result = { attempts: 0, ...(done ? { earlier: [...done.earlier ?? [], { attempts: done.attempts, error: done.error }] } : {}) };
   try {
     const made = await planShotCamera({
       project, projectRoot: project.projectRoot, previsId: previs.id, planId: run.shot, set: plan, placeId: place.id, input,
@@ -82,14 +82,14 @@ async function make(run: Run) {
     result.made = made;
     result.blocking = made.problems.filter(({ severity }) => severity === 'block').length;
   } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
+    result.error = error instanceof Error ? `${error.message}${error.cause instanceof Error ? ` ${error.cause.message}` : ''}` : String(error);
     throw error;
   } finally { await writeJson(resultFile(run), result); }
   await draw(run, result.made!, plan);
 }
 
 const runs = SKETCHED_SHOTS.flatMap((entry) => [true, false].map((sketched): Run => ({ ...entry, sketched })));
-await each(runs, 4, name, make);
+await each(runs, atOnce(4), name, make);
 for (const { film, shot } of SKETCHED_SHOTS) {
   const [sketched, plain] = [true, false].map((with_): Run => ({ film, shot, sketched: with_ }));
   if (!(await readJson<Result>(resultFile(sketched)))?.made || !(await readJson<Result>(resultFile(plain)))?.made) { console.log(`${shot}: no sheet, a camera is missing`); continue; }

@@ -15,12 +15,12 @@ import { buildPlaceDetail } from '../../server/src/services/placeBuild/buildDeta
 import { planBoxes } from '../../server/src/services/placePlan/boxes.js';
 import { planBuiltPlace } from '../../server/src/services/placePlan/plan.js';
 import { buildSiteArtifacts } from '../../server/src/services/placePlan/site.js';
-import { baseFilm, counted, drawSheet, each, FILMS, filmIn, flag, hiddenOrder, model, OUT, placeFile, placeOf, planOf, readJson, readZipped, real, withPeople, writeJson, type FilmKey } from './shared.js';
+import { atOnce, baseFilm, counted, drawSheet, each, FILMS, filmIn, flag, hiddenOrder, model, OUT, placeFile, placeOf, planOf, readJson, readZipped, real, withPeople, writeJson, type FilmKey } from './shared.js';
 
 const detail = flag('detail');
 const ROUNDS = 2;
 interface Run { key: FilmKey; pictured: boolean; pair: number }
-interface Result { attempts: number; sec: number; error?: string; versionId?: string }
+interface Result { attempts: number; sec: number; error?: string; versionId?: string; earlier?: Array<{ attempts: number; error?: string }> }
 const name = ({ key, pictured, pair }: Run) => `${key}-${pair}-${pictured ? 'with' : 'without'}`;
 const folder = (run: Run) => path.join(OUT, 'sets', name(run));
 const resultFile = (run: Run) => path.join(folder(run), detail ? 'detail.json' : 'result.json');
@@ -63,7 +63,7 @@ async function make(run: Run) {
   const { asset, place } = placeOf(project);
   // A set is paid for once: what went wrong after it is only drawn again.
   if (done?.versionId) return draw(run, done.versionId);
-  const result: Result = { attempts: 0, sec: 0 }, started = Date.now();
+  const result: Result = { attempts: 0, sec: 0, ...(done ? { earlier: [...done.earlier ?? [], { attempts: done.attempts, error: done.error }] } : {}) }, started = Date.now();
   try {
     if (detail) {
       if (!(await readJson<Result>(path.join(folder(run), 'result.json')))?.versionId) throw new Error('There is no rough set to build.');
@@ -88,7 +88,7 @@ async function make(run: Run) {
       result.versionId = made.versionId;
     }
   } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
+    result.error = error instanceof Error ? `${error.message}${error.cause instanceof Error ? ` ${error.cause.message}` : ''}` : String(error);
     throw error;
   } finally {
     result.sec = Math.round((Date.now() - started) / 1000);
@@ -100,7 +100,7 @@ async function make(run: Run) {
 const pairs = detail ? [1] : [1, 2];
 // Both kinds take turns, so that a slow hour or a used-up quota hits both.
 const runs = pairs.flatMap((pair) => FILMS.flatMap((key) => [true, false].map((pictured): Run => ({ key, pictured, pair }))));
-await each(runs, detail ? 2 : 4, name, make);
+await each(runs, atOnce(detail ? 2 : 4), name, make);
 
 for (const key of FILMS) {
   const project = await baseFilm(key), { asset } = placeOf(project);

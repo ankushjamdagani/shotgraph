@@ -120,6 +120,16 @@ describe('planning a camera in a set', () => {
     expect(Math.hypot(x, z)).toBeGreaterThanOrEqual(0.8);
   });
 
+  it('turns somebody who looks at a part of the set, instead of refusing the answer', async () => {
+    const sign = { id: 'shop.sign', what: 'sign', center: [5, 2, 0] as [number, number, number], size: [0.2, 1, 1] as [number, number, number], turn: 0, solid: true, part: 'main' };
+    const { facingDeg: _facing, ...person } = alice;
+    const { result, callModel } = run([{ ...good, objects: [{ ...person, lookAt: 'shop.sign' }] }], { set: { objects: [sign] } });
+    const [made] = (await result).layout.objects;
+    expect(made.facingDeg).toBeCloseTo(90);
+    expect(made.lookAt).toBeUndefined();
+    expect(callModel).toHaveBeenCalledTimes(1);
+  });
+
   it('films an empty street', async () => {
     const street = { id: 'street', what: 'empty street', center: [0, 0, 0] as [number, number, number], size: [6, 0.1, 20] as [number, number, number], turn: 0, solid: false, part: 'main' as const };
     const { result } = run([{ objects: [], camera: { subjects: ['street'], angle: 'eye', side: 'front' }, needsFromSet: [] }], {

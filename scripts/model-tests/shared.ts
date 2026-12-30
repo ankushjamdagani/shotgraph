@@ -20,24 +20,31 @@ const SOURCE = path.join(TRIALS, 'films2');
 const value = (name: string) => process.argv[process.argv.indexOf(`--${name}`) + 1];
 export const flag = (name: string) => process.argv.includes(`--${name}`);
 export const real = flag('go');
+/** How many runs go side by side. */
+export const atOnce = (usual: number) => flag('at-once') ? Number(value('at-once')) : usual;
 export const OUT = path.join(TRIALS, real ? 'p9' : 'p9-fake');
 const maxCalls = flag('max-calls') ? Number(value('max-calls')) : 0;
 if (real && !(maxCalls > 0)) throw new Error('Say how many calls are allowed: --max-calls <number>.');
 
-let calls = 0;
+let calls = 0, refused = false;
 /** Counts a call before it is made, and refuses the one too many. */
 export async function counted<T>(what: string, run: () => Promise<T>): Promise<T> {
   calls += 1;
   if (real && calls > maxCalls) throw new Error(`Stopped: ${maxCalls} calls are used up.`);
   const started = Date.now();
-  let ok = false;
+  let ok = false, why: string | undefined;
   try {
     const result = await run();
     ok = true;
     return result;
+  } catch (error) {
+    why = `${error instanceof Error ? error.message : error} ${String((error as { stderr?: string }).stderr ?? '').trim().slice(-600)}`;
+    // Out of quota or signed out: every further run would fail as well.
+    if (/CLI failed/.test(why)) refused = true;
+    throw error;
   } finally {
     await fs.mkdir(OUT, { recursive: true });
-    await fs.appendFile(path.join(OUT, 'calls.jsonl'), `${JSON.stringify({ what, ok, sec: Math.round((Date.now() - started) / 1000), at: new Date().toISOString() })}\n`);
+    await fs.appendFile(path.join(OUT, 'calls.jsonl'), `${JSON.stringify({ what, ok, why, sec: Math.round((Date.now() - started) / 1000), at: new Date().toISOString() })}\n`);
   }
 }
 
@@ -88,14 +95,15 @@ export async function each<T>(items: readonly T[], atOnce: number, name: (item: 
   const left = [...items];
   let failed = 0;
   await Promise.all(Array.from({ length: atOnce }, async () => {
-    for (let item = left.shift(); item !== undefined; item = left.shift()) {
+    for (let item = left.shift(); item !== undefined && !refused; item = left.shift()) {
       try { await run(item); console.log(`${name(item)}: done`); } catch (error) {
         failed += 1;
         console.log(`${name(item)}: FAILED ${error instanceof Error ? error.message.slice(0, 300) : error}`);
       }
     }
   }));
-  if (failed) process.exitCode = 1;
+  if (refused) console.log('Stopped: Codex refuses. See calls.jsonl.');
+  if (failed || refused) process.exitCode = 1;
 }
 
 /** Which of the two stands first, drawn once and kept, so that the judge cannot tell. */

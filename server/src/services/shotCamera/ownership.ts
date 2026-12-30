@@ -118,6 +118,20 @@ function carriedBy(object: PrevisObject, carrier: PrevisObject): PrevisObject {
   };
 }
 
+/** Who looks at a part of the set is turned to it: only things of the shot can be looked at by name. */
+export function turnToSet(objects: unknown, set: PlacePlan): unknown {
+  if (!Array.isArray(objects)) return objects;
+  const targets = setTargets(set), names = new Set(objects.map((object) => object?.name));
+  return objects.map((object) => {
+    if (typeof object?.lookAt !== 'string' || names.has(object.lookAt)) return object;
+    const from = object.motion?.[0]?.position ?? object.position;
+    const target = Array.isArray(from) ? targetFor(object.lookAt, set, targets, from) : undefined;
+    if (!target) return object;
+    const { lookAt: _set, ...rest } = object;
+    return { ...rest, facingDeg: object.facingDeg ?? Math.atan2(target.position[0] - from[0], target.position[2] - from[2]) * 180 / Math.PI };
+  });
+}
+
 /**
  * Takes the set's things out of a shot's answer, and says which of the fixed things it needs the set does not have.
  * A camera that films one of the set's things gets it as a target.

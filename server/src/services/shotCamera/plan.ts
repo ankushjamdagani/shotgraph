@@ -29,7 +29,7 @@ import {
 import type { FilmProject, ShotCamera } from '../projectService.js';
 import { resolveRehearsalContext } from '../rehearsalContext.js';
 import { cameraProblemWords, checkShotCamera, type CameraProblem } from './check.js';
-import { needsFromSetSchema, setThingName, shotThings, type MissingThing } from './ownership.js';
+import { needsFromSetSchema, setThingName, shotThings, turnToSet, type MissingThing } from './ownership.js';
 import { fitPlanned, plannedCamera } from './planned.js';
 import { buildShotCameraPrompt, panelSpecInput, setInput, suggestionInput, type ShotCameraInput } from './prompt.js';
 
@@ -218,7 +218,7 @@ export function planShotCamera(options: {
       const { needsFromSet, sketchedCamera, ...drawn } = z.object({
         needsFromSet: needsFromSetSchema, sketchedCamera: options.framing ? sketchedCameraSchema : z.unknown(),
       }).passthrough().parse(raw);
-      const answer = correctCreatureKinds(normalizeGeneratedPrevis(drawn, earlier), said);
+      const answer = correctCreatureKinds(normalizeGeneratedPrevis({ ...drawn, objects: turnToSet(drawn.objects, set) }, earlier), said);
       const { layout: own, missing } = shotThings({ layout: answer, needsFromSet }, set);
       const known = settlePeople({
         ...own,
