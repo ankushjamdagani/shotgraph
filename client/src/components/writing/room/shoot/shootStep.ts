@@ -36,7 +36,7 @@ export interface ShootStepResult {
   disabledByFlag?: boolean;
 }
 
-function formatElapsed(sec: number): string {
+export function formatElapsed(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const mins = Math.floor(s / 60);
   const rem = s % 60;

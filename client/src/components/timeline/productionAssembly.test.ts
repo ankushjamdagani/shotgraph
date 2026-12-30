@@ -132,7 +132,7 @@ it('keeps incoming and outgoing transitions within the same clip, including NTSC
   }
 });
 
-it('previews schematics without saving media and carries panel origin through a split and replacement', () => {
+it('previews diagrams without saving media and carries panel origin through a split and replacement', () => {
   const p = structuredClone(project);
   const origin = { ownerId: 'board', itemId: 'panel' };
   Object.assign(p.nodes, {

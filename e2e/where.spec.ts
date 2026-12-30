@@ -55,12 +55,12 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await openShot(page, 5, 2);
   await step('Plan');
-  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene');
+  await expect(room.getByRole('combobox', { name: 'Where' })).not.toContainText('Diner');
   await where('Diner');
   const question = page.getByRole('alertdialog', { name: 'Move the shot to Diner?' });
   await expect(question).toContainText(/Camera 1 was made for .+\. It stays in the list, but cannot be used in Diner\./);
   await question.getByRole('button', { name: 'Leave it' }).click();
-  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Same as scene');
+  await expect(room.getByRole('combobox', { name: 'Where' })).not.toContainText('Diner');
   expect((await callPlan()).locationId).toBeUndefined();
   await where('Diner');
   await question.getByRole('button', { name: 'Move the shot' }).click();

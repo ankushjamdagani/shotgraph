@@ -5,7 +5,7 @@ const panel = { id: 'b', action: '', notes: '', frameTakes: ['start', 'end'].map
   id, mediaUrl: id, createdAt: 'now', source: 'imported' as const,
 })) };
 
-it('uses the approved endpoint before previs, otherwise leaves the schematic fallback', () => {
+it('uses the approved endpoint before previs, otherwise leaves the diagram fallback', () => {
   const takes = (['start', 'end'] as const).map(which => ({
     id: which, mediaUrl: which, createdAt: 'now', source: 'imported' as const, kind: 'keyframe' as const, which,
   }));

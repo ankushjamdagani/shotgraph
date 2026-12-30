@@ -13,10 +13,10 @@ export function planFacts(plan: ShotPlan): PlanFacts {
   return structuredClone(facts);
 }
 
-/** An emptied field and one that was never filled are the same to a camera. */
+/** An emptied field and one that was never filled are the same to a camera. Nobody in the shot is not: that is not everybody. */
 const value = (facts: PlanFacts, key: keyof PlanFacts) => {
   const fact = facts[key];
-  return JSON.stringify(!fact || (Array.isArray(fact) && !fact.length) ? null : fact);
+  return JSON.stringify(fact || null);
 };
 
 /** Names of what differs, for "The action and the length changed." */

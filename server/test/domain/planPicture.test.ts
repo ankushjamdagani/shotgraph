@@ -1,7 +1,7 @@
 import { oneCamera } from '../helpers/cameras.js';
 import { expect, it } from 'vitest';
-import { layerPicture, planPreviewPicture } from '../../src/domain/planPicture.js';
-import { renderSchematicSvg, shotSpecFromPanel } from '../../src/domain/shotSpec.js';
+import { layerPicture, planDiagram, planPreviewPicture } from '../../src/domain/planPicture.js';
+import { renderDiagramSvg, shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import { shotPlanSchema } from '../../src/domain/storyboard.js';
 
 const owner = { id: 'scene', artifacts: { metadata: { aspectRatio: '9:16' } } };
@@ -21,12 +21,12 @@ it('orders approved Shot, still, sketch and local reference', () => {
   }
 });
 
-it('falls back to the schematic using board aspect before project aspect', () => {
-  const schematic = (aspect: string) => ({
-    kind: 'schematic', url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSchematicSvg(shotSpecFromPanel(plan), aspect)),
+it('falls back to the diagram using board aspect before project aspect', () => {
+  const diagram = (aspect: string) => ({
+    kind: 'diagram', url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderDiagramSvg(shotSpecFromPanel(plan), aspect)),
   });
-  expect(planPreviewPicture({ nodes: {} }, owner, plan, '16:9')).toEqual(schematic('9:16'));
-  expect(planPreviewPicture({ nodes: {} }, { id: 'scene', artifacts: {} }, plan, '16:9')).toEqual(schematic('16:9'));
+  expect(planPreviewPicture({ nodes: {} }, owner, plan, '16:9')).toEqual(diagram('9:16'));
+  expect(planPreviewPicture({ nodes: {} }, { id: 'scene', artifacts: {} }, plan, '16:9')).toEqual(diagram('16:9'));
 });
 
 it('shows the Previs chosen in the open cut, and each cut its own', () => {
@@ -36,4 +36,24 @@ it('shows the Previs chosen in the open cut, and each cut its own', () => {
     expect(planPreviewPicture({ ...project, activeWorkingCutId }, owner, plan)).toEqual({ kind: 'previs', file });
     expect(layerPicture({ ...project, activeWorkingCutId }, owner, plan, 'previs')).toEqual({ file, video: false });
   }
+});
+
+it('draws the plan as it is written: size, move, who is in it and where', () => {
+  const variant = { id: 'v1', label: 'Front', promptDelta: '' };
+  const asset = (id: string, name: string, category: string) => [id, { id, name, category, coreDescription: '', defaultVariantId: 'v1', variants: [variant] }];
+  const project = {
+    assets: Object.fromEntries([asset('m', 'Mara', 'character'), asset('t', 'Tomas', 'character'), asset('cabin', 'Ferry cabin', 'environment'), asset('deck', 'Ferry deck', 'environment')]),
+    nodes: {
+      script: { id: 'script', stage: 'script', parentId: null, artifacts: { scenes: [{ id: 's1', locationId: 'cabin', timeOfDay: 'DAWN', elements: [] }] } },
+      scene: { id: 'scene', stage: 'scene', parentId: 'script', artifacts: { scriptSceneId: 's1' }, assetBindings: [{ assetId: 'm' }, { assetId: 't' }] },
+    },
+  } as never;
+  const draw = (changes: object) => planDiagram(project, 'scene', { ...plan, ...changes }, '16:9');
+  expect(draw({})).toMatch(/Mara<.*Tomas</);
+  expect(draw({})).toContain('>Ferry cabin, dawn<');
+  expect(draw({ subjectAssetIds: ['t'] })).not.toContain('Mara');
+  expect(draw({ locationId: 'deck' })).toContain('>Ferry deck, dawn<');
+  expect(draw({ shotType: 'CU' })).toContain('data-shot-size="CU"');
+  expect(draw({ movement: 'pan left' })).toContain('data-move="pan_left"');
+  expect(draw({ look: 'L->R' })).toContain('data-direction="L-&gt;R"'.replace('&gt;', '>'));
 });

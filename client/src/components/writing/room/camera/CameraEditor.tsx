@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Circle, MoreHorizontal, Square, TriangleAlert } from 'lucide-react';
+import { Circle, MoreHorizontal, Square } from 'lucide-react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraMoveWords } from '../../../../../../server/src/domain/previs/cameraWords';
 import { createRehearsalTrajectory } from '../../../../../../server/src/domain/previs/trajectory';
-import { effectiveOptics, pathStands } from '../../../../../../server/src/domain/previs/camera';
+import { pathStands } from '../../../../../../server/src/domain/previs/camera';
 import { invalidActionMarks, sortActionMarks } from '../../../../../../server/src/domain/generationTiming';
-import { rehearsalPanelAspectRatio } from '../../../../../../server/src/domain/rehearsalIntent';
-import { rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
 import { camerasHere, notInSet, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
-import { previsAt, shotLayout, shotLight } from '../../../../../../server/src/domain/shotSet';
+import { previsAt } from '../../../../../../server/src/domain/shotSet';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
-import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import type { PrevisObject } from '../../../../../../server/src/services/previsLayout';
-import type { ShotCamera } from '../../../../../../server/src/services/projectService';
 import { apiJson } from '../../../../services/api';
 import { rebasedWrite } from '../../../../services/rebasedWrite';
 import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
-import { previsRenderConfigFor } from '../../../../utils/three/previsRenderConfigFor';
-import { PrevisViewport3D, type PrevisViewport3DProps } from '../../../canvas/graph/PrevisViewport3D';
+import type { PrevisViewport3DProps } from '../../../canvas/graph/PrevisViewport3D';
 import { forgetTake, interruptedTake, VirtualCamera, type CameraRecorder } from '../../../canvas/hud/VirtualCamera';
 import { simplifyCameraPath } from '../../../canvas/hud/simplifyCameraPath';
 import { SetViewer } from '../../../canvas/hud/previs/SetViewer';
@@ -36,6 +31,9 @@ import { VersionBar } from '../layout/VersionBar';
 import { RoomLayout } from '../RoomLayout';
 import { CameraMap } from './CameraMap';
 import { Chips, Dial } from './Dial';
+import { planChangeWords } from '../../../canvas/hud/previs/CameraBar';
+import { Note } from '../layout/Note';
+import { OtherCamera } from './OtherCamera';
 import { goAround, HAS_AMOUNT, HEIGHTS, LENSES, MOVES, sideOf, sideStops, sideSubjects, SIZES, toSide } from './dials';
 import { FineControl } from './FineControl';
 import { cameraProblemWords, moveOut, outOfPicture } from './inSet';
@@ -70,31 +68,6 @@ export interface CameraEditorProps {
   /** Undoes the last saved change of the film. */
   onUndo?: () => void;
   onGoToFrame: () => void; onNoCamera?: () => void; onOpenPlace?: (assetId: string) => void; onChangeShot: () => void;
-}
-
-/** One of the shot's cameras that is only looked at. */
-function OtherCamera({ project, node, scene, plans, plan, camera, sec }: { project: FilmProject; node: VersionNode; scene: VersionNode; plans: ShotPlan[]; plan: ShotPlan; camera: ShotCamera; sec: number }) {
-  const settings = camera.camera ?? {};
-  const place = shotBuiltPlace(project, node, plan, camera.id);
-  const light = shotLight(node, plan.locationId, camera);
-  const aspectRatio = rehearsalPanelAspectRatio(plan, settings.aspectRatio ?? scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  const [w, h] = aspectRatio.split(':').map(Number);
-  const duration = rehearsalDuration(plan, camera) ?? 4;
-  return <PrevisViewport3D fill showOverlay={false} viewMode="viewfinder" place={place ? { projectId: project.id, ...place } : undefined} placeLight={light}
-    renderConfig={previsRenderConfigFor(project, light)} optics={effectiveOptics(project.camera, settings.cameraBody, w / h, settings.lensFocalLength)}
-    path={settings.path} blocking={shotLayout(project, node, plans, plan.id, camera.id)} moveType={(settings.cameraMovement || 'static') as PrevisViewport3DProps['moveType']}
-    durationSec={duration} cameraOffset={settings.cameraOffset} targetOffset={settings.targetOffset} shotType={settings.shotType}
-    aspectRatio={aspectRatio} lensLabel={settings.lensFocalLength} apertureLabel={settings.aperture} seek={{ sec: Math.min(sec, duration), id: Math.round(sec * 100) + 1 }} />;
-}
-
-function Note({ title, children, actions, alert }: { title: string; children?: ReactNode; actions?: ReactNode; alert?: boolean }) {
-  return (
-    <section role={alert ? 'alert' : 'note'} className="space-y-2 rounded-lg border border-warning/60 p-3">
-      <h3 className="flex items-start gap-2 text-sm font-semibold"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />{title}</h3>
-      {children && <div className="text-xs leading-relaxed text-text-secondary">{children}</div>}
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </section>
-  );
 }
 
 export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
@@ -306,6 +279,10 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera from the plan. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
       {!withoutSet && <Button size="sm" variant="secondary" disabled={pending || (blockedBySet && Boolean(approvedRehearsal))} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>}
     </>}>{planChanged}</Note>}
+    {inUse && !planChanged && !isCurrent && approvedHere && approvedHere.id !== inUse.id && planChangeWords(approvedHere, panel) && <Note calm title={`Camera ${inUse.number} follows the new plan`} actions={<>
+      <Button size="sm" variant="secondary" onClick={() => { setFine(false); setAgainst(approvedHere.id); onDial('compare'); }}>Compare</Button>
+      <Button size="sm" variant="secondary" disabled={pending} onClick={() => void cameraAction(`/${approvedHere.id}/use`)}>Go back to camera {approvedHere.number}</Button>
+    </>}>Camera {approvedHere.number} is still here.</Note>}
     {!planChanged && setChanged && <Note title="The 3D set changed" actions={<>
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera in the set as it is now. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
       {stagedPlaceRef && <Button size="sm" variant="secondary" onClick={() => setViewerOpen(true)}>Open the 3D set</Button>}

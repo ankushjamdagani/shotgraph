@@ -38,7 +38,7 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
     const kind = classifyTimelineSource(source);
     const title = project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'an unassigned placement';
     const still = kind === 'still';
-    // Without a picture yet a placement plays its best stand-in (previs, schematic or slate card) as a still.
+    // Without a picture yet a placement plays its best stand-in (previs, diagram or slate card) as a still.
     const slate = kind === 'placeholder';
     // A code take renders natively during export.
     const playable = source && !source.videoTakeArchived && (still || slate || hasVideoMedia(source) || kind === 'motion' && hasCodeSource(source));

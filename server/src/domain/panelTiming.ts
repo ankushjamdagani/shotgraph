@@ -31,7 +31,7 @@ export function panelPreview(project: PanelProject, sourceId: string) {
   if (!panel) return;
   const picture = planPreviewPicture(project, board, panel, project.aspectRatio);
   if (picture.kind === 'previs') return { file: picture.file };
-  if (picture.kind === 'schematic') return { url: picture.url };
+  if (picture.kind === 'diagram') return { url: picture.url };
 }
 
 export function timingPlan(project: PanelProject, doc: TimelineDocument, placementIds?: string[]) {

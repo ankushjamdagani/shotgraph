@@ -1,6 +1,7 @@
+import { findScriptSceneForSceneNode, orderedCast, planCast, shotPlaceId } from './assets.js';
 import { filmedPlan } from './reframe.js';
 import { approvedKeyframes } from './shotBundleReadiness.js';
-import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
+import { renderDiagramSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
 import { activePrevis, activeShot, activeTake, type ChoiceProject } from './activeChoices.js';
 import type { PlanNode } from './shotPlan.js';
@@ -10,7 +11,7 @@ export type PlanPicture =
   | { kind: 'frame'; file: string }
   | { kind: 'reference'; file: string }
   | { kind: 'previs'; file: string }
-  | { kind: 'schematic'; url: string };
+  | { kind: 'diagram'; url: string };
 
 export function planPreviewPicture(
   project: PictureProject,
@@ -28,8 +29,24 @@ export function planPreviewPicture(
   if (reference?.startsWith('assets/') && !reference.split('/').includes('..')) {
     return { kind: 'reference', file: reference };
   }
-  const svg = renderSchematicSvg(shotSpecFromPanel(filmedPlan(project, owner.id, plan)), owner.artifacts.metadata?.aspectRatio ?? projectAspectRatio);
-  return { kind: 'schematic', url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
+  const svg = planDiagram(project, owner.id, filmedPlan(project, owner.id, plan), owner.artifacts.metadata?.aspectRatio ?? projectAspectRatio);
+  return { kind: 'diagram', url: diagramSrc(svg) };
+}
+
+export const diagramSrc = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+
+/**
+ * The plan drawn by code: size, move, look, who is in it and where. It is no sketch: it is never saved, rated,
+ * compared or sent to a model.
+ */
+export function planDiagram(project: PictureProject, sceneId: string, plan: ShotPlan, ratio: string | undefined): string {
+  const scene = project.nodes[sceneId];
+  const cast = scene ? orderedCast(planCast(project, scene, plan)).filter(({ asset }) => asset.category !== 'environment') : [];
+  const place = project.assets?.[shotPlaceId(project, scene, plan) ?? '']?.name;
+  const time = scene && findScriptSceneForSceneNode(project, scene)?.timeOfDay?.toLowerCase();
+  return renderDiagramSvg(shotSpecFromPanel(plan), plan.aspectRatio ?? ratio,
+    cast.slice(0, 4).map(({ asset }) => ({ name: asset.name, kind: asset.category === 'character' ? 'actor' : 'prop' })),
+    [place, place && time].filter(Boolean).join(', ') || undefined);
 }
 
 /** The picture layers a viewer can force on the whole timeline: a timed storyboard, an animatic, keyframes or takes. */

@@ -1,16 +1,22 @@
 import { useRef, useState, type PointerEvent } from "react";
-import { canonicalAspectRatio } from "../../../../../server/src/domain/aspectRatio";
-import { useProjectEditor } from "../../../services/projectEditing";
-import { useHudDraft } from "../../canvas/graph/HudDraftContext";
-import { Button } from "../../ui/button";
+import { createPortal } from "react-dom";
+import { canonicalAspectRatio } from "../../../../../../server/src/domain/aspectRatio";
+import { useProjectEditor } from "../../../../services/projectEditing";
+import { useHudDraft } from "../../../canvas/graph/HudDraftContext";
+import { Button } from "../../../ui/button";
 
+/** The paper lies in the picture; its tools go into the bar over it, and saving into the panel. */
 export function SketchPad({
+  tools,
+  actions,
   ratio,
   picture,
   onClose,
   onSave,
   error,
 }: {
+  tools: HTMLElement | null;
+  actions: HTMLElement | null;
   ratio: string;
   picture?: string;
   onClose: () => void;
@@ -97,7 +103,7 @@ export function SketchPad({
     }, "image/png");
   };
   return (
-    <div data-sketch-pad className="absolute inset-0 flex flex-col bg-canvas">
+    <div data-sketch-pad className="absolute inset-0 flex flex-col bg-canvas px-3 pb-3 pt-16">
       <div className="grid min-h-0 flex-1 place-items-center [container-type:size]">
         <div
           className="relative bg-white"
@@ -128,94 +134,52 @@ export function SketchPad({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2 bg-surface p-2 text-xs">
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-        {discard ? (
-          <>
-            Discard this drawing?
-            <Button
-              data-cancel-sketch
-              autoFocus
-              size="sm"
-              onClick={() => answer(false)}
-            >
-              Keep drawing
-            </Button>
-            <Button size="sm" onClick={() => answer(true)}>
-              Discard
-            </Button>
-          </>
-        ) : (
-          <>
-            <button
-              autoFocus
-              aria-pressed={!wide}
-              className="rounded p-2 aria-pressed:bg-hover"
-              onClick={() => setWide(false)}
-            >
-              Thin
-            </button>
-            <button
-              aria-pressed={wide}
-              className="rounded p-2 aria-pressed:bg-hover"
-              onClick={() => setWide(true)}
-            >
-              Thick
-            </button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!dirty || saving}
-              onClick={() => {
-                canvas
-                  .current!.getContext("2d")!
-                  .putImageData(history.current.pop()!, 0, 0);
-                setDirty(history.current.length > 0);
-              }}
-            >
-              Undo
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!dirty || saving}
-              onClick={() => {
-                canvas
-                  .current!.getContext("2d")!
-                  .clearRect(0, 0, width, height);
-                history.current = [];
-                setDirty(false);
-              }}
-            >
-              Clear
-            </Button>
-            <label className="flex items-center gap-1.5 px-2">
-              <input
-                type="checkbox"
-                checked={trace}
-                onChange={(e) => setTrace(e.target.checked)}
-              />
-              Trace over the current picture
-            </label>
-            <Button
-              data-cancel-sketch
-              size="sm"
-              variant="ghost"
-              disabled={saving}
-              onClick={cancel}
-            >
-              Cancel
-            </Button>
-            <Button size="sm" disabled={!dirty || saving} onClick={save}>
-              Save sketch
-            </Button>
-          </>
-        )}
-      </div>
+      {tools && createPortal(
+        <div role="group" aria-label="Drawing tools" className="flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1 text-xs">
+          {([["Thin", false], ["Thick", true]] as const).map(([name, value]) => (
+            <Button key={name} size="sm" variant="ghost" autoFocus={!value} aria-pressed={wide === value} className="aria-pressed:bg-hover" onClick={() => setWide(value)}>{name}</Button>
+          ))}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!dirty || saving}
+            onClick={() => {
+              canvas.current!.getContext("2d")!.putImageData(history.current.pop()!, 0, 0);
+              setDirty(history.current.length > 0);
+            }}
+          >
+            Undo
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!dirty || saving}
+            onClick={() => {
+              canvas.current!.getContext("2d")!.clearRect(0, 0, width, height);
+              history.current = [];
+              setDirty(false);
+            }}
+          >
+            Clear
+          </Button>
+          {picture && <Button size="sm" variant="ghost" aria-pressed={trace} className="aria-pressed:bg-hover" onClick={() => setTrace(!trace)}>Trace the old sketch</Button>}
+        </div>, tools)}
+      {actions && createPortal(
+        <div className="space-y-2">
+          {error && <p role="alert" className="text-danger">{error}</p>}
+          {discard ? (
+            <>
+              <p role="alert">Discard this drawing?</p>
+              <Button data-cancel-sketch autoFocus className="w-full" onClick={() => answer(false)}>Keep drawing</Button>
+              <Button className="w-full" variant="secondary" onClick={() => answer(true)}>Discard</Button>
+            </>
+          ) : (
+            <>
+              <Button className="w-full" disabled={!dirty || saving} onClick={save}>Save sketch</Button>
+              <Button data-cancel-sketch className="w-full" variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
+            </>
+          )}
+        </div>, actions)}
     </div>
   );
 }

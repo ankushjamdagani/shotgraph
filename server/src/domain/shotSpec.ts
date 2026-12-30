@@ -1,5 +1,5 @@
 import { lensProjection } from './cameraPackage.js';
-// Panel spec: the typed, normalised form of a shot plan's camera intent, plus the pure schematic drawn from it.
+// Panel spec: the typed, normalised form of a shot plan's camera intent, plus the pure diagram drawn from it.
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
 import { SHOT_SIZES, SHOT_TYPES, shotFraming, type ShotType, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
@@ -272,24 +272,30 @@ export function expectedFill(size: SpecShotSize | undefined, kind: string | unde
   return (person ? PERSON_FILL : OBJECT_FILL)[size];
 }
 
-// ---- Schematic -------------------------------------------------------------------------------------------------
+/** What a shot type is called on screen. */
+export const SIZE_WORDS: Record<ShotType, string> = {
+  WS: 'Wide', MS: 'Medium', MCU: 'Chest up', CU: 'Close-up', ECU: 'Very close', OTS: 'Over the shoulder', POV: 'Point of view', Insert: 'Detail', 'Two-shot': 'Two people',
+};
 
-export interface SchematicSubject {
+// ---- Diagram -------------------------------------------------------------------------------------------------
+
+export interface DiagramSubject {
   name: string;
   kind?: string;
 }
 
 const INK = '#e8e8ea';
-const FIGURE = '#9097a3';
+const FIGURE = '#7d8491';
 const FRAME_FILL = '#1c1d22';
 const ACCENT = '#ffb020';
-const BACKDROP = '#0e0f12';
+/** Told apart by order: the lead first. */
+const FIGURES = ['#a8462f', '#31608f', '#80702f', '#5f4d91'];
 
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]!);
 }
 
-export function schematicRatio(aspectRatio: string | undefined): number {
+export function diagramRatio(aspectRatio: string | undefined): number {
   const match = aspectRatio?.trim().match(/^(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/);
   const ratio = match ? Number(match[1]) / Number(match[2]) : 16 / 9;
   return Number.isFinite(ratio) && ratio > 0.2 && ratio < 6 ? ratio : 16 / 9;
@@ -304,7 +310,7 @@ const HEAD_LINE: Partial<Record<SpecShotSize, number>> = { MS: 0.28, MCU: 0.3, C
 
 const n = (value: number) => String(Math.round(value * 100) / 100);
 
-function figure(index: number, cx: number, height: number, frameTop: number, frameHeight: number, size: SpecShotSize | undefined) {
+function figure(index: number, cx: number, height: number, frameTop: number, frameHeight: number, size: SpecShotSize | undefined, colour = FIGURE) {
   // Proportions: head radius 7% of figure height, shoulders 28% wide, body down to the feet.
   const headR = height * 0.07;
   const feetY = frameTop + frameHeight * 0.9;
@@ -315,7 +321,7 @@ function figure(index: number, cx: number, height: number, frameTop: number, fra
   const half = height * 0.14;
   const bodyBottom = feetY;
   const body = `M ${n(cx - half)} ${n(shoulderY + half * 0.4)} Q ${n(cx - half)} ${n(shoulderY)} ${n(cx - half * 0.5)} ${n(shoulderY)} L ${n(cx + half * 0.5)} ${n(shoulderY)} Q ${n(cx + half)} ${n(shoulderY)} ${n(cx + half)} ${n(shoulderY + half * 0.4)} L ${n(cx + half * 0.7)} ${n(bodyBottom)} L ${n(cx - half * 0.7)} ${n(bodyBottom)} Z`;
-  return `<g data-role="subject" data-index="${index}" data-fig-height="${n(height / frameHeight)}" data-head-radius="${n(headR)}" fill="${FIGURE}">`
+  return `<g data-role="subject" data-index="${index}" data-fig-height="${n(height / frameHeight)}" data-head-radius="${n(headR)}" fill="${colour}">`
     + `<circle cx="${n(cx)}" cy="${n(headY)}" r="${n(headR)}"/><path d="${body}"/></g>`;
 }
 
@@ -335,7 +341,7 @@ function cameraGlyph(move: SpecMove, x: number, y: number, w: number, h: number)
   const body = (() => {
     switch (move) {
       case 'static':
-        return `<rect x="${n(cx - w * 0.03)}" y="${n(cy - w * 0.03)}" width="${n(w * 0.06)}" height="${n(w * 0.06)}" ${stroke}/>`;
+        return '';
       case 'push_in':
       case 'crash_zoom':
         return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) =>
@@ -376,29 +382,30 @@ function cameraGlyph(move: SpecMove, x: number, y: number, w: number, h: number)
 }
 
 /**
- * Deterministic schematic of a panel spec: the frame at its aspect ratio, silhouettes scaled to the shot size, an
- * arrow glyph for the camera move, an look arrow and the duration. Same inputs, same bytes. No AI.
+ * Deterministic diagram of a panel spec: the frame at its aspect ratio, silhouettes with their names scaled to the
+ * shot size, the place, an arrow for the camera move, a look arrow and the duration. Same inputs, same bytes. No AI.
  */
-export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefined, subjects: SchematicSubject[] = []): string {
-  const ratio = schematicRatio(aspectRatio);
-  const margin = 24;
+export function renderDiagramSvg(spec: ShotSpec, aspectRatio: string | undefined, subjects: DiagramSubject[] = [], where?: string): string {
+  const ratio = diagramRatio(aspectRatio);
   const frameH = 360;
   const frameW = Math.round(frameH * ratio);
-  const width = frameW + margin * 2;
-  const height = frameH + margin * 2 + 34;
-  const fx = margin;
-  const fy = margin;
+  const fx = 1;
+  const fy = 1;
+  const width = frameW + 2;
+  const height = frameH + 2;
   const size = spec.shotSize;
   const figureHeightFraction = size ? FIGURE_HEIGHT[size] : 0.4;
   const single = singleSubjectSize(size) || spec.viewpoint === 'pov';
   const count = size === 'Insert' || size === 'ECU' ? 1 : Math.max(1, Math.min(subjects.length || 1, figureHeightFraction > 2 ? 2 : 4));
-  const names = subjects.slice(0, count).map(subject => subject.name);
+  const shown = subjects.slice(0, count);
+  const colour = (index: number) => shown[index]?.kind === 'actor' ? FIGURES[index % FIGURES.length] : FIGURE;
 
   const parts: string[] = [];
   parts.push(`<defs><marker id="arrowhead" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M 0 0 L 8 4 L 0 8 z" fill="${ACCENT}"/></marker>`
     + `<clipPath id="frame-clip"><rect x="${fx}" y="${fy}" width="${frameW}" height="${frameH}"/></clipPath></defs>`);
-  parts.push(`<rect data-role="backdrop" x="0" y="0" width="${width}" height="${height}" fill="${BACKDROP}"/>`);
-  parts.push(`<rect data-role="frame" data-aspect="${n(ratio)}" x="${fx}" y="${fy}" width="${frameW}" height="${frameH}" fill="${FRAME_FILL}" stroke="${INK}" stroke-width="2"/>`);
+  parts.push(`<rect data-role="frame" data-aspect="${n(ratio)}" x="${fx}" y="${fy}" width="${frameW}" height="${frameH}" fill="${FRAME_FILL}" stroke="${INK}" stroke-opacity="0.5" stroke-width="2"/>`);
+  // The floor, where a shot is wide enough to show one.
+  if (!size || size === 'WS' || size === 'EWS') parts.push(`<line x1="${fx}" y1="${n(fy + frameH * 0.82)}" x2="${fx + frameW}" y2="${n(fy + frameH * 0.82)}" stroke="${INK}" stroke-opacity="0.35"/>`);
   // Rule-of-thirds guides.
   parts.push(`<g stroke="${INK}" stroke-opacity="0.15" stroke-width="1">`
     + [1, 2].map(i => `<line x1="${n(fx + (frameW * i) / 3)}" y1="${fy}" x2="${n(fx + (frameW * i) / 3)}" y2="${fy + frameH}"/><line x1="${fx}" y1="${n(fy + (frameH * i) / 3)}" x2="${fx + frameW}" y2="${n(fy + (frameH * i) / 3)}"/>`).join('')
@@ -410,12 +417,12 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
   else if (spec.viewpoint === 'ots') {
     // Foreground shoulder, background subject.
     shapes.push(`<g data-role="subject" data-index="0" data-kind="foreground-shoulder" data-fig-height="1.3" fill="#3a3d45"><ellipse cx="${n(fx + frameW * 0.18)}" cy="${n(fy + frameH * 0.95)}" rx="${n(frameW * 0.2)}" ry="${n(frameH * 0.5)}"/><circle cx="${n(fx + frameW * 0.1)}" cy="${n(fy + frameH * 0.38)}" r="${n(frameH * 0.12)}"/></g>`);
-    shapes.push(figure(1, fx + frameW * 0.68, frameH * figureHeightFraction, fy, frameH, size));
+    shapes.push(figure(1, fx + frameW * 0.68, frameH * figureHeightFraction, fy, frameH, size, colour(1)));
   } else if (spec.viewpoint === 'pov') {
-    shapes.push(figure(0, subjectXs[0]!, frameH * figureHeightFraction, fy, frameH, size));
+    shapes.push(figure(0, subjectXs[0]!, frameH * figureHeightFraction, fy, frameH, size, colour(0)));
     shapes.push(`<g data-role="pov-marker" stroke="${INK}" stroke-opacity="0.5" fill="none"><circle cx="${n(fx + frameW / 2)}" cy="${n(fy + frameH / 2)}" r="${n(frameH * 0.06)}"/><line x1="${n(fx + frameW / 2 - frameH * 0.1)}" y1="${n(fy + frameH / 2)}" x2="${n(fx + frameW / 2 + frameH * 0.1)}" y2="${n(fy + frameH / 2)}"/></g>`);
   } else {
-    subjectXs.forEach((x, index) => shapes.push(figure(index, x, frameH * figureHeightFraction, fy, frameH, size)));
+    subjectXs.forEach((x, index) => shapes.push(figure(index, x, frameH * figureHeightFraction, fy, frameH, size, colour(index))));
   }
   parts.push(`<g data-role="subjects" clip-path="url(#frame-clip)">${shapes.join('')}</g>`);
 
@@ -440,17 +447,18 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
 
   parts.push(cameraGlyph(spec.movement, fx, fy, frameW, frameH));
 
-  const label = [spec.viewpoint?.toUpperCase(), spec.viewpointSubject, size ?? 'Shot size not set', spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
-  const textStyle = `font-family="ui-monospace, Menlo, monospace" font-size="13" fill="${INK}"`;
-  const baseline = fy + frameH + 22;
-  parts.push(`<text data-role="shot-size" x="${fx}" y="${baseline}" ${textStyle}>${escapeXml(label)}</text>`);
-  // A portrait frame has no room for three captions on one line.
-  const portrait = frameW < 480;
-  const move = portrait ? `x="${fx}" y="${baseline + 18}"` : `x="${n(fx + frameW / 2)}" y="${baseline}" text-anchor="middle"`;
-  parts.push(`<text data-role="move-label" ${move} ${textStyle}>${escapeXml(spec.movement.replace(/_/g, ' '))}${spec.transition ? ` → ${escapeXml(spec.transition.replace(/_/g, ' '))}` : ''}</text>`);
-  parts.push(`<text data-role="duration" x="${fx + frameW}" y="${portrait ? baseline + 18 : baseline}" text-anchor="end" ${textStyle}>${spec.durationSec ? `${n(spec.durationSec)}s` : '—'}</text>`);
-  if (names.length) {
-    parts.push(`<text data-role="subject-names" x="${fx + 8}" y="${fy + 20}" ${textStyle} fill-opacity="0.8">${escapeXml(names.join(' · '))}</text>`);
-  }
+  const label = [size ? size === 'EWS' ? 'Very wide' : SIZE_WORDS[size] : 'No size yet', spec.viewpoint === 'pov' || spec.viewpoint === 'ots' ? SIZE_WORDS[spec.viewpoint === 'pov' ? 'POV' : 'OTS'] : undefined, spec.viewpointSubject, spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
+  const text = (role: string, x: number, y: number, words: string, extra = '') =>
+    `<text data-role="${role}" x="${n(x)}" y="${n(y)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="${INK}" ${extra}>${escapeXml(words)}</text>`;
+  parts.push(text('shot-size', fx + 14, fy + 26, label, 'font-weight="600"'));
+  const move = `${spec.movement === 'static' ? 'still' : spec.movement.replace(/_/g, ' ')}${spec.transition ? ` → ${spec.transition.replace(/_/g, ' ')}` : ''}`;
+  parts.push(text('move-label', fx + 14, fy + 47, move, 'fill-opacity="0.7"'));
+  parts.push(text('duration', fx + frameW - 14, fy + 47, spec.durationSec ? `${n(spec.durationSec)}s` : '—', 'text-anchor="end" fill-opacity="0.7"'));
+  // A portrait frame has no room for two texts on one line.
+  if (where) parts.push(frameW < 480 ? text('where', fx + 14, fy + 68, where, 'fill-opacity="0.7"') : text('where', fx + frameW - 14, fy + 26, where, 'text-anchor="end" fill-opacity="0.7"'));
+  const nameXs = spec.viewpoint === 'ots' ? [fx + frameW * 0.18, fx + frameW * 0.68] : subjectXs;
+  shown.forEach(({ name }, index) => {
+    if (nameXs[index] !== undefined) parts.push(text('subject-name', nameXs[index], fy + frameH - 12, name, `text-anchor="middle" font-weight="600" stroke="${FRAME_FILL}" stroke-width="4" paint-order="stroke"`));
+  });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" data-shot-size="${size ?? ''}" data-subject-count="${count}">${parts.join('')}</svg>`;
 }

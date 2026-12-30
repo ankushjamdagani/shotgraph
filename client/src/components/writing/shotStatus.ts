@@ -64,5 +64,5 @@ export function shotBadge(shot: SceneShotEntry, hasDraftStill: boolean): string 
   if (shot.hasFrames) return 'Not approved';
   if (shot.bestLayer === 'previs' || shot.rehearsalState === 'approved') return 'Camera';
   if (hasDraftStill || cameraToApprove(shot)) return 'Check camera';
-  return 'Sketch';
+  return shot.diagramUrl ? 'Diagram' : 'Sketch';
 }

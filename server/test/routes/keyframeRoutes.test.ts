@@ -368,21 +368,21 @@ describe('keyframes', () => {
     expect(Object.values(project.nodes).filter(n => n.stage === 'shot')).toHaveLength(2);
   });
 
-  describe('schematic.svg', () => {
-    it('serves the schematic drawn from the panel spec', async () => {
-      const response = await app.inject({ url: `${base}/schematic.svg` });
+  describe('diagram.svg', () => {
+    it('serves the diagram drawn from the panel spec', async () => {
+      const response = await app.inject({ url: `${base}/diagram.svg` });
       expect(response.statusCode).toBe(200);
       expect(response.headers['content-type']).toMatch(/^image\/svg\+xml/);
       expect(response.body).toContain('data-shot-size="CU"');
       expect(response.body).toContain('data-move="push_in"');
       expect(response.body).toContain('data-direction="R->L"');
       expect(response.body).toMatch(/data-role="duration"[^>]*>2s</);
-      expect((await app.inject({ url: `${base}/schematic.svg?aspectRatio=9:16` })).statusCode).toBe(200);
-      expect(response.body).toBe((await app.inject({ url: `${base}/schematic.svg` })).body);
+      expect((await app.inject({ url: `${base}/diagram.svg?aspectRatio=9:16` })).statusCode).toBe(200);
+      expect(response.body).toBe((await app.inject({ url: `${base}/diagram.svg` })).body);
     });
 
     it('404s for an unknown panel', async () => {
-      expect((await app.inject({ url: '/api/projects/project_1/nodes/board_1/plans/nope/schematic.svg' })).statusCode).toBe(404);
+      expect((await app.inject({ url: '/api/projects/project_1/nodes/board_1/plans/nope/diagram.svg' })).statusCode).toBe(404);
     });
   });
 });

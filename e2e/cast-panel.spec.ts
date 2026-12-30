@@ -155,7 +155,7 @@ test('Adding someone to one shot leaves the other shots of the scene as they wer
   const { load, one, finn, mara } = await film(page, request, project);
   await openShot(page, 1, 2);
   const room = page.getByRole('region', { name: 'Shot room' });
-  await room.getByRole('button', { name: 'Add someone else' }).click();
+  await room.getByRole('button', { name: 'Add a person or thing' }).click();
   await page.getByRole('list', { name: 'Cast and places' }).getByRole('button', { name: /^Finn/ }).click();
   await expect(room.getByRole('checkbox', { name: 'Finn' })).toBeChecked();
   const subjects = async () => (await load()).nodes[one.id].shotList.map((plan: any) => plan.subjectAssetIds?.includes(finn.id) ?? 'everyone');

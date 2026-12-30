@@ -58,7 +58,7 @@ export function ShotCard({ project, scene, shot, order, slot, aspect, draftStill
   const waitingFrame = shot.hasFrames && shot.bestLayer !== 'take' && shot.bestLayer !== 'keyframe'
     ? workingFrame(shot.shotNode)?.mediaUrl : undefined;
   const picture = waitingFrame ? { previewPath: waitingFrame }
-    : draftStill && (shot.bestLayer === 'sketch' || shot.bestLayer === 'slate') ? { schematicUrl: draftStill } : shot;
+    : draftStill && (shot.bestLayer === 'sketch' || shot.bestLayer === 'slate') ? { diagramUrl: draftStill } : shot;
   const tools = shotTools({ scene, shot, order, actions, onOpen: () => onOpen(null) });
   const describing = plan && (editing || !plan.action.trim());
   const Heard = heard[0]?.kind === 'dialogue' ? MessageSquareQuote : Volume2;

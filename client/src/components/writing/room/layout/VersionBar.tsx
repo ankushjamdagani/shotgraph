@@ -10,7 +10,7 @@ export function VersionBar({ what, number, index, count, note, making, disabled,
   onStep: (by: -1 | 1) => void;
 }) {
   return (
-    <div role="group" aria-label={`${what}s of this shot`} className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs">
+    <div role="group" aria-label={`${what === 'Sketch' ? 'Sketches' : `${what}s`} of this shot`} className="flex h-9 items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 text-xs">
       {count > 1 && <IconButton size="icon-sm" variant="quiet" label={`Previous ${what.toLowerCase()}`} disabled={disabled || index <= 0} onClick={() => onStep(-1)}><ChevronLeft /></IconButton>}
       <span className="px-1.5 font-medium tabular-nums text-text-primary">
         {what} {number}{count > 1 && <span className="text-text-secondary">{number === index + 1 ? ` of ${count}` : ` (${index + 1} of ${count})`}</span>}

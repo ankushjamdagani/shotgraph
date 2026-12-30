@@ -202,7 +202,7 @@ describe('buildPipelineFlowModel', () => {
     const [entry] = buildPipelineFlowModel(project, script).scenes;
     expect(entry.shots[0].beats.map((beat) => beat.id)).toEqual(['b1']);
     expect(entry.uncoveredBeats.map((beat) => beat.id)).toEqual(['b2']);
-    expect(entry.shots[0].schematicUrl).toMatch(/^data:image\/svg/);
+    expect(entry.shots[0].diagramUrl).toMatch(/^data:image\/svg/);
     expect(shotStatus(entry.shots[0])).toMatchObject({ label: 'Set up camera', step: 'plan' });
   });
 });

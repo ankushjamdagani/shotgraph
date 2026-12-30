@@ -87,7 +87,7 @@ export interface SceneShotEntry {
   bestLayer: BestCutLayer;
   previewPath?: string;
   /** Drawn from the shot plan when no picture has been made yet. */
-  schematicUrl?: string;
+  diagramUrl?: string;
   /** At least one start or end frame has been made, approved or not. */
   hasFrames: boolean;
   /** Its camera is being set up in the background, or that failed. */
@@ -146,7 +146,7 @@ export interface CombinedCutShot {
   durationSec: number;
   bestLayer: BestCutLayer;
   previewPath?: string;
-  schematicUrl?: string;
+  diagramUrl?: string;
   beats: ScriptBeat[];
   hasPreferredTake: boolean;
 }
@@ -298,7 +298,7 @@ export function buildPipelineFlowModel(
             behind: madeFromOld(project, sceneNode, plan, shotNode, rehearsalState === 'approved' ? approvedCameraOf(project, previsNode, plan.id)?.approvedRehearsal?.id : undefined),
             bestLayer,
             previewPath: previewPath ?? (picture && 'file' in picture ? picture.file : undefined),
-            schematicUrl: picture?.kind === 'schematic' ? picture.url : undefined,
+            diagramUrl: picture?.kind === 'diagram' ? picture.url : undefined,
             hasFrames: Boolean(workingFrame(shotNode)),
             beats: beatsForPanel(plan, scriptScene.elements ?? []),
             dots: {
@@ -356,7 +356,7 @@ export function buildPipelineFlowModel(
         durationSec: shot.durationSec,
         bestLayer: shot.bestLayer,
         previewPath: shot.previewPath,
-        schematicUrl: shot.schematicUrl,
+        diagramUrl: shot.diagramUrl,
         beats: shot.beats,
         hasPreferredTake: shot.bestLayer === 'take',
       }));

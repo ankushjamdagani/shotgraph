@@ -1,10 +1,10 @@
-// Pure view helpers for the Shot bundle tab and the storyboard schematic: no React, no network.
+// Pure view helpers for the Shot bundle tab and the storyboard diagram: no React, no network.
 import type { BundleDifference, BundleSource, ShotBundle } from '../../../server/src/domain/shotBundle';
 import type { AdapterNote } from '../../../server/src/services/videoAdapters/types';
 
-/** The schematic drawn by code from the panel spec; `aspectRatio` only matters when the panel names none. */
-export function schematicUrl(projectId: string, sceneNodeId: string, planId: string, aspectRatio?: string, cacheKey?: string): string {
-  const base = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(sceneNodeId)}/plans/${encodeURIComponent(planId)}/schematic.svg`;
+/** The diagram drawn by code from the panel spec; `aspectRatio` only matters when the panel names none. */
+export function diagramUrl(projectId: string, sceneNodeId: string, planId: string, aspectRatio?: string, cacheKey?: string): string {
+  const base = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(sceneNodeId)}/plans/${encodeURIComponent(planId)}/diagram.svg`;
   const query = new URLSearchParams();
   if (aspectRatio) query.set('aspectRatio', aspectRatio);
   if (cacheKey) query.set('v', cacheKey);

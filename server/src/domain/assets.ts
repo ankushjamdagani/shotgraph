@@ -150,6 +150,7 @@ export interface AssetScriptElementLike {
 
 export interface AssetScriptSceneLike {
   id: string;
+  timeOfDay?: string;
   slugline?: string;
   locationId?: string;
   objective?: string;

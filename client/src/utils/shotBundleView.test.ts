@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffShotBundles, type ShotBundle } from '../../../server/src/domain/shotBundle';
-import { bundleFieldRows, bundleUrl, diffRows, formatDiffValue, noteLines, schematicUrl, sourceFor } from './shotBundleView';
+import { bundleFieldRows, bundleUrl, diffRows, formatDiffValue, noteLines, diagramUrl, sourceFor } from './shotBundleView';
 
 const bundle: ShotBundle = {
   version: 1, shotId: 's1', hash: 'h1',
@@ -18,10 +18,10 @@ const bundle: ShotBundle = {
   provenance: { 'motion.camera': { nodeId: 'board', stage: 'scene', path: 'panels[0].movement' }, text: { nodeId: 'shot', path: 'prompt' } },
 };
 
-describe('schematicUrl', () => {
+describe('diagramUrl', () => {
   it('builds the route with optional ratio and cache key', () => {
-    expect(schematicUrl('p 1', 'n1', 'pn1')).toBe('/api/projects/p%201/nodes/n1/plans/pn1/schematic.svg');
-    expect(schematicUrl('p', 'n', 'x', '9:16', 'k')).toBe('/api/projects/p/nodes/n/plans/x/schematic.svg?aspectRatio=9%3A16&v=k');
+    expect(diagramUrl('p 1', 'n1', 'pn1')).toBe('/api/projects/p%201/nodes/n1/plans/pn1/diagram.svg');
+    expect(diagramUrl('p', 'n', 'x', '9:16', 'k')).toBe('/api/projects/p/nodes/n/plans/x/diagram.svg?aspectRatio=9%3A16&v=k');
   });
 });
 

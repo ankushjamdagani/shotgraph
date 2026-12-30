@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  needsNoCamera, canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderSchematicSvg, shotSpecFromPanel,
+  needsNoCamera, canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderDiagramSvg, shotSpecFromPanel,
   sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
 import type { ShotType } from '../../src/domain/storyboard.js';
@@ -70,20 +70,20 @@ describe('panel spec', () => {
   });
 });
 
-describe('schematic', () => {
+describe('diagram', () => {
   const subjects = [{ name: 'Mara', kind: 'actor' }, { name: 'Jonah', kind: 'actor' }, { name: 'Key', kind: 'prop' }];
   const figureHeights = (svg: string) => [...svg.matchAll(/data-role="subject"[^>]*data-fig-height="([\d.]+)"/g)].map(match => Number(match[1]));
   const count = (svg: string, role: string) => (svg.match(new RegExp(`data-role="${role}"`, 'g')) ?? []).length;
 
   it('is deterministic', () => {
     const spec = shotSpecFromPanel(panel);
-    expect(renderSchematicSvg(spec, '2.39:1', subjects)).toBe(renderSchematicSvg(spec, '2.39:1', subjects));
+    expect(renderDiagramSvg(spec, '2.39:1', subjects)).toBe(renderDiagramSvg(spec, '2.39:1', subjects));
   });
 
   it('draws the frame at the requested aspect ratio', () => {
     const spec = shotSpecFromPanel(panel);
     const ratio = (aspect: string) => {
-      const svg = renderSchematicSvg(spec, aspect, subjects);
+      const svg = renderDiagramSvg(spec, aspect, subjects);
       const frame = svg.match(/data-role="frame" data-aspect="[\d.]+" x="\d+" y="\d+" width="(\d+)" height="(\d+)"/)!;
       return Number(frame[1]) / Number(frame[2]);
     };
@@ -94,7 +94,7 @@ describe('schematic', () => {
   });
 
   it('scales silhouettes by shot size: ECU fills the frame with a head, WS keeps figures small', () => {
-    const heights = (size: string) => figureHeights(renderSchematicSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects));
+    const heights = (size: string) => figureHeights(renderDiagramSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects));
     const [wide] = heights('WS');
     const [medium] = heights('MS');
     const [close] = heights('CU');
@@ -104,29 +104,29 @@ describe('schematic', () => {
     expect(medium).toBeLessThan(close!);
     expect(close).toBeLessThan(extreme!);
     expect(extreme).toBeGreaterThanOrEqual(8);
-    const radius = (size: string) => Number(renderSchematicSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects).match(/data-head-radius="([\d.]+)"/)![1]);
+    const radius = (size: string) => Number(renderDiagramSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects).match(/data-head-radius="([\d.]+)"/)![1]);
     // ECU head radius exceeds half the frame height (360 / 2): the head fills the frame.
     expect(radius('ECU')).toBeGreaterThan(180);
     expect(radius('WS')).toBeLessThan(20);
   });
 
   it('draws exactly one subject for an Insert or ECU and many for a wide shot', () => {
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'Insert' }), '16:9', subjects), 'subject')).toBe(1);
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'ECU' }), '16:9', subjects), 'subject')).toBe(1);
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'WS' }), '16:9', subjects), 'subject')).toBe(3);
+    expect(count(renderDiagramSvg(shotSpecFromPanel({ shotType: 'Insert' }), '16:9', subjects), 'subject')).toBe(1);
+    expect(count(renderDiagramSvg(shotSpecFromPanel({ shotType: 'ECU' }), '16:9', subjects), 'subject')).toBe(1);
+    expect(count(renderDiagramSvg(shotSpecFromPanel({ shotType: 'WS' }), '16:9', subjects), 'subject')).toBe(3);
   });
 
   it('shows the camera move, the look and the duration', () => {
-    const svg = renderSchematicSvg(shotSpecFromPanel(panel), '16:9', subjects);
+    const svg = renderDiagramSvg(shotSpecFromPanel(panel), '16:9', subjects);
     expect(svg).toContain('data-role="camera-move" data-move="push_in"');
     expect(svg).toContain('data-role="look" data-direction="R->L"');
     expect(svg).toMatch(/data-role="duration"[^>]*>2\.5s</);
-    expect(renderSchematicSvg(shotSpecFromPanel({ movement: 'whip pan' }), '16:9', subjects)).toContain('data-move="whip_pan"');
-    expect(renderSchematicSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', subjects)).not.toContain('data-role="look"');
+    expect(renderDiagramSvg(shotSpecFromPanel({ movement: 'whip pan' }), '16:9', subjects)).toContain('data-move="whip_pan"');
+    expect(renderDiagramSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', subjects)).not.toContain('data-role="look"');
   });
 
   it('escapes subject names', () => {
-    const svg = renderSchematicSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', [{ name: '<script>"x"&' }]);
+    const svg = renderDiagramSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', [{ name: '<script>"x"&' }]);
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('&lt;script&gt;');
   });

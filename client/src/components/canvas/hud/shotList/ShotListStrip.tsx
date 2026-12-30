@@ -10,7 +10,7 @@ import { boardCuts } from '../../../../../../server/src/domain/cutContinuity';
 import { coverageStacks, inCut, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { rehearsalCameraFrames } from '../../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../../types';
-import { schematicUrl } from '../../../../utils/shotBundleView';
+import { diagramUrl } from '../../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button } from '../../../ui/button';
 import { CutChip } from '../CutChip';
@@ -316,8 +316,8 @@ export function ShotListStrip({
                       const frameSrc = resolveMediaPreviewSrc(project.id, plan.frame?.mediaUrl);
                       const referenceSrc = resolveMediaPreviewSrc(project.id, plan.reference);
                       const saved = (scene.shotList ?? []).some((entry) => entry.id === plan.id);
-                      const schematicSrc = saved
-                        ? schematicUrl(
+                      const diagramSrc = saved
+                        ? diagramUrl(
                             project.id,
                             scene.id,
                             plan.id,
@@ -334,7 +334,7 @@ export function ShotListStrip({
                             ].join('|'),
                           )
                         : undefined;
-                      const shownFrame = [approvedKeyframeSrc, frameSrc, referenceSrc, schematicSrc].find(
+                      const shownFrame = [approvedKeyframeSrc, frameSrc, referenceSrc, diagramSrc].find(
                         (src) => src && !failedFrameUrls.has(src),
                       );
                       const panelJob = panelJobs[plan.id];

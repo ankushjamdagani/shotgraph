@@ -34,9 +34,9 @@ import {
   type ShotType,
 } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
-import { WhereField } from '../../../writing/room/WhereField';
+import { WhereField } from '../../../writing/room/plan/WhereField';
 import { planCast, resolveNodeAssets, toggledSubjects } from '../../../../../../server/src/domain/assets';
-import { schematicUrl } from '../../../../utils/shotBundleView';
+import { diagramUrl } from '../../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
@@ -376,8 +376,8 @@ export function ShotPlanEditor({
           const frameSrc = resolveMediaPreviewSrc(project.id, plan.frame?.mediaUrl);
           const referenceSrc = resolveMediaPreviewSrc(project.id, plan.reference);
           const saved = (scene.shotList ?? []).some((entry) => entry.id === plan.id);
-          const schematicSrc = saved
-            ? schematicUrl(
+          const diagramSrc = saved
+            ? diagramUrl(
                 project.id,
                 scene.id,
                 plan.id,
@@ -394,7 +394,7 @@ export function ShotPlanEditor({
                 ].join('|'),
               )
             : undefined;
-          const shownFrame = [approvedKeyframeSrc, frameSrc, referenceSrc, schematicSrc].find(
+          const shownFrame = [approvedKeyframeSrc, frameSrc, referenceSrc, diagramSrc].find(
             (src) => src && !failedFrameUrls.has(src),
           );
           const panelJob = panelJobs[plan.id];
@@ -608,9 +608,9 @@ export function ShotPlanEditor({
                       <span className="rounded bg-blue-500/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
                         REFERENCE
                       </span>
-                    ) : shownFrame && shownFrame === schematicSrc ? (
+                    ) : shownFrame && shownFrame === diagramSrc ? (
                       <span className="rounded bg-zinc-600/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
-                        SCHEMATIC
+                        DIAGRAM
                       </span>
                     ) : null}
                   </div>
@@ -699,13 +699,13 @@ export function ShotPlanEditor({
                     }
                   />
 
-                  {schematicSrc && !failedFrameUrls.has(schematicSrc) && (
+                  {diagramSrc && !failedFrameUrls.has(diagramSrc) && (
                     <div className="flex items-center gap-2">
                       <img
-                        src={schematicSrc}
-                        alt={`Schematic of plan ${idx + 1} drawn from its shot spec`}
+                        src={diagramSrc}
+                        alt={`Diagram of plan ${idx + 1} drawn from its shot spec`}
                         loading="lazy"
-                        onError={() => onFrameError(schematicSrc)}
+                        onError={() => onFrameError(diagramSrc)}
                         className="aspect-video w-16 rounded border border-subtle bg-canvas object-contain"
                       />
                     </div>

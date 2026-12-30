@@ -364,13 +364,14 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
 
   // The other turns out to need none, and shooting starts from its plan.
   await page.getByRole('button', { name: /Open shot 2, Lantern close-up/ }).click();
+  await room.getByRole('tab', { name: 'Camera', exact: true }).click();
   await room.getByRole('button', { name: 'No camera needed' }).click();
   await expect(tab(room, 'Frame')).toHaveAttribute('aria-selected', 'true');
   expect((await read()).nodes[alley.id].shotList[1]).toMatchObject({ noCamera: true });
 
   // Setting one up after all takes that back.
   await room.getByRole('tab', { name: 'Plan', exact: true }).click();
-  await room.getByRole('button', { name: 'Set up the camera' }).click();
+  await room.getByRole('button', { name: 'Go to the camera' }).click();
   await room.getByRole('button', { name: 'Set one up after all' }).click();
   await cameraControls(room);
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();

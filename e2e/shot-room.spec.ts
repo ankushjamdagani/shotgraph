@@ -97,10 +97,10 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
   test.setTimeout(90_000);
   const { room, shots } = await setUp(page, request, project);
   await openShot(page, 5, 1);
-  await expect(room.getByText('Schematic', { exact: true })).toBeVisible();
+  await expect(room.getByText('Diagram', { exact: true })).toBeVisible();
   await room.locator('input[type="file"]').setInputFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: PIXEL });
   await expect.poll(async () => (await shots())[0].frameTakes?.length).toBe(1);
-  await expect(room.getByText('Schematic', { exact: true })).toHaveCount(0);
+  await expect(room.getByText('Diagram', { exact: true })).toHaveCount(0);
 
   await room.getByRole('button', { name: 'Draw', exact: true }).click();
   const paper = room.getByRole('img', { name: 'Sketch pad' });
@@ -117,7 +117,7 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
   await expect.poll(async () => (await shots())[0].frameTakes?.length).toBe(2);
   await expect(paper).toHaveCount(0);
 
-  await room.getByRole('button', { name: 'Set up the camera' }).click();
+  await room.getByRole('button', { name: 'Go to the camera' }).click();
   await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(room.getByRole('button', { name: 'Set it up myself' })).toBeVisible();
 });

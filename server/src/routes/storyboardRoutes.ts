@@ -19,7 +19,7 @@ import {
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { resolveStoryboardContext } from '../services/storyboardContext.js';
 import { orderedCast, planCast } from '../domain/assets.js';
-import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
+import { renderDiagramSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
 import {
   persistStoryboardFrame,
   updateShotPlanFrame,
@@ -574,9 +574,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       return { success: true, frame, mediaUrl: frame.mediaUrl, project: updated };
     },
   );
-  // The schematic drawn by code from the panel spec: no AI, same spec and ratio give the same SVG.
+  // The diagram drawn by code from the panel spec: no AI, same spec and ratio give the same SVG.
   server.get(
-    '/api/projects/:id/nodes/:nodeId/plans/:planId/schematic.svg',
+    '/api/projects/:id/nodes/:nodeId/plans/:planId/diagram.svg',
     async (req, reply) => {
       const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
       const query = z.object({ aspectRatio: z.string().trim().min(1).max(40).optional() }).parse(req.query ?? {});
@@ -588,7 +588,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const subjects = orderedCast(planCast(project, node, panel))
         .slice(0, 4)
         .map(entry => ({ name: entry.asset.name, kind: entry.asset.category === 'character' ? 'actor' : 'prop' }));
-      const svg = renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);
+      const svg = renderDiagramSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);
       return reply.type('image/svg+xml; charset=utf-8').header('cache-control', 'no-cache').send(svg);
     },
   );

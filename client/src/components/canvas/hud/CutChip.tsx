@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Popover } from 'radix-ui';
 import type { boardCuts, CutIssue } from '../../../../../server/src/domain/cutContinuity';
 import { approvedKeyframes } from '../../../../../server/src/domain/shotBundleReadiness';
-import { renderSchematicSvg, shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
+import { renderDiagramSvg, shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
 import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { VersionNode } from '../../../types';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
@@ -51,7 +51,7 @@ export function CutChip({ cut, panels, shots, projectId, onChange }: {
           {cut.facts.map((fact, index) => {
             const panel = panels[index];
             const src = resolveMediaPreviewSrc(projectId, cutFrame(shots[index], index === 0, cut.frames[index]))
-              ?? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio))}`;
+              ?? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderDiagramSvg(shotSpecFromPanel(panel), panel.aspectRatio))}`;
             return <figure key={panel.id}>
               <figcaption>{index ? 'In' : 'Out'} · {panel.label || panel.id} · {fact.lead ?? 'Unknown lead'}</figcaption>
               <div className="relative mt-1">

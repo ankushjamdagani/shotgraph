@@ -54,7 +54,7 @@ export function titleSvg(
 }
 /**
  * A placement with no picture yet hands off its best available stand-in as a still: the previs capture or
- * shot schematic of its shot plan, or else a slate card naming it. Returns a project-relative image path.
+ * shot diagram of its shot plan, or else a slate card naming it. Returns a project-relative image path.
  */
 export async function materializeSlate(project: FilmProject, sourceId: string, width: number, height: number) {
   const source = project.nodes[sourceId];

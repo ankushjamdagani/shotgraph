@@ -121,7 +121,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
-  await room.getByRole('button', { name: 'Set up the camera' }).click();
+  await room.getByRole('button', { name: 'Go to the camera' }).click();
   await cameraControls(room);
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();
   await capture('03-room-previs');

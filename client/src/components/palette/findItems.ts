@@ -23,7 +23,7 @@ export interface FindItem {
   words?: string;
   /** Listed before anything is typed. */
   suggested?: boolean;
-  picture?: { shot: { previewPath?: string; schematicUrl?: string } } | { asset: ProjectAsset } | { icon: LucideIcon };
+  picture?: { shot: { previewPath?: string; diagramUrl?: string } } | { asset: ProjectAsset } | { icon: LucideIcon };
   run: () => void;
 }
 

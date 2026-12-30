@@ -39,7 +39,7 @@ import { nextShotInLine, shotStages, STAGE_NAME, type StageState } from "./shotS
 import { shotStatus } from "./shotStatus";
 import { Filmstrip } from "./room/Filmstrip";
 import { RoomStripContext } from "./room/RoomLayout";
-import { RoomPlan } from "./room/RoomPlan";
+import { PlanStep } from "./room/plan/PlanStep";
 import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
 import { RoomShoot } from "./room/RoomShoot";
@@ -305,7 +305,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       if (event.key === "Escape") {
         if (activeCodeTakeId) setActiveCodeTakeId(null);
         else if (pad)
-          pad.querySelector<HTMLButtonElement>("[data-cancel-sketch]")?.click();
+          document.querySelector<HTMLButtonElement>("[data-cancel-sketch]")?.click();
         else if (stripOpen) void closeStrip();
         else if (
           !document.querySelector(
@@ -492,6 +492,9 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       }
     : { to: "back to all shots", why: "Every shot has its take.", go: onClose };
 
+  const nextWaiting = inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
+              picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />;
+
   const stages = selectedShot && shotStages(selectedShot);
   const titleMenu = selectedPlan && (
     <ShotTitleMenu
@@ -662,19 +665,24 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             )}
           </div>
         ) : step === "plan" && selectedPlan ? (
-          <RoomPlan
+          <PlanStep
             key={selectedPlan.id}
             project={project}
             scene={sceneNode} sceneIndex={sceneIndex}
+            previs={previsNode}
             elements={scriptScenes[sceneIndex]?.elements ?? []}
             controller={controller}
             plan={selectedPlan}
-            camera={handleInitializePrevis}
+            jobs={jobs}
             hasCamera={hasCamera}
-            noCamera={selectedShot?.rehearsalState === "approved" ? undefined : () => void handleNoCamera()}
             busy={busy || creatingPrevis}
             flush={onFlushSave}
             buildError={buildError}
+            next={nextWaiting}
+            onCamera={() => void handleInitializePrevis()}
+            onFrame={() => void go(PLACE.frame)}
+            onUndo={onUndo}
+            onUpdateProject={onUpdateProject}
           />
         ) : step === "previs" && planId && selectedShot ? (
           <CameraStep
@@ -687,8 +695,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             jobs={jobs}
             asked={target.opened ? target : undefined}
             picture={<ShotPicture project={project} shot={selectedShot} className="size-full object-contain" />}
-            next={inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
-              picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />}
+            next={nextWaiting}
             onUpdateProject={onUpdateProject}
             onFlushSave={onFlushSave}
             onUndo={onUndo}
