@@ -191,7 +191,8 @@ export async function replaceScriptScenes(request: APIRequestContext, project: a
     );
     return request.patch(`/api/projects/${project.id}/nodes/${script.id}`, {
         ...(revision !== undefined ? { headers: { 'x-project-revision': String(revision) } } : {}),
-        data: { artifacts: { ...script.artifacts, scenes }, removedScenes },
+        // A setup may move a scene to another place: the cameras of the ready-made film stay behind.
+        data: { artifacts: { ...script.artifacts, scenes }, removedScenes, moveCameras: true },
     });
 }
 
