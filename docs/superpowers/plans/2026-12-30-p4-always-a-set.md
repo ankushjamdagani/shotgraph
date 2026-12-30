@@ -67,6 +67,7 @@ A place without `plan.json.gz` answers `set.no_plan`. "Make the 3D set" on it pl
 
 Before anything is deleted. A fixture script with a small room, a street with a moving car, a car interior and open land, three to five shots each. This calls real text models, so **ask the user first**. For each: attempts and minutes, contact sheet, each shot's camera picture, and what `checkShotCamera` reports.
 
+- [ ] Car interior: a camera mounted inside sits a fixed 0.75 m from the passenger, so "How close" and the lens advice do not match the picture. Make the distance follow the shot size, or say that the dial does nothing there.
 - [ ] Put the pictures and the numbers in front of the user. Continue only when they say the sets are good enough. If one kind fails, fix the planner's prompt or checks first; the old way stays until then.
 
 ## Task 6: Remove the old way

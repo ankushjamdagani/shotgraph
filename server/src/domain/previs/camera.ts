@@ -3,7 +3,7 @@ import { CAMERA_PRESETS, lensProjection, type CameraBody, type CameraPackage } f
 import { Box3, MathUtils, PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
 import { filmable, type PrevisLayout, type PrevisObject } from '../../services/previsLayout.js';
 import type { RehearsalMove } from '../rehearsalIntent.js';
-import { samplePrevisObject, samplePrevisPose } from './motion.js';
+import { previsHeadDrop, samplePrevisObject, samplePrevisPose } from './motion.js';
 
 export function effectiveOptics(camera: CameraPackage = CAMERA_PRESETS.super35, body: CameraBody | undefined,
   ratio: number | string, lens?: string) {
@@ -72,7 +72,7 @@ function povCamera(subjects: PrevisObject[], t: number, duration: number, obstac
   if (wearer.kind === 'bird') head.addScaledVector(look, length * 0.45).addScaledVector(up, height * 0.3);
   else if (wearer.kind === 'vehicle') head.addScaledVector(up, height * 0.22).addScaledVector(flat, length * 0.02)
     .addScaledVector(new Vector3(-Math.cos(pose.yaw), 0, Math.sin(pose.yaw)), -width * 0.18);
-  else head.addScaledVector(up, height * 0.43).addScaledVector(flat, Math.max(0.08, length * 0.3));
+  else head.addScaledVector(up, height * 0.43 - previsHeadDrop(wearer, t, duration)).addScaledVector(flat, Math.max(0.08, length * 0.3));
   // A head dipping into a nest would put the lens inside a chick: hold it a few centimetres off anything solid
   // nearby. The push grows with the overlap, so it stays continuous in t. Crumbs and crusts (carried) are skipped.
   const clearance = Math.max(0.03, Math.max(width, height, length) * 0.2);
@@ -160,7 +160,7 @@ function mountedCamera(subjects: PrevisObject[], mount: CameraMount, plan: Camer
   if (mount === 'interior' && occupant?.kind === 'actor') {
     // Dash-mounted camera facing the driver: sit just ahead of their face, offset toward the cabin centre.
     const seat = samplePrevisObject(occupant, t).position;
-    const face = seat.clone().addScaledVector(up, occupant.size[1] * 0.3);
+    const face = seat.clone().addScaledVector(up, occupant.size[1] * 0.42 - previsHeadDrop(occupant, t, duration));
     const camera = face.clone().addScaledVector(forward, 0.75).addScaledVector(right, 0.22).addScaledVector(up, -0.05);
     return { position: camera, target: face };
   }
@@ -209,11 +209,11 @@ function subjectBounds(objects: PrevisObject[], progress: number) {
   return bounds;
 }
 
-function subjectAnchor(subject: PrevisObject, progress: number, anchor: NonNullable<PrevisLayout['camera']>['anchor']) {
+function subjectAnchor(subject: PrevisObject, progress: number, anchor: NonNullable<PrevisLayout['camera']>['anchor'], duration?: number) {
   const { position, yaw } = samplePrevisObject(subject, progress);
   const [width, height, length] = subject.size;
   const local = new Vector3();
-  if (anchor === 'head') local.y = height * 0.4;
+  if (anchor === 'head') local.y = height * 0.4 - previsHeadDrop(subject, progress, duration);
   if (anchor === 'front') local.z = length * 0.45;
   if (anchor === 'rear') local.z = length * -0.45;
   if (anchor === 'tail_light') local.set(width * 0.31, height * -0.06, length * -0.51);
@@ -647,8 +647,8 @@ export function planPrevisCamera(
   const pose = (t: number, turn = 0, scale = 1, lift = 0, share = 0): CameraKeyframe => {
     if (plan.shoulder && subjects[1]) {
       const shoulder = subjects[1];
-      const target = subjectAnchor(subject, t, plan.anchor ?? 'head');
-      const position = subjectAnchor(shoulder, t, 'head');
+      const target = subjectAnchor(subject, t, plan.anchor ?? 'head', duration);
+      const position = subjectAnchor(shoulder, t, 'head', duration);
       const back = position.clone().sub(target).setY(0).normalize();
       const side = new Vector3(back.z, 0, -back.x);
       position.addScaledVector(back, shoulder.size[2] * 0.5 + 0.45)
@@ -679,7 +679,7 @@ export function planPrevisCamera(
     const focus = overhead ? (trackOverhead
       ? opening2Shot(withCompanions(overheadCenter(t).setY(subjectBounds(framedSubjects, t).max.y), t), t)
       : center.clone().setY(framing.max.y))
-      : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor)
+      : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor, duration)
         : follow ? subjectCenter : center.clone();
     const origin = focus.clone();
     const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9 * much

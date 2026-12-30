@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Box3, BufferGeometry, DirectionalLight, Group, InstancedMesh, Material, Mesh, MeshStandardMaterial, Scene } from 'three';
 import { PREVIS_DETAIL_LEVELS } from '../../../../server/src/domain/previsDetail';
 import { PREVIS_STANCES, type PrevisActorBody, type PrevisLayout } from '../../../../server/src/services/previsLayout';
+import { PREVIS_STANCE_HEIGHT } from '../../../../server/src/domain/previs/motion';
 import { applyRehearsalBlocking, disposePrevisScene, setupPrevisScene } from './cameraSpline.js';
 import { isSharedPrevisGeometry, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
 
@@ -291,6 +292,8 @@ describe('Previs 3D detail', () => {
       }
       expect(results.stand.height).toBeGreaterThan(results.lie.height);
       if (body === 'person') {
+        // Cameras that aim at a head use these heights.
+        for (const stance of PREVIS_STANCES) expect(results[stance].maxY / results[stance].expectedHeight, stance).toBeCloseTo(PREVIS_STANCE_HEIGHT[stance], 1);
         // Poses have to differ clearly on screen, not just by a few centimetres.
         expect(results.kneel.height).toBeLessThan(results.stand.height * 0.9);
         expect(results.sit.height).toBeLessThan(results.kneel.height * 0.9);

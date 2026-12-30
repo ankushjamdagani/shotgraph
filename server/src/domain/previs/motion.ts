@@ -256,3 +256,13 @@ export function samplePrevisStance(
 
   return weights;
 }
+
+/** How high the top of a person is drawn in each stance, as a part of their standing height. */
+export const PREVIS_STANCE_HEIGHT: Record<PrevisStance, number> = { stand: 1, crouch: 0.76, kneel: 0.85, sit: 0.7, lie: 0.17 };
+
+/** How far somebody's head is below where it is when they stand. Their box keeps its standing size in every stance. */
+export function previsHeadDrop(object: PrevisObject, progress: number, durationSec?: number) {
+  if (object.kind !== 'actor' || object.body === 'four_legs') return 0;
+  const weights = samplePrevisStance(object, progress, durationSec);
+  return PREVIS_STANCES.reduce((drop, stance) => drop + weights[stance] * (1 - PREVIS_STANCE_HEIGHT[stance]), 0) * object.size[1];
+}

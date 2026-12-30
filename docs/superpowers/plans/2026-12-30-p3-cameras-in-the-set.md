@@ -196,7 +196,7 @@ Built differently from the plan:
 - By eye in both workspaces: an interior, a street with a moving car, a held prop, a camera inside a car. Keyboard only, once through.
 - A Codex review of Part A before Part B starts. Done 2026-12-30: 12 findings, all fixed. A plan edited while its camera is made does not throw the camera away: it is saved and marked as older than the plan.
 - A Codex review of Part B. Done 2026-12-30: 17 findings, all fixed. It also asked for a still camera to step back until somebody who crosses stays in the picture. Tried and dropped: an upright close-up of a 2 m walk became a wide shot. The size stays as asked, and the step says who leaves the picture, when, and offers to follow them.
-- Still open: a camera inside a car in a set, and graphics memory after 20 switches, have not been looked at in rendered pictures.
+- A camera inside a car and graphics memory, looked at in rendered pictures on 2026-12-30. Two faults found and fixed: cameras that aim at a head looked over people who sit, and each closed 3D view kept its graphics context.
 
 ## Risks to check by hand
 
