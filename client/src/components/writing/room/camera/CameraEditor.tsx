@@ -61,6 +61,8 @@ export interface CameraEditorProps {
   setChanged: boolean;
   next?: ReactNode;
   onUpdateProject: (project: FilmProject) => void;
+  /** Undoes the last saved change of the film. */
+  onUndo?: () => void;
   onGoToFrame: () => void; onNoCamera?: () => void; onOpenPlace?: (assetId: string) => void; onChangeShot: () => void;
 }
 
@@ -88,7 +90,7 @@ function Note({ title, children, actions, alert }: { title: string; children?: R
   );
 }
 
-export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: sharedDraft, making, setChanged, next, onUpdateProject, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
+export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: sharedDraft, making, setChanged, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft, onUpdateProject });
   const {
     panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, playheadSec, setPlayheadSec, seekRequest, seekTo, path, setPath, history, setHistory,
@@ -236,6 +238,17 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       id: crypto.randomUUID(), name: person.name, ...(asset ? { subjectId: asset.id } : {}), kind: 'actor', shape: 'box', color: '#94a3b8', position: [x, y + 0.9, z], size: [0.5, 1.8, 0.4],
     }] }, true);
   };
+  const leaveOut = async (name: string) => {
+    if (!inUse) return;
+    try {
+      const result = await rebasedWrite(project.id, (revision, rebases) => apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${inUse.id}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, leaveOut: name }), errorToast: false, rebases }));
+      onUpdateProject(result.project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `Could not leave ${name} out.`);
+    }
+  };
   const problem = (message: string, again?: () => void) => <p role="alert" className="text-xs text-danger">{message}{again && <> <button type="button" className="underline" onClick={again}>Retry</button></>}</p>;
   const late = invalidActionMarks(actionMarks, plannedDuration);
   const notes = <>
@@ -257,14 +270,17 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       {onOpenPlace && panelLocationId && <Button size="sm" variant="secondary" onClick={() => onOpenPlace(panelLocationId)}>Change the set</Button>}
       <Button size="sm" variant="secondary" onClick={onChangeShot}>Change the shot</Button>
     </>}>The set of {placeName} does not have {missing.length === 1 ? 'one' : 'these'}.</Note>}
-    {unplaced.map((person) => <Note key={person.name} title={`${person.name} has no place yet`} actions={<Button size="sm" variant="secondary" disabled={pending} onClick={() => putHere(person)}>Put {person.name} here</Button>}>There is a free spot near the others.</Note>)}
+    {unplaced.map((person) => <Note key={person.name} title={`${person.name} has no place yet`} actions={<>
+      <Button size="sm" variant="secondary" disabled={pending} onClick={() => putHere(person)}>Put {person.name} here</Button>
+      <Button size="sm" variant="secondary" disabled={pending || !inUse} onClick={() => void leaveOut(person.name)}>Leave {person.name} out</Button>
+    </>}>There is a free spot near the others.</Note>)}
     {inSet && inSet.problems.length > 0 && <Note alert title={cameraProblemWords(inSet.problems[0]).replace(/\.$/, '')} actions={wayOut && <Button size="sm" variant="secondary" disabled={busy} onClick={() => changePath(wayOut)}>Move it out</Button>}>
       {inSet.problems.slice(1).map((problem) => <p key={problem.code + problem.who + problem.what}>{cameraProblemWords(problem)}</p>)}<p>Fix this before you approve.</p></Note>}
     {!blockedBySet && specBlocked && specFailure && <Note alert title="Fix this before you approve">{specFailure.reasons.map((reason) => <p key={reason}>{reason}</p>)}</Note>}
-    {stage.reach > 0 && <Note title={`This changes ${stage.reach} approved ${stage.reach === 1 ? 'camera' : 'cameras'}`} actions={<>
+    {!fine && stage.reach > 0 && <Note title={`This changes ${stage.reach} approved ${stage.reach === 1 ? 'camera' : 'cameras'}`} actions={<>
       <Button size="sm" onClick={() => void stage.save()}>Change every shot</Button><Button size="sm" variant="secondary" onClick={stage.toShot}>Only this shot</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button>
     </>} />}
-    {stage.draft?.suggestion && !stage.reach && <Note title="A suggestion" actions={<><Button size="sm" onClick={() => void stage.save()}>Use it</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button></>} />}
+    {!fine && stage.draft?.suggestion && !stage.reach && <Note title="A suggestion" actions={<><Button size="sm" onClick={() => void stage.save()}>Use it</Button><Button size="sm" variant="ghost" onClick={stage.discard}>Discard</Button></>} />}
   </>;
 
   const act = async () => { if (await approve()) onGoToFrame(); };
@@ -320,6 +336,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
               <DropdownMenuItem onSelect={() => setFine(true)}>Fine control</DropdownMenuItem>
               {stagedPlaceRef && <DropdownMenuItem onSelect={() => setViewerOpen(true)}>Open the 3D set</DropdownMenuItem>}
               {inUse && <DropdownMenuItem disabled={pending} onSelect={() => void cameraAction('', { copyOf: inUse.id })}>Try another camera</DropdownMenuItem>}
+              {onUndo && <DropdownMenuItem disabled={pending} onSelect={onUndo}>Undo</DropdownMenuItem>}
               <DropdownMenuItem disabled={pending || Boolean(making)} onSelect={() => void cameraAction('', { fromPlan: true })}>Start again from the plan</DropdownMenuItem>
               {approvedHere && <><DropdownMenuSeparator /><DropdownMenuItem disabled={pending} onSelect={() => void unapprove()}>Take back approval</DropdownMenuItem></>}
             </DropdownMenuContent>

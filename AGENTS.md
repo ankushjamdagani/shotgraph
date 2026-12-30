@@ -44,7 +44,13 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **A shot has several cameras** (`server/src/domain/shotCameras.ts`; plan in `docs/superpowers/plans/2026-12-30-p2-several-cameras.md`): never read `previsShots[planId].cameras` yourself. Ask `approvedCameraOf` for what frames, takes and the cut are made from, `cameraInUseOf` for what the editor shows, `shotCameraOf` for the one that counts (approved, else in use), and `camerasHere` for those at the shot's place. A snapshot (`approvedRehearsal`) is not an approval: a camera keeps it after another one is approved; `shot.approved` names the one that counts. A camera never writes the plan: read size, lens, move and length as filmed through `filmedPlan` or `effectivePlan` (`reframe.ts`). A camera somebody worked on is never replaced: add one (`addCamera`) unless `isUntouched`.
 
-**The camera editor's key** (`PrevisFloatingHud`): `PrevisShotWorkspace` seeds its draft once, and is keyed on the shot, its place, the camera's number and its `stagedIn`. If the server replaces a camera while it is open, the old draft looks like an unsaved edit and autosave writes it back: extend the key for any new route that does so. Saves go to the camera the editor was opened for. Anything that changes the camera in use goes through `useCameraActions`, which saves the open drafts first.
+**One camera draft, two screens** (`hud/previs/useCameraDraft.ts`): the node canvas (`PrevisFloatingHud`) and the room's Camera step (`room/camera/CameraEditor.tsx`) share the draft, its saving and its approval. The draft is seeded once, and both screens key their editor with `useCameraEditorKey`. If the server replaces a camera while it is open, the old draft looks like an unsaved edit and autosave writes it back: extend that key for any new route that does so. Saves go to the camera the editor was opened for. Anything that changes the camera in use goes through `useCameraActions`, which saves the open drafts first.
+
+**What the Camera step shows** comes only from `cameraStepState` (`room/camera/cameraState.ts`). A camera sets itself up when somebody opens Camera on purpose: the caller passes `opened: 'asked'`, and it is never kept, so Next, the filmstrip and a reload start nothing. The check for a camera in a wall runs in the browser (`useSetPlan` with `checkShotCamera`) and again on approval.
+
+**Dials stay enabled while a save runs**: disabling a focused control drops the keyboard focus. The drafts keep what is changed meanwhile, so disable them only while recording, approving or generating.
+
+**The room's camera in e2e**: `cameraControls`, `cameraDial` and `cameraMore` in `e2e/steps.ts`. A place without a 3D set first asks; `cameraControls` answers "Set it up myself".
 
 **A save that takes shots to another place asks first** (`domain/cameraMoves.ts`): send it through `withCameraMoves` and put the old place back on `CamerasStay`.
 

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
-import { clickOnStage, openShot } from './steps';
+import { cameraControls, cameraDial, cameraMore, clickOnStage, openShot } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -62,20 +62,19 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   expect(Object.keys(cameraOf((await stored()).previsShots['p-wide']).changes.items)).toHaveLength(1);
 
   await open('Camera');
-  // It opens on a few choices; the tools are one click further in.
-  await expect(room.getByRole('tab', { name: 'Set and people', exact: true })).toBeHidden();
+  await cameraControls(room);
+  await cameraDial(room, 'Movement');
   await room.getByRole('button', { name: 'Push in', exact: true }).click();
   await expect.poll(async () => cameraOf((await stored()).previsShots['p-wide']).camera?.cameraMovement).toBe('push_in');
-  await room.getByRole('button', { name: 'Fine-tune' }).click();
-  for (const name of ['Camera', 'Set and people', 'Light']) await expect(room.getByRole('tablist', { name: 'Previs workspace' }).getByRole('tab', { name, exact: true })).toBeVisible();
-  await expect(room.getByTestId('previs-shots')).toHaveCount(0);
-  await room.getByRole('button', { name: 'Approve camera' }).click();
+  await room.getByRole('button', { name: 'Approve, go to the frame' }).click();
+  await expect(tab(room, 'Frame')).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });
+  await tab(room, 'Camera').click();
   const shoot = room.getByRole('button', { name: 'Go to the frame' });
   await expect(shoot).toBeVisible({ timeout: 20_000 });
   await expect(tab(room, 'Camera')).toHaveAccessibleDescription('Done');
   const approvedId = cameraOf((await stored()).previsShots['p-wide']).approvedRehearsal.id;
 
-  await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
+  await cameraMore(room, 'Fine control');
   await room.getByRole('button', { name: /^Mara/ }).click();
   await expect(room.getByText('Moves in this shot')).toBeVisible();
   await room.getByRole('button', { name: /^Crate/ }).click();
@@ -89,7 +88,7 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   await expect.poll(async () => (await stored()).previsBlocking.objects.find((o: any) => o.name === 'Crate').position[0]).toBe(3);
 
   // The shot kept its own move, and its picture, but asks for a look.
-  await expect(room.getByText('The scene changed since you approved this camera.')).toBeVisible();
+  await expect(room.getByText('Something changed since you approved this camera.')).toBeVisible();
   await expect(tab(room, 'Camera')).toHaveAccessibleDescription('Needs a look');
   await room.getByRole('button', { name: 'Keep camera' }).click();
   await expect(shoot).toBeVisible();
@@ -223,13 +222,16 @@ test('Camera: a size, a height and a lens chosen in a row all stay, and undo bri
   const shot = async () => cameraOf((await read()).nodes[previs.id].previsShots['p-wide']);
   await open('Camera');
   const choose = (group: string, name: string) => room.getByRole('group', { name: group }).getByRole('button', { name, exact: true }).click();
-  await choose('Shot type', 'Close-up');
-  await choose('Height', 'High');
+  await cameraControls(room);
+  await choose('How close', 'Close-up');
+  await cameraDial(room, 'How high');
+  await choose('How high', 'High');
   await expect.poll(async () => (await shot()).changes?.camera).toMatchObject({ angle: 'high', side: 'left', anchor: 'head' });
   expect((await shot()).changes.camera.fill).toBeGreaterThan(0.5);
   await expect(page.getByText('The project changed.', { exact: false })).toHaveCount(0);
   const before = (await shot()).changes.camera;
 
+  await cameraDial(room, 'How close');
   await choose('Lens', '85 mm');
   await expect.poll(async () => (await shot()).changes.camera.lensMm).toBe(85);
   // Autosave must have nothing left to write back.
@@ -254,11 +256,12 @@ test('Camera: a shot has several, and switching right after an edit keeps each o
   await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-wide/cameras/in-use/approve`));
   await open('Camera');
   const bar = room.getByRole('group', { name: 'Cameras of this shot' });
-  await expect(bar).toContainText('Camera 1 of 1');
-  await bar.getByRole('button', { name: 'Try another' }).click();
+  await expect(bar).toContainText('Camera 1');
+  await cameraMore(room, 'Try another camera');
   await expect(bar).toContainText('Camera 2 of 2');
   await expect(bar).toContainText('Camera 1 is approved');
 
+  await cameraDial(room, 'Movement');
   await room.getByRole('button', { name: 'Push in', exact: true }).click();
   await bar.getByRole('button', { name: 'Previous camera' }).click();
   await expect(bar).toContainText('Camera 1 of 2');
@@ -268,10 +271,11 @@ test('Camera: a shot has several, and switching right after an edit keeps each o
   await page.waitForTimeout(4000);
   expect(await moves()).toEqual(['static', 'push_in']);
 
-  await bar.getByRole('button', { name: 'Camera 1 of 2' }).click();
-  await page.getByRole('menuitemradio', { name: 'Camera 2' }).click();
+  await bar.getByRole('button', { name: 'Next camera' }).click();
   await expect(bar).toContainText('Camera 2 of 2');
-  await room.getByRole('button', { name: 'Approve camera' }).click();
+  await room.getByRole('button', { name: 'Approve, go to the frame' }).click();
+  await expect(tab(room, 'Frame')).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });
+  await tab(room, 'Camera').click();
   await expect(room.getByRole('button', { name: 'Go to the frame' })).toBeVisible({ timeout: 20_000 });
   // Approving goes on until its frames and move clip are saved.
   await expect.poll(async () => (await shot()).cameras[1].approvedRehearsal?.clips?.standInsUrl, { timeout: 30_000 }).toBeTruthy();
@@ -297,6 +301,8 @@ test('Camera: an edit still saves when a job saved another camera first, but not
   const movement = async (planId: string) => cameraOf((await read()).nodes[previs.id].previsShots[planId])?.camera?.cameraMovement;
   await change('p-wide', { cameraMovement: 'static' });
   await open('Camera');
+  await cameraControls(room);
+  await cameraDial(room, 'Movement');
 
   // Something else is saved between the click and the save it leads to.
   let meanwhile: (() => Promise<unknown>) | undefined;
@@ -360,14 +366,15 @@ test('A scene’s cameras are approved on the film page, and a shot can go witho
   await page.getByRole('button', { name: /Open shot 2, Lantern close-up/ }).click();
   await room.getByRole('button', { name: 'No camera needed' }).click();
   await expect(tab(room, 'Frame')).toHaveAttribute('aria-selected', 'true');
-  await expect(tab(room, 'Camera')).toHaveAttribute('aria-disabled', 'true');
   expect((await read()).nodes[alley.id].shotList[1]).toMatchObject({ noCamera: true });
 
   // Setting one up after all takes that back.
   await room.getByRole('tab', { name: 'Plan', exact: true }).click();
   await room.getByRole('button', { name: 'Set up the camera' }).click();
-  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
-  expect((await read()).nodes[alley.id].shotList[1].noCamera).toBe(false);
+  await room.getByRole('button', { name: 'Set one up after all' }).click();
+  await cameraControls(room);
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();
+  expect((await read()).nodes[alley.id].shotList[1].noCamera ?? false).toBe(false);
   await page.keyboard.press('Escape');
 
   await clickOnStage(card.getByRole('button', { name: 'Approve 1 camera of scene 5' }));

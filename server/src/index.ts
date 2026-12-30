@@ -100,7 +100,6 @@ import { listProjectHistory, currentHistoryEntryId } from './services/projectHis
 import { saveProjectPoint } from './services/projectSavePoints.js';
 import { rehearsalPanelAspectRatio } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalCameraWords } from './services/rehearsalContext.js';
-import { PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema } from './services/previsLayout.js';
 import { effectiveOptics } from './domain/previs/camera.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
@@ -2580,7 +2579,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional(), moveCameras:z.boolean().optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional(), moveCameras:z.boolean().optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2620,9 +2619,6 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const stageError = assertTreatmentPatchStage(existing, nodePatch);
   if (stageError) {
     return reply.code(stageError.statusCode).send({ error: stageError.error });
-  }
-  if (nodePatch.previsDetailLevel !== undefined && existing?.stage !== 'previs') {
-    return reply.code(422).send({ error: 'Detail level belongs to a Previs node.' });
   }
   if (nodePatch.actionMarks !== undefined) {
     return reply.code(422).send({ error: 'Action marks belong to a shot in the Previs.' });
@@ -2665,7 +2661,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       for (const planId of Object.keys(previs.previsShots ?? {})) if (!kept.has(planId)) delete previs.previsShots![planId];
     }
   }
-  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.shotList !== undefined || nodePatch.treatment !== undefined || nodePatch.lookShift !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.previsDetailLevel !== undefined || nodePatch.actionMarks !== undefined || nodePatch.shotContextOverrides !== undefined;
+  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.shotList !== undefined || nodePatch.treatment !== undefined || nodePatch.lookShift !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.actionMarks !== undefined || nodePatch.shotContextOverrides !== undefined;
   if (existing && (appliedDrafts?.length || changesContent)) {
     const resolvedDrafts = appliedDrafts?.length
       ? await resolveAppliedDraftEntries(project.projectRoot, appliedDrafts)

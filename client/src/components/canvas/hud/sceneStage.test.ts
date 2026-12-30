@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { boardDifferences, proposedPanels } from './BoardProposal';
+import { boardDifferences } from './BoardProposal';
 import { BlockingEditor, renameSubject } from './BlockingEditor';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import type { RehearsalSnapshot } from '../../../../../server/src/services/projectService';
@@ -34,21 +34,19 @@ it('shares the editor with separate set and timed shot controls', () => {
     blocking: layout, only:()=>reach==="shot",mark:vi.fn(),reset:vi.fn(),count:2, plannedDuration: 2, onChange: vi.fn(),
   }));
   const scene = render('set');
-  for (const text of ['Top-down stage', 'Look at', 'Axis A', 'Axis B', 'Add mark', 'Remove mark', 'Entry']) expect(scene).toContain(text);
+  for (const text of ['Top-down stage', 'Look at', 'Add mark', 'Remove mark', 'Entry']) expect(scene).toContain(text);
   expect(scene).not.toContain('Add end mark');
   expect(render('shot')).toContain('Add end mark');
 });
 
-it('proposes the live plan and applies only ticked fields to the linked panel', () => {
+it('says where the camera differs from the plan', () => {
   const panel = { id: 'a', action: '', notes: '', duration: 2, lens: '35mm', movement: 'static', shotSize: 'WS' };
-  const other = { ...panel, id: 'b' };
   const plan: RehearsalSnapshot = { id: 'p', durationSec: 4, fps: 24, detailLevel: 'look', aspectRatio: '16:9',
     camera: { lensFocalLength: '85mm', cameraMovement: 'tracking', aperture: 'f/2' },
     blocking: { camera: { subjects: ['Mara'], angle: 'eye', side: 'left' },
       objects: [{ ...layout.objects[0], lookAt: undefined, facingDeg: 0, endPosition: [0, 1, 4] }] } };
   const changes = boardDifferences(panel, plan);
   expect(changes).toEqual({ duration: 4, lens: '85mm', movement: 'tracking', travel: 'L->R', look: 'L->R' });
-  expect(proposedPanels([panel, other], 'a', changes, ['look', 'duration'])).toEqual([{ ...panel, look: 'L->R', duration: 4 }, other]);
   expect(boardDifferences({ ...panel, ...changes }, plan)).toEqual({});
   expect(boardDifferences(panel, { ...plan, blocking: undefined })).toEqual({ duration: 4, lens: '85mm', movement: 'tracking' });
   plan.blocking!.objects[0].endPosition = undefined;

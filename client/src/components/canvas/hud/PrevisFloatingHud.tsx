@@ -6,7 +6,7 @@ import { VirtualCamera } from './VirtualCamera';
 import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
 import { LightRigEditor } from './LightRigEditor';
 import { cameraReportText } from '../../../../../server/src/domain/cameraReport';
-import { boardDifferences, BoardProposal } from './BoardProposal';
+import { boardDifferences } from './BoardProposal';
 import { SetAndPeople } from './previs/SetAndPeople';
 import { StageMap } from './BlockingEditor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -14,8 +14,7 @@ import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
-import { PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
-import { REHEARSAL_MOVES } from '../../../../../server/src/domain/rehearsalIntent';
+import { MOVES } from '../../writing/room/camera/dials';
 import { inCut, type ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
@@ -26,12 +25,6 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { ArrowRight, Box } from 'lucide-react';
 import { useCameraDraft, useCameraEditorKey } from './previs/useCameraDraft';
 import { SetViewer } from './previs/SetViewer';
-
-const detailOptions = {
-  blocking: { label: 'Blocking', description: 'Simple shapes for timing and camera movement.' },
-  staging: { label: 'Staging', description: 'Recognizable stand-ins and set pieces for scale and gaze direction.' },
-  look: { label: 'Look', description: 'Materials, lighting, and shadows for visual continuity.' },
-} satisfies Record<PrevisDetailLevel, { label: string; description: string }>;
 
 export interface PrevisFloatingHudProps {
   node: VersionNode;
@@ -216,16 +209,16 @@ function PrevisShotWorkspace({
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry, sharedDraft, onUpdateProject, onRefused: () => setTab('plan') });
   const {
     panel, inUse, record, recording, setRecording, isGeneratingLayout, plannedDuration, setPlannedDuration, actionMarks,
-    setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, setDetailLevel, path, setPath,
+    setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
     history, setHistory, changePath, cameraBody, setCameraBody, shotType, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
     lightPreview, placeLight, renderConfig, playing, setPlaying, stage, savingBlocking, blockingError, changeStageBlocking,
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
     dirty, savePlan, approving, warnings, specFailure, specBlocked, captureError, approve, proposalBlocking, shot,
     aspectRatio, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
-    planChanged, cameraAction, referenceSrc, resetCameraFromPanel, handleGenerate3DLayout, effective, panelSpec, lenses,
+    planChanged, cameraAction, referenceSrc, handleGenerate3DLayout, effective, panelSpec, lenses,
     panelFields, locked, cut, nextPlan, stagedPlaceRef, viewportPlace, panelBuiltPlace, hasBuiltPlacePlan, hasPlaceLights,
-    beingMade, stagingBusy, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet, leaveBuiltPlace,
+    beingMade, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet,
   } = camera;
   const detailFieldId = useId();
   const tab = tool === 'plan' ? 'spline' : tool;
@@ -244,16 +237,13 @@ function PrevisShotWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-text-primary">In {panelBuiltPlace.name}</span>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy} onClick={() => { setPlaying(false); setViewerOpen(true); }}>
-              Look around
-            </Button>
-            <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked} onClick={() => void leaveBuiltPlace()}>
-              Leave the 3D set
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setPlaying(false); setViewerOpen(true); }}>
+              Open the 3D set
             </Button>
           </div>
         </div>
       ) : (
-        <Button type="button" variant="secondary" size="sm" disabled={stagingBusy || locked || beingMade} onClick={setUpInSet}>
+        <Button type="button" variant="secondary" size="sm" disabled={locked || beingMade} onClick={setUpInSet}>
           Set up in {panelBuiltPlace.name}
         </Button>
       )}
@@ -315,21 +305,6 @@ function PrevisShotWorkspace({
                         seekTo(plannedDuration > 0 ? playheadSec * duration / plannedDuration : 0);
                       }} className="w-16 rounded border border-control bg-surface p-1 text-xs text-text-primary" />
                   s</label>;
-  const detailControls = <details className="space-y-2"><summary className="cursor-pointer text-text-secondary">{wide ? 'Preview quality' : 'Stage detail'}</summary>
-            <p>Preview only. Approved frames and move clips always use Look.</p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-subtle py-3">
-              <div className="min-w-32">
-                <label htmlFor={detailFieldId} className="mb-1 block font-medium">Detail level</label>
-                <Select value={detailLevel} onValueChange={(value: PrevisDetailLevel) => setDetailLevel(value)} disabled={savingPlan || approving || isGeneratingLayout}>
-                  <SelectTrigger id={detailFieldId} aria-describedby={`${detailFieldId}-description`} className="h-8 px-2 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {PREVIS_DETAIL_LEVELS.map(level => <SelectItem key={level} value={level}>{detailOptions[level].label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <p id={`${detailFieldId}-description`} className="min-w-44 flex-1 text-text-secondary">{detailOptions[detailLevel].description}</p>
-            </div></details>;
-
   const approvalFooter = <>
       {isCurrent && warnings.map(issue =>
         <p role="status" key={issue.code} className="px-4 py-2 text-xs text-warning">{issue.message}</p>)}
@@ -415,8 +390,6 @@ function PrevisShotWorkspace({
               <figcaption className="mb-2 font-medium">Sketch reference</figcaption>
               <img src={referenceSrc} alt="Sketch reference for this shot" className="max-h-44 w-full rounded-md bg-canvas object-contain" />
             </figure>}
-            {<BoardProposal key={panel.id} project={project} scene={scene} panel={panel} onUpdateProject={onUpdateProject}
-              plan={snapshot} />}
             {wide && panelSpec.unparsed.length>0 && <p>Check scene plan · {panelSpec.unparsed.join(", ")}</p>}
             {specFailure && specBlocked && (
               <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
@@ -438,13 +411,13 @@ function PrevisShotWorkspace({
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2">
                   {wide && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-control bg-surface px-1 text-xs capitalize text-text-primary" value={moveType} onChange={e=>setMoveType(e.target.value)}>
-                    {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan_left','pan_right','tilt_up','tilt_down','crane_up','crane_down'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
-                      <optgroup key={group} label={group}>{moves.map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</optgroup>)}
+                    {!MOVES.some(([id]) => id === moveType) && <option value={moveType}>{moveType.replaceAll('_', ' ')}</option>}
+                    {MOVES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                   </select></label>}
                   {([
                     ['Lens', lens, setLens, lenses],
                     ['Aperture', aperture, setAperture, ['f/1.4', 'f/1.8', 'f/2', 'f/2.8', 'f/4.0', 'f/5.6', 'f/8.0', 'f/11']],
-                    ['Movement', moveType, setMoveType, REHEARSAL_MOVES],
+                    ['Movement', moveType, setMoveType, MOVES.map(([id]) => id)],
                   ] as const).filter(([label]) => label === 'Aperture' ? !wide : !path && (!wide || label!=='Movement')).map(([label, value, update, options]) => (
                     <div key={label} className="grid min-w-0 gap-1">
                       <span>{label}</span>
@@ -494,7 +467,6 @@ function PrevisShotWorkspace({
               </div>
             )}
         {tab==='spline' && <div className="flex flex-wrap items-center justify-between gap-2">{durationField}
-          <Button variant="secondary" onClick={resetCameraFromPanel}>Restore from plan</Button>
         </div>}
         {tab==='spline' && <details open={!!path || undefined} className="space-y-3"><summary className="cursor-pointer font-medium">More camera</summary>
         {path && <div className="max-h-40 overflow-y-auto">
@@ -551,7 +523,6 @@ function PrevisShotWorkspace({
                   </fieldset>
                 ))}
                 </details>}
-        {detailControls}
         {isCurrent && <button disabled={failed || locked || lightPreview!==null} onClick={()=>void approve()}>Recapture frames</button>}
         </details>}
         {tab==='stage' && place && <p className="mb-3 text-xs text-text-secondary">At {place.name}. This set is shared by {shotsHere === 1 ? 'this shot only' : `${shotsHere} shots`}.</p>}

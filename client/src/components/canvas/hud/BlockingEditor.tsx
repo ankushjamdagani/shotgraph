@@ -149,7 +149,6 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
         {!isPerformer(proxy) && <label className="flex gap-2"><input type="checkbox" checked={only(proxy)} disabled={changes?.added?.some(o=>o.id===proxy.id)} onChange={e=>e.target.checked?mark(proxy):reset(proxy)}/>Only this shot</label>}
         {changes?.items?.[proxy.id!] && <button type="button" onClick={()=>reset(proxy)}>{isPerformer(proxy)?'Use previous position':'Use scene position'}</button>}
         <div className="flex items-center gap-2">
-          <input type="color" aria-label="Colour" className="w-6" value={proxy.color} onChange={e=>patch(index,{color:e.target.value})}/>
           <input aria-label={`Stand-in ${index + 1} name`} value={proxy.name} className="min-w-0 flex-1 bg-surface p-1 text-xs"
             onChange={event => setBlocking(renameSubject(blocking, index, event.target.value))} />
           <button type="button" className="text-xs" onClick={() => {setRemoved(blocking); select?.(0); setBlocking(renameSubject(blocking, index));}}>Remove</button>
@@ -303,16 +302,5 @@ export function BlockingEditor({ links=[], hover, selected, select, point, block
         setBlocking({...blocking,objects:[...blocking.objects,{id:crypto.randomUUID(),name,kind,shape:'box',color:'#94a3b8',position:[0,.9,0],size:[.5,1.8,.4]}]});
       }}>{kind==='actor'?'Add person':'Add set piece'}</button>)}
     </div>
-    {blocking.objects.length >= 2 && <details open={!select || undefined} className="space-y-2"><summary className="cursor-pointer">180° line{blocking.axis ? ` · ${blocking.axis.a} and ${blocking.axis.b}` : ''}</summary>
-      <div className="grid grid-cols-2 gap-2">
-        {(['a', 'b'] as const).map(key => <label key={key}>Axis {key.toUpperCase()}
-          <select className="block w-full bg-surface p-1" value={blocking.axis?.[key] ?? ''}
-            onChange={event => setBlocking({ ...blocking, axis: event.target.value
-              ? { a: '', b: '', ...blocking.axis, [key === 'a' ? 'b' : 'a']: blocking.axis?.[key === 'a' ? 'b' : 'a'] ?? blocking.objects.find(item=>item.name!==event.target.value)?.name ?? '', [key]: event.target.value } : undefined })}>
-            <option value="">None</option>{options(blocking.axis?.[key === 'a' ? 'b' : 'a'])}
-          </select>
-        </label>)}
-      </div>
-    </details>}
   </div>;
 }

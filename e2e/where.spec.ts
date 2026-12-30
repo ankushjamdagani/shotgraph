@@ -1,7 +1,7 @@
 import { cameraOf } from './cameras';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
-import { openShot } from './steps';
+import { cameraControls, cameraDial, cameraMore, openShot } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -43,17 +43,12 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
     await page.getByRole('option', { name }).click();
   };
   const step = (name: string) => room.getByRole('tab', { name, exact: true }).click();
-  /** Shows the tools behind the few choices Previs opens on. */
-  const fineTune = async () => {
-    const more = room.getByRole('button', { name: 'Fine-tune' });
-    if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
-  };
-  return { fineTune, base, alley, script, previs, diner, read, ok, room, where, step };
+  return { base, alley, script, previs, diner, read, ok, room, where, step };
 }
 
 test('a shot at a second place has its own set and light, and changing Where asks for the camera again', async ({ page, request, project }) => {
   test.setTimeout(120_000);
-  const { base, alley, previs, diner, read, ok, room, where, step, fineTune } = await setUp(page, request, project);
+  const { base, alley, previs, diner, read, ok, room, where, step } = await setUp(page, request, project);
   const stored = async () => (await read()).nodes[previs.id];
   const callPlan = async () => (await read()).nodes[alley.id].shotList[1];
   await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-call/cameras/in-use/approve`));
@@ -76,15 +71,12 @@ test('a shot at a second place has its own set and light, and changing Where ask
   expect(cameraOf((await stored()).previsShots['p-call']).locationId).not.toBe(diner.id);
 
   // There is no camera at the diner yet. Setting one up from the plan asks a real model, so it is made here.
-  await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAccessibleDescription('Set up the camera from the plan first');
   await ok(await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: alley.id, planId: 'p-call' } }));
 
   // The diner starts with the people of the scene and none of its things.
   await step('Camera');
-  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
-  await fineTune();
-  await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
-  await expect(room.getByText('At Diner. This set is shared by this shot only.')).toBeVisible();
+  await cameraControls(room);
+  await cameraMore(room, 'Fine control');
   await expect(room.getByRole('button', { name: /^Crate/ })).toHaveCount(0);
   await expect(room.getByRole('button', { name: /^Mara/ })).toBeVisible();
   await room.getByRole('button', { name: 'Add set piece' }).click();
@@ -92,8 +84,8 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await expect.poll(async () => (await stored()).places?.[diner.id]?.previsBlocking?.objects.map((o: any) => o.name)).toEqual(['Mara', 'Set piece 2']);
   expect((await stored()).previsBlocking.objects.map((o: any) => [o.name, o.position[0]])).toEqual([['Mara', 0], ['Crate', 2]]);
 
-  await room.getByRole('tab', { name: 'Light', exact: true }).click();
-  await expect(room.getByText('Diner lighting · 1 shot')).toBeVisible();
+  await cameraDial(room, 'Light');
+  await expect(room.getByRole('button', { name: 'The shots here' })).toHaveAttribute('aria-pressed', 'true');
   await room.getByRole('button', { name: 'Night', exact: true }).click();
   await expect.poll(async () => (await stored()).places[diner.id].lightRig?.key.source).toBe('moon');
   expect((await stored()).lightRig).toBeUndefined();
@@ -101,11 +93,11 @@ test('a shot at a second place has its own set and light, and changing Where ask
   // The scene's own shots keep their set and light.
   await openShot(page, 5, 1);
   await step('Camera');
-  await fineTune();
-  await room.getByRole('tab', { name: 'Set and people', exact: true }).click();
+  await cameraControls(room);
+  await cameraMore(room, 'Fine control');
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();
-  await room.getByRole('tab', { name: 'Light', exact: true }).click();
-  await expect(room.getByText('Scene lighting · 2 shots')).toBeVisible();
+  await cameraDial(room, 'Light');
+  await expect(room.getByRole('button', { name: 'All 2 shots here' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('writing another place in a scene heading asks about the cameras of its shots', async ({ page, request, project }) => {

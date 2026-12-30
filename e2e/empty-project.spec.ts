@@ -219,6 +219,7 @@ test('a shot is described before its camera is set up', async ({ page, request, 
   await expect(room.getByRole('tab', { name: 'Camera', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await room.getByLabel('What we see').fill('The keeper leans into the glass.');
   await room.getByRole('button', { name: 'Set up the camera' }).click();
+  await room.getByRole('button', { name: 'Set it up myself' }).click();
   await expect(room.getByRole('region', { name: 'Previs viewport' }).or(room.getByLabel('Previs viewport')).first()).toBeVisible();
 });
 

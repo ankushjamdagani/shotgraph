@@ -141,3 +141,14 @@ it('keeps people where they were put in the set, and stops missing whoever has a
   const layout = shotLayout(after, after.nodes[PREVIS], after.nodes[SCENE].shotList, after.nodes[SCENE].shotList![0].id)!;
   expect(layout.objects.map(({ name, position }) => [name, position])).toEqual([['Mara', [0, 0.85, 0]], ['Tomas', [1, 0.85, 0]]]);
 });
+
+it('does without someone who has no place', async () => {
+  planShotCamera.mockResolvedValue({ ...made, unplaced: [{ name: 'Tomas', suggest: [1, 0, 0] }, { name: 'Ines', suggest: [2, 0, 0] }] });
+  const { first, base, me, shot, projectRoot } = await inSet();
+  await waitForPrevisBatchJob((await first()).job.id);
+  const leaveOut = async (name: string) => me.send('PATCH', `${base}/in-use`, { revision: (await ProjectService.loadProject(projectRoot, { trackOpened: false })).revision ?? 0, leaveOut: name });
+  expect((await leaveOut('Tomas')).statusCode).toBe(200);
+  expect((await shot())!.cameras[0].unplaced).toEqual([{ name: 'Ines', suggest: [2, 0, 0] }]);
+  await leaveOut('Ines');
+  expect((await shot())!.cameras[0].unplaced).toBeUndefined();
+});

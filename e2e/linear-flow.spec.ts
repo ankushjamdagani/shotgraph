@@ -65,7 +65,7 @@ test('a camera size is offered once and saved in the words the camera reads', as
   await openShot(page, 1, 2);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: /^(Previs|Camera)$/ }).click();
-  const sizes = room.getByRole('group', { name: 'Shot type' });
+  const sizes = room.getByRole('group', { name: 'How close' });
   await expect(sizes.getByRole('button', { name: /^close.up$/i })).toHaveCount(1);
   await expect(sizes.getByRole('button', { name: 'Close-up', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await sizes.getByRole('button', { name: 'Wide', exact: true }).click();
@@ -125,7 +125,7 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await expect(room.getByRole('button', { name: 'Make the frame', exact: true })).toBeVisible();
     await room.getByRole('button', { name: 'Next shot' }).click();
     await expect(tab('Plan')).toHaveAttribute('aria-selected', 'true');
-    await expect(tab('Camera')).toHaveAttribute('aria-disabled', 'true');
+    await expect(tab('Frame')).toHaveAttribute('aria-disabled', 'true');
     for (let back = 0; back < 2; back += 1) await room.getByRole('button', { name: 'Previous shot' }).click();
     await expect(room.getByRole('button', { name: 'Her face, shot menu' })).toBeVisible();
     await tab('Take').click();

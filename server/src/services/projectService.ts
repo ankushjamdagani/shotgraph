@@ -166,7 +166,6 @@ export interface VersionNode {
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   /** Previs: the scene's set (static stand-ins and marks), shared by every shot. */
   previsBlocking?: import('./previsLayout.js').PrevisLayout;
-  previsDetailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   /** Previs: per-shot cameras and rehearsals, keyed by shot plan id. */
   previsShots?: Record<string, PrevisShot>;
   /** Previs: the scene's light rig. */

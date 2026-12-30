@@ -186,7 +186,7 @@ describe('undo of versions', () => {
   it('refuses to remove a version that was worked on since', async () => {
     const made = await cutFilm();
     const { node } = await ok(made.me.send('POST', '/tree/branch', { projectId: made.id, parentNodeId: PREVIS, versionLabel: '', prompt: '', activate: true }));
-    await ok(made.other.send('PATCH', `/nodes/${node.id}`, { previsDetailLevel: 'look' }));
+    await ok(made.other.send('PATCH', `/nodes/${node.id}`, { prompt: 'Closer.' }));
     const res = await made.me.step('undo');
     expect(res.statusCode).toBe(409);
     expect((await made.load()).nodes[node.id]).toBeDefined();

@@ -28,7 +28,7 @@ export function draftRehearsal(project: FilmProject, scene: VersionNode, previs:
       ...record.camera,
     },
     context: resolveRehearsalContext(project, scene, plan, aspectRatio, previs),
-    detailLevel: previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
+    detailLevel: DEFAULT_PREVIS_DETAIL,
     blocking: shotLayout(project, previs, scene.shotList, plan.id),
   };
 }

@@ -12,8 +12,8 @@ import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging
 import { previsAt, shotLight } from '../../../../../../server/src/domain/shotSet';
 import { effectivePlan, reframe } from '../../../../../../server/src/domain/reframe';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
-import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../../../../../../server/src/domain/previsDetail';
-import { rehearsalPanelAspectRatio, rehearsalPanelIntent, seedPrevisShot, storyboardRehearsalCamera } from '../../../../../../server/src/domain/rehearsalIntent';
+import { DEFAULT_PREVIS_DETAIL } from '../../../../../../server/src/domain/previsDetail';
+import { rehearsalPanelAspectRatio, rehearsalPanelIntent, seedPrevisShot } from '../../../../../../server/src/domain/rehearsalIntent';
 import { inCut, shotViewpointSubject, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { shotSpecFromPanel } from '../../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../../server/src/services/previsLayout';
@@ -39,7 +39,7 @@ import { toast } from '../../../../services/toastService';
 export function useCameraEditorKey(project: FilmProject, node: VersionNode, plans: ShotPlan[], planId: string | undefined): string {
   const shot = planId ? node.previsShots?.[planId] : undefined;
   const undoneKey = useUndoneKey(project, planId && [
-    node.id, shot, plans.find((plan) => plan.id === planId)?.duration, node.previsBlocking, node.lightRig, node.previsDetailLevel,
+    node.id, shot, plans.find((plan) => plan.id === planId)?.duration, node.previsBlocking, node.lightRig,
   ]);
   if (!planId) return '';
   const inUse = cameraInUseOf(project, node, planId);
@@ -80,8 +80,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const [playheadSec, setPlayheadSec] = useState(entry.sec);
   const [seekRequest, setSeekRequest] = useState(() => entry.sec > 0 ? { sec: entry.sec, id: 1 } : undefined);
 
-  const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
-  const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
+  const detailLevel = DEFAULT_PREVIS_DETAIL;
   const initialOverrides: NonNullable<ShotCamera['camera']> = record.camera ?? seed.camera;
   // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
   const cameraDefaults = rehearsalCameraDefaults(panel, initialOverrides);
@@ -165,7 +164,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const [saveError, setSaveError] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
-  const dirty = shotDirty || detailLevel !== savedDetailLevel;
+  const dirty = shotDirty;
 
   const savePlan = async () => {
     if (invalidActionMarks(actionMarks,plannedDuration).length) return false;
@@ -175,16 +174,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     try {
       // What the draft was made from. Only a second try, after `unchanged` looked, may use the newest revision.
       let draftRevision: number | undefined = project.revision ?? 0;
-      if (detailLevel !== savedDetailLevel) {
-        const response = await rebasedWrite(project.id, (_revision, rebases) => apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, rebases,
-          body: JSON.stringify({ previsDetailLevel: detailLevel }),
-        }));
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not save settings');
-        onUpdateProject(result.project);
-        if (result.project.revision === draftRevision + 1) draftRevision = result.project.revision;
-      }
       if (shotDirty) {
         const { cameraBody: _savedBody, ...savedCamera } = initialOverrides;
         // A job may save another camera meanwhile. The draft still stands as long as this one is as it was.
@@ -223,7 +212,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
 
   useHudDraft(dirty, savePlan, {
     rebases: true,
-    signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
+    signature: JSON.stringify({ plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
     valid: !invalidActionMarks(actionMarks, plannedDuration).length && Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });
 
@@ -317,17 +306,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const planChanged = inUse && planChangeWords(inUse, panel);
   const cameraAction = useCameraActions({ project, previsId: node.id, planId, onUpdateProject, onBusy: setPosting });
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
-  const resetCameraFromPanel = () => {
-    const camera = storyboardRehearsalCamera(panel);
-    if (path) changePath();
-    setShotType(camera.shotType);
-    setMoveType(camera.cameraMovement);
-    setLens(camera.lensFocalLength ?? '35mm Prime');
-    setAperture(rehearsalCameraDefaults(panel, {}).aperture ?? 'f/2.8');
-    setPlannedDuration(panel.duration ?? 4);
-    setCameraOffset([0, 0, 0]);
-    setTargetOffset([0, 0, 0]);
-  };
   const handleGenerate3DLayout = async (set:boolean) => {
     setFailure(undefined); setIsGeneratingLayout(true);
     try {
@@ -372,7 +350,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
       (panelBuiltPlace.versions.find((version) => version.id === stagedPlaceRef.versionId)?.cost.lights ?? 0) > 0,
   );
   const beingMade = Boolean(node.previsShots?.[planId]?.cameras.some(({making})=>making));
-  const [stagingBusy, setStagingBusy] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [confirmSetUp, setConfirmSetUp] = useState(false);
 
@@ -382,34 +359,17 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
     void cameraAction('', { ifNone: true });
   };
 
-  const leaveBuiltPlace = async () => {
-    setStagingBusy(true);
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ revision: project.revision ?? 0, stagedIn: null }),
-      });
-      const result = (await response.json()) as { project?: FilmProject; error?: string };
-      if (!response.ok) throw new Error(result.error || 'Could not leave the 3D set.');
-      if (result.project) onUpdateProject(result.project);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not leave the 3D set.');
-    } finally {
-      setStagingBusy(false);
-    }
-  };
   return {
     panel, inUse, record, recording, setRecording, isGeneratingLayout, plannedDuration, setPlannedDuration, actionMarks,
-    setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, setDetailLevel, path, setPath,
+    setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
     history, setHistory, changePath, cameraBody, setCameraBody, shotType, setShotType, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
     lightPreview, placeLight, renderConfig, playing, setPlaying, stage, savingBlocking, blockingError, changeStageBlocking,
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
     dirty, savePlan, approving, warnings, specFailure, specBlocked, captureError, approve, proposalBlocking, shot,
     aspectRatio, viewAspect, optics, approvedRehearsal, moveClipState, startMoveClip, report, intent, status, isCurrent,
-    planChanged, cameraAction, referenceSrc, resetCameraFromPanel, handleGenerate3DLayout, effective, panelSpec, lenses,
+    planChanged, cameraAction, referenceSrc, handleGenerate3DLayout, effective, panelSpec, lenses,
     panelFields, locked, cut, nextPlan, stagedPlaceRef, viewportPlace, panelBuiltPlace, hasBuiltPlacePlan, hasPlaceLights,
-    beingMade, stagingBusy, viewerOpen, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet, leaveBuiltPlace,
+    beingMade, viewerOpen, setViewerOpen, confirmSetUp, setConfirmSetUp, setUpInSet,
   };
 }

@@ -60,6 +60,8 @@ interface ShotRoomProps {
   onClose: () => void;
   /** An undo is on its way: nothing here may change until it has arrived. */
   undoing: boolean;
+  /** Undoes the last saved change; missing when there is none. */
+  onUndo?: () => void;
   jobs?: readonly ProjectJob[];
   onOpenPlace?: (assetId: string) => void;
   onAskAi: () => void;
@@ -137,6 +139,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onTargetChange,
   onClose,
   undoing,
+  onUndo,
   jobs,
   onOpenPlace,
   onAskAi,
@@ -397,7 +400,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   /** Takes "no camera needed" back, and sets one up. */
   const handleNeedsCamera = async () => {
     const saved = await draft.saveShotList({
-      shotList: scenePlans.map(({ noCamera, ...plan }) => plan.id === planId || !noCamera ? plan : { ...plan, noCamera }),
+      shotList: scenePlans.map((plan) => plan.id === planId ? { ...plan, noCamera: false } : plan),
     });
     if (saved) await go(PLACE.camera);
   };
@@ -687,6 +690,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
               picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />}
             onUpdateProject={onUpdateProject}
             onFlushSave={onFlushSave}
+            onUndo={onUndo}
             onGoToFrame={() => void go(PLACE.frame)}
             onNoCamera={selectedShot.rehearsalState === "approved" ? undefined : () => void handleNoCamera()}
             onNeedsCamera={handleNeedsCamera}

@@ -3,7 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { seedEditFilm, type Call } from './editFilm';
 import { expectProse } from './prose';
-import { newVariant, openShot, switchTo, variantPill } from './steps';
+import { cameraControls, cameraDial, cameraMore, newVariant, openShot, switchTo, variantPill } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 870 } });
 
@@ -46,6 +46,8 @@ test('a camera is taken back in the room of its shot, and stays back', async ({ 
   await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
+  await cameraControls(room);
+  await cameraDial(room, 'Movement');
   const move = room.getByRole('button', { name: 'Push in', exact: true });
   await expect(move).toHaveAttribute('aria-pressed', 'false', { timeout: 40_000 });
   const camera = async () => cameraOf((await film.read()).nodes[film.previs.id].previsShots['p-wait']).camera ?? null;
@@ -60,6 +62,9 @@ test('a camera is taken back in the room of its shot, and stays back', async ({ 
   await redoIn(page).click();
   await expect(move).toHaveAttribute('aria-pressed', 'true');
   await stays(page, camera, after);
+  await cameraMore(room, 'Undo');
+  await expect(move).toHaveAttribute('aria-pressed', 'false');
+  await stays(page, camera, before);
   await page.screenshot({ path: test.info().outputPath('room.png') });
 });
 

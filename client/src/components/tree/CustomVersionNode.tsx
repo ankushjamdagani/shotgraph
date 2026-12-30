@@ -9,7 +9,6 @@ import { BLACK_AND_WHITE } from '../../../../server/src/domain/treatment';
 import type { ShotCamera } from '../../../../server/src/services/projectService';
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
-import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { activeTake } from '../../../../server/src/domain/activeChoices';
 import { inCut, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import { seedPrevisShot, rehearsalPanelAspectRatio, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
@@ -288,7 +287,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             }}
             renderConfig={previsRenderConfigFor(data.project, shotLight(node, panel?.locationId, record))}
             blocking={panel && data.project ? shotLayout(data.project, node, board?.shotList, panel.id) : node.previsBlocking}
-            detailLevel={node.previsDetailLevel}
             path={overrides.path}
             cameraOffset={overrides.cameraOffset}
             targetOffset={overrides.targetOffset}
@@ -308,7 +306,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           </div>
           <div className="flex justify-between text-xs text-text-secondary">
             <strong>{plans.length} {plans.length === 1 ? "shot" : "shots"}</strong>
-            <span>{plans.length ? `${approvedCount}/${plans.length} approved` : node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>
+            <span>{plans.length ? `${approvedCount}/${plans.length} approved` : 'No shots'}</span>
           </div>
           <div className="nodrag nopan nowheel relative flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
             {plans.map((plan, index) => (

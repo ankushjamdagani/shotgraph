@@ -67,7 +67,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   story: { creativeBrief: 'Changed the brief', payoff: 'Edited the ending', structure: 'Changed the shape of the story', feel: 'Changed the feel of the story', pace: 'Changed the pace of the story', synopsis: 'Edited the story' },
   treatment: { treatment: 'Edited the look' },
   scene: { plannedDurationSec: 'Changed the length of', lookShift: 'Changed the look of', sceneNotes: 'Edited the notes of', environment: 'Changed the setting of', continuity: 'Edited the continuity of', aspectRatio: 'Changed the frame shape of' },
-  previs: { previsDetailLevel: 'Changed the detail of the previs', lightRig: 'Changed the light', places: 'Changed the light' },
+  previs: { lightRig: 'Changed the light', places: 'Changed the light' },
   shot: { prompt: 'Edited the direction of', extraDirection: 'Edited the direction of', shotPerformanceBeatIds: 'Changed the lines played in' },
   footage: { actionAlignment: 'Lined up a take' },
 };

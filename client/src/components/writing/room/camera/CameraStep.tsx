@@ -22,11 +22,11 @@ export interface CameraStepProps {
   picture: ReactNode; next?: ReactNode;
   onUpdateProject: (project: FilmProject) => void;
   onFlushSave: () => Promise<boolean>;
-  onGoToFrame: () => void; onNoCamera?: () => void; onNeedsCamera: () => Promise<unknown>; onOpenPlace?: (assetId: string) => void; onChangeShot: () => void;
+  onUndo?: () => void; onGoToFrame: () => void; onNoCamera?: () => void; onNeedsCamera: () => Promise<unknown>; onOpenPlace?: (assetId: string) => void; onChangeShot: () => void;
 }
 
 /** The Camera step: which of its screens is shown, and what starts when it is opened. */
-export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, picture, next, onUpdateProject, onFlushSave, onGoToFrame, onNoCamera, onNeedsCamera, onOpenPlace, onChangeShot }: CameraStepProps) {
+export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, picture, next, onUpdateProject, onFlushSave, onUndo, onGoToFrame, onNoCamera, onNeedsCamera, onOpenPlace, onChangeShot }: CameraStepProps) {
   const plans = useMemo(() => scene.shotList ?? [], [scene.shotList]);
   const state = cameraStepState({ project, scene, previs, shot, jobs });
   const [dial, setDial] = useState<CameraDial>('close');
@@ -105,5 +105,5 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
   }
   return <CameraEditor key={key} project={project} node={previs} scene={scene} plans={plans} planId={planId} dial={dial} onDial={setDial} light={sharedDraft}
     making={running && reserved && shotLocation(project, previs, planId) === reserved.locationId ? `Making camera ${reserved.number}…` : undefined} setChanged={state.kind === 'set-changed'} next={next}
-    onUpdateProject={onUpdateProject} onGoToFrame={onGoToFrame} onNoCamera={onNoCamera} onOpenPlace={onOpenPlace} onChangeShot={onChangeShot} />;
+    onUpdateProject={onUpdateProject} onUndo={onUndo} onGoToFrame={onGoToFrame} onNoCamera={onNoCamera} onOpenPlace={onOpenPlace} onChangeShot={onChangeShot} />;
 }

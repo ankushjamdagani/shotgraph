@@ -4,7 +4,7 @@ import path from 'node:path';
 import { activePrevis } from '../server/src/domain/activeChoices';
 import type { FilmProject } from '../client/src/types';
 import { resolveMediaPreviewSrc } from '../client/src/utils/storyboardPreview';
-import { sceneTool } from './steps';
+import { cameraControls, sceneTool } from './steps';
 import { test, expect, writeScriptScenes } from './fixtures';
 
 test.use({ actionTimeout: 15_000 });
@@ -121,17 +121,16 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   await room.getByRole('button', { name: /^Scene \d/ }).click();
 
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
-  await expect(step('Camera')).toHaveAttribute('aria-disabled', 'true');
   await room.getByRole('button', { name: 'Set up the camera' }).click();
-  await expect(room.getByRole('button', { name: 'Approve camera' })).toBeVisible();
+  await cameraControls(room);
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(
     (res) => /\/shots\/plan-alley-wide\/cameras\/[^/]+\/approve/.test(res.url()) && res.request().method() === 'POST',
   );
-  await room.getByRole('button', { name: 'Approve camera' }).click();
+  await room.getByRole('button', { name: 'Approve, go to the frame' }).click();
   const approval = await approvalResponse;
   expect(approval.ok(), await approval.text()).toBeTruthy();
-  await room.getByRole('button', { name: 'Go to the frame' }).click();
   await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
   await room.getByText('What the model receives').click();
   await expect(room.getByRole('region', { name: 'Guided by' })).toContainText('Approved camera');

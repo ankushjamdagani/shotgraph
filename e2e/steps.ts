@@ -103,3 +103,22 @@ export async function openShot(page: Page, scene: number, shot: number) {
   await clickOnStage(button, { x: 12, y: 10 });
   await room.waitFor();
 }
+
+/** Opens the camera's controls in the room. A shot whose place has no 3D set is set up by hand. */
+export async function cameraControls(room: Locator) {
+  const controls = room.getByRole('group', { name: 'Camera controls' });
+  const byHand = room.getByRole('button', { name: 'Set it up myself' });
+  await controls.or(byHand).first().waitFor({ timeout: 30_000 });
+  if (await byHand.isVisible()) await byHand.click();
+  await controls.waitFor();
+}
+
+/** Picks one of the camera's dials: How close, Which side, How high, Movement, People, Light or Compare. */
+export const cameraDial = (room: Locator, name: string) =>
+  room.getByRole('group', { name: 'Camera controls' }).getByRole('button', { name, exact: true }).click();
+
+/** Picks something from the camera's "…" menu. */
+export async function cameraMore(room: Locator, item: string) {
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await room.page().getByRole('menuitem', { name: item, exact: true }).click();
+}

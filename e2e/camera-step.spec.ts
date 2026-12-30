@@ -214,3 +214,55 @@ test('without a 3D set the step says so, and a shot can go on without a camera',
   await room.getByRole('button', { name: 'Set one up after all' }).click();
   await expect(room.getByRole('heading', { name: 'Yard has no 3D set yet' })).toBeVisible();
 });
+
+test('the whole step works with the keyboard alone', async ({ page, request, project }) => {
+  test.slow();
+  const { room, shotOf, tab } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Plan').focus();
+  await page.keyboard.press('Tab');
+  await expect(tab('Camera')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  /** Goes on with Tab until the control has the focus, as somebody without a mouse does. */
+  const tabTo = async (name: string, role: 'button' | 'slider' = 'button') => {
+    const target = room.getByRole(role, { name, exact: true });
+    for (let step = 0; step < 60; step += 1) {
+      if (await target.evaluate((node) => node === document.activeElement).catch(() => false)) return;
+      await page.keyboard.press('Tab');
+    }
+    throw new Error(`Tab never reached ${name}.`);
+  };
+  await tabTo('How high');
+  await page.keyboard.press('Enter');
+  await tabTo('How high', 'slider');
+  await page.keyboard.press('ArrowRight');
+  // It saves while the dial has the focus, and keeps it there.
+  await page.waitForTimeout(2500);
+  await expect(room.getByRole('slider', { name: 'How high' })).toBeFocused();
+  await tabTo('More for this camera');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Fine control' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await tabTo('Approve, go to the frame');
+  await page.keyboard.press('Enter');
+  await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });
+  expect(cameraOf(await shotOf('one')).approvedRehearsal).toBeTruthy();
+});
+
+test('on a phone every dial can be reached', async ({ page, request, project }) => {
+  test.slow();
+  const { room, tab, dial, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['How close', 'Which side', 'How high', 'Movement', 'People', 'Light']) {
+    await dial(name);
+    await page.waitForTimeout(300);
+    await shoot(page, `phone-${name.replaceAll(' ', '-').toLowerCase()}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(390);
+  }
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeInViewport({ ratio: 1 });
+});

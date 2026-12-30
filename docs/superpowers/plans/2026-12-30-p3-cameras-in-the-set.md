@@ -176,12 +176,18 @@ The frame prompt takes its light from the scene (`storyboardFramePrompt.ts:264,3
 
 ### Tasks 7–12, one commit each
 
-- [ ] **7. Shared layout** with today's Camera content inside it: no behaviour changes, screenshots at 1100, 1440 and 1920 px in both themes.
-- [ ] **8. States:** `cameraState.ts` with a unit test per state, then the screens. Opening Camera on purpose posts `{ ifNone: true }`: from the tab, a shot's own Camera button, or "Go to the camera". `onTargetChange` carries `opened: 'asked' | 'passing'`; Next and the filmstrip pass `passing`.
-- [ ] **9. Dials.** How close moves size and lens together; Which side also "goes around" the subject; How high shows the side view; Movement has the twelve moves, how far (a little, some, a lot) and seconds; People: stand, sit, crouch, kneel, lie, walk to, look at, "Change for: only this shot / every shot", add a person or thing; Light: presets, warmth, strength, "All shots here / Only this shot" with the count. Every value goes through `reframe` or `shotChanges`.
-- [ ] **10. Record a move.** Press, move with mouse and keys while the shot plays, it stops by itself. The path is stored; `cameraMoveWords` gives the words shown and sent.
-- [ ] **11. Notes and checks beside the button.** Blocked says why and disables Approve; warnings leave it on. "Needs a pier, which this set does not have": **Change the set** (opens the location, until phase 6 adds Extend) and Change the shot. "Tomas has no place yet": Put him here, Leave him out.
-- [ ] **12. "…" and what goes.** Take back approval, Open the 3D set, Fine control, Undo, Start again from the plan. Gone: "Stage in …", "Stage all", "Leave the 3D place", preview quality, chase, dolly zoom, whip pan, crash zoom and drone dive as choices, copy to and from the plan, the 180° line, stand-in colours. A plan that names a dropped move still works and shows its name.
+- [x] **7. Shared layout** with today's Camera content inside it: no behaviour changes, screenshots at 1100, 1440 and 1920 px in both themes.
+- [x] **8. States:** `cameraState.ts` with a unit test per state, then the screens. Opening Camera on purpose posts `{ ifNone: true }`: from the tab, a shot's own Camera button, or "Go to the camera". `onTargetChange` carries `opened: 'asked' | 'passing'`; Next and the filmstrip pass `passing`.
+- [x] **9. Dials.** How close moves size and lens together; Which side also "goes around" the subject; How high shows the side view; Movement has the twelve moves, how far (a little, some, a lot) and seconds; People: stand, sit, crouch, kneel, lie, walk to, look at, "Change for: only this shot / every shot", add a person or thing; Light: presets, warmth, strength, "All shots here / Only this shot" with the count. Every value goes through `reframe` or `shotChanges`.
+- [x] **10. Record a move.** Press, move with mouse and keys while the shot plays, it stops by itself. The path is stored; `cameraMoveWords` gives the words shown and sent.
+- [x] **11. Notes and checks beside the button.** Blocked says why and disables Approve; warnings leave it on. "Needs a pier, which this set does not have": **Change the set** (opens the location, until phase 6 adds Extend) and Change the shot. "Tomas has no place yet": Put him here, Leave him out.
+- [x] **12. "…" and what goes.** Take back approval, Open the 3D set, Fine control, Undo, Start again from the plan. Gone: "Stage in …", "Stage all", "Leave the 3D place", preview quality, chase, dolly zoom, whip pan, crash zoom and drone dive as choices, copy to and from the plan, the 180° line, stand-in colours. A plan that names a dropped move still works and shows its name.
+
+Built differently from the plan:
+
+- The node canvas keeps "Set up in <place>", because opening a shot there sets nothing up by itself. "Leave the 3D set" is gone.
+- The steps of a 3D set being made wait for phase 4, which rebuilds how sets are made.
+- On a phone the buttons at the foot take much of the screen. Phase 8 tightens that.
 
 ## Phase check
 

@@ -158,7 +158,8 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       camera: z.object({ path: cameraPathSchema.optional(), cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
       plannedDurationSec: z.number().finite().positive().max(300).optional(),
       actionMarks: z.array(actionMarkSchema).max(40).optional(),
-      stagedIn: z.null().optional(),
+      /** Someone without a place whom this shot does without. */
+      leaveOut: z.string().optional(),
     }).strict().parse(req.body);
     const { project, previs, scene, plan, planId, camera, name, save } = await findCamera(req, input.revision);
     const duration = input.plannedDurationSec ?? camera.plannedDurationSec;
@@ -179,12 +180,9 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     }
     if (input.plannedDurationSec !== undefined) camera.plannedDurationSec = input.plannedDurationSec;
     if (input.actionMarks) camera.actionMarks = sortActionMarks(input.actionMarks);
-    if (input.stagedIn === null) {
-      delete camera.stagedIn;
-      if (camera.camera) delete camera.camera.path;
-      delete camera.changes;
-      delete camera.missing;
-      delete camera.unplaced;
+    if (input.leaveOut) {
+      camera.unplaced = camera.unplaced?.filter((person) => person.name !== input.leaveOut);
+      if (!camera.unplaced?.length) delete camera.unplaced;
     }
     await save(`Changed ${cameraName(camera, name)}`);
     return { success: true, project, cameraId: camera.id };
