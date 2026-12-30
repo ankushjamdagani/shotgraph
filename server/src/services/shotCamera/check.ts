@@ -26,6 +26,49 @@ const SPECK = 14;
 
 const asBox = (object: PrevisObject): TurnedBox => ({ center: object.position, size: object.size, turn: object.facingDeg ?? 0 });
 
+/** The moments at which a move is looked at: evenly spread, and all its keys. */
+export function cameraMoments(trajectory: CameraSplineTrajectory, durationSec: number): { even: number[]; all: number[] } {
+  const even = Array.from({ length: SAMPLES }, (_, index) => index / (SAMPLES - 1) * durationSec);
+  return { even, all: [...new Set([...even, ...trajectory.keyframes.map(({ timeSec }) => Math.min(durationSec, Math.max(0, timeSec)))])].sort((a, b) => a - b) };
+}
+
+/** The people who stand or walk on their own. Whoever rides in a vehicle is carried by it. */
+export function walkers(layout: PrevisLayout): PrevisObject[] {
+  const vehicles = layout.objects.filter(({ kind }) => kind === 'vehicle');
+  return layout.objects.filter(({ kind }) => kind === 'actor').filter((person) => !vehicles.some((vehicle) => person.attachedTo === vehicle.name
+    || pointInTurnedBox(person.motion?.[0].position ?? person.position, { ...asBox(vehicle), center: vehicle.motion?.[0].position ?? vehicle.position })));
+}
+
+/** Where somebody is at a moment, and whether on their feet. */
+export function personAt(person: PrevisObject, time: number, durationSec: number): { position: Point; feet: Point; upright: boolean } {
+  const progress = durationSec > 0 ? time / durationSec : 0;
+  const position = samplePrevisObject(person, progress).position.toArray() as Point;
+  const { sit, lie } = samplePrevisStance(person, progress, durationSec);
+  return { position, feet: [position[0], position[1] - person.size[1] / 2, position[2]], upright: sit + lie < 0.5 };
+}
+
+/** Whom or what the shot is about, when it has to be seen, and by which points. Nothing for a shot through somebody's eyes. */
+export function leadToSee(layout: PrevisLayout, plan: ShotPlan, even: readonly number[], durationSec: number) {
+  const subjects = resolvePrevisCameraSubjects(layout), { reveal } = layout.camera ?? {};
+  const lead = (reveal && subjects.find(({ name }) => previsSubjectKey(name) === previsSubjectKey(reveal.subject))) ?? subjects[0];
+  const spec = shotSpecFromPanel(plan);
+  if (!lead || layout.camera?.mount === 'pov' || spec.viewpoint === 'pov') return undefined;
+  const person = lead.kind === 'actor';
+  return {
+    lead, person, spec,
+    // Somebody who is revealed is to be seen from then on, not before.
+    moments: reveal ? even.filter((time) => time >= Math.min(reveal.at, 0.95) * durationSec) : [...even],
+    /** The head and the chest of a person, wherever sitting or lying puts them; the middle of a thing. */
+    pointsAt: (time: number): Point[] => {
+      const progress = durationSec > 0 ? time / durationSec : 0;
+      const { x, y, z } = samplePrevisObject(lead, progress).position;
+      if (!person) return [[x, y, z]];
+      const drop = previsHeadDrop(lead, progress, durationSec);
+      return [[x, y + lead.size[1] * 0.4 - drop, z], [x, y + lead.size[1] * 0.1 - drop * 0.7, z]];
+    },
+  };
+}
+
 /** Holds a shot against the boxes of its set. It reads the move as it is drawn, easing included. */
 export function checkShotCamera({ layout, trajectory, set, plan, durationSec, aspect = 16 / 9, unplaced = [] }: {
   layout: PrevisLayout; trajectory: CameraSplineTrajectory; set: PlacePlan; plan: ShotPlan; durationSec: number;
@@ -36,14 +79,13 @@ export function checkShotCamera({ layout, trajectory, set, plan, durationSec, as
 }): CameraProblem[] {
   const problems: CameraProblem[] = [];
   const solids = set.objects.filter(({ solid }) => solid);
-  const even = Array.from({ length: SAMPLES }, (_, index) => index / (SAMPLES - 1) * durationSec);
+  const { even, all: times } = cameraMoments(trajectory, durationSec);
   const lens = new PerspectiveCamera();
   const cameraAt = (time: number): Point => {
     trajectory.evaluate(time, lens);
     return lens.position.toArray();
   };
 
-  const times = [...new Set([...even, ...trajectory.keyframes.map(({ timeSec }) => Math.min(durationSec, Math.max(0, timeSec)))])].sort((a, b) => a - b);
   let last: Point | undefined;
   const blocked = new Set<string>();
   const block = (what: string, atSec: number) => {
@@ -66,22 +108,13 @@ export function checkShotCamera({ layout, trajectory, set, plan, durationSec, as
   });
   if (outside !== undefined) problems.push({ severity: 'warn', code: 'camera.outside', atSec: outside });
 
-  const vehicles = layout.objects.filter(({ kind }) => kind === 'vehicle');
-  const at = (object: PrevisObject, time: number) => samplePrevisObject(object, durationSec > 0 ? time / durationSec : 0);
-  for (const person of layout.objects.filter(({ kind }) => kind === 'actor')) {
-    // Whoever rides in a vehicle is carried by it.
-    const rides = vehicles.some((vehicle) => person.attachedTo === vehicle.name
-      || pointInTurnedBox(person.motion?.[0].position ?? person.position, { ...asBox(vehicle), center: vehicle.motion?.[0].position ?? vehicle.position }));
-    if (rides) continue;
+  for (const person of walkers(layout)) {
     const surfaces = [...set.objects, ...layout.objects.filter((object) => object !== person && object.kind !== 'actor' && object.kind !== 'bird' && !object.motion && !object.endPosition).map(asBox)];
     const inAir: number[] = [];
     let through: { time: number; solid: PlacePlanObject } | undefined;
     let before: Point | undefined;
     for (const time of even) {
-      const position = at(person, time).position.toArray() as Point;
-      const feet: Point = [position[0], position[1] - person.size[1] / 2, position[2]];
-      const { sit, lie } = samplePrevisStance(person, durationSec > 0 ? time / durationSec : 0, durationSec);
-      const upright = sit + lie < 0.5;
+      const { position, feet, upright } = personAt(person, time, durationSec);
       // Somebody who sits or lies rests on a seat or bed, at any height between the floor and its top.
       const held = Math.abs(feet[1]) <= FEET || surfaces.some((surface) => upright ? isStandingOn(feet, surface, FEET) : pointInTurnedBox(feet, surface, FEET));
       if (!held && feet[1] > FEET) inAir.push(time);
@@ -96,23 +129,11 @@ export function checkShotCamera({ layout, trajectory, set, plan, durationSec, as
     if (through) problems.push({ severity: 'warn', code: 'path.through_wall', who: person.name, what: setThingName(through.solid), atSec: through.time });
   }
 
-  const subjects = resolvePrevisCameraSubjects(layout), { reveal } = layout.camera ?? {};
-  const lead = (reveal && subjects.find(({ name }) => previsSubjectKey(name) === previsSubjectKey(reveal.subject))) ?? subjects[0];
-  const spec = shotSpecFromPanel(plan);
-  if (lead && layout.camera?.mount !== 'pov' && spec.viewpoint !== 'pov') {
-    const person = lead.kind === 'actor';
-    // Somebody who is revealed is to be seen from then on, not before.
-    const moments = reveal ? even.filter((time) => time >= Math.min(reveal.at, 0.95) * durationSec) : even;
+  const toSee = leadToSee(layout, plan, even, durationSec);
+  if (toSee) {
+    const { lead, person, spec, moments, pointsAt } = toSee;
     // A thing of the set that is filmed cannot hide itself.
     const others = person ? solids : solids.filter((solid) => setThingName(solid) !== lead.name);
-    /** The head and the chest of a person, wherever sitting or lying puts them; the middle of a thing. */
-    const pointsAt = (time: number): Point[] => {
-      const progress = durationSec > 0 ? time / durationSec : 0;
-      const { x, y, z } = samplePrevisObject(lead, progress).position;
-      if (!person) return [[x, y, z]];
-      const drop = previsHeadDrop(lead, progress, durationSec);
-      return [[x, y + lead.size[1] * 0.4 - drop, z], [x, y + lead.size[1] * 0.1 - drop * 0.7, z]];
-    };
     const hidden = moments.flatMap((time) => {
       const position = cameraAt(time);
       const cover = pointsAt(time).map((point) => others.find((solid) => !pointInTurnedBox(point, solid) && segmentIntersectsTurnedBox(position, point, solid)));

@@ -1010,3 +1010,104 @@ window.checkSavedPlace = async function checkSavedPlace({ sourceJson, views, man
     views: pictures,
   };
 };
+
+/** Follows lines through the drawn shapes of a saved set. Which of them matter is decided by the server. */
+window.lookAtCameras = async function lookAtCameras({ manifest, cameras }) {
+  const { root } = await loadPlace({
+    manifest,
+    fetchZone: async (zone) => {
+      const resp = await fetch(`/place/${zone.file}`);
+      if (!resp.ok) throw new Error(`Failed to fetch zone (${resp.status}) for "${zone.id}": ${zone.file}`);
+      return resp.arrayBuffer();
+    },
+  });
+  root.updateMatrixWorld(true);
+
+  const meshes = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+    // One looks through glass, and walks past it in the plan's terms as well.
+    if (materials.every((m) => m.transparent || m.opacity < 1 || m.transmission > 0)) return;
+    // Both sides of a face count: a camera inside a wall sees its back.
+    for (const m of materials) m.side = THREE.DoubleSide;
+    meshes.push(obj);
+  });
+  const idsOf = (mesh) => {
+    const ids = [];
+    for (let at = mesh; at && at !== root; at = at.parent) {
+      const id = typeof at.userData?.id === 'string' ? at.userData.id.trim() : '';
+      if (id && ids[ids.length - 1] !== id) ids.push(id);
+    }
+    return ids;
+  };
+  const unique = (lists) => [...new Map(lists.map((ids) => [ids.join('/'), ids])).values()];
+
+  const ray = new THREE.Raycaster();
+  const cast = (from, direction, near, far) => {
+    ray.set(from, direction);
+    ray.near = near;
+    ray.far = far;
+    return ray.intersectObjects(meshes, false);
+  };
+  const vector = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+  const between = (a, b, near = 0, short = 0) => {
+    const line = b.clone().sub(a);
+    const length = line.length();
+    if (length - short <= near) return [];
+    return cast(a, line.normalize(), near, length - short);
+  };
+
+  // Not along the axes, where a line would run along the edges of walls.
+  const DIRECTIONS = [[1, 0.013, 0.021], [0.017, 1, 0.029], [0.023, 0.011, -1]].map((d) => vector(d).normalize());
+  const normal = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
+  const normalMatrix = new THREE.Matrix3();
+  /** Things a point is inside of: a line out of it leaves them more often than it enters them, whichever way it goes. */
+  const insideOf = (point) => {
+    const votes = new Map();
+    for (const direction of DIRECTIONS) {
+      const crossings = new Map();
+      for (const hit of cast(point, direction, 0, Infinity)) {
+        matrix.copy(hit.object.matrixWorld);
+        if (hit.object.isInstancedMesh) {
+          const own = new THREE.Matrix4();
+          hit.object.getMatrixAt(hit.instanceId, own);
+          matrix.multiply(own);
+        }
+        normal.copy(hit.face.normal).applyMatrix3(normalMatrix.getNormalMatrix(matrix));
+        const ids = idsOf(hit.object);
+        const key = ids.join('/');
+        const entry = crossings.get(key) ?? { ids, out: 0 };
+        entry.out += normal.dot(direction) > 0 ? 1 : -1;
+        crossings.set(key, entry);
+      }
+      for (const [key, { ids, out }] of crossings) {
+        if (out <= 0) continue;
+        votes.set(key, { ids, count: (votes.get(key)?.count ?? 0) + 1 });
+      }
+    }
+    return [...votes.values()].filter(({ count }) => count >= 2).map(({ ids }) => ids);
+  };
+  const owners = (hits) => hits.map((hit) => idsOf(hit.object));
+
+  return cameras.map((camera) => {
+    const path = camera.path.map(vector);
+    return {
+      id: camera.id,
+      path: path.map((at, i) => unique([...insideOf(at), ...(i ? owners(between(path[i - 1], at)) : [])])),
+      // What touches the point itself is what the person sits on or leans against.
+      sights: camera.sights.map(({ from, to }) => to.map((point) => unique(owners(between(vector(from), vector(point), 0.05, 0.15))))),
+      walks: camera.walks.map((walk) => walk.map((now, i) => {
+        if (!now) return null;
+        const chest = vector(now.position);
+        const before = walk[i - 1] ? vector(walk[i - 1].position) : null;
+        const down = cast(chest, new THREE.Vector3(0, -1, 0), 0, 50)[0];
+        return {
+          through: unique([...insideOf(chest), ...(before && before.distanceTo(chest) > 0.01 ? owners(between(before, chest)) : [])]),
+          drop: down ? down.distance - (now.position[1] - now.feet[1]) : null,
+        };
+      })),
+    };
+  });
+};

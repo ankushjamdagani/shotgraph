@@ -24,6 +24,7 @@ import { recordFailedAttemptSafely, recordGenerationSafely } from './generationL
 import { emitJobChange } from './jobEvents.js';
 import { planBuiltPlace, type PlanBuiltPlaceOptions } from './placePlan/plan.js';
 import { buildPlaceDetail, type BuildPlaceDetailOptions } from './placeBuild/buildDetail.js';
+import { checkDrawnCameras } from './placeBuild/checkViews.js';
 import { rebuildPlacePart, type RebuildPlacePartOptions } from './placeBuild/rebuildPart.js';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -802,6 +803,46 @@ export async function checkSavedPlaceFiles({
   }, signal);
 }
 
+/** Lines to follow through the drawn shapes of a saved set, for one camera. */
+export interface ViewQuestion {
+  id: string;
+  /** Where the camera is, moment by moment. */
+  path: number[][];
+  /** From the camera to the points of whom it films. */
+  sights: Array<{ from: number[]; to: number[][] }>;
+  /** People on their feet, moment by moment; null while they sit or lie. */
+  walks: Array<Array<{ position: number[]; feet: number[] } | null>>;
+}
+/** The ids a shape belongs to, from the piece itself up to its part. */
+export type ShapeIds = string[];
+export interface ViewAnswer {
+  id: string;
+  /** What the camera is in, or went through since the moment before. */
+  path: ShapeIds[][];
+  /** What stands between the camera and each point. */
+  sights: ShapeIds[][][];
+  walks: Array<Array<{ through: ShapeIds[]; /** How far the feet are above what is under them. */ drop: number | null } | null>>;
+}
+
+/** Follows lines through a saved set as it is drawn. */
+export async function lookAtSavedPlace({ projectRoot, placeId, versionId, cameras, signal }: {
+  projectRoot: string; placeId: string; versionId: string; cameras: ViewQuestion[]; signal?: AbortSignal;
+}): Promise<ViewAnswer[]> {
+  const manifestJson = await fs.readFile(containedPath(projectRoot, placeFiles(placeId, versionId).manifest), 'utf8');
+  const manifest = JSON.parse(manifestJson) as BakedPlaceManifest;
+  const zonePathsByFile = new Map(manifest.zones.map((zone) => [zone.file, containedPath(projectRoot, zoneFile(placeId, zone.sha256))]));
+  return enqueueBake(() => runBakePageTask<ViewAnswer[]>({
+    signal,
+    savedPlace: { manifestJson, zonePathsByFile },
+    task: async (page, errors) => {
+      await page.waitForFunction(() => typeof (window as any).lookAtCameras === 'function');
+      const answers = await page.evaluate((question) => (window as any).lookAtCameras(question), { manifest, cameras }) as ViewAnswer[];
+      if (errors.length > 0) throw new Error(`Browser error while checking cameras: ${errors[0]}`);
+      return answers;
+    },
+  }), signal);
+}
+
 function formatCheckFailure(res: BrowserCheckOutput): string {
   const parts: string[] = [];
   if (res.structureDiffs.length > 0) {
@@ -1165,6 +1206,12 @@ function runPlaceJob(
           emitJobChange(project.id);
         },
       });
+      // Without an answer the cameras stay unchecked, and the list asks again.
+      if (result.used !== false && result.place?.versions.find(({ id }) => id === result.versionId)?.kind === 'detail') {
+        await checkDrawnCameras(result.project, result.placeId, {
+          signal: controller.signal, onStart: () => { job.phaseLabel = 'Checking the cameras'; emitJobChange(project.id); },
+        }).catch(() => {});
+      }
       await rememberPlaceJobs(project, jobId);
       // The place is in the project by now, so a cancel that came too late is reported as done.
       job.placeId = result.placeId;
