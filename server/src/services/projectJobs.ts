@@ -9,6 +9,10 @@ import { cancelVoiceJob, listVoiceJobs } from './voiceGenerationService.js';
 import { cancelPlaceJob, listPlaceJobs, recoverPlaceJobs } from './builtPlaces.js';
 import type { FilmProject } from './projectService.js';
 
+/** A finished set is named by itself: the app adds "is ready". */
+const placeJobTitle = ({ name, phaseLabel, status }: { name: string; phaseLabel: string; status: string }) =>
+  status !== 'complete' ? `${name}: ${phaseLabel}` : phaseLabel === 'Complete' ? `The 3D set of ${name}` : `The 3D set of ${name} (not in use: the location changed meanwhile)`;
+
 export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice' | 'place';
 
 export interface NormalizedProjectJob {
@@ -252,7 +256,7 @@ export async function listProjectJobs(
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
       ...(job.error ? { error: job.error } : {}),
       ...(job.traceId ? { traceId: job.traceId } : {}),
-      title: `${job.name}: ${job.phaseLabel}`,
+      title: placeJobTitle(job),
     });
   }
 
@@ -385,7 +389,7 @@ export async function cancelProjectJob(
       updatedAt: parseTs(place.updatedAt, Date.now()),
       ...(place.error ? { error: place.error } : {}),
       ...(place.traceId ? { traceId: place.traceId } : {}),
-      title: `${place.name}: ${place.phaseLabel}`,
+      title: placeJobTitle(place),
     };
   }
 
