@@ -80,15 +80,22 @@ function filmedCamera(project: FilmProject, { previs, scene, plan, camera }: Fil
   return { durationSec, settings, effective, spec, filmed, aspectRatio, aspect, layout, frames, optics };
 }
 
-/** What the 3D set says about the camera that stands in it. Throws an `ApprovalRefusal` when something is in its way. */
-export function checkAgainstSet(project: FilmProject, target: FilmedTarget, camera = filmedCamera(project, target)): ApprovalIssue[] {
+/** What is needed to hold a camera against a set. Nothing when it has no layout. Throws when the camera cannot be filmed as it is saved. */
+export function cameraToCheck(project: FilmProject, target: FilmedTarget, camera = filmedCamera(project, target)) {
   const { durationSec, settings, effective, filmed, aspect, layout, optics } = camera;
-  if (!target.set || !layout) return [];
-  const inSet: ApprovalIssue[] = checkShotCamera({
-    layout, set: target.set, plan: effective, durationSec, aspect, unplaced: target.camera.unplaced?.map(({ name }) => name),
+  return layout && {
+    layout, plan: effective, durationSec, aspect, unplaced: target.camera.unplaced?.map(({ name }) => name),
     trajectory: createRehearsalTrajectory(filmed.cameraMovement, durationSec, filmed.lensFocalLength, filmed.cameraOffset, filmed.targetOffset,
       settings?.shotType, layout, aspect, optics, filmed.path),
-  }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));
+  };
+}
+export type CameraToCheck = NonNullable<ReturnType<typeof cameraToCheck>>;
+
+/** What the 3D set says about the camera that stands in it. Throws an `ApprovalRefusal` when something is in its way. */
+export function checkAgainstSet(project: FilmProject, target: FilmedTarget, camera = filmedCamera(project, target)): ApprovalIssue[] {
+  const held = target.set && cameraToCheck(project, target, camera);
+  if (!target.set || !held) return [];
+  const inSet: ApprovalIssue[] = checkShotCamera({ ...held, set: target.set }).map((problem) => ({ ...problem, message: cameraProblemWords(problem) }));
   const inTheWay = inSet.filter(issue => issue.severity === 'block');
   if (inTheWay.length) {
     throw refuse('The camera runs into its 3D set.', { reasons: inTheWay.map(issue => issue.message), issues: inTheWay });

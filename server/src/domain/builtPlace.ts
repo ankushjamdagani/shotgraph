@@ -96,6 +96,7 @@ export function placeFiles(placeId: string, versionId: string): {
   source: string;
   still: string;
   plan: string;
+  cameras: string;
 } {
   assertValidPlaceId(placeId, 'placeId');
   assertValidPlaceId(versionId, 'versionId');
@@ -105,6 +106,7 @@ export function placeFiles(placeId: string, versionId: string): {
     source: `${base}/source.json.gz`,
     still: `${base}/still.jpg`,
     plan: `${base}/plan.json.gz`,
+    cameras: `${base}/cameras.json`,
   };
 }
 

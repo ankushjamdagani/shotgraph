@@ -80,6 +80,8 @@ export interface RehearsalSnapshot {
   ownLight?: import('../domain/scene.js').LightRig;
   ownCamera?: VersionNode['shotContextOverrides'];
   keptFor?: string;
+  /** The version of its 3D set it was last kept in. Without it, the one it was approved in counts. */
+  keptIn?: string;
   id: string;
   /** The camera that was approved, and its number for when it is gone. */
   cameraId?: string;

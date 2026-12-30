@@ -96,6 +96,11 @@ export function notInSet(project: CameraProject & { builtPlaces?: Record<string,
   return Boolean(placeId && project.builtPlaces?.[placeId]) && camera.stagedIn?.placeId !== placeId;
 }
 
+/** The version of its 3D set a camera was last looked at in: on approval, when it was kept, or else when it was made. */
+export function setVersionSeen({ approvedRehearsal, stagedIn }: Pick<ShotCamera, 'approvedRehearsal' | 'stagedIn'>): string | undefined {
+  return approvedRehearsal?.keptIn ?? approvedRehearsal?.context?.builtPlace?.versionId ?? stagedIn?.versionId;
+}
+
 /** The camera that counts for a shot of this Previs, or the one asked for. */
 export function shotCameraOf(project: CameraProject, previs: CameraOwner | undefined, planId: string, cameraId?: string): ShotCamera | undefined {
   const shot = previs?.previsShots?.[planId];

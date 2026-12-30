@@ -60,6 +60,7 @@ import { CAMERAS_CHANGE_PLACE, camerasLeftBehind } from './domain/cameraMoves.js
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
+import { registerSetCameraRoutes } from './routes/setCameraRoutes.js';
 import { registerBuiltPlaceRoutes } from './routes/builtPlaceRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
@@ -3263,6 +3264,7 @@ server.patch('/api/projects/:id/ai/action-models', async (req, reply) => {
 
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
 registerBuiltPlaceRoutes(server, { resolveProjectRoot });
+registerSetCameraRoutes(server, { resolveProjectRoot });
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });

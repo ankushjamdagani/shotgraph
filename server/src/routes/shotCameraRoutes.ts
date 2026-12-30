@@ -5,11 +5,14 @@ import { actionMarkSchema, invalidActionMarks, sortActionMarks } from '../domain
 import { reframe } from '../domain/reframe.js';
 import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
-import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
-import { keepCamera, mayKeep } from '../domain/shotRehearsal.js';
+import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, setVersionSeen, shotLocation } from '../domain/shotCameras.js';
+import { shotBuiltPlace } from '../domain/placeStaging.js';
+import { keepCamera, mayKeep, snapshotChange } from '../domain/shotRehearsal.js';
 import { cameraChanges, shotLayout, withPlace } from '../domain/shotSet.js';
 import { approveCamera, cameraPathSchema, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { saveShotLayout, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, locatedSet } from '../services/previsBatch.js';
+import { setFit, setRecord } from '../services/recheckCameras.js';
+import { cameraFitWords } from '../services/shotCamera/fitWords.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
 import { lightRigSchema } from '../domain/scene.js';
 import { SETS_MISSING, skippedShotWords } from '../domain/cameraReasons.js';
@@ -297,6 +300,13 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     const { project, previs, plan, planId, shot, camera, name, save } = found;
     const may = mayKeep(project, previs, planId, camera);
     if (!may.ok) return reply.code(422).send({ error: may.reason });
+    // A plan that changed can be accepted from here. A set that changed only if the camera still fits it.
+    const place = camera.approvedRehearsal && shotBuiltPlace(project, previs, plan, camera.id);
+    if (place && place.versionId !== setVersionSeen(camera) && snapshotChange(project, previs, planId, camera) !== 'current') {
+      const { plans, geometry } = (await setRecord(project, place.placeId, camera))!;
+      const fit = setFit(project, place.placeId, place.versionId, found, plans, geometry);
+      if (fit.fit !== 'fits') return reply.code(422).send({ error: `The 3D set changed. ${cameraFitWords(fit)} Look at it and approve it again.` });
+    }
     // Keeping the approved camera makes its approval count again, so the set gets the same say as on approval.
     if (shot.approved === camera.id) {
       try {

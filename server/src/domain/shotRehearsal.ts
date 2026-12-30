@@ -144,7 +144,11 @@ export function mayKeep(project: FilmProject, previs: VersionNode, planId: strin
 export function keepCamera(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): void {
   const plan = planById(project, previs.id, planId)?.plan;
   if (!plan) return;
-  if (snapshotChange(project, previs, planId, camera) === 'scene') camera.approvedRehearsal!.keptFor = fingerprint(sceneInputs(project, previs, planId, camera));
+  if (snapshotChange(project, previs, planId, camera) === 'scene') {
+    const inputs = sceneInputs(project, previs, planId, camera), version = inputs?.context.builtPlace?.versionId;
+    camera.approvedRehearsal!.keptFor = fingerprint(inputs);
+    if (version) camera.approvedRehearsal!.keptIn = version;
+  }
   camera.madeFor = planFacts(plan);
 }
 
