@@ -48,10 +48,17 @@ describe('what the Camera step shows', () => {
   });
 
   it('the set on its way, or why it was not made; the newest job decides', () => {
-    expect(state({ set: false, jobs: [placeJob({ status: 'waiting' })] })).toMatchObject({ kind: 'making-set', jobId: 'j', words: 'Trying it with the shots' });
+    expect(state({ set: false, jobs: [placeJob({ status: 'waiting' })] })).toMatchObject({ kind: 'making-set', jobId: 'j', words: 'Trying it with the shots', follows: false });
     expect(state({ set: false, jobs: [placeJob({ status: 'failed', error: 'No answer.' })] })).toMatchObject({ kind: 'set-failed', error: 'No answer.' });
     expect(state({ set: false, jobs: [placeJob({ status: 'failed' }), placeJob({ id: 'j2', status: 'waiting', startedAt: 2 })] })).toMatchObject({ kind: 'making-set', jobId: 'j2' });
     expect(state({ set: false, jobs: [placeJob({ status: 'failed', assetIds: ['road'] })] }).kind).toBe('no-set');
+  });
+
+  it('a shot that waits for its set, which cancels only its own camera', () => {
+    const shot = { cameraJob: { state: 'working', jobId: 'b1', waitsForSet: true } } as const;
+    expect(state({ set: false, shot, jobs: [placeJob({ status: 'waiting', title: 'Yard: Planning' })] }))
+      .toEqual({ kind: 'making-set', place: { locationId: 'yard', name: 'Yard' }, jobId: 'b1', words: 'Planning', follows: true });
+    expect(state({ set: false, shot })).toMatchObject({ kind: 'making-set', jobId: 'b1', words: undefined });
   });
 
   it('a camera being set up only while its job says so', () => {

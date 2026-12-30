@@ -10,14 +10,14 @@ export const cameraSettled = (shot: SceneShotEntry) => shot.rehearsalState === '
 /** Nobody has set its camera up yet. */
 export const cameraToSetUp = (shot: SceneShotEntry) => shot.rehearsalState === 'none' || Boolean(shot.emptyCamera);
 /** There is a camera to look at and approve. */
-export const cameraToApprove = (shot: SceneShotEntry) => shot.rehearsalState === 'draft' && !shot.emptyCamera;
+export const cameraToApprove = (shot: SceneShotEntry) => shot.rehearsalState === 'draft' && !shot.emptyCamera && !shot.withoutSet;
 
 export const needsTake = (shot: SceneShotEntry) => shot.bestLayer !== 'take';
 /** A shot that already plays a take, such as an imported one, needs no camera any more. */
 export const needsCamera = (shot: SceneShotEntry) => needsTake(shot) && !cameraSettled(shot);
 
-/** It was approved, and something it was made from has changed since. */
-export const outdatedCamera = (shot: SceneShotEntry) => needsCamera(shot) && shot.rehearsalState === 'stale';
+/** It was approved, and something it was made from has changed since. Or its location got a 3D set, which it is not in. */
+export const outdatedCamera = (shot: SceneShotEntry) => needsCamera(shot) && (shot.rehearsalState === 'stale' || (Boolean(shot.withoutSet) && !shot.emptyCamera));
 
 const described = (shot: SceneShotEntry) => Boolean(shot.plan?.action?.trim());
 

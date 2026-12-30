@@ -1,7 +1,8 @@
 import { Suspense, lazy, useState } from 'react';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { placeFiles, type BuiltPlace } from '../../../../server/src/domain/builtPlace';
 import type { FilmProject, ProjectAsset } from '../../types';
+import { formatElapsed } from '../activity/projectJobs';
 import { useProjectJobs } from '../activity/useProjectJobs';
 import { AiActionButton } from '../ai/AiActionButton';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
@@ -33,6 +34,7 @@ import {
 } from '../ui';
 import {
   alsoUsedByText,
+  approvedInSet,
   formatPlaceUserList,
   formatVersionKind,
   locationSceneCounts,
@@ -41,6 +43,7 @@ import {
   placeJobForAsset,
   placeJobPhaseForAsset,
   placeUsers,
+  setChangeWords,
 } from './placeModel';
 
 const PlaceViewer = lazy(() => import('./PlaceViewer'));
@@ -228,17 +231,32 @@ export function PlaceSection({
     }
   };
 
+  const affected = place ? setChangeWords(approvedInSet(project, place.id)) : undefined;
+  /** A set brought in as a model has no plan, so no camera can be placed in it until it is made again. */
+  const makeAgain = async () => {
+    if (!place) return;
+    setHideJobError(true);
+    if (await runAction(actions.planPlace({ assetIds: [asset.id], placeId: place.id, engine: textModelEngine(aiAction.model?.id) }))) {
+      setHideJobError(false);
+      void refresh();
+    }
+  };
   const alsoUsedBy = place ? alsoUsedByText(project, place.id, asset.id) : null;
 
   return (
-    <section aria-label="3D place">
-      <h3 className="text-sm font-semibold">3D place</h3>
+    <section aria-label="3D set">
+      <h3 className="text-sm font-semibold">3D set</h3>
       <div className="mt-2 space-y-2">
         {activeJob && jobPhase && (
-          <div className="flex items-center justify-between gap-2">
-            <p role="status" className="text-xs text-text-secondary">
-              {jobPhase}
-            </p>
+          <div className="flex items-center justify-between gap-2 rounded-md border border-subtle bg-card px-3 py-2">
+            <div className="min-w-0 text-xs text-text-secondary">
+              <p className="flex items-center gap-2 text-text-primary">
+                <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+                <span role="status">{jobPhase}</span>
+                <span className="tabular-nums text-text-muted">{formatElapsed(activeJob.startedAt)}</span>
+              </p>
+              <p className="mt-0.5">You can leave this page.</p>
+            </div>
             <Button
               size="sm"
               variant="quiet"
@@ -269,7 +287,7 @@ export function PlaceSection({
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{place.name}</p>
                 {isPlanVersion && (
-                  <p className="mt-0.5 text-xs text-text-secondary">Plan: plain boxes, no detail yet</p>
+                  <p className="mt-0.5 text-xs text-text-secondary">Rough: plain boxes, no detail yet</p>
                 )}
                 {alsoUsedBy && (
                   <p className="mt-0.5 text-xs text-text-secondary">{alsoUsedBy}</p>
@@ -277,7 +295,7 @@ export function PlaceSection({
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="quiet" size="icon" disabled={actions.busy} aria-label="3D place options">
+                  <Button variant="quiet" size="icon" disabled={actions.busy} aria-label="3D set options">
                     <MoreHorizontal aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -321,7 +339,7 @@ export function PlaceSection({
                         setBuildingConfirmOpen(true);
                       }}
                     >
-                      Build again from the plan
+                      Add detail again
                     </DropdownMenuItem>
                   )}
                   {buttons.showChangePlanMenu && (
@@ -332,12 +350,12 @@ export function PlaceSection({
                         setChangingOpen(true);
                       }}
                     >
-                      Change the plan
+                      Change the 3D set
                     </DropdownMenuItem>
                   )}
                   {otherPlaces.length > 0 && (
                     <DropdownMenuItem onSelect={() => setPickingOther(true)}>
-                      Use another 3D place
+                      Use another 3D set
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
@@ -349,6 +367,12 @@ export function PlaceSection({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            {!hasPlan && !activeJob && (
+              <div className="mt-2 space-y-2 rounded-md border border-warning/60 p-3 text-xs text-text-secondary">
+                <p>This set has no plan, so no camera can be placed in it. Make it again from your script and shots. {affected}</p>
+                <AiActionButton action={aiAction} label="Make the 3D set" size="sm" variant="primary" busy={actions.busy} onClick={() => void makeAgain()} />
+              </div>
+            )}
             {(buttons.showBuildDetail || buttons.showChangePlanInline) && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {buttons.showBuildDetail && (
@@ -361,13 +385,13 @@ export function PlaceSection({
                       setBuildingConfirmOpen(true);
                     }}
                   >
-                    Build detail
+                    Add detail
                   </Button>
                 )}
                 {buttons.showChangePlanInline && (
                   <AiActionButton
                     action={aiAction}
-                    label="Change the plan"
+                    label="Change"
                     size="sm"
                     variant="secondary"
                     busy={Boolean(activeJob)}
@@ -384,20 +408,20 @@ export function PlaceSection({
         ) : (
           <div className="space-y-3">
             {allPlaces.length === 0 && (
-              <p className="text-sm text-text-secondary">No 3D place yet.</p>
+              <p className="text-sm text-text-secondary">No 3D set yet.</p>
             )}
             <AiActionButton
               action={aiAction}
-              label="Plan this place"
+              label="Make the 3D set"
               size="sm"
-              variant="secondary"
+              variant="primary"
               busy={Boolean(activeJob)}
               disabled={actions.busy || Boolean(activeJob)}
               onClick={openPlanDialog}
             />
             {allPlaces.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs text-text-secondary">Use a 3D place from this project</p>
+                <p className="text-xs text-text-secondary">Use a 3D set from this project</p>
                 <PlacePickerList
                   project={project}
                   places={allPlaces}
@@ -413,6 +437,7 @@ export function PlaceSection({
         {!planningOpen && !changingOpen && (problem ?? jobError) && (
           <p role="alert" className="text-xs text-danger">
             {problem ?? jobError}
+            {!problem && !place && <button type="button" className="ml-2 underline" onClick={openPlanDialog}>Retry</button>}
           </p>
         )}
       </div>
@@ -451,10 +476,10 @@ export function PlaceSection({
               }}
             >
               <div className="p-7">
-                <AlertDialogTitle>Rename 3D place</AlertDialogTitle>
+                <AlertDialogTitle>Rename 3D set</AlertDialogTitle>
                 <div className="mt-4">
                   <Input
-                    aria-label="3D place name"
+                    aria-label="3D set name"
                     maxLength={120}
                     autoFocus
                     value={renaming.value}
@@ -475,7 +500,7 @@ export function PlaceSection({
       {pickingOther && (
         <Dialog open onOpenChange={(open) => { if (!open && !actions.busy) setPickingOther(false); }}>
           <DialogContent className="max-w-md">
-            <DialogTitle>Use another 3D place</DialogTitle>
+            <DialogTitle>Use another 3D set</DialogTitle>
             <div className="mt-4">
               <PlacePickerList
                 project={project}
@@ -495,9 +520,9 @@ export function PlaceSection({
       {planningOpen && (
         <Dialog open onOpenChange={(open) => { if (!open && !actions.busy) setPlanningOpen(false); }}>
           <DialogContent className="max-w-md">
-            <DialogTitle>Plan this place</DialogTitle>
+            <DialogTitle>Make the 3D set</DialogTitle>
             <p className="mt-2 text-sm text-text-secondary">
-              Tick the locations that are part of the same place, such as a street and its sidewalk. Planning takes a few minutes and you can keep working.
+              Tick the locations that are part of the same place, such as a street and its sidewalk. They share one set. This can take a while, and you can keep working.
             </p>
             <ul className="mt-4 max-h-60 space-y-2 overflow-y-auto">
               {locationAssets.map((loc) => {
@@ -537,7 +562,7 @@ export function PlaceSection({
                 Cancel
               </Button>
               <Button loading={actions.busy} onClick={() => void confirmPlan()}>
-                Plan
+                Make the 3D set
               </Button>
             </div>
           </DialogContent>
@@ -553,7 +578,8 @@ export function PlaceSection({
                 void confirmChangePlan();
               }}
             >
-              <DialogTitle>Change the plan</DialogTitle>
+              <DialogTitle>Change the 3D set</DialogTitle>
+              {affected && <p className="mt-2 text-sm text-text-secondary">{affected}</p>}
               <div className="mt-4">
                 <Textarea
                   aria-label="What should change?"
@@ -584,16 +610,17 @@ export function PlaceSection({
         <AlertDialog open onOpenChange={(open) => { if (!open && !actions.busy) setBuildingConfirmOpen(false); }}>
           <AlertDialogContent>
             <div className="p-7">
-              <AlertDialogTitle>Build detail</AlertDialogTitle>
+              <AlertDialogTitle>Add detail</AlertDialogTitle>
               <AlertDialogDescription>
-                Codex builds the place in up to 4 rounds. It takes about 20 minutes and uses your Codex plan. You can keep working.
+                Codex builds the set in up to 4 rounds. It takes about 20 minutes and uses your Codex plan. You can keep working.
+                {affected && <span className="mt-2 block">{affected}</span>}
               </AlertDialogDescription>
               {problem && <p role="alert" className="mt-3 text-xs text-danger">{problem}</p>}
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={actions.busy}>Cancel</AlertDialogCancel>
               <Button loading={actions.busy} onClick={() => void confirmBuildDetail()}>
-                Build detail
+                Add detail
               </Button>
             </AlertDialogFooter>
           </AlertDialogContent>

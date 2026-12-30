@@ -1,3 +1,6 @@
+import { gzipSync } from 'node:zlib';
+import { buildProjectAsset } from '../src/domain/assets.js';
+import { placeFiles } from '../src/domain/builtPlace.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -12,6 +15,7 @@ import { applyJobRetention, cancelProjectJob, listProjectJobs, TERMINAL_JOB_LIMI
 import type { FilmProject } from '../src/services/projectService.js';
 import { SkillRegistry } from '../src/skills/index.js';
 
+const AT = '2026-01-01T00:00:00.000Z';
 function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
   return {
     id,
@@ -34,7 +38,7 @@ function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
         position: { x: 0, y: 0 },
         artifacts: {},
         metadata: { createdAt: new Date().toISOString(), status: 'idle' },
-        shotList: [{ id: 'p1', label: 'Panel 1', action: 'Wide shot', notes: '' }],
+        shotList: [{ id: 'p1', label: 'Panel 1', action: 'Wide shot', notes: '', locationId: 'yard' }],
       } as any,
       motion1: {
         id: 'motion1',
@@ -48,7 +52,9 @@ function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
     },
     edges: {},
     timelines: {},
+    builtPlaces: { place1: { id: 'place1', name: 'Yard', versionId: 'v1', createdAt: AT, updatedAt: AT, versions: [{ id: 'v1', kind: 'plan', createdAt: AT, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }] } },
     assets: {
+      yard: { ...buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }), builtPlaceId: 'place1' },
       asset1: {
         id: 'asset1',
         name: 'Hero',
@@ -88,6 +94,9 @@ describe('Phase 8 unified jobs', () => {
     const project = makeProject(root);
     await fs.mkdir(path.join(root, '.studio'), { recursive: true });
     await fs.writeFile(path.join(root, '.studio', 'project.json'), JSON.stringify({ ...project, nodes: { sb1: project.nodes.sb1 } }, null, 2));
+    const plan = path.join(root, placeFiles('place1', 'v1').plan);
+    await fs.mkdir(path.dirname(plan), { recursive: true });
+    await fs.writeFile(plan, gzipSync(JSON.stringify({ input: {}, plan: { shots: [], performers: [] } })));
     // Motion jobs run in memory only; a valid on-disk code take needs a full shot and composition fixture.
     // The asset job only needs to stay in flight; skill output is irrelevant to cancel routing.
     vi.spyOn(SkillRegistry, 'execute').mockImplementation(() => new Promise(() => {}));
@@ -119,7 +128,7 @@ describe('Phase 8 unified jobs', () => {
       projectRoot: root,
       nodeId: 'sb1',
       planIds: ['p1'],
-      generateLayout: async () => new Promise(() => {}),
+      planCamera: async () => new Promise(() => {}),
     });
 
     // Storyboard & asset routes
@@ -172,6 +181,7 @@ describe('Phase 8 unified jobs', () => {
     const cancelledAsset = await cancelProjectJob(project, assetJobId);
     expect(cancelledAsset?.status).toBe('cancelled');
 
+    expect(previsJob.error ?? previsJob.panels[0].reason).toBeUndefined();
     const cancelledPrevis = await cancelProjectJob(project, previsJob.id);
     expect(cancelledPrevis?.status).toBe('cancelled');
 

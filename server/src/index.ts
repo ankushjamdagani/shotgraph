@@ -114,8 +114,11 @@ import {
   generatePrevisLayout,
   getActivePrevisBatchJob,
   getPrevisBatchJob,
+  setsToMake,
   startPrevisBatchJob,
 } from './services/previsBatch.js';
+import { activeSetJob } from './services/setForShots.js';
+import { SETS_MISSING } from './domain/cameraReasons.js';
 import { sceneFactsForPlanner, startShotPlanBatch } from './services/shotPlanBatch.js';
 import { shotsForTakes, startTakeBatch, usualTakeSec } from './services/takeBatch.js';
 import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
@@ -132,7 +135,7 @@ import { UNDO_ROUTE, registerUndoRoutes } from './routes/undoRoutes.js';
 import { creativeBriefSchema, effectiveBrief, targetRuntimeSec } from './domain/creativeBrief.js';
 import { HAZE_LEVELS, lookFieldsSchema, treatmentFieldsSchema } from './domain/treatment.js';
 import { sceneChangeReach } from './domain/shotRehearsal.js';
-import { mergeAndNormalizePlans, shotPlanSchema } from './domain/storyboard.js';
+import { inCut, mergeAndNormalizePlans, shotPlanSchema } from './domain/storyboard.js';
 import { lightRigSchema, sceneNodeArtifactsSchema } from './domain/scene.js';
 import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
@@ -1630,6 +1633,8 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
     planIds: z.array(z.string().min(1)).optional(),
     overwrite: z.boolean().optional(),
     aspectRatio: z.string().trim().min(1).max(40).optional(),
+    /** The locations whose 3D set the user agreed to make. */
+    makeSets: z.object({ locationIds: z.array(z.string().min(1)), engine: z.string().min(1).optional(), model: z.string().min(1).optional() }).strict().optional(),
   }).strict().parse(req.body ?? {});
   const { project, projectRoot } = await resolveProjectRoot(id);
   const board = project?.nodes[nodeId];
@@ -1639,6 +1644,18 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
   if (input.revision !== (project.revision ?? 0)) {
     return reply.code(409).send({ error: 'Project changed. Reload before starting Previs batch.' });
   }
+  const { locationIds: agreed = [], ...setModel } = input.makeSets ?? {};
+  const planIds = input.planIds ?? (board.shotList ?? []).filter(inCut).map((plan) => plan.id);
+  // A set that is being made already is waited for without asking.
+  const missing = (await setsToMake(project, nodeId, planIds, { overwrite: input.overwrite }))
+    .filter(({ locationId }) => !agreed.includes(locationId) && !activeSetJob(project, [locationId], project.assets?.[locationId]?.builtPlaceId));
+  if (missing.length) {
+    return reply.code(409).send({
+      error: `${missing.map(({ name }) => name).join(' and ')} ${missing.length === 1 ? 'has' : 'have'} no 3D set yet.`,
+      code: SETS_MISSING,
+      needsDecision: missing.map(({ locationId, name }) => ({ locationId, name })),
+    });
+  }
   const job = startPrevisBatchJob({
     project,
     projectRoot,
@@ -1646,7 +1663,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
     planIds: input.planIds,
     overwrite: input.overwrite,
     aspectRatio: input.aspectRatio,
-    generateLayout: (opts) => generatePrevisLayout({ ...opts, generationCache }),
+    makeSets: setModel,
   });
   return { success: true, job };
 });
@@ -3302,7 +3319,7 @@ registerBuiltPlaceRoutes(server, { resolveProjectRoot });
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
-registerShotCameraRoutes(server, { resolveProjectRoot, generateLayout: (opts) => generatePrevisLayout({ ...opts, generationCache }) });
+registerShotCameraRoutes(server, { resolveProjectRoot });
 registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
 registerUndoRoutes(server, { resolveProjectRoot });
 

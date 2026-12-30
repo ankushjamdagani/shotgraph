@@ -48,7 +48,7 @@ export function keepsItsCamera(project: FilmProject, previs: VersionNode | undef
   if (approvedCameraOf(project, previs, planId)) return 'camera.approved';
   if (replace) return undefined;
   const camera = cameraInUseOf(project, previs, planId);
-  return camera?.stagedIn ? 'camera.placed' : camera?.changes ? 'already.has_changes' : camera?.camera?.path ? 'camera.custom' : undefined;
+  return camera?.stagedIn ? 'camera.placed' : camera?.changes || camera?.floor ? 'already.has_changes' : camera?.camera?.path ? 'camera.custom' : undefined;
 }
 
 /** Writes a planned camera, with what the set lacks for it and who still has no place. */

@@ -46,9 +46,10 @@ export function shotStatus(shot: SceneShotEntry): ShotStatus {
   if (shot.dots.keyframe) return { kind: 'make_take', label: 'Make a take', step: 'shots', tone: 'active' };
   if (shot.frameJob) return { kind: 'failed', label: 'No frame', step: 'shots', tone: 'warning' };
   if (shot.hasFrames) return { kind: 'pick_frame', label: 'Approve frame', step: 'shots', tone: 'active' };
-  if (shot.cameraJob?.state === 'working') return { kind: 'working', label: 'Setting up the camera', step: 'previs', tone: 'active' };
+  if (shot.cameraJob?.state === 'working') return { kind: 'working', label: shot.cameraJob.waitsForSet ? 'Waiting for the 3D set' : 'Setting up the camera', step: 'previs', tone: 'active' };
   if (!shot.plan?.action?.trim()) return { kind: 'describe', label: 'Describe', step: 'plan', tone: 'idle' };
   if (cameraSettled(shot)) return { kind: 'make_frame', label: 'Make a frame', step: 'shots', tone: 'active' };
+  if (shot.withoutSet) return { kind: 'check_camera', label: 'Place it in the set', step: 'previs', tone: 'active' };
   if (cameraToApprove(shot)) return { kind: 'check_camera', label: 'Check camera', step: 'previs', tone: 'active' };
   if (shot.cameraJob) return { kind: 'failed', label: 'No camera', step: 'plan', tone: 'warning' };
   return { kind: 'set_camera', label: 'Set up camera', step: 'plan', tone: 'idle' };

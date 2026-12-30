@@ -7,7 +7,7 @@ import { effectiveOptics, pathStands } from '../../../../../../server/src/domain
 import { invalidActionMarks, sortActionMarks } from '../../../../../../server/src/domain/generationTiming';
 import { rehearsalPanelAspectRatio } from '../../../../../../server/src/domain/rehearsalIntent';
 import { rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
-import { camerasHere, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
+import { camerasHere, madeWithoutSet, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
 import { previsAt, shotLayout, shotLight } from '../../../../../../server/src/domain/shotSet';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
 import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging';
@@ -25,6 +25,8 @@ import { simplifyCameraPath } from '../../../canvas/hud/simplifyCameraPath';
 import { SetViewer } from '../../../canvas/hud/previs/SetViewer';
 import { checkShotCamera } from '../../../../../../server/src/services/shotCamera/check';
 import { CHANGED_ELSEWHERE, useCameraDraft } from '../../../canvas/hud/previs/useCameraDraft';
+import { AiActionButton } from '../../../ai/AiActionButton';
+import { textModelEngine, type AiActionState } from '../../../ai/useAiAction';
 import { Button, IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
@@ -61,6 +63,8 @@ export interface CameraEditorProps {
   /** Another camera is on its way for this shot. */
   making?: string;
   setChanged: boolean;
+  /** What makes a 3D set, and whether the one of this place is being made. */
+  sets: AiActionState; makingSet: boolean;
   next?: ReactNode;
   onUpdateProject: (project: FilmProject) => void;
   /** Undoes the last saved change of the film. */
@@ -93,7 +97,7 @@ function Note({ title, children, actions, alert }: { title: string; children?: R
   );
 }
 
-export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
+export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onOpenPlace, onChangeShot }: CameraEditorProps) {
   // What the picture is lit with. Somebody who only went back to everybody's light sees that one.
   const litWith = lightDraft && lightDraft.rig === null && lightDraft.scope === 'all' ? previsAt(node, lightDraft.locationId).lightRig : lightDraft ? lightDraft.rig : null;
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft: [litWith, () => {}], onUpdateProject });
@@ -267,9 +271,28 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       toast.error(error instanceof Error ? error.message : `Could not leave ${name} out.`);
     }
   };
+  const withoutSet = Boolean(inUse && madeWithoutSet(project, node, planId, inUse));
+  const makeSet = async () => {
+    try {
+      const engine = textModelEngine(sets.model?.id);
+      if (!panelLocationId || !engine) throw new Error(sets.unavailableReason || 'Choose a model for making 3D sets first.');
+      await apiJson(`/api/projects/${project.id}/built-places/plan`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false, body: JSON.stringify({ assetIds: [panelLocationId], engine }),
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The 3D set could not be made.');
+    }
+  };
   const problem = (message: string, again?: () => void) => <p role="alert" className="text-xs text-danger">{message}{again && <> <button type="button" className="underline" onClick={again}>Retry</button></>}</p>;
   const late = invalidActionMarks(actionMarks, plannedDuration);
   const notes = <>
+    {inUse && withoutSet && <Note title="Made without the 3D set" actions={<Button size="sm" disabled={pending || Boolean(making)}
+      onClick={() => void cameraAction('', { fromPlan: true, like: inUse.id })}>Place it in the set</Button>}>
+      {placeName} has its 3D set now. A new camera with this framing is placed in it, for you to approve. This one stays.</Note>}
+    {inUse && !inUse.stagedIn && !withoutSet && <Note title={!panelLocationId ? 'This shot has no place yet' : makingSet ? `The 3D set of ${placeName} is being made` : 'No set yet'}
+      actions={!panelLocationId ? <Button size="sm" variant="secondary" onClick={onChangeShot}>Choose a place</Button>
+        : !makingSet && <AiActionButton size="sm" action={sets} label="Make the 3D set" onClick={() => void makeSet()} />}>
+      You are on a plain floor. Once {panelLocationId ? placeName : 'its place'} has a 3D set, place this camera in it and approve it again.</Note>}
     {!blockedBySet && inSet?.warnings.map((problem) => <Note key={problem.code + problem.who} title={cameraProblemWords(problem).replace(/\.$/, '')} actions={problem.atSec !== undefined &&
       <Button size="sm" variant="secondary" onClick={() => seekTo(problem.atSec!)}>Go to {problem.atSec.toFixed(1)}s</Button>}>You can approve it like this.</Note>)}
     {outside && !inSet?.warnings.some(({ code }) => code === 'lead.out_of_frame') && !fine && !recording && <Note title={`${outside.who} is partly out of the picture`} actions={<>
@@ -281,13 +304,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     }>The shot is only {plannedDuration} seconds long.</Note>}
     {inUse && planChanged && <Note title="The plan changed" actions={<>
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera from the plan. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
-      <Button size="sm" variant="secondary" disabled={pending || (blockedBySet && Boolean(approvedRehearsal))} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>
+      {!withoutSet && <Button size="sm" variant="secondary" disabled={pending || (blockedBySet && Boolean(approvedRehearsal))} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>}
     </>}>{planChanged}</Note>}
     {!planChanged && setChanged && <Note title="The 3D set changed" actions={<>
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera in the set as it is now. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
       {stagedPlaceRef && <Button size="sm" variant="secondary" onClick={() => setViewerOpen(true)}>Open the 3D set</Button>}
     </>}>This camera was set up in an earlier version. Check that nothing is in its way.</Note>}
-    {status === 'scene' && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty || blockedBySet} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
+    {status === 'scene' && !withoutSet && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty || blockedBySet} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
     {missing.length > 0 && <Note title={`Needs ${missing.map(({ name }) => name).join(', ')}`} actions={<>
       {onOpenPlace && panelLocationId && <Button size="sm" variant="secondary" onClick={() => onOpenPlace(panelLocationId)}>Change the set</Button>}
       <Button size="sm" variant="secondary" onClick={onChangeShot}>Change the shot</Button>

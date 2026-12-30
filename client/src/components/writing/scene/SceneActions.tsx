@@ -31,6 +31,7 @@ function currentWork({ scene, actions }: SceneProps) {
   const jobId = work?.jobId;
   const [label, stop] = {
     plan: ['Planning the shots…', 'Stop planning the shots'],
+    sets: [`Making the 3D set${work && 'set' in work && work.set ? ` of ${work.set}` : ''}…`, 'Stop making the 3D set'],
     cameras: ['Setting up…', 'Stop setting up the cameras'],
     frames: ['Making the frames…', 'Stop making the frames'],
     takes: ['Making the takes…', 'Stop making the takes'],

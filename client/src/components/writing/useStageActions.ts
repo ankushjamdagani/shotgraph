@@ -5,7 +5,7 @@ import type { ScriptBeat } from '../../../../server/src/domain/screenplay';
 import type { ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { StyleConflict } from '../../../../server/src/domain/styleConflicts';
 import { lineLengthSec } from '../../../../server/src/domain/beatTiming';
-import { ApiError, apiFetch, apiJson, decisionRequired, latestProject, projectRevision } from '../../services/api';
+import { ApiError, apiFetch, apiJson, decisionRequired, latestProject } from '../../services/api';
 import { projectSaveState } from '../../services/projectSaveState';
 import { toast } from '../../services/toastService';
 import type { FilmProject } from '../../types';
@@ -16,7 +16,8 @@ import { workingFrame, type PipelineFlowModel, type SceneFlowEntry, type SceneSh
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../services/rehearsalApproval';
 import { captureMoveClips } from '../../services/moveClips';
 import { projectShowTransform } from '../../utils/three/previsRenderConfigFor';
-import { sceneJobs } from './sceneJobs';
+import { startCameras } from '../../services/missingSets';
+import { sceneJobs, setsToMake } from './sceneJobs';
 import { sceneGap, hasShots, type GapTarget, type SceneStep } from './sceneSteps';
 
 type Batch = 'plan' | 'cameras' | 'frames' | 'takes';
@@ -44,6 +45,7 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     requireReference: flowModel.scenes.some((scene) => scene.approvedPrevisCount > 0),
   });
   const videos = useAiAction(project, 'take.generate', onUpdateProject);
+  const sets = useAiAction(project, 'place.plan', onUpdateProject);
   const planning = useAiAction(project, 'shotList.breakdown', onUpdateProject);
   /** Scenes whose work was asked for, until the page hears about it. */
   const [busy, setBusy] = useState<ReadonlyMap<number, Batch>>(new Map());
@@ -179,17 +181,16 @@ export function useStageActions({ project, latest, flowModel, stage, onUpdatePro
     });
   };
 
-  /** Sets up a camera for each of the scene's shots that has none. */
+  /** Sets up a camera for each of the scene's shots that has none, and first makes the 3D sets they need. */
   const setUpCameras = async (scene: SceneFlowEntry, planIds?: readonly string[]) => {
     if (!scene.sceneNode || !(await onFlush())) return;
     const wanted = planIds ?? sceneJobs(scene).find((job) => job.kind === 'set-up-cameras')?.planIds ?? [];
     if (!wanted.length) return;
     await during('cameras', [scene], async () => {
       try {
-        await apiJson(`/api/projects/${project.id}/nodes/${scene.sceneNode!.id}/previs-batch`, {
-          ...post({ revision: projectRevision(project.id), planIds: wanted }),
-          errorToast: false,
-        });
+        // A single shot is tried again by a button that says nothing about sets, so there it asks.
+        const agreed = planIds ? [] : setsToMake(scene.shots, wanted).map(({ locationId }) => locationId);
+        await startCameras(project.id, scene.sceneNode!.id, wanted, sets, agreed);
       } catch (error) {
         toast.error(reasonOf(error, 'Could not set up the cameras.'));
       }

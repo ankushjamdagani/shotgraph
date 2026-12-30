@@ -152,7 +152,7 @@ export async function buildPlaceDetail(
 
   const planData = await readPlacePlan(project.projectRoot, options.placeId, place.versionId);
   if (!planData?.input) {
-    throw Object.assign(new Error('This 3D place has no plan to build from.'), { statusCode: 400 });
+    throw Object.assign(new Error('This 3D set has no plan to build from.'), { statusCode: 400 });
   }
 
   const rounds = Math.max(1, Math.min(4, Math.floor(options.rounds ?? 4)));

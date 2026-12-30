@@ -320,7 +320,7 @@ function makePlannableProject(root: string): FilmProject {
 function makeFakeSavePlace() {
   let verSeq = 0;
   return vi.fn(async (project: FilmProject, opts: any) => {
-    opts.onPhase?.('Baking 3D place');
+    opts.onPhase?.('Building the 3D set');
     opts.onPhase?.('Saving files');
     verSeq += 1;
     const placeId = opts.placeId ?? 'place_plan_1';
@@ -1110,7 +1110,7 @@ describe('POST /api/projects/:id/built-places/plan route', () => {
     expect(noShots.statusCode).toBe(400);
     expect(noShots.json().error).toBe('Plan the shots of these scenes first.');
 
-    // Detail-only place (no plan.json.gz) -> 400
+    // A set without a plan can be made again, but not changed.
     const now = new Date().toISOString();
     await ProjectService.mutateProject(root, (fresh) => {
       fresh.builtPlaces = {
@@ -1127,13 +1127,13 @@ describe('POST /api/projects/:id/built-places/plan route', () => {
     const noPlanFile = await app.inject({
       method: 'POST',
       url: `/api/projects/${projectId}/built-places/plan`,
-      payload: { assetIds: ['loc_courtyard'], placeId: 'place_detail' },
+      payload: { assetIds: ['loc_courtyard'], placeId: 'place_detail', change: 'A wider yard' },
     });
     expect(noPlanFile.statusCode).toBe(400);
     expect(noPlanFile.json().error).toMatch(/no plan/i);
   });
 
-  it('returns 202 with assetIds and 409 when another job is running for one of the locations', async () => {
+  it('joins the job that is making the set already, and returns 409 for a set of more locations', async () => {
     let release!: () => void;
     const blocker = new Promise<void>((resolve) => {
       release = resolve;
@@ -1156,12 +1156,16 @@ describe('POST /api/projects/:id/built-places/plan route', () => {
     const conflict = await app.inject({
       method: 'POST',
       url: `/api/projects/${projectId}/built-places/plan`,
-      payload: { assetIds: ['loc_courtyard'] },
+      payload: { assetIds: ['loc_courtyard', 'loc_noshots'] },
     });
     expect(conflict.statusCode).toBe(409);
     const conflictBody = conflict.json();
     expect(conflictBody.needsDecision).toBeUndefined();
-    expect(conflictBody.error).toMatch(/already being planned or built/i);
+    expect(conflictBody.error).toMatch(/already being made/i);
+    const joined = await app.inject({ method: 'POST', url: `/api/projects/${projectId}/built-places/plan`, payload: { assetIds: ['loc_courtyard'] } });
+    expect(joined.statusCode).toBe(202);
+    expect(joined.json().job.id).toBe(body.job.id);
+    expect(slowPlan).toHaveBeenCalledTimes(1);
 
     release();
     await vi.waitFor(() => {

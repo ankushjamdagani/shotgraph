@@ -85,7 +85,7 @@ function withHeight(object: PrevisObject, height: number | undefined, body: Prev
 }
 
 /** A place to stand beside the main person: clear of the set and of everybody else. */
-function freeSpot(layout: PrevisLayout, set: PlacePlan, taken: Vec3[]): Vec3 {
+export function freeSpot(layout: PrevisLayout, set: PlacePlan, taken: Vec3[]): Vec3 {
   const people = layout.objects.filter(({ kind }) => kind === 'actor');
   const lead = people.find(({ name }) => layout.camera?.subjects.includes(name)) ?? people[0];
   const middle = lead?.position ?? layout.camera?.targets?.[0]?.position
@@ -113,6 +113,8 @@ export function planShotCamera(options: {
   set: PlacePlan; placeId: string;
   /** What the set was planned from. With it, the camera it was tested with can be used. */
   input?: PlacePlanInput;
+  /** The side and height the camera has to keep, from one that was set up without the set. */
+  keep?: Pick<NonNullable<PrevisLayout['camera']>, 'side' | 'angle'>;
   signal?: AbortSignal; callModel?: typeof runModelJson;
 }): Promise<ShotCameraResult> {
   const { project, projectRoot, previsId, planId, set } = options;
@@ -187,7 +189,7 @@ export function planShotCamera(options: {
     const trajectoryOf = (layout: PrevisLayout, path?: CameraPath) => createRehearsalTrajectory(
       move, durationSec, settings.lensFocalLength, undefined, undefined, settings.shotType, layout, aspect, optics, path);
 
-    const tested = plannedCamera({ set, input: options.input, plan: filmed, film: project, aspectRatio });
+    const tested = options.keep ? undefined : plannedCamera({ set, input: options.input, plan: filmed, film: project, aspectRatio });
     /** How many reasons approval would have against the camera. */
     const refusals = (layout: PrevisLayout, path?: CameraPath) => {
       const frames = path ? pathFrames(path, durationSec)
@@ -217,6 +219,7 @@ export function planShotCamera(options: {
       const layout = previsLayoutSchema.parse(constrainPrevisToSpec(
         completePrevisCamera(known, [plan.notes, plan.movement, spec.viewpoint === 'pov' && 'POV'].filter(Boolean).join('. '), move, plan.action), spec));
       if (!layout.camera) throw new z.ZodError([{ code: 'custom', path: ['camera'], message: 'Name what the camera films: someone in objects, or the id of a thing in set.objects.' }]);
+      if (options.keep && !layout.camera.mount) Object.assign(layout.camera, options.keep);
 
       const taken: Vec3[] = [];
       const unplaced = wanted.filter(({ asset }) => !layout.objects.some(({ name, subjectId }) => subjectId === asset.id || previsSubjectKey(name) === previsSubjectKey(asset.name)))

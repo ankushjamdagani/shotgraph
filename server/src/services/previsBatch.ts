@@ -48,13 +48,14 @@ import { ProjectService, type FilmProject, type ShotCamera, type VersionNode } f
 import { LAYOUT_RULES, panelSpecInput } from './shotCamera/prompt.js';
 import { planShotCamera } from './shotCamera/plan.js';
 import { keepsItsCamera, putCameraInSet, setOfShot } from './placeShot.js';
+import { makeSet, missingSets, waitForSet, type SetAnswer, type SetPlanner } from './setForShots.js';
 import { ensurePrevisShot, ensureScenePrevis } from './scenePrevisNode.js';
 export { ensurePrevisShot, ensureScenePrevis };
 import { resolveRehearsalContext } from './rehearsalContext.js';
 
 const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']);
 
-export type PrevisBatchPanelStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+export type PrevisBatchPanelStatus = 'queued' | 'waiting_for_set' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface PrevisBatchPanelState {
   planId: string;
@@ -566,6 +567,49 @@ function previsPanelBasis(
   };
 }
 
+/** The model that makes the sets. */
+export interface MakeSets { engine?: string; model?: string }
+
+/**
+ * Starts the sets the job's shots lack, one after another, and answers for each of those shots when its set is there.
+ * One that fails holds back only its own shots.
+ */
+async function startMissingSets(
+  job: PrevisBatchJob, options: { projectRoot: string; pinned?: string; overwrite: boolean; makeSets?: MakeSets; planSet?: SetPlanner }, signal?: AbortSignal,
+): Promise<Map<string, Promise<SetAnswer>>> {
+  const answers = new Map<string, Promise<SetAnswer>>();
+  if (!options.makeSets) return answers;
+  const load = () => ProjectService.loadProject(options.projectRoot, { trackOpened: false });
+  let queue: Promise<unknown> = Promise.resolve();
+  for (const missing of await setsToMake(await load(), job.nodeId, job.panels.map(({ planId }) => planId), options)) {
+    const answer = queue.then(async (): Promise<SetAnswer> => {
+      if (signal?.aborted) return { cancelled: true };
+      try {
+        const set = await makeSet(await load(), missing.locationId, options.makeSets, options.planSet);
+        return await waitForSet(job.projectId, set.id, job.id, signal);
+      } catch (error) {
+        return { failed: error instanceof Error ? error.message : 'The 3D set was not made.' };
+      }
+    });
+    queue = answer;
+    for (const panel of job.panels) {
+      if (!missing.planIds.includes(panel.planId)) continue;
+      panel.status = 'waiting_for_set';
+      answers.set(panel.planId, answer);
+    }
+  }
+  job.updatedAt = nowIso();
+  emitJobChange(job.projectId);
+  return answers;
+}
+
+/** The sets that setting up these shots would make: only for shots that would get a camera. */
+export function setsToMake(project: FilmProject, sceneId: string, planIds: readonly string[], options: { pinned?: string; overwrite?: boolean } = {}) {
+  const scene = project.nodes[sceneId];
+  const previs = options.pinned ? project.nodes[options.pinned] : activePrevis(project, sceneId);
+  return missingSets(project, scene, planIds.filter((planId) => !keepsItsCamera(project, previs, planId, Boolean(options.overwrite))));
+}
+
 async function runPrevisBatchJob(
   job: PrevisBatchJob,
   options: {
@@ -574,8 +618,9 @@ async function runPrevisBatchJob(
     pinned?: string;
     overwrite: boolean;
     aspectRatio?: string;
-    generateLayout: PrevisLayoutGenerator;
     planCamera: typeof planShotCamera;
+    makeSets?: MakeSets;
+    planSet?: SetPlanner;
   },
 ): Promise<void> {
   await withSpan(
@@ -592,10 +637,21 @@ async function runPrevisBatchJob(
       // The Previs chosen when the batch started, or the one it made: choosing another one meanwhile does not redirect it.
       let { pinned } = options;
 
-      for (const panelState of job.panels) {
+      const setOf = await startMissingSets(job, options, signal);
+      // Shots whose set is there do not wait for the sets of others.
+      const order = [...job.panels.filter(({ planId }) => !setOf.has(planId)), ...job.panels.filter(({ planId }) => setOf.has(planId))];
+      for (const panelState of order) {
+        const answer = signal?.aborted ? undefined : await setOf.get(panelState.planId);
         if (signal?.aborted) {
           panelState.status = 'skipped';
           panelState.reason = 'cancelled';
+          continue;
+        }
+        if (answer && 'failed' in answer) {
+          panelState.status = 'failed';
+          panelState.reason = answer.failed;
+          job.updatedAt = nowIso();
+          emitJobChange(job.projectId);
           continue;
         }
         await withSpan(
@@ -610,7 +666,7 @@ async function runPrevisBatchJob(
               let previsId: string | undefined;
               let skipReason: CameraReason | undefined;
 
-              // A location with a 3D set never gets invented scenery: its shots are filmed in the set or left alone.
+              // Nobody invents scenery: a shot is filmed in the set of its place, or left alone.
               const before = await ProjectService.loadProject(options.projectRoot, { trackOpened: false });
               const boardBefore = before.nodes[job.nodeId];
               const panelBefore = boardBefore?.shotList?.find((p) => p.id === panelState.planId);
@@ -647,16 +703,9 @@ async function runPrevisBatchJob(
                     skipReason = 'camera.approved';
                     return false;
                   }
-                  if (set) {
-                    skipReason = set.plan ? keepsItsCamera(fresh, existing, freshPanel.id, options.overwrite) : 'set.no_plan';
-                    if (skipReason) return false;
-                    if (existing && record) return false;
-                  }
-                  if (existing && record) {
-                    previsId = existing.id;
-                    if (record.changes && !options.overwrite) skipReason = 'already.has_changes';
-                    return false;
-                  }
+                  skipReason = keepsItsCamera(fresh, existing, freshPanel.id, options.overwrite)
+                    ?? (set?.plan ? undefined : set ? 'set.no_plan' : located?.locationId ? 'set.missing' : 'place.missing');
+                  if (skipReason || (existing && record)) return false;
                   const previs = existing ?? ensureScenePrevis(fresh, freshBoard).node;
                   ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });
                   previsId = previs.id;
@@ -674,7 +723,7 @@ async function runPrevisBatchJob(
                 job.updatedAt = nowIso();
                 return;
               }
-              if (!previsId) {
+              if (!previsId || !set?.plan) {
                 panelState.status = 'skipped';
                 panelState.reason = 'panel.removed';
                 job.updatedAt = nowIso();
@@ -704,20 +753,12 @@ async function runPrevisBatchJob(
               const { camera: { id: plannedId }, added } = target(planned);
 
               // Generate outside the project save lock.
-              const inSet = set?.plan && await options.planCamera({
+              const made = await options.planCamera({
                 project: planned, projectRoot: options.projectRoot, previsId, planId: panelState.planId, cameraId: plannedId,
                 set: set.plan, input: set.input, placeId: set.placeId, signal,
               });
-              const generated = inSet || await options.generateLayout({
-                project: planned,
-                projectRoot: options.projectRoot,
-                nodeId: previsId,
-                planId: panelState.planId,
-                cameraId: plannedId,
-              });
-              const draftId = ('draftId' in generated ? generated.draftId : undefined) ?? generated.traceId;
-              const resolvedDrafts = draftId
-                ? await resolveAppliedDraftEntries(options.projectRoot, [draftId], 'previs-layout')
+              const resolvedDrafts = made.traceId
+                ? await resolveAppliedDraftEntries(options.projectRoot, [made.traceId], 'previs-layout')
                 : undefined;
 
               let commitOutcome:
@@ -777,16 +818,9 @@ async function runPrevisBatchJob(
                     return false;
                   }
                   const { camera } = target(fresh);
-                  if (inSet) putCameraInSet(fresh, previsId!, freshPanel.id, camera.id, set, inSet, resolvedDrafts);
-                  else applyPrevisBlocking(fresh, previsId!, {
-                    blocking: generated.layout,
-                    planId: freshPanel.id,
-                    cameraId: camera.id,
-                    appliedDrafts: resolvedDrafts,
-                    requestTraceId: generated.traceId ?? currentTraceId(),
-                  });
+                  putCameraInSet(fresh, previsId!, freshPanel.id, camera.id, set, made, resolvedDrafts);
                 },
-                { historyLabel: set ? 'Set up a camera in its 3D set' : 'Updated shot blocking' },
+                { historyLabel: 'Set up a camera in its 3D set' },
               );
 
               if (commitOutcome === 'committed') {
@@ -803,7 +837,7 @@ async function runPrevisBatchJob(
               }
               panelState.status = 'failed';
               panelState.reason =
-                error instanceof Error ? error.message : 'Could not suggest blocking.';
+                error instanceof Error ? error.message : 'Could not set up the camera.';
             } finally {
               job.updatedAt = nowIso();
             }
@@ -844,7 +878,7 @@ export function reserveCameraJob(): { jobId: string; release: () => void } {
 export function isShotBeingSetUp(projectId: string, sceneId: string, planId: string, previsId: string): boolean {
   return [...activePrevisBatchJobs.values()].some((job) => job.projectId === projectId && job.nodeId === sceneId
     && (job.status === 'queued' || job.status === 'running')
-    && job.panels.some((panel) => panel.planId === planId && (!panel.previsId || panel.previsId === previsId) && (panel.status === 'queued' || panel.status === 'running')));
+    && job.panels.some((panel) => panel.planId === planId && (!panel.previsId || panel.previsId === previsId) && ['queued', 'waiting_for_set', 'running'].includes(panel.status)));
 }
 
 /** Whether a camera that waits for its job still has one. After a restart of the server it has not. */
@@ -868,7 +902,8 @@ export function startCameraJob(options: {
   inUseAtClick: string | undefined;
   /** Nothing is made when the set has gone by the time the job starts. */
   onlyInSet?: boolean;
-  generateLayout: PrevisLayoutGenerator;
+  /** The side and height to keep, from a camera that was set up without the set. */
+  keep?: Parameters<typeof planShotCamera>[0]['keep'];
   planCamera?: typeof planShotCamera;
 }): PrevisBatchJob {
   const { project, projectRoot, jobId, previsId, planId, cameraId } = options;
@@ -896,27 +931,20 @@ export function startCameraJob(options: {
     const { planOwner: scene, plan } = planById(start, previsId, planId) ?? {};
     if (!scene || !plan) throw new Error('The shot was removed.');
     const set = await setOfShot(start, scene, plan);
-    if (set) {
-      if (!set.plan) throw new Error(skippedShotWords('set.no_plan', start.builtPlaces?.[set.placeId]?.name));
-      const made = await (options.planCamera ?? planShotCamera)({
-        project: start, projectRoot, previsId, planId, cameraId, set: set.plan, input: set.input, placeId: set.placeId, signal: controller.signal,
-      });
-      const appliedDrafts = made.traceId ? await resolveAppliedDraftEntries(projectRoot, [made.traceId], 'previs-layout') : undefined;
-      return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {
-        const now = locatedSet(fresh, fresh.nodes[scene.id], planById(fresh, previsId, planId)!.plan);
-        if (now.placeId !== set.placeId || now.versionId !== set.versionId) {
-          throw new Error(skippedShotWords('set.changed', fresh.builtPlaces?.[set.placeId]?.name));
-        }
-        putCameraInSet(fresh, previsId, planId, cameraId, set, made, appliedDrafts);
-        fillCamera(shot, cameraId, {}, options.inUseAtClick);
-      };
-    }
-    if (options.onlyInSet) throw new Error('cancelled');
-    const generated = await options.generateLayout({ project: start, projectRoot, nodeId: previsId, planId, cameraId });
-    const draftId = generated.draftId ?? generated.traceId;
-    const appliedDrafts = draftId ? await resolveAppliedDraftEntries(projectRoot, [draftId], 'previs-layout') : undefined;
+    if (!set && options.onlyInSet) throw new Error('cancelled');
+    const { locationId } = locatedSet(start, scene, plan);
+    if (!set) throw new Error(skippedShotWords(locationId ? 'set.missing' : 'place.missing', start.assets?.[locationId ?? '']?.name));
+    if (!set.plan) throw new Error(skippedShotWords('set.no_plan', start.builtPlaces?.[set.placeId]?.name));
+    const made = await (options.planCamera ?? planShotCamera)({
+      project: start, projectRoot, previsId, planId, cameraId, set: set.plan, input: set.input, placeId: set.placeId, signal: controller.signal, keep: options.keep,
+    });
+    const appliedDrafts = made.traceId ? await resolveAppliedDraftEntries(projectRoot, [made.traceId], 'previs-layout') : undefined;
     return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {
-      applyPrevisBlocking(fresh, previsId, { blocking: generated.layout, planId, cameraId, appliedDrafts, requestTraceId: generated.traceId ?? currentTraceId() });
+      const now = locatedSet(fresh, fresh.nodes[scene.id], planById(fresh, previsId, planId)!.plan);
+      if (now.placeId !== set.placeId || now.versionId !== set.versionId) {
+        throw new Error(skippedShotWords('set.changed', fresh.builtPlaces?.[set.placeId]?.name));
+      }
+      putCameraInSet(fresh, previsId, planId, cameraId, set, made, appliedDrafts);
       fillCamera(shot, cameraId, {}, options.inUseAtClick);
     };
   };
@@ -975,8 +1003,10 @@ export function startPrevisBatchJob(options: {
   planIds?: string[];
   overwrite?: boolean;
   aspectRatio?: string;
-  generateLayout: PrevisLayoutGenerator;
   planCamera?: typeof planShotCamera;
+  /** Makes the 3D sets these shots lack first. Only when the user was told which. */
+  makeSets?: MakeSets;
+  planSet?: SetPlanner;
 }): PrevisBatchJob {
   const board = options.project.nodes[options.nodeId];
   if (!board || board.stage !== 'scene') {
@@ -1014,8 +1044,9 @@ export function startPrevisBatchJob(options: {
     pinned: activePrevis(options.project, board.id)?.id,
     overwrite: Boolean(options.overwrite),
     aspectRatio: options.aspectRatio,
-    generateLayout: options.generateLayout,
     planCamera: options.planCamera ?? planShotCamera,
+    makeSets: options.makeSets,
+    planSet: options.planSet,
   });
   jobPromises.set(job.id, runPromise);
   void runPromise.finally(() => {

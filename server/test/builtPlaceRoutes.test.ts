@@ -103,7 +103,7 @@ describe('builtPlaceRoutes', () => {
   it('supports create job, link, shared place, version switch, category unlink, duplicate, and refused delete', async () => {
     let versionCounter = 0;
     const saveStub = vi.fn(async (proj: FilmProject, opts: any) => {
-      opts.onPhase?.('Baking 3D place');
+      opts.onPhase?.('Building the 3D set');
       versionCounter += 1;
       const placeId = opts.placeId ?? 'place_stub1';
       const versionId = `ver_${versionCounter}`;
@@ -256,7 +256,7 @@ describe('builtPlaceRoutes', () => {
     });
 
     const slowStub = vi.fn(async (proj: FilmProject, opts: any) => {
-      opts.onPhase?.('Baking 3D place');
+      opts.onPhase?.('Building the 3D set');
       await new Promise<void>((resolve, reject) => {
         if (opts.signal?.aborted) return reject(Object.assign(new Error('Cancelled'), { name: 'AbortError' }));
         opts.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Cancelled'), { name: 'AbortError' })), { once: true });

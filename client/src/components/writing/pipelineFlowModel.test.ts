@@ -251,7 +251,7 @@ describe('a camera that was not set up', () => {
   });
 
   it('is there to check once it was moved or placed', () => {
-    expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, camera: { ...seed.camera, focalLengthMm: 85 } as never }) }))).label).toBe('Check camera');
+    expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, camera: { ...seed.camera, focalLengthMm: 85 } as never }) }))).label).toBe('Place it in the set');
     expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, stagedIn: { placeId: 'set-1', versionId: 'v1' } }) }))).label).toBe('Check camera');
   });
 });

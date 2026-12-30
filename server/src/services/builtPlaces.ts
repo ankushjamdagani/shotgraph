@@ -19,7 +19,7 @@ import {
 import type { PlacePlanStoredData } from '../domain/placePlan.js';
 import { currentTraceId } from '../observability/trace.js';
 import { executeProcess } from '../runners/base.js';
-import { containedPath, serialized } from './fileSafety.js';
+import { atomicWrite, containedPath, serialized } from './fileSafety.js';
 import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import { emitJobChange } from './jobEvents.js';
 import { planBuiltPlace, type PlanBuiltPlaceOptions } from './placePlan/plan.js';
@@ -830,7 +830,11 @@ export interface SaveBuiltPlaceOptions {
   breakMode?: 'light' | 'zone' | 'piece' | 'color' | null;
   baked?: BakedPlaceVersionResult;
   onPhase?: (phase: string) => void;
+  /** What the set and its locations were when the work began. Whatever changed since is left as it is now. */
+  expected?: ExpectedSet;
 }
+
+export interface ExpectedSet { versionId?: string; assets: Record<string, string | undefined> }
 
 export interface SaveBuiltPlaceResult {
   placeId: string;
@@ -838,6 +842,8 @@ export interface SaveBuiltPlaceResult {
   place: BuiltPlace;
   project: FilmProject;
   manifest: BakedPlaceManifest;
+  /** False when the new version was kept but not put to use, because the location changed meanwhile. */
+  used?: boolean;
 }
 
 /** Builds of one place run one after another: clean-up after a failed one must not remove parts the next relies on. */
@@ -867,7 +873,7 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
 
   const versionId = `ver_${nanoid(8)}`;
 
-  options.onPhase?.('Baking 3D place');
+  options.onPhase?.('Building the 3D set');
   const baked = options.baked ?? await bakePlaceVersion({
     source: validSource,
     views: validViews,
@@ -968,17 +974,24 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
     cost: baked.manifest.cost,
   };
 
+  const { expected } = options;
+  let used = true;
   const updatedProject = await ProjectService.mutateProject(
     project.projectRoot,
     (fresh) => {
+      used = true;
       fresh.builtPlaces = fresh.builtPlaces ?? {};
       const existing = fresh.builtPlaces[placeId];
       if (options.placeId !== undefined && !existing) {
-        throw Object.assign(new Error('The 3D place was deleted while its new version was being made.'), { statusCode: 404 });
+        throw Object.assign(new Error('The 3D set was deleted while its new version was being made.'), { statusCode: 404 });
       }
       if (existing) {
-        existing.name = trimmedName;
-        existing.versionId = versionId;
+        // Somebody chose another version meanwhile. Theirs stays, and this one waits among the earlier versions.
+        if (expected && existing.versionId !== expected.versionId) used = false;
+        else {
+          existing.name = trimmedName;
+          existing.versionId = versionId;
+        }
         existing.versions = [...existing.versions, versionEntry];
         existing.updatedAt = now;
       } else {
@@ -994,12 +1007,16 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
 
       for (const assetId of options.assetIds ?? []) {
         const asset = fresh.assets?.[assetId];
-        if (!asset || asset.category !== 'environment') continue;
+        if (!asset || asset.category !== 'environment' || asset.builtPlaceId === placeId) continue;
+        if (expected && asset.builtPlaceId !== expected.assets[assetId]) {
+          used = false;
+          continue;
+        }
         asset.builtPlaceId = placeId;
         asset.updatedAt = now;
       }
     },
-    { historyLabel: options.placeId ? `Update 3D place: ${trimmedName}` : `Save 3D place: ${trimmedName}` },
+    { historyLabel: options.placeId ? `Update 3D set: ${trimmedName}` : `Save 3D set: ${trimmedName}` },
   ).catch(async (err: unknown) => {
     await cleanupNewFiles();
     throw err;
@@ -1017,6 +1034,7 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
     place: updatedProject.builtPlaces![placeId],
     project: updatedProject,
     manifest: baked.manifest,
+    used,
   };
 }
 
@@ -1037,6 +1055,46 @@ export interface PlaceJobRecord {
 
 const activePlaceJobs = new Map<string, PlaceJobRecord>();
 const placeJobControllers = new Map<string, AbortController>();
+const placeJobPromises = new Map<string, Promise<void>>();
+
+const setJobsFile = (projectRoot: string) => path.join(projectRoot, '.studio', 'set-jobs.json');
+
+/** Keeps the jobs that run now on disk, so that a restart can say which were stopped. `done` is about to end. */
+function rememberPlaceJobs(project: FilmProject, done?: string): Promise<void> {
+  const file = setJobsFile(project.projectRoot);
+  return serialized(file, async () => {
+    const running = listPlaceJobs(project.id).filter(({ id, status }) => id !== done && (status === 'queued' || status === 'running'));
+    await atomicWrite(file, JSON.stringify(running, null, 2) + '\n');
+  }).catch(() => {});
+}
+
+const recoveredProjects = new Map<string, Promise<void>>();
+/** Takes up what ran when the server stopped, once per project. Those jobs are over: they are listed as failed. */
+export function recoverPlaceJobs(project: FilmProject): Promise<void> {
+  const key = `${project.id}:${project.projectRoot}`;
+  const known = recoveredProjects.get(key);
+  if (known) return known;
+  const recovery = (async () => {
+    const saved = await fs.readFile(setJobsFile(project.projectRoot), 'utf8').then((text) => JSON.parse(text) as unknown).catch(() => undefined);
+    const stopped = Array.isArray(saved) ? (saved as PlaceJobRecord[]).filter((job) => job?.id && job.projectId === project.id && !activePlaceJobs.has(job.id)) : [];
+    if (!stopped.length) return;
+    for (const job of stopped) {
+      activePlaceJobs.set(job.id, { ...job, status: 'failed', phaseLabel: 'Stopped', error: 'It stopped when the app was closed.', updatedAt: new Date().toISOString() });
+    }
+    await rememberPlaceJobs(project);
+  })();
+  recoveredProjects.set(key, recovery);
+  return recovery;
+}
+
+/** Forgets every job, as a restart of the server does. */
+export function clearPlaceJobs(): void {
+  for (const map of [activePlaceJobs, placeJobControllers, placeJobPromises, recoveredProjects]) map.clear();
+}
+
+export async function waitForPlaceJob(jobId: string): Promise<void> {
+  await placeJobPromises.get(jobId);
+}
 
 export function listPlaceJobs(projectId: string): PlaceJobRecord[] {
   const result: PlaceJobRecord[] = [];
@@ -1075,7 +1133,7 @@ function runPlaceJob(
   const job: PlaceJobRecord = {
     id: jobId,
     projectId: project.id,
-    name: meta.name.trim() || '3D Place',
+    name: meta.name.trim() || '3D set',
     ...(meta.placeId ? { placeId: meta.placeId } : {}),
     ...(meta.assetIds?.length ? { assetIds: [...meta.assetIds] } : {}),
     status: 'running',
@@ -1088,8 +1146,10 @@ function runPlaceJob(
   placeJobControllers.set(jobId, controller);
   emitJobChange(project.id);
 
-  void (async () => {
+  const run = (async () => {
     try {
+      await recoverPlaceJobs(project);
+      await rememberPlaceJobs(project);
       const result = await execute({
         jobId,
         signal: controller.signal,
@@ -1100,15 +1160,17 @@ function runPlaceJob(
           emitJobChange(project.id);
         },
       });
+      await rememberPlaceJobs(project, jobId);
       // The place is in the project by now, so a cancel that came too late is reported as done.
       job.placeId = result.placeId;
       job.versionId = result.versionId;
       job.name = result.place.name;
       job.status = 'complete';
-      job.phaseLabel = 'Complete';
+      job.phaseLabel = result.used === false ? 'Kept, but not used: the location changed meanwhile' : 'Complete';
       job.updatedAt = new Date().toISOString();
       emitJobChange(project.id);
     } catch (err: any) {
+      await rememberPlaceJobs(project, jobId);
       if (controller.signal.aborted || err?.name === 'AbortError' || job.status === 'cancelled') {
         job.status = 'cancelled';
         job.phaseLabel = 'Cancelled';
@@ -1116,7 +1178,7 @@ function runPlaceJob(
         emitJobChange(project.id);
         return;
       }
-      const message = err?.message || 'Failed to build 3D place';
+      const message = err?.message || 'Failed to build 3D set';
       job.status = 'failed';
       job.phaseLabel = 'Failed';
       job.error = message;
@@ -1131,8 +1193,10 @@ function runPlaceJob(
       });
     } finally {
       placeJobControllers.delete(jobId);
+      placeJobPromises.delete(jobId);
     }
   })();
+  placeJobPromises.set(jobId, run);
 
   return job;
 }
@@ -1166,7 +1230,7 @@ export function startPlacePlanJob(
   return runPlaceJob(
     project,
     {
-      name: existingName || firstAssetName || '3D Place',
+      name: existingName || firstAssetName || '3D set',
       placeId: options.placeId,
       assetIds: options.assetIds,
       initialPhase: 'Planning',
@@ -1188,7 +1252,7 @@ export function startPlaceDetailJob(
   return runPlaceJob(
     project,
     {
-      name: existingName || '3D Place',
+      name: existingName || '3D set',
       placeId: options.placeId,
       assetIds,
       initialPhase: `Building, round 1 of ${rounds}`,
@@ -1209,7 +1273,7 @@ export function startPlacePartRebuildJob(
   return runPlaceJob(
     project,
     {
-      name: existingName || '3D Place',
+      name: existingName || '3D set',
       placeId: options.placeId,
       assetIds,
       initialPhase: `Rebuilding ${options.zoneId}`,

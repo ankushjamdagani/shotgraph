@@ -346,14 +346,14 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const nextCategory = body.category ?? asset.category;
     if (body.category !== undefined && body.category !== 'environment') {
       if (body.builtPlaceId) {
-        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D place.' });
+        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D set.' });
       }
       delete baseAsset.builtPlaceId;
     } else if (body.builtPlaceId === null) {
       delete baseAsset.builtPlaceId;
     } else if (body.builtPlaceId !== undefined) {
       if (nextCategory !== 'environment') {
-        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D place.' });
+        return reply.code(400).send({ success: false, error: 'Only environment assets can link to a 3D set.' });
       }
       if (!project.builtPlaces?.[body.builtPlaceId]) {
         return reply.code(400).send({ success: false, error: `Built place "${body.builtPlaceId}" not found.` });

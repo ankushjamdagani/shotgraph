@@ -129,7 +129,7 @@ describe('keyframes', () => {
     expect(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')?.id).toBe('rehearsal_1');
   });
 
-  it.each(['detail', 'plan'] as const)('a frame staged in a %s 3D place keeps or replaces what it shows', async kind => {
+  it.each(['detail', 'plan'] as const)('a frame staged in a %s 3D set keeps or replaces what it shows', async kind => {
     const now = '2026-12-24T00:00:00.000Z';
     const version = { id: 'version_1', kind, createdAt: now, cost: {} as never };
     // The place's newest version is not the one the shot was approved in.

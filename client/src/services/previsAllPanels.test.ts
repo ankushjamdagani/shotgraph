@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilmProject, VersionNode } from '../types';
+import type { AiActionState } from '../components/ai/useAiAction';
 import { apiJson } from './api';
 import { previsAllPanels } from './previsAllPanels';
 
 vi.mock('./api', () => ({
   projectRevision: () => 7,
+  decisionRequired: () => undefined,
   apiJson: vi.fn(),
 }));
 
@@ -37,7 +39,7 @@ describe('previsAllPanels', () => {
       .mockResolvedValueOnce(updated);
     const onProject = vi.fn();
     const onProgress = vi.fn();
-    const result = previsAllPanels(initial, board, { aspectRatio: '16:9', onProject, onProgress });
+    const result = previsAllPanels(initial, board, { aspectRatio: '16:9', sets: {} as AiActionState, onProject, onProgress });
 
     await vi.runAllTimersAsync();
 

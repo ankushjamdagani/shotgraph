@@ -61,7 +61,7 @@ async function places(page: Page, request: APIRequestContext, project: any) {
   await build(request, base, { assetIds: [gate.id, wall.id], source: yard(2) });
   const placeId = (await load()).assets[gate.id].builtPlaceId as string;
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
-  const section = page.getByRole('region', { name: '3D place' });
+  const section = page.getByRole('region', { name: '3D set' });
   const viewer = page.getByRole('dialog', { name: 'Yard' });
   return {
     base, load, placeId, gate, section, viewer,
@@ -76,13 +76,13 @@ async function places(page: Page, request: APIRequestContext, project: any) {
       await expect(viewer.getByRole('group', { name: 'Saved views' })).toBeVisible({ timeout: 20_000 });
     },
     choose: async (item: string) => {
-      await section.getByRole('button', { name: '3D place options' }).click();
+      await section.getByRole('button', { name: '3D set options' }).click();
       await page.getByRole('menuitem', { name: item }).click();
     },
   };
 }
 
-test('A location shows its 3D place, and the view opens, moves and frees the graphics card each time', async ({ page, request, project }) => {
+test('A location shows its 3D set, and the view opens, moves and frees the graphics card each time', async ({ page, request, project }) => {
   test.slow();
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
@@ -125,13 +125,13 @@ test('A location shows its 3D place, and the view opens, moves and frees the gra
   await expect.poll(() => page.evaluate(() => (window as any).liveContexts())).toBe(0);
 });
 
-test('Locations share a 3D place, and it can be renamed, taken off, put back and deleted', async ({ page, request, project }) => {
+test('Locations share a 3D set, and it can be renamed, taken off, put back and deleted', async ({ page, request, project }) => {
   test.slow();
   const { edit, section, load, placeId, gate, choose, base } = await places(page, request, project);
   await edit('Yard gate');
   await choose('Rename');
-  await page.getByRole('textbox', { name: '3D place name' }).fill('Old yard');
-  await page.getByRole('textbox', { name: '3D place name' }).press('Enter');
+  await page.getByRole('textbox', { name: '3D set name' }).fill('Old yard');
+  await page.getByRole('textbox', { name: '3D set name' }).press('Enter');
   await expect(section.getByRole('button', { name: 'Look around Old yard' })).toBeVisible();
   expect((await load()).builtPlaces[placeId].name).toBe('Old yard');
 
@@ -150,7 +150,7 @@ test('Locations share a 3D place, and it can be renamed, taken off, put back and
   await choose('Remove from this location');
   await section.getByRole('button', { name: 'Delete Old yard' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(section.getByText('No 3D place yet.')).toBeVisible();
+  await expect(section.getByText('No 3D set yet.')).toBeVisible();
   expect((await load()).builtPlaces?.[placeId]).toBeUndefined();
 });
 
@@ -163,7 +163,7 @@ test('An earlier version can be brought back, and a damaged one says so and reco
   expect(place.versionId).toBe(place.versions[1].id);
 
   await edit('Yard gate');
-  await section.getByRole('button', { name: '3D place options' }).click();
+  await section.getByRole('button', { name: '3D set options' }).click();
   await page.getByRole('menuitem', { name: 'Earlier versions' }).press('ArrowRight');
   await expect(page.getByRole('menuitemradio', { name: /Taller tower/ })).toBeChecked();
   await page.getByRole('menuitemradio').nth(1).click();
@@ -182,7 +182,7 @@ test('An earlier version can be brought back, and a damaged one says so and reco
   await look();
 });
 
-test('A location without a 3D place offers to plan one with others, and says what is missing', async ({ page, request, project }) => {
+test('A location without a 3D set offers to plan one with others, and says what is missing', async ({ page, request, project }) => {
   test.slow();
   const { edit, section, base } = await places(page, request, project);
   let sent: any;
@@ -191,13 +191,13 @@ test('A location without a 3D place offers to plan one with others, and says wha
     await route.fulfill({ status: 400, json: { success: false, error: 'Plan the shots of these scenes first.' } });
   });
   await edit('Harbour');
-  await section.getByRole('button', { name: 'Plan this place', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Plan this place' });
+  await section.getByRole('button', { name: 'Make the 3D set', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Make the 3D set' });
   await expect(dialog.getByRole('checkbox', { name: /Harbour/ })).toBeChecked();
   await expect(dialog.getByRole('checkbox', { name: /Harbour/ })).toBeDisabled();
   // No scene takes place there, so there is nothing to plan it from.
   await expect(dialog.getByRole('checkbox', { name: /Yard gate/ })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Plan', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Make the 3D set', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Plan the shots of these scenes first.');
   expect(sent.assetIds).toHaveLength(1);
 });
@@ -301,7 +301,7 @@ async function setupStagedShot({
   return { base, load, placeId, previsId, sceneId: yardScene.id as string, shotPlanId, openShotPrevis };
 }
 
-test('A shot can be staged in a planned 3D place, survives reload, and approves a non-blank still', async ({ page, request, project }) => {
+test('A shot can be staged in a planned 3D set, survives reload, and approves a non-blank still', async ({ page, request, project }) => {
   test.slow();
   const { load, placeId, previsId, shotPlanId, openShotPrevis } = await setupStagedShot({ page, request, project });
 

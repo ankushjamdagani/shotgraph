@@ -2,7 +2,7 @@ import { planFacts } from './planFacts.js';
 import { effectivePlan } from './reframe.js';
 import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
-import { approvedCameraOf, shotCameraOf } from './shotCameras.js';
+import { madeWithoutSet, approvedCameraOf, shotCameraOf } from './shotCameras.js';
 import { resolveRehearsalContext } from '../services/rehearsalContext.js';
 import { stableStringify } from './shotBundle.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
@@ -113,7 +113,7 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
       actionMarksFreshnessReasons(shot.actionMarks, approved.actionMarks, approved.durationSec).length ||
       stableStringify(shot.changes) !== stableStringify(approved.ownChanges)) return 'shot';
   const current = sceneInputs(project, previs, planId, shot);
-  if (!current) return 'scene';
+  if (!current || madeWithoutSet(project, previs, planId, shot)) return 'scene';
   // Its own light is the camera's. A light that turns out the same, now from another source, changes nothing.
   if (stableStringify(shot.lightRig) !== stableStringify(approved.ownLight) && stableStringify(current.context.scene.environment?.lightRig)
     !== stableStringify(approved.context?.scene.environment?.lightRig)) return 'shot';
@@ -127,18 +127,25 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
   return 'current';
 }
 
+/** Said wherever a camera from before the set is approved or kept. */
+export const WITHOUT_SET_WORDS = 'This camera was made without the 3D set. Place it in the set first.';
+
+/** Whether a camera can be kept as it is after something around it changed. */
+export function mayKeep(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): { ok: true } | { ok: false; reason: string } {
+  if (madeWithoutSet(project, previs, planId, camera)) return { ok: false, reason: WITHOUT_SET_WORDS };
+  return snapshotChange(project, previs, planId, camera) === 'shot' && approvedCameraOf(project, previs, planId)?.id === camera.id
+    ? { ok: false, reason: 'You changed this camera. Approve it again.' } : { ok: true };
+}
+
 /**
  * The user looked: this camera still suits the plan and the set as they are now. An approval stays the same one.
- * False when the approved camera itself was changed, which only approving it again settles.
+ * Ask `mayKeep` first.
  */
-export function keepCamera(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): boolean {
+export function keepCamera(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): void {
   const plan = planById(project, previs.id, planId)?.plan;
-  if (!plan) return false;
-  const change = snapshotChange(project, previs, planId, camera);
-  if (change === 'shot' && approvedCameraOf(project, previs, planId)?.id === camera.id) return false;
-  if (change === 'scene') camera.approvedRehearsal!.keptFor = fingerprint(sceneInputs(project, previs, planId, camera));
+  if (!plan) return;
+  if (snapshotChange(project, previs, planId, camera) === 'scene') camera.approvedRehearsal!.keptFor = fingerprint(sceneInputs(project, previs, planId, camera));
   camera.madeFor = planFacts(plan);
-  return true;
 }
 
 export function sceneChangeReach(project: FilmProject, previs: VersionNode, nextPrevis: VersionNode) {

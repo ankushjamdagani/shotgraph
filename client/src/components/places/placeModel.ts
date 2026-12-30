@@ -2,7 +2,7 @@ import type { BuiltPlaceVersion, BuiltPlaceVersionKind } from '../../../../serve
 import type { FilmProject, ProjectAsset } from '../../types';
 import { isActiveProjectJob, type ProjectJob } from '../activity/projectJobs';
 
-/** Readable label for a saved view key in a 3D place manifest. */
+/** Readable label for a saved view key in a 3D set manifest. */
 export function formatViewName(key: string): string {
   const trimmed = key.trim();
   if (!trimmed) return '';
@@ -76,8 +76,8 @@ export function placeButtonsForState(opts: {
 }
 
 /** Readable kind label for a built place version. */
-export function formatVersionKind(version: Pick<BuiltPlaceVersion, 'kind'>): 'Plan' | 'Detail' {
-  return version.kind === 'plan' ? 'Plan' : 'Detail';
+export function formatVersionKind(version: Pick<BuiltPlaceVersion, 'kind'>): 'Rough' | 'Detailed' {
+  return version.kind === 'plan' ? 'Rough' : 'Detailed';
 }
 
 /** Locations in the project that link to `placeId`. */
@@ -100,6 +100,27 @@ export function formatPlaceUserList(names: readonly string[]): string {
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** How many approved cameras stand in a set, over all scenes, Previs variants and locations, and in how many scenes. */
+export function approvedInSet(project: Pick<FilmProject, 'nodes'>, placeId: string): { cameras: number; scenes: number } {
+  const scenes = new Set<string>();
+  let cameras = 0;
+  for (const node of Object.values(project.nodes ?? {})) {
+    for (const shot of Object.values(node.previsShots ?? {})) {
+      const approved = shot.cameras.find(({ id, approvedRehearsal }) => id === shot.approved && approvedRehearsal);
+      if (approved?.stagedIn?.placeId !== placeId) continue;
+      cameras += 1;
+      scenes.add(node.parentId ?? node.id);
+    }
+  }
+  return { cameras, scenes: scenes.size };
+}
+
+/** What changing a set means for the cameras approved in it. Nothing when there are none. */
+export function setChangeWords({ cameras, scenes }: { cameras: number; scenes: number }): string | undefined {
+  if (!cameras) return undefined;
+  return `${cameras} approved ${cameras === 1 ? 'camera stands' : 'cameras stand'} in this set${scenes > 1 ? `, in ${scenes} scenes` : ''}. Nothing is lost, but you will have to look at ${cameras === 1 ? 'it' : 'them'} again.`;
 }
 
 export function alsoUsedByText(
@@ -172,12 +193,27 @@ export async function fetchGzipZone(
     throw new Error('Could not load part.');
   }
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('This browser cannot open 3D places.');
+    throw new Error('This browser cannot open 3D sets.');
   }
   const stream = response.body.pipeThrough(new DecompressionStream('gzip'), signal ? { signal } : undefined);
   const buffer = await new Response(stream).arrayBuffer();
   throwIfAborted(signal);
   return buffer;
+}
+
+export interface SetStep { label: string; state: 'done' | 'now' | 'later' }
+
+/** The parts of making a 3D set, and which one its job is in. `follows` adds the camera that waits for it. */
+export function setSteps(phase: string | undefined, follows: boolean): SetStep[] {
+  const fixing = phase?.match(/\((\d+) of (\d+)\)/);
+  const now = !phase || phase === 'Queued' ? -1 : /^Building|^Kept/.test(phase) ? 2 : fixing ? 1 : 0;
+  const labels = [
+    'Planning walls, doors and things',
+    fixing ? `Trying it with the shots, attempt ${fixing[1]} of ${fixing[2]}` : 'Trying it with the shots',
+    'Building it',
+    ...(follows ? ['This shot’s camera'] : []),
+  ];
+  return labels.map((label, at) => ({ label, state: at < now ? 'done' : at === now ? 'now' : 'later' }));
 }
 
 function matchesPlaceAsset(job: ProjectJob, assetId: string): boolean {
@@ -208,7 +244,7 @@ export function placeJobPhaseForAsset(
   const title = job.title ?? '';
   const colon = title.indexOf(': ');
   const phase = colon >= 0 ? title.slice(colon + 2) : '';
-  return phase || 'Building…';
+  return phase || 'Making the 3D set…';
 }
 
 /** Latest failed `place` job error for this location when no newer job exists, else null. */
@@ -228,7 +264,7 @@ export function placeJobErrorForAsset(
     }
   }
   if (latest?.status === 'failed') {
-    return latest.error ?? 'Failed to plan 3D place.';
+    return latest.error ?? 'The 3D set was not made.';
   }
   return null;
 }
@@ -237,7 +273,7 @@ function extractPhaseFromTitle(title: string | undefined): string {
   const text = title ?? '';
   const colon = text.indexOf(': ');
   const phase = colon >= 0 ? text.slice(colon + 2) : '';
-  return phase || 'Building…';
+  return phase || 'Making the 3D set…';
 }
 
 /** Active `place` job for a specific `placeId` when running, else null. */

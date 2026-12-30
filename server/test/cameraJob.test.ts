@@ -2,14 +2,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PrevisLayout } from '../src/services/previsLayout.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 import { validateProject } from '../src/services/projectValidation.js';
+import { addSet, writeSetPlan } from './helpers/setForFilm.js';
 import { film, useApp } from './helpers/undoFilm.js';
 
 /** What the model answers, decided by each test. */
 const layout = vi.hoisted(() => ({ make: undefined as undefined | (() => Promise<unknown>) }));
-vi.mock('../src/services/previsBatch.js', async (original) => {
-  const real = await original<typeof import('../src/services/previsBatch.js')>();
-  return { ...real, generatePrevisLayout: async () => ({ layout: await layout.make!() }) };
-});
+vi.mock('../src/services/shotCamera/plan.js', () => ({
+  planShotCamera: async () => ({ layout: await layout.make!(), missing: [], unplaced: [], problems: [] }),
+}));
 useApp();
 afterEach(async () => (await import('../src/services/previsBatch.js')).clearPrevisBatchJobs());
 
@@ -19,6 +19,8 @@ const mara = { objects: [{ name: 'Mara', shape: 'box', kind: 'actor', color: '#3
 async function setUp() {
   const made = await film();
   const planId = (await made.load()).nodes[SCENE].shotList![0].id;
+  await made.change((project) => addSet(project, 'loc_sample'));
+  await writeSetPlan(made.projectRoot);
   const url = `/nodes/${PREVIS}/shots/${planId}`;
   const ok = async (sent: ReturnType<typeof made.me.send>, status = 200) => {
     const response = await sent;
@@ -26,6 +28,8 @@ async function setUp() {
     return response.json();
   };
   const { cameraId: one } = await ok(made.me.send('PATCH', `${url}/cameras/in-use`, { revision: (await made.load()).revision ?? 0, camera: { cameraMovement: 'orbit' } }));
+  // It was set up in the set, so it can be approved.
+  await made.change((project) => { project.nodes[PREVIS].previsShots![planId].cameras[0].stagedIn = { placeId: 'place-1', versionId: 'v1' }; });
   const shot = async () => (await made.load()).nodes[PREVIS].previsShots![planId];
   const done = async (jobId: string) => (await import('../src/services/previsBatch.js')).waitForPrevisBatchJob(jobId);
   let finish!: (value: unknown) => void, fail!: (error: Error) => void;

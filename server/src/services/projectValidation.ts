@@ -56,10 +56,10 @@ export function validateProject(project: FilmProject) {
     for (const asset of Object.values(project.assets ?? {})) {
         if (!asset.builtPlaceId) continue;
         if (asset.category !== 'environment') {
-            throw Object.assign(new Error(`Asset "${asset.name}" cannot link to a 3D place unless its category is environment.`), { statusCode: 400 });
+            throw Object.assign(new Error(`Asset "${asset.name}" cannot link to a 3D set unless its category is environment.`), { statusCode: 400 });
         }
         if (!project.builtPlaces?.[asset.builtPlaceId]) {
-            throw Object.assign(new Error(`Asset "${asset.name}" references missing 3D place "${asset.builtPlaceId}".`), { statusCode: 400 });
+            throw Object.assign(new Error(`Asset "${asset.name}" references missing 3D set "${asset.builtPlaceId}".`), { statusCode: 400 });
         }
     }
     for (const node of Object.values(project.nodes)) {

@@ -1,9 +1,11 @@
 import type { FilmProject, VersionNode } from '../types';
+import type { AiActionState } from '../components/ai/useAiAction';
 import { apiJson, projectRevision } from './api';
+import { makeSets, withMissingSets } from './missingSets';
 
 export type PrevisBatchProgress = {
   planId: string;
-  status: 'creating' | 'blocking' | 'saving' | 'done' | 'skipped' | 'failed';
+  status: 'creating' | 'making_set' | 'blocking' | 'saving' | 'done' | 'skipped' | 'failed';
   error?: string;
   /** Why it was skipped: a `CameraReason`. */
   reason?: string;
@@ -11,7 +13,7 @@ export type PrevisBatchProgress = {
 
 interface ServerPrevisBatchPanel {
   planId: string;
-  status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+  status: 'queued' | 'waiting_for_set' | 'running' | 'done' | 'skipped' | 'failed';
   reason?: string;
   previsId?: string;
 }
@@ -46,12 +48,13 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 function mapPanelProgress(panel: ServerPrevisBatchPanel): PrevisBatchProgress {
   if (panel.status === 'queued') return { planId: panel.planId, status: 'creating' };
+  if (panel.status === 'waiting_for_set') return { planId: panel.planId, status: 'making_set' };
   if (panel.status === 'running') return { planId: panel.planId, status: 'blocking' };
   if (panel.status === 'failed') {
     return {
       planId: panel.planId,
       status: 'failed',
-      error: panel.reason || 'Could not suggest blocking.',
+      error: panel.reason || 'The camera could not be set up.',
     };
   }
   if (panel.status === 'skipped') return { planId: panel.planId, status: 'skipped', reason: panel.reason };
@@ -121,13 +124,14 @@ export async function previsAllPanels(
   scene: VersionNode,
   options: {
     aspectRatio?: string;
-    concurrency?: number;
+    /** What makes the 3D sets that are missing. The user is asked first. */
+    sets: AiActionState;
     signal?: AbortSignal;
     onProject: (project: FilmProject) => void;
     onProgress: (progress: PrevisBatchProgress) => void;
   },
 ) {
-  const { job } = await apiJson<{ job: ServerPrevisBatchJob }>(
+  const started = await withMissingSets([], (locationIds) => apiJson<{ job: ServerPrevisBatchJob }>(
     `/api/projects/${initial.id}/nodes/${scene.id}/previs-batch`,
     {
       method: 'POST',
@@ -137,10 +141,12 @@ export async function previsAllPanels(
       body: JSON.stringify({
         revision: projectRevision(initial.id),
         ...(options.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
+        ...makeSets(options.sets, locationIds),
       }),
     },
-  );
-  return (await pollPrevisBatchJob(initial.id, job, options, initial)) ?? initial;
+  ));
+  if (!started) return initial;
+  return (await pollPrevisBatchJob(initial.id, started.job, options, initial)) ?? initial;
 }
 
 /** Resumes polling if an active Previs batch job is already running for this storyboard. */

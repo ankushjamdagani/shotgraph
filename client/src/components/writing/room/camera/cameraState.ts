@@ -11,7 +11,7 @@ export interface CameraPlace { locationId?: string; name?: string }
 export type CameraStepState =
   | { kind: 'no-camera-needed' }
   | { kind: 'no-set'; place: CameraPlace }
-  | { kind: 'making-set'; place: CameraPlace; jobId: string; words?: string }
+  | { kind: 'making-set'; place: CameraPlace; jobId?: string; words?: string; /** This shot's camera is set up as soon as the set is there. */ follows: boolean }
   | { kind: 'set-failed'; place: CameraPlace; error?: string }
   | { kind: 'setting-up'; jobId?: string }
   | { kind: 'failed'; error?: string }
@@ -38,17 +38,21 @@ export function cameraStepState({ project, scene, previs, shot, jobs = [] }: {
     return { kind: shot.rehearsalState === 'approved' && previs.previsShots?.[plan.id]?.approved === camera.id ? 'done' : 'ready' };
   }
   if (needsNoCamera(plan)) return { kind: 'no-camera-needed' };
-  if (shot.cameraJob?.state === 'working') return { kind: 'setting-up', jobId: shot.cameraJob.jobId };
+  const waits = shot.cameraJob?.state === 'working' && shot.cameraJob.waitsForSet;
+  if (shot.cameraJob?.state === 'working' && !waits) return { kind: 'setting-up', jobId: shot.cameraJob.jobId };
 
   const locationId = shotPlaceId(project, scene, plan) || undefined;
   const asset = locationId ? project.assets?.[locationId] : undefined;
   const place = { locationId, name: asset?.name };
   const set = asset?.builtPlaceId ? project.builtPlaces?.[asset.builtPlaceId] : undefined;
+  const job = jobs
+    .filter((item) => item.registry === 'place' && locationId && item.assetIds?.includes(locationId))
+    .sort((a, b) => b.startedAt - a.startedAt)[0];
+  const running = job && isActiveProjectJob(job) ? job : undefined;
+  // Cancelling takes this shot out of the wait; the set itself goes on while anybody else wants it.
+  if (waits) return { kind: 'making-set', place, jobId: shot.cameraJob!.jobId, words: running?.title?.split(': ').at(-1), follows: true };
   if (!set) {
-    const job = jobs
-      .filter((item) => item.registry === 'place' && locationId && item.assetIds?.includes(locationId))
-      .sort((a, b) => b.startedAt - a.startedAt)[0];
-    if (job && isActiveProjectJob(job)) return { kind: 'making-set', place, jobId: job.id, words: job.title?.split(': ').at(-1) };
+    if (running) return { kind: 'making-set', place, jobId: running.id, words: running.title?.split(': ').at(-1), follows: false };
     if (job?.status === 'failed') return { kind: 'set-failed', place, error: job.error };
     return { kind: 'no-set', place };
   }

@@ -1,6 +1,6 @@
 import { isUntouched } from '../../../../server/src/domain/shotCameras';
 import { filmedPlan } from '../../../../server/src/domain/reframe';
-import { approvedCameraOf, shotCameraOf } from '../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, madeWithoutSet, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
@@ -35,6 +35,8 @@ export interface PartWork {
   error?: string;
   /** The batch it is part of, to stop it. */
   jobId?: string;
+  /** Its 3D set is made first. */
+  waitsForSet?: boolean;
 }
 
 /** Reads the newest batch that holds this scene or shot. */
@@ -47,11 +49,11 @@ function partWork(jobs: readonly ProjectJob[], registry: ProjectJob['registry'],
     const item = job.items?.find((part) => part.nodeId === nodeId && part.planId === planId
       && (!camera || !part.previsId || part.previsId === camera.previsId));
     if (!item) continue;
-    const working = isActiveProjectJob(job) && (item.status === 'queued' || item.status === 'running');
+    const working = isActiveProjectJob(job) && !['done', 'skipped', 'failed'].includes(item.status);
     const error = item.status === 'failed' ? item.error : item.status === 'skipped' ? cameraReasonWords(item.reason, camera?.setName) : undefined;
     newest = {
       startedAt: job.startedAt,
-      work: working ? { state: 'working', jobId: job.id } : item.status === 'failed' || error ? { state: 'failed', error } : undefined,
+      work: working ? { state: 'working', jobId: job.id, ...(item.status === 'waiting_for_set' ? { waitsForSet: true } : {}) } : item.status === 'failed' || error ? { state: 'failed', error } : undefined,
     };
   }
   return newest?.work;
@@ -89,6 +91,10 @@ export interface SceneShotEntry {
   hasFrames: boolean;
   /** Its camera is being set up in the background, or that failed. */
   cameraJob?: PartWork;
+  /** Its camera is from before the location had a 3D set, and has to be placed in it. */
+  withoutSet?: boolean;
+  /** Where it plays, as far as its camera needs a 3D set. */
+  place?: { locationId: string; name: string; hasSet: boolean };
   /** The same for its frames, and for the takes made of the whole scene. */
   frameJob?: PartWork;
   takeJob?: PartWork;
@@ -248,9 +254,12 @@ export function buildPipelineFlowModel(
 
           const hasSketch = Boolean(layerPicture(project, sceneNode, plan, 'sketch'));
           const rehearsalState = resolveRehearsalState(project, previsNode, plan.id);
-          const placeId = project.assets?.[shotPlaceId(project, sceneNode, plan) ?? '']?.builtPlaceId;
-          const setName = placeId ? project.builtPlaces?.[placeId]?.name : undefined;
+          const location = project.assets?.[shotPlaceId(project, sceneNode, plan) ?? ''];
+          const set = location?.builtPlaceId ? project.builtPlaces?.[location.builtPlaceId] : undefined;
+          const setName = set?.name;
           const emptyCamera = isEmptyCamera(project, sceneNode, previsNode, plan, setName);
+          const counting = shotCameraOf(project, previsNode, plan.id);
+          const withoutSet = Boolean(previsNode && counting && !emptyCamera && madeWithoutSet(project, previsNode, plan.id, counting));
           const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
           const hasKeyframe = Boolean(layerPicture(project, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
@@ -279,6 +288,8 @@ export function buildPipelineFlowModel(
             durationSec,
             rehearsalState,
             ...(emptyCamera ? { emptyCamera } : {}),
+            ...(withoutSet ? { withoutSet } : {}),
+            ...(location ? { place: { locationId: location.id, name: location.name, hasSet: Boolean(set) } } : {}),
             cameraJob: rehearsalState === 'none' || emptyCamera
               ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id, { previsId: previsNode?.id, setName }) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),

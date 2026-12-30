@@ -39,7 +39,7 @@ export function countingCamera(shot: PrevisShot | undefined, locationId: string)
 
 /** Still as it was seeded from the plan: nobody framed it, placed it, moved anyone or approved it. */
 export function isUntouched(camera: ShotCamera, plan: ShotPlan): boolean {
-  if (camera.making || camera.approvedRehearsal || camera.changes || camera.stagedIn || camera.lightRig || camera.actionMarks?.length) return false;
+  if (camera.making || camera.approvedRehearsal || camera.changes || camera.stagedIn || camera.floor || camera.lightRig || camera.actionMarks?.length) return false;
   const { shotType, lens, movement, duration } = camera.madeFor;
   const seed = seedPrevisShot({ ...plan, shotType, lens, movement, duration }, undefined, undefined);
   // A batch may have seeded it with an aspect ratio of its own.
@@ -88,6 +88,12 @@ export function shotLocation(project: CameraProject, previs: CameraOwner, planId
   const scene = project.nodes[previs.parentId ?? ''];
   const plan = scene?.shotList?.find(({ id }) => id === planId);
   return (plan && shotPlaceId(project, scene, plan)) ?? '';
+}
+
+/** A camera from before its location had a 3D set. It stays, but films another place than the shots in the set do. */
+export function madeWithoutSet(project: CameraProject & { builtPlaces?: Record<string, unknown> }, previs: CameraOwner, planId: string, camera: ShotCamera): boolean {
+  const placeId = project.assets?.[shotLocation(project, previs, planId)]?.builtPlaceId;
+  return !camera.stagedIn && Boolean(placeId && project.builtPlaces?.[placeId]);
 }
 
 /** The camera that counts for a shot of this Previs, or the one asked for. */

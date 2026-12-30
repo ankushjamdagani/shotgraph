@@ -26,7 +26,7 @@ export interface ProjectJob {
 export interface ProjectJobItem {
   nodeId: string;
   planId?: string;
-  status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+  status: 'queued' | 'waiting_for_set' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
   /** Why it was skipped: a `CameraReason`. */
   reason?: string;

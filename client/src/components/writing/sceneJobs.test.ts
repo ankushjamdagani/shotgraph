@@ -118,3 +118,24 @@ describe('jobLabel', () => {
     expect(jobLabel(job, entry)).toEqual({ label, name: `${label} ${prep} scene 3` });
   });
 });
+
+describe('3D sets on the way to the cameras', () => {
+  const at = (name: string, hasSet = false) => ({ place: { locationId: name, name, hasSet } });
+
+  it('names the sets that are missing, once each, and none for a shot without a camera', () => {
+    const entry = { ...scene([shot('a', at('Pier')), shot('b', at('Pier')), shot('c', at('Yard', true)), shot('d', { ...at('Road'), noCamera: true })]), index: 0 };
+    const [job] = sceneJobs(entry);
+    expect(job).toEqual({ kind: 'set-up-cameras', planIds: ['a', 'b', 'c'], sets: [{ locationId: 'Pier', name: 'Pier' }] });
+    expect(jobLabel(job, entry)).toEqual({ label: 'Make the 3D set, then 3 cameras', name: 'Make the 3D set of Pier, then 3 cameras for scene 1' });
+  });
+
+  it('says that a set is being made while every camera waits for one', () => {
+    const waits = shot('a', { ...at('Pier'), cameraJob: { ...working, jobId: 'b', waitsForSet: true } });
+    expect(runningWork(scene([waits]))).toEqual({ kind: 'sets', jobId: 'b', set: 'Pier' });
+    expect(runningWork(scene([waits, shot('b', { cameraJob: { ...working, jobId: 'b' } })]))).toMatchObject({ kind: 'cameras' });
+  });
+
+  it('leads to a camera from before the set instead of approving it', () => {
+    expect(sceneJobs(scene([shot('a', { rehearsalState: 'draft', withoutSet: true })]))).toEqual([{ kind: 'check-cameras', planIds: ['a'] }]);
+  });
+});

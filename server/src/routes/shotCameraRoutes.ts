@@ -6,13 +6,15 @@ import { reframe } from '../domain/reframe.js';
 import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
 import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, shotLocation } from '../domain/shotCameras.js';
-import { keepCamera } from '../domain/shotRehearsal.js';
+import { keepCamera, mayKeep } from '../domain/shotRehearsal.js';
 import { cameraChanges, shotLayout, withPlace } from '../domain/shotSet.js';
 import { approveCamera, cameraPathSchema, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { appliedDraftsSchema, resolveAppliedDraftEntries } from '../observability/lineage.js';
-import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, type PrevisLayoutGenerator, locatedSet } from '../services/previsBatch.js';
+import { applyPrevisBlocking, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, locatedSet } from '../services/previsBatch.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
 import { lightRigSchema } from '../domain/scene.js';
+import { SETS_MISSING, skippedShotWords } from '../domain/cameraReasons.js';
+import { layoutByHand } from '../services/cameraByHand.js';
 import { needsNoCamera } from '../domain/shotSpec.js';
 import { previsLayoutSchema } from '../services/previsLayout.js';
 import { ProjectService, type FilmProject, type ShotCamera } from '../services/projectService.js';
@@ -21,7 +23,6 @@ import { ensurePrevisShot } from '../services/scenePrevisNode.js';
 import { currentTraceId } from '../observability/trace.js';
 
 export interface ShotCameraRouteDeps {
-  generateLayout: PrevisLayoutGenerator;
   resolveProjectRoot: (projectId?: string) => Promise<{ projectRoot: string; project?: FilmProject }>;
 }
 
@@ -76,16 +77,29 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
 
   const cameraName = (camera: ShotCamera, name: string) => `camera ${camera.number} of ${name}`;
 
-  server.post(`${BASE}/cameras`, async (req) => {
+  server.post(`${BASE}/cameras`, async (req, reply) => {
     const input = z.union([
       z.object({ copyOf: z.string().min(1), revision: revision.optional() }).strict(),
-      z.object({ fromPlan: z.literal(true), revision: revision.optional() }).strict(),
+      z.object({
+        fromPlan: z.literal(true), revision: revision.optional(),
+        /** A camera whose size, side, height, lens, move and length the new one keeps. */
+        like: z.string().min(1).optional(),
+      }).strict(),
+      // For somebody who places everything: the cast stands there already, and no model is asked.
+      z.object({ byHand: z.literal(true), revision: revision.optional() }).strict(),
       // For somebody who only opens Camera: a shot in a set that has no camera yet gets its first one.
       z.object({ ifNone: z.literal(true) }).strict(),
     ]).parse(req.body);
     if ('ifNone' in input) {
       const { project, projectRoot, previs, scene, plan, planId } = await find(req);
       const set = needsNoCamera(plan) ? undefined : await setOfShot(project, scene, plan);
+      if (set && !set.plan) {
+        const { locationId = '' } = locatedSet(project, scene, plan);
+        return reply.code(409).send({
+          error: skippedShotWords('set.no_plan', project.builtPlaces?.[set.placeId]?.name), code: SETS_MISSING,
+          needsDecision: [{ locationId, name: project.assets?.[locationId]?.name ?? 'this place' }],
+        });
+      }
       if (!set?.plan) return { success: true, project };
       const { jobId, release } = reserveCameraJob();
       let made: { cameraId: string; inUseAtClick: string | undefined } | undefined;
@@ -112,24 +126,50 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
           made = { cameraId: camera.id, inUseAtClick: shot.inUse };
         }, { historyLabel: `Started the first camera of ${plan.label || 'a shot'}` });
         if (!made) return { success: true, project: saved };
-        const job = startCameraJob({ project: saved, projectRoot, jobId, previsId: previs.id, planId, ...made, onlyInSet: true, generateLayout: deps.generateLayout });
+        const job = startCameraJob({ project: saved, projectRoot, jobId, previsId: previs.id, planId, ...made, onlyInSet: true });
         return { success: true, project: saved, cameraId: made.cameraId, job };
       } finally {
         release();
       }
     }
+    if ('byHand' in input) {
+      const { project, previs, scene, plan, planId, locationId, name, save } = await find(req, input.revision);
+      const set = await setOfShot(project, scene, plan);
+      if (set && !set.plan) throw fail(skippedShotWords('set.no_plan', project.builtPlaces?.[set.placeId]?.name), 422);
+      const shot = (previs.previsShots ??= {})[planId] ??= { cameras: [], lastNumber: 0 };
+      const last = camerasHere(shot, locationId).at(-1);
+      // Somebody worked on one meanwhile, for example in another window.
+      if (last && !isUntouched(last, plan)) return { success: true, project, cameraId: last.id };
+      const start = { ...seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio), locationId, madeFor: planFacts(plan),
+        ...(set ? { stagedIn: { placeId: set.placeId, versionId: set.versionId } } : { floor: true as const }) };
+      const camera = last ? Object.assign(last, start) : addCamera(shot, start);
+      shot.inUse = camera.id;
+      plan.noCamera = false;
+      const layout = layoutByHand(project, previs, scene, plan, camera, set?.plan);
+      if (layout) camera.changes = cameraChanges(project, previs, scene.shotList, planId, camera, layout);
+      await save(`Set up ${cameraName(camera, name)} by hand`);
+      return { success: true, project, cameraId: camera.id };
+    }
     if ('fromPlan' in input) {
       const { project, projectRoot, previs, scene, plan, planId, locationId, name, save } = await find(req, input.revision);
       const shot = (previs.previsShots ??= {})[planId] ??= { cameras: [], lastNumber: 0 };
       if (camerasBeingMade(shot, locationId).length) throw fail('A camera is already being made for this shot.', 422);
+      const like = input.like === undefined ? undefined : camerasHere(shot, locationId).find(({ id }) => id === input.like);
+      if (input.like !== undefined && !like) throw fail('This camera is gone.', 404);
+      const framing = like && shotLayout(project, previs, scene.shotList, planId, like.id)?.camera;
+      const seed = seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
+      if (like) {
+        // Where it stood means nothing in the set.
+        const { path: _path, cameraOffset: _camera, targetOffset: _target, ...settings } = structuredClone(like.camera ?? {});
+        Object.assign(seed, { camera: { ...seed.camera, ...settings }, plannedDurationSec: like.plannedDurationSec ?? seed.plannedDurationSec });
+      }
       const { jobId, release } = reserveCameraJob(), inUseAtClick = shot.inUse;
-      const camera = addCamera(shot, {
-        ...seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio), locationId, madeFor: planFacts(plan), making: jobId,
-      });
+      const camera = addCamera(shot, { ...seed, locationId, madeFor: planFacts(plan), making: jobId });
       plan.noCamera = false;
       try {
         await save(`Made ${cameraName(camera, name)} from the plan`, inUseAtClick ? { cameraBefore: { previsId: previs.id, planId, cameraId: inUseAtClick } } : {});
-        const job = startCameraJob({ project, projectRoot, jobId, previsId: previs.id, planId, cameraId: camera.id, inUseAtClick, generateLayout: deps.generateLayout });
+        const job = startCameraJob({ project, projectRoot, jobId, previsId: previs.id, planId, cameraId: camera.id, inUseAtClick,
+          ...(framing ? { keep: { side: framing.side, angle: framing.angle } } : {}) });
         return { success: true, project, cameraId: camera.id, job };
       } finally {
         release();
@@ -259,6 +299,8 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
   server.post(`${BASE}/cameras/:cameraId/keep`, async (req, reply) => {
     const found = await findCamera(req);
     const { project, previs, plan, planId, shot, camera, name, save } = found;
+    const may = mayKeep(project, previs, planId, camera);
+    if (!may.ok) return reply.code(422).send({ error: may.reason });
     // Keeping the approved camera makes its approval count again, so the set gets the same say as on approval.
     if (shot.approved === camera.id) {
       try {
@@ -269,7 +311,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
         return reply.code(422).send(details);
       }
     }
-    if (!keepCamera(project, previs, planId, camera)) return reply.code(422).send({ error: 'Approve the camera again.' });
+    keepCamera(project, previs, planId, camera);
     await save(`Kept ${cameraName(camera, name)}`);
     return { success: true, project, cameraId: camera.id };
   });

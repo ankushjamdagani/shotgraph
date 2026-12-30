@@ -8,7 +8,10 @@ import {
   findZoneRootForObject,
   formatPartName,
   formatPlaceUserList,
+  approvedInSet,
   formatVersionKind,
+  setChangeWords,
+  setSteps,
   formatViewName,
   isClickNotDrag,
   locationSceneCounts,
@@ -42,7 +45,7 @@ describe('placeUsers and alsoUsedByText', () => {
     },
   } as unknown as FilmProject;
 
-  it('finds locations sharing a 3D place', () => {
+  it('finds locations sharing a 3D set', () => {
     expect(placeUsers(project, 'p1').map((a) => a.name)).toEqual(['Courtyard', 'Alley', 'Gate']);
     expect(placeUsers(project, 'p1', 'a').map((a) => a.name)).toEqual(['Alley', 'Gate']);
     expect(placeUsers(project, 'p2', 'e')).toEqual([]);
@@ -192,8 +195,8 @@ describe('placeJobPhaseForAsset and placeJobErrorForAsset', () => {
 
 describe('formatVersionKind', () => {
   it('formats plan and detail version labels', () => {
-    expect(formatVersionKind({ kind: 'plan' })).toBe('Plan');
-    expect(formatVersionKind({ kind: 'detail' })).toBe('Detail');
+    expect(formatVersionKind({ kind: 'plan' })).toBe('Rough');
+    expect(formatVersionKind({ kind: 'detail' })).toBe('Detailed');
   });
 });
 
@@ -259,5 +262,28 @@ describe('placeButtonsForState', () => {
   it('disables buttons while a job is running', () => {
     expect(placeButtonsForState({ versionKind: 'plan', hasPlan: true, hasActiveJob: true }).disabled).toBe(true);
     expect(placeButtonsForState({ versionKind: 'detail', hasPlan: true, hasActiveJob: true }).disabled).toBe(true);
+  });
+});
+
+describe('what a 3D set says', () => {
+  it('shows which part of the set is being made', () => {
+    const states = (phase: string | undefined, follows = false) => setSteps(phase, follows).map(({ state }) => state);
+    expect(states(undefined)).toEqual(['later', 'later', 'later']);
+    expect(states('Planning')).toEqual(['now', 'later', 'later']);
+    expect(states('Fixing the plan (2 of 3)')).toEqual(['done', 'now', 'later']);
+    expect(setSteps('Fixing the plan (2 of 3)', false)[1].label).toBe('Trying it with the shots, attempt 2 of 3');
+    expect(states('Building the 3D set', true)).toEqual(['done', 'done', 'now', 'later']);
+  });
+
+  it('counts the approved cameras in a set over scenes and variants', () => {
+    const shot = (placeId: string, approved = true) => ({ cameras: [{ id: 'c', stagedIn: { placeId }, ...(approved ? { approvedRehearsal: {} } : {}) }], approved: 'c', lastNumber: 1 });
+    const project = { nodes: {
+      one: { id: 'one', parentId: 's1', previsShots: { a: shot('p'), b: shot('other'), c: shot('p', false) } },
+      two: { id: 'two', parentId: 's1', previsShots: { a: shot('p') } },
+      three: { id: 'three', parentId: 's2', previsShots: { d: shot('p') } },
+    } } as never;
+    expect(approvedInSet(project, 'p')).toEqual({ cameras: 3, scenes: 2 });
+    expect(setChangeWords({ cameras: 3, scenes: 2 })).toContain('3 approved cameras stand in this set, in 2 scenes');
+    expect(setChangeWords({ cameras: 0, scenes: 0 })).toBeUndefined();
   });
 });

@@ -2,7 +2,7 @@ import { ATTR, recordEvent, withSpan } from '../../observability/trace.js';
 import { runModelJson } from '../../runners/modelRunner.js';
 import type { PlacePlan, PlacePlanInput, PlacePlanProblem } from '../../domain/placePlan.js';
 import type { FilmProject } from '../projectService.js';
-import { saveBuiltPlace, type SaveBuiltPlaceOptions, type SaveBuiltPlaceResult } from '../builtPlaces.js';
+import { saveBuiltPlace, type ExpectedSet, type SaveBuiltPlaceOptions, type SaveBuiltPlaceResult } from '../builtPlaces.js';
 import { planBoxes } from './boxes.js';
 import { checkPlan } from './check.js';
 import { extractPlaceInput } from './input.js';
@@ -35,6 +35,7 @@ export interface PlanBuiltPlaceOptions {
   previousPlan?: PlacePlan;
   signal?: AbortSignal;
   onPhase?: (phase: string) => void;
+  expected?: ExpectedSet;
   callModel?: PlanModelCall;
   savePlace?: (project: FilmProject, opts: SaveBuiltPlaceOptions) => Promise<SaveBuiltPlaceResult>;
 }
@@ -167,6 +168,7 @@ export async function planBuiltPlace(
         planData: { input, plan: validPlan },
         signal: options.signal,
         onPhase: options.onPhase,
+        expected: options.expected,
       });
     },
   );

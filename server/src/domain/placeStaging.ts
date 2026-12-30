@@ -19,7 +19,7 @@ type StagingPrevisLike = AssetNodeLike & {
 };
 
 /**
- * The built 3D place a shot is staged in, if `stagedIn` is set, the place still exists,
+ * The built 3D set a shot is staged in, if `stagedIn` is set, the place still exists,
  * and the shot's location Asset currently links to that same `builtPlaceId`.
  */
 export function shotBuiltPlace(

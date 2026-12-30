@@ -538,7 +538,7 @@ export function PlaceViewer({
         const manifestUrl = mediaUrl(projectId, placeFiles(place.id, place.versionId).manifest);
         const res = await fetch(manifestUrl, { signal });
         if (signal.aborted) return;
-        if (!res.ok) throw new Error(`Could not load 3D place (${res.status}).`);
+        if (!res.ok) throw new Error(`Could not load 3D set (${res.status}).`);
         const manifest = (await res.json()) as PlaceManifest;
         if (signal.aborted) return;
 
@@ -649,8 +649,8 @@ export function PlaceViewer({
         setStatus({ kind: 'ready' });
       } catch (err) {
         if (signal.aborted) return;
-        console.error('3D place failed to load', err);
-        setStatus({ kind: 'error', message: 'This 3D place could not be opened.' });
+        console.error('3D set failed to load', err);
+        setStatus({ kind: 'error', message: 'This 3D set could not be opened.' });
       }
     })();
 

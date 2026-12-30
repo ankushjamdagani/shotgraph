@@ -9,6 +9,7 @@ import {
   cancelPrevisBatchJob,
   clearPrevisBatchJobs,
   isShotBeingSetUp,
+  setsToMake,
   startPrevisBatchJob,
   waitForPrevisBatchJob,
 } from '../src/services/previsBatch.js';
@@ -17,14 +18,24 @@ import { placeFiles } from '../src/domain/builtPlace.js';
 import type { PrevisLayout } from '../src/services/previsLayout.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 import { listProjectJobs } from '../src/services/projectJobs.js';
+import { clearPlaceJobs, listPlaceJobs, waitForPlaceJob } from '../src/services/builtPlaces.js';
+import { makeSet } from '../src/services/setForShots.js';
+import type { PlanBuiltPlaceOptions } from '../src/services/placePlan/plan.js';
 import { makePlacePlan } from './helpers/placeProject.js';
+
+/** These films have no script, and what a set is planned from is tested with the planner. */
+vi.mock('../src/services/placePlan/input.js', async (original) => ({ ...await original<object>(), extractPlaceInput: () => ({ places: [], scenes: [] }) }));
 
 const tempRoots: string[] = [];
 
 afterEach(async () => {
   clearPrevisBatchJobs();
-  await Promise.all(tempRoots.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  clearPlaceJobs();
+  await Promise.all(tempRoots.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })));
 });
+
+/** What a planned camera has beside its layout. */
+const NOTHING = { missing: [], unplaced: [], problems: [] };
 
 function sampleLayout(name: string): PrevisLayout {
   return {
@@ -57,6 +68,7 @@ async function createSceneProject(panelCount = 2): Promise<FilmProject> {
     action: `Action beat ${idx + 1}`,
     notes: '',
     duration: 4,
+    locationId: 'yard',
   }));
   const project: FilmProject = {
     id: 'proj_batch',
@@ -72,7 +84,13 @@ async function createSceneProject(panelCount = 2): Promise<FilmProject> {
     styleMarkdown: '',
     styleTokens: {},
     basePresetId: 'naturalist_doc',
-    assets: {},
+    assets: { yard: { ...buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }), builtPlaceId: 'place-1' } },
+    builtPlaces: {
+      'place-1': {
+        id: 'place-1', name: 'Yard', versionId: 'v1', createdAt: now, updatedAt: now,
+        versions: [{ id: 'v1', kind: 'plan', createdAt: now, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }],
+      },
+    },
     nodes: {
       node_scene: {
         id: 'node_scene',
@@ -92,6 +110,11 @@ async function createSceneProject(panelCount = 2): Promise<FilmProject> {
     },
   };
   await fs.writeFile(path.join(root, '.studio', 'project.json'), JSON.stringify(project, null, 2), 'utf8');
+  const plan = makePlacePlan();
+  plan.shots[0].id = 'pnl-1';
+  const file = path.join(root, placeFiles('place-1', 'v1').plan);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, gzipSync(JSON.stringify({ input: {}, plan })));
   return ProjectService.loadProject(root, { trackOpened: false });
 }
 
@@ -104,7 +127,7 @@ describe('previsBatch', () => {
     await ProjectService.saveProject(project);
     const job = startPrevisBatchJob({
       project, projectRoot: project.projectRoot, nodeId: 'node_scene',
-      generateLayout: async () => ({ layout: sampleLayout('Hero') }),
+      planCamera: async () => ({ ...NOTHING, layout: sampleLayout('Hero') }),
     });
     expect(job.panels.map(panel => panel.planId)).toEqual(['pnl-1']);
     await waitForPrevisBatchJob(job.id);
@@ -113,16 +136,16 @@ describe('previsBatch', () => {
   it("runs panels sequentially into the Scene's one Previs and marks panels done", async () => {
     const project = await createSceneProject(2);
     const order: string[] = [];
-    const generateLayout = vi.fn(async ({ planId }) => {
+    const planCamera = vi.fn(async ({ planId }: { planId: string }) => {
       order.push(planId);
-      return { layout: sampleLayout(`Hero_${planId}`), traceId: 'a'.repeat(32) };
+      return { ...NOTHING, layout: sampleLayout(`Hero_${planId}`), traceId: 'a'.repeat(32) };
     });
 
     const job = startPrevisBatchJob({
       project,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const finalJob = await waitForPrevisBatchJob(job.id);
 
@@ -143,18 +166,18 @@ describe('previsBatch', () => {
 
   it.each(['action', 'look', 'lookTarget', 'travel'] as const)('skips a panel whose %s changed mid-run with panel.changed', async field => {
     const project = await createSceneProject(1);
-    const generateLayout = vi.fn(async () => {
+    const planCamera = vi.fn(async () => {
       await ProjectService.mutateProject(project.projectRoot, (fresh) => {
         fresh.nodes.node_scene.shotList![0][field] = 'Edited mid-run';
       });
-      return { layout: sampleLayout('Actor') };
+      return { ...NOTHING, layout: sampleLayout('Actor') };
     });
 
     const job = startPrevisBatchJob({
       project,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const finalJob = await waitForPrevisBatchJob(job.id);
 
@@ -173,12 +196,12 @@ describe('previsBatch', () => {
     const project = await createSceneProject(1);
     const job = startPrevisBatchJob({
       project, projectRoot: project.projectRoot, nodeId: 'node_scene',
-      generateLayout: async () => {
+      planCamera: async () => {
         await ProjectService.mutateProject(project.projectRoot, (fresh) => {
           fresh.assets!.tom = buildProjectAsset({ id: 'tom', name: 'Tom' });
           fresh.nodes.node_scene.assetBindings = [{ assetId: 'tom' }];
         });
-        return { layout: sampleLayout('Actor') };
+        return { ...NOTHING, layout: sampleLayout('Actor') };
       },
     });
     expect((await waitForPrevisBatchJob(job.id))?.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
@@ -186,7 +209,7 @@ describe('previsBatch', () => {
 
   it('skips a panel removed mid-run with panel.removed', async () => {
     const project = await createSceneProject(2);
-    const generateLayout = vi.fn(async ({ planId }) => {
+    const planCamera = vi.fn(async ({ planId }: { planId: string }) => {
       if (planId === 'pnl-1') {
         await ProjectService.mutateProject(project.projectRoot, (fresh) => {
           fresh.nodes.node_scene.shotList = fresh.nodes.node_scene.shotList!.filter(
@@ -194,14 +217,14 @@ describe('previsBatch', () => {
           );
         });
       }
-      return { layout: sampleLayout('Actor') };
+      return { ...NOTHING, layout: sampleLayout('Actor') };
     });
 
     const job = startPrevisBatchJob({
       project,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const finalJob = await waitForPrevisBatchJob(job.id);
 
@@ -219,18 +242,18 @@ describe('previsBatch', () => {
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
       planIds: ['pnl-1'],
-      generateLayout: async () => ({ layout: sampleLayout('FirstPass') }),
+      planCamera: async () => ({ ...NOTHING, layout: sampleLayout('FirstPass') }),
     });
     await waitForPrevisBatchJob(firstJob.id);
 
     const afterFirst = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-    const generateSecond = vi.fn(async () => ({ layout: sampleLayout('SecondPass') }));
+    const generateSecond = vi.fn(async () => ({ ...NOTHING, layout: sampleLayout('SecondPass') }));
     const secondJob = startPrevisBatchJob({
       project: afterFirst,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
       overwrite: false,
-      generateLayout: generateSecond,
+      planCamera: generateSecond,
     });
     const finalSecond = await waitForPrevisBatchJob(secondJob.id);
 
@@ -238,7 +261,7 @@ describe('previsBatch', () => {
     expect(finalSecond?.panels[0]).toMatchObject({
       planId: 'pnl-1',
       status: 'skipped',
-      reason: 'already.has_changes',
+      reason: 'camera.placed',
     });
     expect(finalSecond?.panels[1]).toMatchObject({
       planId: 'pnl-2',
@@ -252,7 +275,7 @@ describe('previsBatch', () => {
       nodeId: 'node_scene',
       planIds: ['pnl-1'],
       overwrite: true,
-      generateLayout: async () => ({ layout: sampleLayout('Overwritten') }),
+      planCamera: async () => ({ ...NOTHING, layout: sampleLayout('Overwritten') }),
     });
     const finalOverwrite = await waitForPrevisBatchJob(overwriteJob.id);
     expect(finalOverwrite?.panels[0]).toMatchObject({ planId: 'pnl-1', status: 'done' });
@@ -264,18 +287,18 @@ describe('previsBatch', () => {
   it("reuses the Scene's Previs when retrying a partial batch", async () => {
     const project = await createSceneProject(2);
     let failSecond = true;
-    const generateLayout = vi.fn(async ({ planId }) => {
+    const planCamera = vi.fn(async ({ planId }: { planId: string }) => {
       if (planId === 'pnl-2' && failSecond) {
         throw new Error('Model timeout');
       }
-      return { layout: sampleLayout(`Layout_${planId}`) };
+      return { ...NOTHING, layout: sampleLayout(`Layout_${planId}`) };
     });
 
     const first = startPrevisBatchJob({
       project,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const firstResult = await waitForPrevisBatchJob(first.id);
     expect(firstResult?.panels[0].status).toBe('done');
@@ -291,14 +314,14 @@ describe('previsBatch', () => {
       project: reloaded,
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const retryResult = await waitForPrevisBatchJob(retry.id);
 
     expect(retryResult?.panels[0]).toMatchObject({
       planId: 'pnl-1',
       status: 'skipped',
-      reason: 'already.has_changes',
+      reason: 'camera.placed',
       previsId: pnl1PrevisId,
     });
     expect(retryResult?.panels[1]).toMatchObject({
@@ -333,21 +356,21 @@ describe('previsBatch', () => {
     const { node } = ensureScenePrevis(project, project.nodes.node_scene!);
     node.previsShots = { [panels[0].id]: oneCamera() };
     await ProjectService.saveProject(project);
-    const generateLayout = vi.fn(async ({ planId }) => {
-      return { layout: sampleLayout(`Hero_${planId}`) };
+    const planCamera = vi.fn(async ({ planId }: { planId: string }) => {
+      return { ...NOTHING, layout: sampleLayout(`Hero_${planId}`) };
     });
     const job = startPrevisBatchJob({
       project: await ProjectService.loadProject(project.projectRoot, { trackOpened: false }),
       projectRoot: project.projectRoot,
       nodeId: 'node_scene',
-      generateLayout,
+      planCamera,
     });
     const finalJob = await waitForPrevisBatchJob(job.id);
     expect(finalJob?.panels.map(panel => panel.status)).toEqual(['skipped', 'done', 'skipped']);
     expect(finalJob?.panels[0]?.reason).toBe('spec.skips_previs');
     const saved = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     expect(saved.nodes.node_scene!.shotList).toEqual(panels);
-    expect(generateLayout).toHaveBeenCalledTimes(1);
+    expect(planCamera).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -355,53 +378,36 @@ describe('previsBatch in a location with a 3D set', () => {
   /** Shots 1 and 2 play in a set that was planned for shot 1 only; shot 3 plays somewhere without a set. */
   async function setProject(withPlan = true): Promise<FilmProject> {
     const project = await createSceneProject(3);
-    const at = '2026-01-01T00:00:00.000Z';
-    project.assets!.yard = { ...buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }), builtPlaceId: 'place-1' };
     project.assets!.road = buildProjectAsset({ id: 'road', name: 'Road', category: 'environment' });
-    project.builtPlaces = {
-      'place-1': {
-        id: 'place-1', name: 'Yard', versionId: 'v1', createdAt: at, updatedAt: at,
-        versions: [{ id: 'v1', kind: 'plan', createdAt: at, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }],
-      },
-    };
-    const panels = project.nodes.node_scene.shotList!;
-    panels[0].locationId = panels[1].locationId = 'yard';
-    panels[2].locationId = 'road';
+    project.nodes.node_scene.shotList![2].locationId = 'road';
     await ProjectService.saveProject(project);
-    if (withPlan) {
-      const plan = makePlacePlan();
-      plan.shots[0].id = 'pnl-1';
-      const file = path.join(project.projectRoot, placeFiles('place-1', 'v1').plan);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, gzipSync(JSON.stringify({ input: {}, plan })));
-    }
+    if (!withPlan) await fs.rm(path.join(project.projectRoot, placeFiles('place-1', 'v1').plan));
     return ProjectService.loadProject(project.projectRoot, { trackOpened: false });
   }
   const inSet = { layout: sampleLayout('Hero'), missing: [{ name: 'Swing' }], unplaced: [], problems: [] };
   const load = (project: FilmProject) => ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-  async function run(project: FilmProject, options: { planIds?: string[]; overwrite?: boolean } = {}, generateLayout = vi.fn(async () => ({ layout: sampleLayout('Hero') })), planCamera = vi.fn(async () => inSet)) {
-    const job = startPrevisBatchJob({ project, projectRoot: project.projectRoot, nodeId: 'node_scene', generateLayout, planCamera, ...options });
-    return { job: (await waitForPrevisBatchJob(job.id))!, generateLayout, planCamera };
+  type Options = Partial<Parameters<typeof startPrevisBatchJob>[0]>;
+  async function run(project: FilmProject, options: Options = {}, planCamera = vi.fn(async () => inSet)) {
+    const job = startPrevisBatchJob({ project, projectRoot: project.projectRoot, nodeId: 'node_scene', planCamera, ...options });
+    return { job: (await waitForPrevisBatchJob(job.id))!, planCamera };
   }
 
-  it('films shots inside the set, whatever the set was planned for, and suggests a layout elsewhere', async () => {
+  it('films shots inside the set, whatever the set was planned for, and none elsewhere', async () => {
     const project = await setProject();
-    const { job, generateLayout, planCamera } = await run(project);
+    const { job, planCamera } = await run(project);
 
     expect(job.panels).toEqual([
       expect.objectContaining({ planId: 'pnl-1', status: 'done' }),
       expect.objectContaining({ planId: 'pnl-2', status: 'done' }),
-      expect.objectContaining({ planId: 'pnl-3', status: 'done' }),
+      expect.objectContaining({ planId: 'pnl-3', status: 'skipped', reason: 'set.missing' }),
     ]);
     expect(planCamera).toHaveBeenCalledTimes(2);
     expect(planCamera).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-2', placeId: 'place-1' }));
-    expect(generateLayout).toHaveBeenCalledTimes(1);
-    expect(generateLayout).toHaveBeenCalledWith(expect.objectContaining({ planId: 'pnl-3' }));
 
     const shots = (await load(project)).nodes[job.panels[0].previsId!].previsShots!;
     expect(cameraOf(shots['pnl-1']).stagedIn).toMatchObject({ placeId: 'place-1' });
     expect(cameraOf(shots['pnl-2'])).toMatchObject({ stagedIn: { placeId: 'place-1', versionId: 'v1' }, missing: [{ name: 'Swing' }] });
-    expect(cameraOf(shots['pnl-3']).stagedIn).toBeUndefined();
+    expect(shots['pnl-3']).toBeUndefined();
   });
 
   it('tells the page why a shot was skipped', async () => {
@@ -413,14 +419,14 @@ describe('previsBatch in a location with a 3D set', () => {
 
   it('never invents scenery where the set has no readable plan', async () => {
     const project = await setProject(false);
-    const { job, generateLayout } = await run(project, { planIds: ['pnl-1'] });
+    const { job, planCamera } = await run(project, { planIds: ['pnl-1'] });
     expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'set.no_plan' });
-    expect(generateLayout).not.toHaveBeenCalled();
+    expect(planCamera).not.toHaveBeenCalled();
   });
 
   it('drops a camera when its set gets a new version meanwhile, and saves nothing for a cancelled job', async () => {
     const project = await setProject();
-    const { job } = await run(project, { planIds: ['pnl-1'] }, undefined, vi.fn(async () => {
+    const { job } = await run(project, { planIds: ['pnl-1'] }, vi.fn(async () => {
       await ProjectService.mutateProject(project.projectRoot, (fresh) => {
         const place = fresh.builtPlaces!['place-1'];
         place.versions.push({ ...place.versions[0], id: 'v2' });
@@ -432,7 +438,7 @@ describe('previsBatch in a location with a 3D set', () => {
 
     const planCamera = vi.fn(async ({ signal }: { signal?: AbortSignal }) => { cancelPrevisBatchJob(running.projectId, running.id); signal?.throwIfAborted(); return inSet; });
     const again = await setProject();
-    const running = startPrevisBatchJob({ project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-1'], generateLayout: vi.fn(), planCamera: planCamera as never });
+    const running = startPrevisBatchJob({ project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-1'], planCamera: planCamera as never });
     await waitForPrevisBatchJob(running.id);
     expect(planCamera).toHaveBeenCalledTimes(1);
     const shots = Object.values((await load(again)).nodes).find(({ stage }) => stage === 'previs')!.previsShots!;
@@ -440,7 +446,7 @@ describe('previsBatch in a location with a 3D set', () => {
     expect(cameraOf(shots['pnl-1']).changes).toBeUndefined();
   });
 
-  it.each(['pnl-1', 'pnl-3'])('leaves the approved camera of %s alone, even when it overwrites', async (planId) => {
+  it.each(['pnl-1'])('leaves the approved camera of %s alone, even when it overwrites', async (planId) => {
     const project = await setProject();
     const { job } = await run(project, { planIds: [planId] });
     const previsId = job.panels[0].previsId!;
@@ -452,11 +458,11 @@ describe('previsBatch in a location with a 3D set', () => {
     const before = (await load(project)).nodes[previsId].previsShots![planId];
     const again = await run(await load(project), { planIds: [planId], overwrite: true });
     expect(again.job.panels[0]).toMatchObject({ status: 'skipped', reason: 'camera.approved' });
-    expect(again.generateLayout).not.toHaveBeenCalled();
+    expect(again.planCamera).not.toHaveBeenCalled();
     expect((await load(project)).nodes[previsId].previsShots![planId]).toEqual(before);
   });
 
-  it.each(['pnl-1', 'pnl-3'])('plans a second camera of %s with the settings that camera gets', async (planId) => {
+  it.each(['pnl-1'])('plans a second camera of %s with the settings that camera gets', async (planId) => {
     const project = await setProject();
     const { job } = await run(project, { planIds: [planId] });
     const previsId = job.panels[0].previsId!;
@@ -468,7 +474,6 @@ describe('previsBatch in a location with a 3D set', () => {
     const settingsOf = (at: FilmProject, id?: string) => at.nodes[previsId].previsShots![planId].cameras.find((camera) => camera.id === id)?.camera;
     const look = (options: { project: FilmProject; cameraId?: string }) => asked.push(settingsOf(options.project, options.cameraId));
     const again = await run(await load(project), { planIds: [planId], overwrite: true },
-      vi.fn(async (options) => { look(options); return { layout: sampleLayout('Hero') }; }) as never,
       vi.fn(async (options) => { look(options); return inSet; }) as never);
     expect(again.job.panels[0]).toMatchObject({ status: 'done' });
     const shot = (await load(project)).nodes[previsId].previsShots![planId];
@@ -480,7 +485,7 @@ describe('previsBatch in a location with a 3D set', () => {
 
   it('saves no camera for a shot that was marked as needing none meanwhile', async () => {
     const project = await setProject();
-    const { job } = await run(project, { planIds: ['pnl-1'] }, undefined, vi.fn(async () => {
+    const { job } = await run(project, { planIds: ['pnl-1'] }, vi.fn(async () => {
       await ProjectService.mutateProject(project.projectRoot, (fresh) => { fresh.nodes.node_scene.shotList![0].noCamera = true; });
       return inSet;
     }));
@@ -492,19 +497,121 @@ describe('previsBatch in a location with a 3D set', () => {
     const { job } = await run(project, { planIds: ['pnl-1'] });
     const previsId = job.panels[0].previsId!;
     const seen: boolean[] = [];
-    await run(await load(project), { planIds: ['pnl-1'], overwrite: true }, undefined, vi.fn(async () => {
+    await run(await load(project), { planIds: ['pnl-1'], overwrite: true }, vi.fn(async () => {
       seen.push(...[previsId, 'another'].map((id) => isShotBeingSetUp(project.id, 'node_scene', 'pnl-1', id)));
       return inSet;
     }));
     expect(seen).toEqual([true, false]);
   });
 
-  it('drops a suggested layout when its location gets a set meanwhile', async () => {
+  /** A planner that makes a set the way the real one does, as far as the project goes. */
+  const planner = (made = vi.fn()) => vi.fn(async (project: FilmProject, options: PlanBuiltPlaceOptions) => {
+    options.onPhase?.('Planning');
+    await made(options);
+    options.signal?.throwIfAborted();
+    const placeId = options.placeId ?? `place-of-${options.assetIds[0]}`, versionId = `v-${placeId}`;
+    const file = path.join(project.projectRoot, placeFiles(placeId, versionId).plan);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, gzipSync(JSON.stringify({ input: {}, plan: makePlacePlan() })));
+    const at = '2026-01-01T00:00:00.000Z';
+    const updated = await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+      fresh.builtPlaces![placeId] = {
+        id: placeId, name: 'Made', versionId, createdAt: at, updatedAt: at,
+        versions: [...(fresh.builtPlaces![placeId]?.versions ?? []), { id: versionId, kind: 'plan', createdAt: at, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }],
+      };
+      for (const id of options.assetIds) fresh.assets![id].builtPlaceId = placeId;
+    });
+    return { placeId, versionId, place: updated.builtPlaces![placeId], project: updated, manifest: {} as never };
+  });
+
+  /** Three shots at three places, two of them without a set. */
+  async function threePlaces() {
     const project = await setProject();
-    const { job } = await run(project, { planIds: ['pnl-3'] }, vi.fn(async () => {
-      await ProjectService.mutateProject(project.projectRoot, (fresh) => { fresh.assets!.road.builtPlaceId = 'place-1'; });
-      return { layout: sampleLayout('Hero') };
+    project.assets!.pier = buildProjectAsset({ id: 'pier', name: 'Pier', category: 'environment' });
+    project.nodes.node_scene.shotList![1].locationId = 'pier';
+    await ProjectService.saveProject(project);
+    return load(project);
+  }
+
+  it('makes the sets that are missing first, and one that fails holds back only its own shots', async () => {
+    const project = await threePlaces();
+    const order: string[] = [];
+    const planSet = planner(vi.fn(async ({ assetIds }: PlanBuiltPlaceOptions) => {
+      order.push(`set ${assetIds[0]}`);
+      if (assetIds[0] === 'pier') throw new Error('The model did not answer.');
     }));
-    expect(job.panels[0]).toMatchObject({ status: 'skipped', reason: 'panel.changed' });
+    const { job } = await run(project, { makeSets: {}, planSet }, vi.fn(async ({ planId }: { planId: string }) => { order.push(planId); return inSet; }) as never);
+    expect(job.panels).toEqual([
+      expect.objectContaining({ planId: 'pnl-1', status: 'done' }),
+      expect.objectContaining({ planId: 'pnl-2', status: 'failed', reason: 'The model did not answer.' }),
+      expect.objectContaining({ planId: 'pnl-3', status: 'done' }),
+    ]);
+    expect(order.filter((entry) => entry.startsWith('set'))).toEqual(['set pier', 'set road']);
+    expect(order.at(-1)).toBe('pnl-3');
+    expect((await load(project)).assets!.road.builtPlaceId).toBe('place-of-road');
+  });
+
+  it('names the sets it would make, but none for a shot that needs no camera', async () => {
+    const project = await threePlaces();
+    const plans = project.nodes.node_scene.shotList!;
+    const names = async () => (await setsToMake(project, 'node_scene', plans.map(({ id }) => id))).map(({ name }) => name);
+    expect(await names()).toEqual(['Pier', 'Road']);
+    Object.assign(plans[2], { shotType: 'Insert', movement: 'Static' });
+    expect(await names()).toEqual(['Pier']);
+  });
+
+  it('plans a new version of a set that has no plan', async () => {
+    const project = await setProject(false);
+    const planSet = planner();
+    const { job } = await run(project, { planIds: ['pnl-1'], makeSets: {}, planSet });
+    expect(planSet).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ placeId: 'place-1', previousPlan: undefined }));
+    expect(job.panels[0]).toMatchObject({ status: 'done' });
+    expect((await load(project)).builtPlaces!['place-1'].versions).toHaveLength(2);
+  });
+
+  it('makes one set for two jobs, and stops it only when nobody waits any more', async () => {
+    const project = await threePlaces();
+    let finish = () => {};
+    const planSet = planner(vi.fn(() => new Promise<void>((resolve) => { finish = resolve; })));
+    const start = () => startPrevisBatchJob({
+      project, projectRoot: project.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: {}, planSet,
+    });
+    const one = start(), two = start();
+    await vi.waitFor(() => expect(planSet).toHaveBeenCalled());
+    await vi.waitFor(() => expect([one, two].map(({ panels }) => panels[0].status)).toEqual(['waiting_for_set', 'waiting_for_set']));
+    // Both have joined the wait once neither can take another step.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    cancelPrevisBatchJob(project.id, one.id);
+    await waitForPrevisBatchJob(one.id);
+    expect(listPlaceJobs(project.id)[0].status).toBe('running');
+    finish();
+    expect((await waitForPrevisBatchJob(two.id))!.panels[0]).toMatchObject({ status: 'done' });
+    expect(planSet).toHaveBeenCalledTimes(1);
+
+    const again = await threePlaces();
+    const alone = startPrevisBatchJob({
+      project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: {}, planSet,
+    });
+    await vi.waitFor(() => expect(planSet).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    cancelPrevisBatchJob(again.id, alone.id);
+    await waitForPrevisBatchJob(alone.id);
+    expect(listPlaceJobs(again.id).at(-1)!.status).toBe('cancelled');
+    finish();
+  });
+
+  it('says after a restart that a set was stopped', async () => {
+    const project = await threePlaces();
+    let finish = () => {};
+    const started = await makeSet(project, 'road', {}, planner(vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }))));
+    const file = path.join(project.projectRoot, '.studio', 'set-jobs.json');
+    await vi.waitFor(async () => expect(JSON.parse(await fs.readFile(file, 'utf8'))).toHaveLength(1));
+    const ended = waitForPlaceJob(started.id);
+    clearPlaceJobs();
+    const listed = (await listProjectJobs(project)).find(({ id }) => id === started.id);
+    expect(listed).toMatchObject({ registry: 'place', status: 'failed', assetIds: ['road'], error: 'It stopped when the app was closed.' });
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual([]);
+    finish();
+    await ended;
   });
 });

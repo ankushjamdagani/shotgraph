@@ -135,7 +135,7 @@ describe('builtPlace domain', () => {
 
     const missingLink = makeMinimalProject();
     missingLink.assets!.loc1.builtPlaceId = 'place_missing';
-    expect(() => validateProject(missingLink)).toThrow(/missing 3D place/i);
+    expect(() => validateProject(missingLink)).toThrow(/missing 3D set/i);
 
     const wrongCategory = makeMinimalProject();
     wrongCategory.assets!.loc1.category = 'prop';

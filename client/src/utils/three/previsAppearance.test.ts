@@ -306,7 +306,7 @@ describe('Previs 3D detail', () => {
     }
   });
 
-  it('keeps bare shapes at Blocking detail outside a 3D place and fades walk swing when stand < 1', () => {
+  it('keeps bare shapes at Blocking detail outside a 3D set and fades walk swing when stand < 1', () => {
     const scene = new Scene();
     setupPrevisScene(scene, {
       objects: [{

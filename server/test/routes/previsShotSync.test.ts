@@ -152,7 +152,7 @@ describe('Previs shot record ↔ shot plan', () => {
     await request('PATCH', wide + '/cameras/in-use', { revision: next.revision, camera: { shotType: 'close_up', cameraMovement: 'static' } });
     const changed = await load();
     expect(rehearsalChange(changed, changed.nodes[previsId], 'wide')).toBe('shot');
-    expect(await request('POST', wide + '/cameras/in-use/keep', {}, 422)).toMatchObject({ error: 'Approve the camera again.' });
+    expect(await request('POST', wide + '/cameras/in-use/keep', {}, 422)).toMatchObject({ error: 'You changed this camera. Approve it again.' });
   });
 
   it('compares a stale editor with the resolved layout and saves only its changes', async () => {

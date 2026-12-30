@@ -85,7 +85,7 @@ describe('staged place in previs scene', () => {
     vi.unstubAllGlobals();
   });
 
-  it('draws people as figures in a 3D place, even at Blocking detail', () => {
+  it('draws people as figures in a 3D set, even at Blocking detail', () => {
     const scene = new THREE.Scene();
     setupPrevisScene(scene, {
       objects: [{ name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b', size: [0.5, 1.7, 0.36], position: [0, 0.85, 0] }],

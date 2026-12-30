@@ -6,7 +6,7 @@ import { cancelPrevisBatchJob, listPrevisBatchJobs, type PrevisBatchJob } from '
 import { cancelShotPlanBatch, listShotPlanBatches, type ShotPlanBatchJob } from './shotPlanBatch.js';
 import { cancelTakeBatch, listTakeBatches, type TakeBatchJob } from './takeBatch.js';
 import { cancelVoiceJob, listVoiceJobs } from './voiceGenerationService.js';
-import { cancelPlaceJob, listPlaceJobs } from './builtPlaces.js';
+import { cancelPlaceJob, listPlaceJobs, recoverPlaceJobs } from './builtPlaces.js';
 import type { FilmProject } from './projectService.js';
 
 export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'shot-plan' | 'take-batch' | 'voice' | 'place';
@@ -38,7 +38,7 @@ export interface NormalizedProjectJob {
 export interface ProjectJobItem {
   nodeId: string;
   planId?: string;
-  status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+  status: 'queued' | 'waiting_for_set' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
   /** Why it was skipped: a `CameraReason`. */
   reason?: string;
@@ -236,6 +236,7 @@ export async function listProjectJobs(
     });
   }
 
+  await recoverPlaceJobs(project);
   for (const job of listPlaceJobs(project.id)) {
     const mapped = mapQueueStatus(job.status);
     normalized.push({

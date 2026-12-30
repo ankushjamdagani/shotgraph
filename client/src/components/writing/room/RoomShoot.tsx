@@ -312,7 +312,8 @@ export function RoomShoot({
       .map((v) => ({ assetId: asset.id, variantId: v.id, name: `${asset.name} · ${v.label}`, url: v.media!.mediaUrl })),
   );
 
-  const approvedCameraId = approvedCameraOf(project, project.nodes[node.parentId ?? ''], plan.id)?.id;
+  const approvedCamera = approvedCameraOf(project, project.nodes[node.parentId ?? ''], plan.id);
+  const approvedCameraId = approvedCamera?.id;
   const takeTraceId = selectedTake?.artifacts.metadata?.lastTraceId;
   const takeSettled = !step.flag && takes.pickedTakeId === selectedTake?.id;
   const showsTake = Boolean(selectedTake?.artifacts.mediaUrl);
@@ -385,6 +386,9 @@ export function RoomShoot({
       fields={
         <>
           {warning}
+          {view === 'frame' && approvedCamera && !approvedCamera.stagedIn && !warning && (
+            <p role="note" className="rounded-lg border border-subtle p-3 text-text-secondary">Made without a 3D set, so the surroundings may not match other shots.</p>
+          )}
           {view === 'frame' ? (
             <FrameList
               projectId={project.id}

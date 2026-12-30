@@ -3,14 +3,13 @@ import { gunzipSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { PLACE_NOTE_MAX, placeBookmarksSchema, placeFiles, placeIdSchema } from '../domain/builtPlace.js';
-import type { PlacePlan, PlacePlanStoredData } from '../domain/placePlan.js';
+import type { PlacePlanStoredData } from '../domain/placePlan.js';
 import {
   listPlaceJobs,
   saveBuiltPlace,
   startPlaceBuildJob,
   startPlaceDetailJob,
   startPlacePartRebuildJob,
-  startPlacePlanJob,
   validatePlaceSource,
   validatePlaceViews,
   type BakedPlaceManifest,
@@ -20,10 +19,10 @@ import {
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
 import type { BuildPlaceDetailOptions } from '../services/placeBuild/buildDetail.js';
 import type { RebuildPlacePartOptions } from '../services/placeBuild/rebuildPart.js';
-import { extractPlaceInput } from '../services/placePlan/input.js';
 import type { PlanBuiltPlaceOptions } from '../services/placePlan/plan.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { requireProviderAccess } from '../services/providerPreferences.js';
+import { activeSetJob, askForSet, startSet } from '../services/setForShots.js';
 
 export interface BuiltPlaceRoutesDeps {
   resolveProjectRoot: (
@@ -122,77 +121,19 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
     const { project } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
 
-    const assets = project.assets ?? {};
-    for (const assetId of body.assetIds) {
-      const asset = assets[assetId];
-      if (!asset || asset.category !== 'environment') {
-        return reply.code(400).send({ success: false, error: `Unknown location "${assetId}".` });
-      }
-    }
-
-    let combinedAssetIds = [...new Set(body.assetIds)];
-    let previousPlan: PlacePlan | undefined;
-
-    if (body.placeId !== undefined) {
-      const existing = project.builtPlaces?.[body.placeId];
-      if (!existing) {
-        return reply.code(404).send({ success: false, error: `Built place "${body.placeId}" not found` });
-      }
-      const linkedIds = Object.values(assets)
-        .filter((a) => a.category === 'environment' && a.builtPlaceId === body.placeId)
-        .map((a) => a.id);
-      combinedAssetIds = [...new Set([...linkedIds, ...combinedAssetIds])];
-
-      const planRel = placeFiles(body.placeId, existing.versionId).plan;
-      const planAbs = containedPath(project.projectRoot, planRel);
-      try {
-        const gz = await fs.readFile(planAbs);
-        const parsed = JSON.parse(gunzipSync(gz).toString('utf8')) as PlacePlanStoredData;
-        if (!parsed?.plan) {
-          return reply.code(400).send({ success: false, error: 'This 3D place has no plan to change.' });
-        }
-        previousPlan = parsed.plan;
-      } catch {
-        return reply.code(400).send({ success: false, error: 'This 3D place has no plan to change.' });
-      }
-    }
-
-    const activeJobs = listPlaceJobs(project.id).filter(
-      (job) => job.status === 'queued' || job.status === 'running',
-    );
-    const conflict = activeJobs.find(
-      (job) =>
-        (body.placeId !== undefined && job.placeId === body.placeId) ||
-        job.assetIds?.some((aid) => combinedAssetIds.includes(aid)),
-    );
-    if (conflict) {
-      return reply.code(409).send({
-        success: false,
-        error: 'A 3D place is already being planned or built for this location.',
-      });
-    }
-
-    let input;
+    const { assetIds: locationIds, ...request } = body;
+    // Setting up cameras may have started it. Whoever asks for the set itself joins in, and it is then made to the end.
+    const running = body.placeId === undefined ? activeSetJob(project, locationIds) : undefined;
+    const covered = running && locationIds.every((locationId) => running.assetIds?.includes(locationId));
+    let job;
     try {
-      input = extractPlaceInput(project, combinedAssetIds);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Cannot plan this place yet.';
-      return reply.code(400).send({ success: false, error: message });
+      job = covered ? running : await startSet(project, { ...request, locationIds }, deps.planPlace);
+    } catch (error) {
+      const { statusCode, message } = error as Error & { statusCode?: number };
+      if (!statusCode) throw error;
+      return reply.code(statusCode).send({ success: false, error: message });
     }
-
-    const job = startPlacePlanJob(
-      project,
-      {
-        assetIds: combinedAssetIds,
-        placeId: body.placeId,
-        change: body.change,
-        engine: body.engine,
-        model: body.model,
-        input,
-        previousPlan,
-      },
-      deps.planPlace,
-    );
+    askForSet(job.id);
 
     return reply.code(202).send({ success: true, job });
   });
@@ -257,7 +198,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
         }
         target.updatedAt = new Date().toISOString();
       },
-      { historyLabel: `Update 3D place: ${body.name ?? existing.name}` },
+      { historyLabel: `Update 3D set: ${body.name ?? existing.name}` },
     );
 
     return { success: true, place: updated.builtPlaces![placeId], project: updated };
@@ -294,10 +235,10 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
       const gz = await fs.readFile(planAbs);
       const parsed = JSON.parse(gunzipSync(gz).toString('utf8')) as PlacePlanStoredData;
       if (!parsed?.plan || !parsed?.input) {
-        return reply.code(400).send({ success: false, error: 'This 3D place has no plan to build from.' });
+        return reply.code(400).send({ success: false, error: 'This 3D set has no plan to build from.' });
       }
     } catch {
-      return reply.code(400).send({ success: false, error: 'This 3D place has no plan to build from.' });
+      return reply.code(400).send({ success: false, error: 'This 3D set has no plan to build from.' });
     }
 
     const linkedAssetIds = Object.values(project.assets ?? {})
@@ -312,7 +253,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
     if (conflict) {
       return reply.code(409).send({
         success: false,
-        error: 'A 3D place is already being planned or built for this location.',
+        error: 'A 3D set is already being planned or built for this location.',
       });
     }
 
@@ -381,7 +322,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
     if (conflict) {
       return reply.code(409).send({
         success: false,
-        error: 'A 3D place is already being planned or built for this location.',
+        error: 'A 3D set is already being planned or built for this location.',
       });
     }
 
@@ -430,7 +371,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
         }
         delete fresh.builtPlaces[placeId];
       },
-      { historyLabel: `Delete 3D place: ${existing.name}` },
+      { historyLabel: `Delete 3D set: ${existing.name}` },
     );
 
     const placeFolder = containedPath(projectRoot, `assets/places/${placeId}`);

@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildProjectAsset } from '../../src/domain/assets.js';
 import { placeFiles } from '../../src/domain/builtPlace.js';
 import type { PlacePlan } from '../../src/domain/placePlan.js';
 import { clearPrevisBatchJobs, waitForPrevisBatchJob } from '../../src/services/previsBatch.js';
@@ -13,6 +12,7 @@ import { shotLayout } from '../../src/domain/shotSet.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { film, useApp } from '../helpers/undoFilm.js';
 import { makePlacePlan } from '../helpers/placeProject.js';
+import { addSet, writeSetPlan } from '../helpers/setForFilm.js';
 
 const planShotCamera = vi.hoisted(() => vi.fn());
 vi.mock('../../src/services/shotCamera/plan.js', () => ({ planShotCamera }));
@@ -33,16 +33,11 @@ async function inSet(objects: PlacePlan['objects'] = []) {
   const sample = await film();
   const planId = (await sample.load()).nodes[SCENE].shotList![0].id;
   await sample.change((project) => {
-    const at = '2026-01-01T00:00:00.000Z';
-    project.assets!.yard = { ...buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }), builtPlaceId: 'place-1' };
-    project.builtPlaces = { 'place-1': { id: 'place-1', name: 'Yard', versionId: 'v1', createdAt: at, updatedAt: at,
-      versions: [{ id: 'v1', kind: 'plan', createdAt: at, cost: { draws: 1, triangles: 2, bytes: 3, lights: 1 } }] } };
+    addSet(project);
     Object.assign(project.nodes[SCENE].shotList![0], { locationId: 'yard', noCamera: undefined });
     delete project.nodes[PREVIS].previsShots?.[planId];
   });
-  const file = path.join(sample.projectRoot, placeFiles('place-1', 'v1').plan);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, gzipSync(JSON.stringify({ input: {}, plan: { ...makePlacePlan(), objects } })));
+  await writeSetPlan(sample.projectRoot, { objects });
   const base = `/nodes/${PREVIS}/shots/${planId}/cameras`;
   const first = async () => (await sample.me.send('POST', base, { ifNone: true })).json();
   const shot = async () => (await sample.load()).nodes[PREVIS].previsShots?.[planId];

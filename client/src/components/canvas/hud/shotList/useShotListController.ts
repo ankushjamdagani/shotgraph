@@ -109,6 +109,7 @@ export function useShotListController({
   });
 
   const breakdownAction = useAiAction(project, 'shotList.breakdown', onUpdateProject);
+  const setsAction = useAiAction(project, 'place.plan', onUpdateProject);
   const refineAction = useAiAction(project, 'shotList.refine', onUpdateProject);
   const sketchAction = useAiAction(project, 'sketch.generate', onUpdateProject);
   const [sketchStyles, setSketchStyles] = useState<Record<string, StoryboardFrameStyle>>({});
@@ -427,12 +428,15 @@ export function useShotListController({
     try {
       await previsAllPanels(project, scene, {
         aspectRatio: draft.aspectRatio,
+        sets: setsAction,
         onProject: onUpdateProject,
         onProgress: (progress) => {
           setPrevisBatch((previous) => ({ ...previous, [progress.planId]: progress }));
           showCameraIssue(progress);
         },
       });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not set up the cameras.');
     } finally {
       setPrevisBatch((previous) => (previous && Object.keys(previous).length ? previous : null));
     }

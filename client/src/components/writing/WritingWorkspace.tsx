@@ -158,7 +158,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   const [namesToCheck, setNamesToCheck] = useState(0);
   const scriptTools = useRef<ScriptTools | null>(null);
   const registerScriptTools = useCallback((tools: ScriptTools | null) => { scriptTools.current = tools; }, []);
-  /** The 3D place being looked around in. */
+  /** The 3D set being looked around in. */
   const [openPlaceId, setOpenPlaceId] = useState<string | null>(null);
 
   const handleAskAiSelection = useCallback((selectedText: string) => {

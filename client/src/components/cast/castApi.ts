@@ -238,7 +238,7 @@ export function createCastActions(deps: CastDeps): CastActions {
           return { ok: true, value: undefined };
         } catch (error) {
           if (decisionRequired(error)) {
-            return { ok: false, reason: 'refused', message: error instanceof Error ? error.message : 'This 3D place is still in use.' };
+            return { ok: false, reason: 'refused', message: error instanceof Error ? error.message : 'This 3D set is still in use.' };
           }
           return failure(error);
         }

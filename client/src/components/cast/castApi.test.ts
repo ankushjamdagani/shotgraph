@@ -111,7 +111,7 @@ describe('cast saves', () => {
     expect(await cast.deleteAsset('mara', true)).toMatchObject({ ok: true });
   });
 
-  it('link, unlink, switch version, rename and delete a 3D place, including refused delete', async () => {
+  it('link, unlink, switch version, rename and delete a 3D set, including refused delete', async () => {
     const { cast, status } = await actions();
     expect(await cast.patchAsset('courtyard', { builtPlaceId: 'place-1' })).toEqual({ ok: true, value: undefined });
     expect(sent[0]).toMatchObject({ method: 'PATCH', url: '/api/projects/' + project.id + '/assets/courtyard', body: { revision: 1, builtPlaceId: 'place-1' } });

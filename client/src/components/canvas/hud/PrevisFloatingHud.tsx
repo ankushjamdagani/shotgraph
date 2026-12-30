@@ -1,4 +1,4 @@
-import { approvedCameraOf, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, madeWithoutSet, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { CameraBar } from './previs/CameraBar';
 import { PrevisTabs } from './previs/PrevisTabs';
 import { Button } from '../../ui/button';
@@ -305,6 +305,7 @@ function PrevisShotWorkspace({
                         seekTo(plannedDuration > 0 ? playheadSec * duration / plannedDuration : 0);
                       }} className="w-16 rounded border border-control bg-surface p-1 text-xs text-text-primary" />
                   s</label>;
+  const withoutSet = Boolean(inUse && madeWithoutSet(project, node, planId, inUse));
   const approvalFooter = <>
       {isCurrent && warnings.map(issue =>
         <p role="status" key={issue.code} className="px-4 py-2 text-xs text-warning">{issue.message}</p>)}
@@ -317,10 +318,14 @@ function PrevisShotWorkspace({
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={pending || beingMade} title="Makes a new camera from the plan. This one stays in the list."
             onClick={()=>void cameraAction('',{fromPlan:true})}>Update the camera</Button>
-          <Button size="sm" variant="secondary" disabled={pending} onClick={()=>void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>
+          {!withoutSet && <Button size="sm" variant="secondary" disabled={pending} onClick={()=>void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>}
         </div>
       </div>}
-      {status==='scene' && !planChanged && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
+      {inUse && withoutSet && <div role="status" className="space-y-2 rounded border border-warning/40 bg-card p-2 text-xs">
+        <p>This camera was made without the 3D set. A new one with this framing can be placed in it, for you to approve.</p>
+        <Button size="sm" variant="secondary" disabled={pending || beingMade} onClick={()=>void cameraAction('',{fromPlan:true,like:inUse.id})}>Place it in the set</Button>
+      </div>}
+      {status==='scene' && !withoutSet && !planChanged && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">
         <span>The scene changed since you approved this camera.</span>
         <Button size="sm" variant="secondary" disabled={pending || blockingDirty || lightPreview!==null} onClick={()=>void post('keep')}>Keep camera</Button>
       </div>}
