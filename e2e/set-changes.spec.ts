@@ -61,7 +61,7 @@ async function film(page: Page, request: APIRequestContext, project: any, lacks:
   await expect.poll(async () => Object.values(await shots()).filter((entry: any) => entry.approved).length).toBe(2);
   const placeId = (await load()).assets[yard.id].builtPlaceId as string;
   return {
-    base, load, lane, shots, yard, placeId,
+    base, load, lane, shots, yard, placeId, previsId: previs.id as string,
     /** Makes the set again as `next` says, and waits until it is in use. */
     async change(next: object) {
       plan = next;
@@ -76,7 +76,7 @@ const shed = { id: 'yard.shed', what: 'a shed', center: [2.6, 1.5, 4] as Point, 
 
 test('after the set changed, the cameras that still fit are kept together and the others are opened', async ({ page, request, project }) => {
   test.slow();
-  const { lane, shots, change } = await film(page, request, project);
+  const { base, previsId, lane, shots, change } = await film(page, request, project);
   await expect(page.getByRole('button', { name: /^Yard: look at/ })).toHaveCount(0);
   const before = await shots();
   await change(yardPlan([-2.6, 1.4, 4], [shed]));
@@ -114,6 +114,16 @@ test('after the set changed, the cameras that still fit are kept together and th
   await undoButton(page).click();
   await expect(page.getByRole('button', { name: 'Yard: look at 2 cameras' })).toBeVisible();
   expect(await shots()).toEqual(before);
+
+  // The list opens the approved camera, also when another one of the shot is in use.
+  const [approved] = (await shots()).two.cameras;
+  const copied = await request.post(`${base}/nodes/${previsId}/shots/two/cameras`, { data: { copyOf: approved.id } });
+  expect(copied.ok(), await copied.text()).toBeTruthy();
+  expect((await shots()).two.inUse).not.toBe(approved.id);
+  await clickOnStage(page.getByRole('button', { name: 'Yard: look at 2 cameras' }));
+  await list.getByRole('button', { name: 'Open camera of 5.2' }).click();
+  await expect(room).toBeVisible();
+  await expect.poll(async () => (await shots()).two.inUse).toBe(approved.id);
 });
 
 test('a set is extended by what a shot needs, without moving anything, and the cameras are kept together', async ({ page, request, project }) => {

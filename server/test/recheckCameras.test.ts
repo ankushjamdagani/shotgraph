@@ -3,6 +3,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { placeFiles } from '../src/domain/builtPlace.js';
 import type { PlacePlanObject } from '../src/domain/placePlan.js';
+import { approvedCamerasAt, setCameraKey } from '../src/domain/setCameras.js';
+import { cameraToCheck } from '../src/services/cameraApproval.js';
+import { viewKey } from '../src/services/placeBuild/viewQuestion.js';
 import { setChanges, setChangeSentence } from '../src/domain/setChanges.js';
 import { useApp } from './helpers/undoFilm.js';
 import { makePlacePlan } from './helpers/placeProject.js';
@@ -53,11 +56,11 @@ describe('what a change of the set means for a camera', () => {
   });
 
   it('does not accept more than the set: a camera whose shot changed as well is left out', async () => {
-    const { version, list, keepAll, keep, planIds } = await filmed(2);
+    const { version, list, keepAll, keep, planIds, keyOf } = await filmed(2);
     await version('v2', [box('wall', [0, 1.5, 11])], 'plan', (project) => { project.nodes[SCENE].shotList!.find(({ id }) => id === planIds[0])!.action = 'Mara sits down.'; });
     const { cameras } = await list();
     expect(cameras.map(({ fit }) => fit.fit)).toEqual(['also_changed', 'fits']);
-    expect((await keepAll('v2')).json().kept).toEqual([`cam_${planIds[1]}`]);
+    expect((await keepAll('v2')).json().kept).toEqual([keyOf(planIds[1])]);
     // On its own screen the user sees both changes, and may keep it there.
     expect((await keep()).statusCode).toBe(200);
     expect((await list()).cameras).toEqual([]);
@@ -86,18 +89,39 @@ describe('what a change of the set means for a camera', () => {
   });
 
   it('leaves a camera in a detailed set unchecked until its real shapes were looked at', async () => {
-    const { version, list, keepAll, keep, load, projectRoot, planIds } = await filmed();
+    const { version, list, keepAll, keep, load, change, projectRoot, planIds } = await filmed();
     await version('v2', [behind], 'detail');
     expect((await list()).cameras[0].fit).toEqual({ fit: 'unchecked' });
     expect((await keepAll('v2')).statusCode).toBe(422);
     expect((await keep()).statusCode).toBe(422);
-    const approval = (await load()).nodes[PREVIS].previsShots![planIds[0]].cameras[0].approvedRehearsal!.id;
+    const target = async () => approvedCamerasAt(await load(), 'place-1').find(({ plan }) => plan.id === planIds[0])!;
+    const approval = viewKey(cameraToCheck(await load(), await target())!);
     const answers = (problems: object[]) => fs.writeFile(path.join(projectRoot, placeFiles('place-1', 'v2').cameras), JSON.stringify({ [approval]: problems }));
     await answers([{ severity: 'warn', code: 'lead.hidden', who: 'Mara', what: 'awning' }]);
     expect((await list()).cameras[0].fit).toMatchObject({ fit: 'blocked', problems: [{ what: 'awning' }] });
     await answers([]);
     expect((await list()).cameras[0].fit).toEqual({ fit: 'fits' });
+    // The same camera on another path was never looked at.
+    await change((project) => { project.nodes[PREVIS].previsShots![planIds[0]].cameras[0].camera!.path!.keys[0].position = [0.5, 1.5, 5]; });
+    expect(viewKey(cameraToCheck(await load(), await target())!)).not.toBe(approval);
+    await change((project) => { project.nodes[PREVIS].previsShots![planIds[0]].cameras[0].camera!.path!.keys[0].position = [0, 1.5, 5]; });
     expect((await keepAll('v2')).statusCode).toBe(200);
+  });
+
+  it('keeps only the camera that fits when a copied Previs has one with the same id', async () => {
+    const { version, list, keepAll, change, load, planIds: [planId], keyOf } = await filmed();
+    await change((project) => {
+      const copy = structuredClone(project.nodes[PREVIS]);
+      copy.id = 'node_previs_copy';
+      copy.previsShots![planId].cameras[0].camera!.path!.keys[0].position = [0, 1.5, 8];
+      copy.previsShots![planId].cameras[0].approvedRehearsal!.id = 'copied';
+      project.nodes[copy.id] = copy;
+    });
+    await version('v2', [box('wall', [0, 1.5, 8])]);
+    expect((await list()).cameras.map(({ previsId, fit }) => [previsId, fit.fit])).toEqual([[PREVIS, 'fits'], ['node_previs_copy', 'blocked']]);
+    const both = [keyOf(planId), setCameraKey({ previsId: 'node_previs_copy', planId, cameraId: `cam_${planId}` })];
+    expect((await keepAll('v2', both)).json().kept).toEqual([keyOf(planId)]);
+    expect(JSON.stringify((await load()).nodes.node_previs_copy)).not.toContain('keptIn');
   });
 });
 

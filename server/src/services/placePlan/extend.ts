@@ -34,7 +34,7 @@ export function camerasFilming(project: FilmProject, placeId: string): FilmingCa
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const list = (value: unknown): Array<Record<string, unknown>> => Array.isArray(value) ? value.filter(isObject) : [];
 const isVector = (value: unknown, length: number) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);
-const isBox = (value: Record<string, unknown>) => typeof value.id === 'string' && isVector(value.center, 3) && isVector(value.size, 3) && Number.isFinite(value.turn);
+const isBox = (value: Record<string, unknown>) => [value.id, value.what, value.part].every((text) => typeof text === 'string') && isVector(value.center, 3) && isVector(value.size, 3) && Number.isFinite(value.turn);
 
 export interface Extension {
   limits: PlanLimits;

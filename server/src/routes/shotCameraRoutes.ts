@@ -5,13 +5,16 @@ import { actionMarkSchema, invalidActionMarks, sortActionMarks } from '../domain
 import { reframe } from '../domain/reframe.js';
 import { seedPrevisShot } from '../domain/rehearsalIntent.js';
 import { stableStringify } from '../domain/shotBundle.js';
-import { addCamera, camerasBeingMade, camerasHere, isUntouched, planFacts, removeCamera, setVersionSeen, shotLocation } from '../domain/shotCameras.js';
+import { addCamera, camerasBeingMade, camerasHere, isUntouched, notInSet, planFacts, removeCamera, setVersionSeen, shotLocation } from '../domain/shotCameras.js';
 import { shotBuiltPlace } from '../domain/placeStaging.js';
 import { keepCamera, mayKeep, snapshotChange } from '../domain/shotRehearsal.js';
 import { cameraChanges, shotLayout, withPlace } from '../domain/shotSet.js';
-import { approveCamera, cameraPathSchema, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
+import { approveCamera, cameraPathSchema, cameraToCheck, checkAgainstSet, type ApprovalRefusal } from '../services/cameraApproval.js';
 import { saveShotLayout, isPrevisJobRunning, isShotBeingSetUp, reserveCameraJob, startCameraJob, locatedSet } from '../services/previsBatch.js';
-import { setFit, setRecord } from '../services/recheckCameras.js';
+import { readGeometry, setFit, setRecord } from '../services/recheckCameras.js';
+import { drawnProblems } from '../services/placeBuild/checkViews.js';
+import { viewKey } from '../services/placeBuild/viewQuestion.js';
+import { cameraProblemWords, type CameraProblem } from '../services/shotCamera/check.js';
 import { cameraFitWords } from '../services/shotCamera/fitWords.js';
 import { planOfCamera, setOfShot } from '../services/placeShot.js';
 import { lightRigSchema } from '../domain/scene.js';
@@ -76,6 +79,39 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     }
     return { ...found, shot, camera };
   }
+
+  /**
+   * What the drawn shapes of a detailed set say about a camera as it is saved now. It takes a moment the first time, so the
+   * project is read again after it.
+   */
+  async function lookedAt(req: FastifyRequest) {
+    for (let attempt = 0; ; attempt += 1) {
+      const found = await findCamera(req);
+      const { project, previs, plan, camera } = found;
+      const place = shotBuiltPlace(project, previs, plan, camera.id);
+      const set = await planOfCamera(project, previs, plan, camera.id);
+      const detailed = place && project.builtPlaces?.[place.placeId]?.versions.find(({ id }) => id === place.versionId)?.kind === 'detail';
+      let held;
+      try {
+        held = detailed && set && !notInSet(project, previs, plan.id, camera) ? cameraToCheck(project, found) : undefined;
+      } catch {
+        // It cannot be filmed as it is saved. Approval says why.
+      }
+      if (!place || !set || !held) return { ...found, set, drawn: [] };
+      const known = (await readGeometry(project.projectRoot, place.placeId, place.versionId))[viewKey(held)];
+      if (known) return { ...found, set, drawn: known };
+      // Somebody keeps changing it, or the browser that looks is not there.
+      if (attempt >= 2) return { ...found, set, drawn: undefined };
+      await drawnProblems(project, place.placeId, place.versionId, set, [held]).catch((error: unknown) => {
+        req.log.warn({ err: error }, 'A camera could not be held against the drawn 3D set.');
+        attempt = 2;
+      });
+    }
+  }
+  const drawnInTheWay = (drawn: CameraProblem[] | undefined) => {
+    const reasons = drawn?.filter(({ severity }) => severity === 'block').map((problem) => ({ ...problem, message: cameraProblemWords(problem) })) ?? [];
+    return reasons.length ? { error: 'The camera runs into its 3D set.', reasons: reasons.map(({ message }) => message), issues: reasons } : undefined;
+  };
 
   const cameraName = (camera: ShotCamera, name: string) => `camera ${camera.number} of ${name}`;
 
@@ -272,10 +308,12 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
 
   // Approving a camera locks its framing and timing. The first approval of a shot creates its Shot node.
   server.post(`${BASE}/cameras/:cameraId/approve`, async (req, reply) => {
-    const found = await findCamera(req);
-    const { project, camera, name, save } = found;
+    const found = await lookedAt(req);
+    const { project, camera, name, save, drawn } = found;
+    const inTheWay = drawnInTheWay(drawn);
+    if (inTheWay) return reply.code(422).send(inTheWay);
     try {
-      const { shotId, warnings, first } = approveCamera(project, { ...found, set: await planOfCamera(project, found.previs, found.plan, camera.id) });
+      const { shotId, warnings, first } = approveCamera(project, found);
       await save(first ? `Approved ${cameraName(camera, name)} and created its Shot` : `Approved ${cameraName(camera, name)}`, { keepsShots: true });
       return { success: true, project, warnings, shotId, cameraId: camera.id };
     } catch (error) {
@@ -296,21 +334,22 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
   });
 
   server.post(`${BASE}/cameras/:cameraId/keep`, async (req, reply) => {
-    const found = await findCamera(req);
-    const { project, previs, plan, planId, shot, camera, name, save } = found;
+    const found = await lookedAt(req);
+    const { project, previs, plan, planId, shot, camera, name, save, drawn } = found;
     const may = mayKeep(project, previs, planId, camera);
     if (!may.ok) return reply.code(422).send({ error: may.reason });
     // A plan that changed can be accepted from here. A set that changed only if the camera still fits it.
     const place = camera.approvedRehearsal && shotBuiltPlace(project, previs, plan, camera.id);
     if (place && place.versionId !== setVersionSeen(camera) && snapshotChange(project, previs, planId, camera) !== 'current') {
-      const { plans, geometry } = (await setRecord(project, place.placeId, camera))!;
-      const fit = setFit(project, place.placeId, place.versionId, found, plans, geometry);
+      const fit = setFit(project, place.placeId, found, (await setRecord(project, place.placeId, camera))!);
       if (fit.fit !== 'fits') return reply.code(422).send({ error: `The 3D set changed. ${cameraFitWords(fit)} Look at it and approve it again.` });
     }
     // Keeping the approved camera makes its approval count again, so the set gets the same say as on approval.
     if (shot.approved === camera.id) {
+      const inTheWay = drawnInTheWay(drawn);
+      if (inTheWay) return reply.code(422).send(inTheWay);
       try {
-        checkAgainstSet(project, { ...found, set: await planOfCamera(project, previs, plan, camera.id) });
+        checkAgainstSet(project, found);
       } catch (error) {
         const { details } = error as ApprovalRefusal;
         if (!details) throw error;

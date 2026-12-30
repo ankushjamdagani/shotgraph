@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { camerasToLookAt } from '../../../../server/src/domain/setCameras';
+import { camerasToLookAt, setCameraKey } from '../../../../server/src/domain/setCameras';
 import type { CameraRecheck } from '../../../../server/src/services/recheckCameras';
 import { cameraFitWords } from '../../../../server/src/services/shotCamera/fitWords';
 import { keepSetCameras, onSetCameras, openSetCameras, useSetCameras } from '../../services/setCameras';
+import { apiJson } from '../../services/api';
+import { rebasedWrite } from '../../services/rebasedWrite';
+import { switchVariant } from '../../services/switchVariant';
 import type { FilmProject } from '../../types';
 import { resolveMediaPreviewSrc } from '../../utils/storyboardPreview';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui';
@@ -33,6 +36,7 @@ export function SetCameras({ project, flowModel, onFlush, onOpenRoom, onUpdatePr
 }) {
   const [placeId, setPlaceId] = useState<string>();
   const [keeping, setKeeping] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState<string>();
   useEffect(() => onSetCameras((next) => { setProblem(undefined); setPlaceId(next); }), []);
   const place = placeId ? project.builtPlaces?.[placeId] : undefined;
@@ -44,18 +48,43 @@ export function SetCameras({ project, flowModel, onFlush, onOpenRoom, onUpdatePr
   const fits = of('fits'), unchecked = of('unchecked'), look = of('blocked', 'changed', 'also_changed'), without = of('made_without_set');
   const toOpen = look.length + without.length;
 
+  /** Opens exactly this camera, also when another one of the shot, or another Previs, is in use. */
+  const openCamera = async ({ previsId, planId, cameraId }: Pick<CameraRecheck, 'previsId' | 'planId' | 'cameraId'>, target: RoomTarget, elsewhere: boolean) => {
+    setProblem(undefined);
+    setOpening(true);
+    try {
+      if (!(await onFlush())) return;
+      if (elsewhere) {
+        const switched = await switchVariant(project.id, previsId);
+        if (!switched) return;
+        onUpdateProject(switched);
+      }
+      if (project.nodes[previsId]?.previsShots?.[planId]?.inUse !== cameraId) {
+        onUpdateProject((await rebasedWrite(project.id, (_revision, rebases) => apiJson<{ project: FilmProject }>(
+          `/api/projects/${project.id}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/cameras/${cameraId}/use`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', errorToast: false, rebases }))).project);
+      }
+      setPlaceId(undefined);
+      onOpenRoom(target);
+    } catch (cause) {
+      setProblem(cause instanceof Error ? cause.message : 'The camera could not be opened.');
+    } finally {
+      setOpening(false);
+    }
+  };
   const shotOf = ({ sceneId, previsId, planId, cameraId }: CameraRecheck) => {
     const scene = flowModel.scenes.find(({ sceneNode }) => sceneNode?.id === sceneId);
     const at = scene?.shots.findIndex(({ plan }) => plan?.id === planId) ?? -1;
     const node = project.nodes[sceneId], previs = project.nodes[previsId];
     const plan = node?.shotList?.find(({ id }) => id === planId);
     const frames = previs?.previsShots?.[planId]?.cameras.find(({ id }) => id === cameraId)?.approvedRehearsal?.frames;
-    // The camera of another Previs, or of a scene in another script, is not on the page.
-    const here = scene && at >= 0 && scene.previsNode?.id === previsId;
+    // A scene in another script is not on the page. Another Previs of a scene on the page is changed to first.
+    const onPage = scene && at >= 0;
+    const here = onPage && scene.previsNode?.id === previsId;
     return {
       number: scene && at >= 0 ? `${scene.index + 1}.${at + 1}` : '', label: plan?.label || plan?.action || 'Shot',
       picture: resolveMediaPreviewSrc(project.id, frames?.startUrl),
-      open: here ? () => { setPlaceId(undefined); onOpenRoom({ sceneIndex: scene.index, planId, step: 'previs' }); } : undefined,
+      open: onPage ? () => void openCamera({ previsId, planId, cameraId }, { sceneIndex: scene.index, planId, step: 'previs' }, !here) : undefined,
       elsewhere: here ? undefined : `In ${previs?.variantLabel || (scene ? 'another Previs' : `“${node?.title || 'another scene'}”`)}, which is not in use.`,
     };
   };
@@ -65,7 +94,7 @@ export function SetCameras({ project, flowModel, onFlush, onOpenRoom, onUpdatePr
     setProblem(undefined);
     try {
       if (!(await onFlush())) return;
-      onUpdateProject((await keepSetCameras(project.id, place.id, list.versionId, fits.map(({ cameraId }) => cameraId))).project);
+      onUpdateProject((await keepSetCameras(project.id, place.id, list.versionId, fits.map(setCameraKey))).project);
     } catch (cause) {
       setProblem(cause instanceof Error ? cause.message : 'The cameras could not be kept.');
       retry();
@@ -81,11 +110,11 @@ export function SetCameras({ project, flowModel, onFlush, onOpenRoom, onUpdatePr
     {children}</section>;
   const rows = (entries: CameraRecheck[], button: string) => <ul className="border-t border-subtle">{entries.map((entry) => {
     const { number, label, picture: src, open, elsewhere } = shotOf(entry);
-    return <li key={`${entry.previsId}:${entry.planId}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-subtle py-2.5 text-sm">
+    return <li key={setCameraKey(entry)} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-subtle py-2.5 text-sm">
       {picture(src, `Camera of ${number || label}`)}
       <span className="min-w-0 flex-1 basis-40 font-semibold">{number} {label}</span>
       <span className="min-w-0 flex-1 basis-48 text-text-secondary">{cameraFitWords(entry.fit)} {elsewhere}</span>
-      {open && <Button size="sm" variant="secondary" aria-label={`${button} of ${number}`} onClick={open}>{button}</Button>}
+      {open && <Button size="sm" variant="secondary" disabled={opening} aria-label={`${button} of ${number}`} onClick={open}>{button}</Button>}
     </li>;
   })}</ul>;
 
@@ -99,7 +128,7 @@ export function SetCameras({ project, flowModel, onFlush, onOpenRoom, onUpdatePr
       {(problem ?? error) && <p role="alert" className="mt-3 text-sm text-danger">{problem ?? error}</p>}
       {fits.length > 0 && group('Still fit', cameras(fits.length), <ul className="flex flex-wrap gap-3.5">{fits.map((entry) => {
         const { number, label, picture: src } = shotOf(entry);
-        return <li key={`${entry.previsId}:${entry.planId}`} className="text-xs text-text-secondary">{picture(src, `Camera of ${number || label}`)}<span className="mt-1 block max-w-[89px] truncate">{number || label}</span></li>;
+        return <li key={setCameraKey(entry)} className="text-xs text-text-secondary">{picture(src, `Camera of ${number || label}`)}<span className="mt-1 block max-w-[89px] truncate">{number || label}</span></li>;
       })}</ul>, <Button loading={keeping} onClick={() => void keep()}>{fits.length === 1 ? 'Keep it' : `Keep all ${fits.length}`}</Button>)}
       {look.length > 0 && group('Need a look', cameras(look.length), rows(look, 'Open camera'))}
       {without.length > 0 && group('Made without a set', `${without.length} ${without.length === 1 ? 'camera' : 'cameras'}`, rows(without, 'Place it'))}

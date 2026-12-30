@@ -1007,7 +1007,8 @@ describe('POST /api/projects/:id/built-places/plan route', () => {
       url: `/api/projects/${projectId}/built-places/plan`,
       payload: { assetIds: ['loc_courtyard', 'loc_noshots'] },
     });
-    expect(conflict.statusCode).toBe(409);
+    // 409 would tell the page that its project is out of date.
+    expect(conflict.statusCode).toBe(423);
     const conflictBody = conflict.json();
     expect(conflictBody.needsDecision).toBeUndefined();
     expect(conflictBody.error).toMatch(/already being made/i);

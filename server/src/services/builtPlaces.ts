@@ -1031,7 +1031,8 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
         // Somebody chose another version meanwhile. Theirs stays, and this one waits among the earlier versions.
         if (expected && existing.versionId !== expected.versionId) used = false;
         else {
-          existing.name = trimmedName;
+          // Unless this renames it, a name given while the version was being made stays.
+          if (trimmedName !== project.builtPlaces?.[placeId]?.name) existing.name = trimmedName;
           existing.versionId = versionId;
         }
         existing.versions = [...existing.versions, versionEntry];

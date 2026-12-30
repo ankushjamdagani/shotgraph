@@ -6,6 +6,10 @@ import type { ShotPlan } from './storyboard.js';
 
 export interface SetCamera { scene: VersionNode; previs: VersionNode; plan: ShotPlan; camera: ShotCamera }
 
+/** Names a camera in the whole film. A copied Previs has cameras with the ids of the original's. */
+export const setCameraKey = ({ previsId, planId, cameraId }: { previsId: string; planId: string; cameraId: string }) => [previsId, planId, cameraId].join('/');
+export const keyOfTarget = ({ previs, plan, camera }: SetCamera) => setCameraKey({ previsId: previs.id, planId: plan.id, cameraId: camera.id });
+
 /** Every approved camera at a location with this set, in all scenes and all Previs. */
 export function approvedCamerasAt(project: FilmProject, placeId: string): SetCamera[] {
   return Object.values(project.nodes).filter(({ stage }) => stage === 'previs').flatMap((previs) => {

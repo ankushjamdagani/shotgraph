@@ -83,6 +83,13 @@ describe('adding to a set that is filmed in', () => {
     expect(plan!.area).toEqual(before.area);
   });
 
+  it('asks again when a new thing has no description', async () => {
+    const before = makeBasePlan(), { what: _what, ...nameless } = ladder;
+    const { prompts, plan } = await extend([{ ...before, objects: [...before.objects, nameless] }, { ...before, objects: [...before.objects, ladder] }]);
+    expect(prompts).toHaveLength(2);
+    expect(plan?.objects.at(-1)?.id).toBe('ladder');
+  });
+
   it('gives up after six such answers and saves nothing', async () => {
     const { prompts, saved, error } = await extend([{ objects: [{ ...makeBasePlan().objects[1], turn: 45 }] }]);
     expect(prompts).toHaveLength(PLACE_PLAN_MAX_ATTEMPTS);

@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import type { PlacePlanObject } from '../../src/domain/placePlan.js';
+import { setCameraKey } from '../../src/domain/setCameras.js';
 import { planFacts } from '../../src/domain/shotCameras.js';
 import type { CameraRecheck } from '../../src/services/recheckCameras.js';
 import type { FilmProject, ShotCamera } from '../../src/services/projectService.js';
@@ -34,6 +35,7 @@ export async function filmed(shots = 1, objects = [behind], camera: Partial<Shot
     }
   });
   await writeSetPlan(sample.projectRoot, { objects, area });
+  const keyOf = (planId: string) => setCameraKey({ previsId: PREVIS, planId, cameraId: `cam_${planId}` });
   const at = (planId: string) => `/nodes/${PREVIS}/shots/${planId}`;
   const approve = async (planId: string) => {
     const response = await sample.me.send('POST', `${at(planId)}/cameras/cam_${planId}/approve`, {});
@@ -41,14 +43,14 @@ export async function filmed(shots = 1, objects = [behind], camera: Partial<Shot
   };
   for (const planId of planIds) await approve(planId);
   return {
-    ...sample, planIds, approve,
+    ...sample, planIds, approve, keyOf,
     version: async (id: string, objects: PlacePlanObject[], kind: 'plan' | 'detail' = 'plan', change?: (project: FilmProject) => void) => {
       await writeSetPlan(sample.projectRoot, { objects, area }, id);
       await sample.change((project) => { nextVersion(project, id, kind); change?.(project); });
     },
     list: async () => (await sample.get('/built-places/place-1/cameras')) as { versionId: string; changes: string; cameras: CameraRecheck[] },
     fits: async () => ((await sample.get('/built-places/place-1/cameras')) as { cameras: CameraRecheck[] }).cameras.map(({ fit }) => fit.fit),
-    keepAll: (versionId: string, cameras = planIds.map((id) => `cam_${id}`)) => sample.me.send('POST', '/built-places/place-1/keep-cameras', { versionId, cameras }),
+    keepAll: (versionId: string, cameras = planIds.map(keyOf)) => sample.me.send('POST', '/built-places/place-1/keep-cameras', { versionId, cameras }),
     keep: (planId = planIds[0]) => sample.me.send('POST', `${at(planId)}/cameras/cam_${planId}/keep`, {}),
   };
 }

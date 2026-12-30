@@ -256,7 +256,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
       (job) => job.placeId === placeId || job.assetIds?.some((aid) => linkedAssetIds.includes(aid)),
     );
     if (conflict) {
-      return reply.code(409).send({
+      return reply.code(423).send({
         success: false,
         error: 'A 3D set is already being planned or built for this location.',
       });
@@ -325,7 +325,7 @@ export function registerBuiltPlaceRoutes(server: FastifyInstance, deps: BuiltPla
       (job) => job.placeId === placeId || job.assetIds?.some((aid) => linkedAssetIds.includes(aid)),
     );
     if (conflict) {
-      return reply.code(409).send({
+      return reply.code(423).send({
         success: false,
         error: 'A 3D set is already being planned or built for this location.',
       });

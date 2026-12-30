@@ -128,7 +128,9 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     return { held, problems: found.filter(({ severity }) => severity === 'block'), warnings: found.filter(({ severity }) => severity === 'warn') };
   }, [setPlan, stageLayout, effective, viewAspect, plannedDuration, trajectory]);
   const setCameras = useSetCameras(project, setChanged && inUse?.id === approvedHere?.id ? stagedPlaceRef?.placeId : undefined);
-  const setFit = setCameras.list?.cameras.find(({ cameraId }) => cameraId === inUse?.id)?.fit;
+  const setFit = setCameras.list?.cameras.find((entry) => entry.previsId === node.id && entry.planId === planId && entry.cameraId === inUse?.id)?.fit;
+  /** The drawn shapes of a detailed set are in its way. The boxes of the plan, which are checked here, do not tell. */
+  const drawnInWay = setFit?.fit === 'blocked' && setFit.problems.some(({ severity }) => severity === 'block');
   const blockedBySet = Boolean(inSet?.problems.length);
   const wayOut = useMemo(() => inSet && inSet.problems.length > 0 ? moveOut(inSet.held, trajectory, (clear) => createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], inSet.held.durationSec, lens,
     cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, clear), path?.easing) : undefined, [inSet, trajectory, moveType, lens, cameraOffset, targetOffset, shotType, stageLayout, viewAspect, optics, path?.easing]);
@@ -293,13 +295,13 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
     </>}>Camera {approvedHere.number} is still here.</Note>}
     {!planChanged && setChanged && <Note title="The 3D set changed" actions={<>
       {setFit?.fit === 'fits' && inUse && <Button size="sm" variant="secondary" disabled={pending} onClick={() => void cameraAction(`/${inUse.id}/keep`)}>Keep camera {inUse.number}</Button>}
-      {setFit?.fit === 'unchecked' && !setCameras.checking && <Button size="sm" variant="secondary" onClick={setCameras.retry}>Check the camera</Button>}
+      {(setFit?.fit === 'unchecked' || setCameras.error) && !setCameras.checking && <Button size="sm" variant="secondary" onClick={setCameras.retry}>Check the camera</Button>}
       <Button size="sm" variant="secondary" disabled={pending || Boolean(making)} title="Makes a new camera in the set as it is now. This one stays." onClick={() => void cameraAction('', { fromPlan: true })}>Update the camera</Button>
       {stagedPlaceRef && <Button size="sm" variant="secondary" onClick={() => setViewerOpen(true)}>Open the 3D set</Button>}
-    </>}>{!setFit ? 'This camera was set up in an earlier version. Check that nothing is in its way.'
+    </>}>{setCameras.error ? <span role="alert">{setCameras.error}</span> : !setFit ? 'This camera was set up in an earlier version. Check that nothing is in its way.'
       // What is wrong with it, and that it has to be fixed, is said in a note of its own.
       : blockedBySet ? setCameras.list?.changes : setFit.fit === 'fits' ? 'Nothing in its picture changed.'
-      : setFit.fit === 'unchecked' && setCameras.checking ? 'Holding it against the detailed set…' : <>{cameraFitWords(setFit)}{setFit.fit === 'unchecked' ? '' : ' Approve it again if it is right as it is.'}</>}</Note>}
+      : setFit.fit === 'unchecked' && setCameras.checking ? 'Holding it against the detailed set…' : <>{cameraFitWords(setFit)}{setFit.fit === 'unchecked' ? '' : drawnInWay ? ' Move the camera, then approve it.' : ' Approve it again if it is right as it is.'}</>}</Note>}
     {status === 'scene' && !withoutSet && !planChanged && !setChanged && !shotDirty && <Note title="The scene changed" actions={<Button size="sm" variant="secondary" disabled={pending || blockingDirty || blockedBySet} onClick={() => void post('keep')}>Keep camera</Button>}>Something changed since you approved this camera.</Note>}
     {missing.length > 0 && <Note title={`Needs ${missing.map(({ name }) => name).join(', ')}`} actions={<>
       {panelLocationId && stagedPlaceRef && !makingSet && <Button size="sm" variant="secondary" onClick={() => setExtending(true)}>Extend the set</Button>}

@@ -41,7 +41,7 @@ export function activeSetJob(project: FilmProject, locationIds: readonly string[
     && ((placeId !== undefined && job.placeId === placeId) || job.assetIds?.some((id) => locationIds.includes(id))));
 }
 
-/** Starts making a set, or a new version of one. Throws when that is not possible, or when one is being made there already. */
+/** Starts making a set, or a new version of one. A 409 would tell the page that its project is out of date. Throws when that is not possible, or when one is being made there already. */
 export async function startSet(project: FilmProject, request: SetRequest, planner?: SetPlanner): Promise<PlaceJobRecord> {
   const assets = project.assets ?? {};
   for (const id of request.locationIds) {
@@ -62,7 +62,7 @@ export async function startSet(project: FilmProject, request: SetRequest, planne
   const needs = request.needs?.map((need) => need.trim()).filter(Boolean);
   if (needs && !previousPlan) throw fail('This 3D set has no plan to extend. Make it again first.', 400);
 
-  if (activeSetJob(project, locationIds, placeId)) throw fail('A 3D set is already being made for this location.', 409);
+  if (activeSetJob(project, locationIds, placeId)) throw fail('A 3D set is already being made for this location.', 423);
   let input;
   try {
     input = extractPlaceInput(project, locationIds);
