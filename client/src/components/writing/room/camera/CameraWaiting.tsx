@@ -25,6 +25,9 @@ export interface WaitingActions {
   afterAll: () => void;
 }
 
+/** A reason from the server may come without its full stop. */
+const sentences = (reason: string | undefined, then: string) => reason ? `${reason.trim().replace(/[^.!?]$/, '$&.')} ${then}` : then;
+
 /** Everything the Camera step says while there is no camera to look at. */
 export function CameraWaiting({ state, action, busy, picture, next, act, error, sets }: {
   /** What makes a 3D set. */
@@ -45,9 +48,9 @@ export function CameraWaiting({ state, action, busy, picture, next, act, error, 
         ? [`${place} has no 3D set yet`, 'It is made once, and every shot there uses it. This can take a while, and you can leave.', make]
         : ['This shot has no place yet', 'Choose where it happens in the plan, or set the camera up yourself on a plain floor.', <Button key="place" onClick={act.choosePlace}>Choose a place</Button>])
       : state.kind === 'making-set' ? [`Making the 3D set of ${place}`, undefined, <>{follow}{cancel}</>, true]
-      : state.kind === 'set-failed' ? ['The 3D set was not made', [state.error, 'Shots in other places go on.'].filter(Boolean).join(' '), make]
+      : state.kind === 'set-failed' ? ['The 3D set was not made', sentences(state.error, 'Shots in other places go on.'), make]
       : state.kind === 'setting-up' ? ['Setting up from your plan', undefined, cancel, true]
-      : state.kind === 'failed' ? ['The camera was not set up', [state.error, 'The plan is safe.'].filter(Boolean).join(' '), again]
+      : state.kind === 'failed' ? ['The camera was not set up', sentences(state.error, 'The plan is safe.'), again]
       : ['No camera yet', `It is set up in the 3D set of ${place}, from your plan.`, setUp];
   const waits = state.kind === 'no-camera-needed';
   return (

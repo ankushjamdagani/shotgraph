@@ -381,7 +381,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
               <DropdownMenuItem onSelect={() => setFine(true)}>Fine control</DropdownMenuItem>
               {stagedPlaceRef && <DropdownMenuItem onSelect={() => setViewerOpen(true)}>Open the 3D set</DropdownMenuItem>}
               {inUse && <DropdownMenuItem disabled={pending} onSelect={() => void cameraAction('', { copyOf: inUse.id })}>Try another camera</DropdownMenuItem>}
-              {isCurrent && <DropdownMenuItem disabled={pending || failed || light.dirty} onSelect={() => void approve()}>Take its pictures again</DropdownMenuItem>}
+              {isCurrent && <DropdownMenuItem disabled={pending || failed || light.dirty || withoutSet} onSelect={() => void approve()}>Take its pictures again</DropdownMenuItem>}
               {onUndo && <DropdownMenuItem disabled={pending} onSelect={onUndo}>Undo</DropdownMenuItem>}
               <DropdownMenuItem disabled={pending || Boolean(making)} onSelect={() => void cameraAction('', { fromPlan: true })}>Start again from the plan</DropdownMenuItem>
               {approvedHere && <><DropdownMenuSeparator /><DropdownMenuItem disabled={pending} onSelect={() => void unapprove()}>Take back approval</DropdownMenuItem></>}
@@ -403,7 +403,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         {isCurrent && approvedRehearsal && (moveClipState?.kind === 'waiting' || moveClipState?.kind === 'working') && <p role="status" className="text-xs text-text-secondary">Saving the move clip… {Math.round((moveClipState.kind === 'working' ? moveClipState.progress : 0) * 100)}%</p>}
         {isCurrent && moveClipState?.kind === 'failed' && problem(moveClipState.message, startMoveClip)}
         {done ? <Button className="w-full" disabled={pending || dirty} onClick={onGoToFrame}>Go to the frame</Button>
-          : <Button className="w-full" disabled={pending || failed || blockingDirty || light.dirty || specBlocked || blockedBySet || late.length > 0} onClick={() => void act()}>{approving ? 'Approving…' : 'Approve, go to the frame'}</Button>}
+          : <Button className="w-full" disabled={pending || failed || blockingDirty || light.dirty || specBlocked || blockedBySet || withoutSet || late.length > 0} onClick={() => void act()}>{approving ? 'Approving…' : 'Approve, go to the frame'}</Button>}
         {!approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={pending || dirty || blockingDirty} onClick={onNoCamera}>No camera needed</Button>}
         {next}
       </>}

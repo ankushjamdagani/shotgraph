@@ -201,7 +201,7 @@ test('without a 3D set the step says so, and a shot can go on without a camera',
   await openShot(page, 5, 1);
   await tab('Camera').click();
   await expect(room.getByRole('heading', { name: 'Yard has no 3D set yet' })).toBeVisible();
-  await expect(room.getByRole('button', { name: 'Make the 3D set of Yard' })).toBeVisible();
+  await expect(room.getByRole('button', { name: /^Make the 3D set of Yard/ })).toBeVisible();
   await shoot(page, 'no-set-light');
   await room.getByRole('button', { name: 'Set it up myself' }).click();
   await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible();

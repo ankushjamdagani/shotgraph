@@ -368,7 +368,7 @@ function PrevisShotWorkspace({
             Open Shot <ArrowRight className="size-3" />
           </button>
         )}
-        {(!complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || invalidActionMarks(actionMarks,plannedDuration).length>0 || lightPreview !== null || pending || blockingDirty || specBlocked}
+        {(!complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || invalidActionMarks(actionMarks,plannedDuration).length>0 || lightPreview !== null || pending || blockingDirty || specBlocked || withoutSet}
           aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
           className="rounded-lg bg-text-primary px-3 py-1.5 text-xs font-semibold text-surface disabled:opacity-50">
           {approving ? 'Approving and capturing frames…' : isCurrent ? captureError ? 'Retry capture' : 'Capture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
@@ -528,7 +528,7 @@ function PrevisShotWorkspace({
                   </fieldset>
                 ))}
                 </details>}
-        {isCurrent && <button disabled={failed || locked || lightPreview!==null} onClick={()=>void approve()}>Recapture frames</button>}
+        {isCurrent && <button disabled={failed || locked || withoutSet || lightPreview!==null} onClick={()=>void approve()}>Recapture frames</button>}
         </details>}
         {tab==='stage' && place && <p className="mb-3 text-xs text-text-secondary">At {place.name}. This set is shared by {shotsHere === 1 ? 'this shot only' : `${shotsHere} shots`}.</p>}
         {tab==='stage' && <SetAndPeople stage={stage} pending={pending} links={links} setHovered={setHovered}
