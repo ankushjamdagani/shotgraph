@@ -9,8 +9,8 @@ import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
 import { cameraProblemWords, checkShotCamera, type CameraProblem } from './shotCamera/check.js';
 import { effectivePlan } from '../domain/reframe.js';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
-import { madeWithoutSet, planFacts } from '../domain/shotCameras.js';
-import { rehearsalCameraDefaults, rehearsalDuration, snapshotChange, WITHOUT_SET_WORDS } from '../domain/shotRehearsal.js';
+import { notInSet, planFacts } from '../domain/shotCameras.js';
+import { rehearsalCameraDefaults, rehearsalDuration, snapshotChange, NOT_IN_SET_WORDS } from '../domain/shotRehearsal.js';
 import { shotLayout } from '../domain/shotSet.js';
 import { shotSpecFromPanel } from '../domain/shotSpec.js';
 import { shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
@@ -107,7 +107,7 @@ export function approveCamera(project: FilmProject, target: {
   set?: PlacePlan;
 }): { shotId: string; warnings: ApprovalIssue[]; first: boolean } {
   const { previs, scene, plan, shot, camera } = target;
-  if (madeWithoutSet(project, previs, plan.id, camera)) throw refuse(WITHOUT_SET_WORDS);
+  if (notInSet(project, previs, plan.id, camera)) throw refuse(NOT_IN_SET_WORDS);
   const film = filmedCamera(project, target);
   const { durationSec, settings, spec, filmed, aspectRatio, layout, frames } = film;
   const issues = validatePrevisAgainstSpec(layout, spec, { lensFocalLength: settings?.lensFocalLength, aperture: settings?.aperture }, layout && {

@@ -28,7 +28,7 @@ import { previsSubjectKey, type PrevisLayout } from './previsLayout.js';
 import { ProjectService, type FilmProject, type ShotCamera, type VersionNode } from './projectService.js';
 import { planShotCamera } from './shotCamera/plan.js';
 import { keepsItsCamera, putCameraInSet, setOfShot } from './placeShot.js';
-import { makeSet, missingSets, waitForSet, type SetAnswer, type SetPlanner } from './setForShots.js';
+import { activeSetJob, makeSet, missingSets, waitForSet, type SetAnswer, type SetPlanner } from './setForShots.js';
 import { ensurePrevisShot, ensureScenePrevis } from './scenePrevisNode.js';
 export { ensurePrevisShot, ensureScenePrevis };
 
@@ -171,8 +171,8 @@ function previsPanelBasis(
   };
 }
 
-/** The model that makes the sets. */
-export interface MakeSets { engine?: string; model?: string }
+/** The locations whose set the user agreed to make, and the model for it. For any other, only a set that is being made is waited for. */
+export interface MakeSets { locationIds: string[]; engine?: string; model?: string }
 
 /**
  * Starts the sets the job's shots lack, one after another, and answers for each of those shots when its set is there.
@@ -182,20 +182,29 @@ async function startMissingSets(
   job: PrevisBatchJob, options: { projectRoot: string; pinned?: string; overwrite: boolean; makeSets?: MakeSets; planSet?: SetPlanner }, signal?: AbortSignal,
 ): Promise<Map<string, Promise<SetAnswer>>> {
   const answers = new Map<string, Promise<SetAnswer>>();
-  if (!options.makeSets) return answers;
+  const { makeSets } = options;
+  if (!makeSets) return answers;
   const load = () => ProjectService.loadProject(options.projectRoot, { trackOpened: false });
   let queue: Promise<unknown> = Promise.resolve();
-  for (const missing of await setsToMake(await load(), job.nodeId, job.panels.map(({ planId }) => planId), options)) {
-    const answer = queue.then(async (): Promise<SetAnswer> => {
+  const start = await load();
+  for (const missing of await setsToMake(start, job.nodeId, job.panels.map(({ planId }) => planId), options)) {
+    const { locationId } = missing;
+    const running = activeSetJob(start, [locationId], start.assets?.[locationId]?.builtPlaceId);
+    const answer = running ? waitForSet(job.projectId, running.id, job.id, signal) : queue.then(async (): Promise<SetAnswer> => {
       if (signal?.aborted) return { cancelled: true };
       try {
-        const set = await makeSet(await load(), missing.locationId, options.makeSets, options.planSet);
+        // Its turn may come much later: the set can be there by now, or no shot may need it any more.
+        const now = await load();
+        const still = await setsToMake(now, job.nodeId, missing.planIds, options);
+        if (!still.some((entry) => entry.locationId === locationId)) return { ready: true };
+        if (!makeSets.locationIds.includes(locationId)) return { failed: `${missing.name} has no 3D set yet.` };
+        const set = await makeSet(now, locationId, makeSets, options.planSet);
         return await waitForSet(job.projectId, set.id, job.id, signal);
       } catch (error) {
         return { failed: error instanceof Error ? error.message : 'The 3D set was not made.' };
       }
     });
-    queue = answer;
+    if (!running) queue = answer;
     for (const panel of job.panels) {
       if (!missing.planIds.includes(panel.planId)) continue;
       panel.status = 'waiting_for_set';

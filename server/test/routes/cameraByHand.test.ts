@@ -66,12 +66,11 @@ describe('a camera set up by hand', () => {
     expect(await change(cameraId)).toBe('current');
     const { approvedRehearsal } = (await shot()).cameras[0];
 
-
     await ProjectService.mutateProject(projectRoot, (project) => { addSet(project, 'loc_sample'); });
     await writeSetPlan(projectRoot);
     expect(await change(cameraId)).toBe('scene');
-    expect((await send('POST', `/cameras/${cameraId}/keep`, {}, 422)).error).toContain('made without the 3D set');
-    expect((await send('POST', `/cameras/${cameraId}/approve`, {}, 422)).error).toContain('made without the 3D set');
+    expect((await send('POST', `/cameras/${cameraId}/keep`, {}, 422)).error).toContain('not in the 3D set');
+    expect((await send('POST', `/cameras/${cameraId}/approve`, {}, 422)).error).toContain('not in the 3D set');
     expect((await shot()).cameras[0].approvedRehearsal).toEqual(approvedRehearsal);
   });
 
@@ -98,15 +97,23 @@ describe('a camera set up by hand', () => {
   });
 
   it('stands in the set when there is one, and asks for the set again when that has no plan', async () => {
-    const { send, shot, layout, projectRoot } = await bare();
+    const { send, shot, layout, projectRoot, me, load, planId } = await bare();
 
     await ProjectService.mutateProject(projectRoot, (project) => { addSet(project, 'loc_sample'); });
     expect((await send('POST', '/cameras', { byHand: true }, 422)).error).toContain('has no plan');
+    const batch = await me.send('POST', `/nodes/${SCENE}/previs-batch`, { revision: (await load()).revision ?? 0, planIds: [planId], overwrite: true });
+    expect([batch.statusCode, batch.json()]).toMatchObject([409, { code: 'sets_missing', needsDecision: [{ locationId: 'loc_sample' }] }]);
     expect(await send('POST', '/cameras', { ifNone: true }, 409)).toMatchObject({ code: 'sets_missing', needsDecision: [{ locationId: 'loc_sample' }] });
     await writeSetPlan(projectRoot);
     const { cameraId } = await send('POST', '/cameras', { byHand: true });
     expect((await shot()).cameras[0]).toMatchObject({ stagedIn: { placeId: 'place-1' } });
     expect((await shot()).cameras[0].floor).toBeUndefined();
+    await ProjectService.mutateProject(projectRoot, (project) => {
+      project.builtPlaces!.other = { ...structuredClone(project.builtPlaces!['place-1']), id: 'other' };
+      project.assets!.loc_sample.builtPlaceId = 'other';
+    });
+    // The location was given another set, so this camera has to be placed in that one.
+    expect((await send('POST', `/cameras/${cameraId}/approve`, {}, 422)).error).toContain('not in the 3D set');
     expect((await layout(cameraId))!.objects.length).toBeGreaterThan(0);
   });
 });

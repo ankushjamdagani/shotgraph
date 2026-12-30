@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { buildProjectAsset } from '../src/domain/assets.js';
 import { PLACE_BUDGET, placeFiles, zoneFile } from '../src/domain/builtPlace.js';
 import {
   bakePlaceVersion,
@@ -10,7 +11,7 @@ import {
 } from '../src/services/builtPlaces.js';
 import { readLedger } from '../src/services/generationLedger.js';
 import { CURRENT_PROJECT_SCHEMA_VERSION } from '../src/services/projectFormat.js';
-import type { FilmProject } from '../src/services/projectService.js';
+import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 import { computeProjectStorage } from '../src/services/projectStorage.js';
 
 function makeSmallPlaceSource(opts: { zone2Height?: number } = {}) {
@@ -279,4 +280,28 @@ describe('builtPlaces service (headless Chromium)', () => {
       .rejects.toThrow('was deleted while');
     await expect(fs.access(path.join(root, 'assets/places'))).rejects.toThrow();
   });
+
+  it('keeps a set that somebody overtook, without using it', async () => {
+    const { root } = await createTempProject();
+    dirs.push(root);
+    const withYard = await ProjectService.mutateProject(root, (fresh) => {
+      fresh.assets = { ...fresh.assets, yard: buildProjectAsset({ id: 'yard', name: 'Yard', category: 'environment' }) };
+    });
+    const set = { name: 'Yard', source: makeSmallPlaceSource(), views: makeViews(), assetIds: ['yard'] };
+    const nothingThere = { versionId: undefined, assets: { yard: undefined } };
+    const first = await saveBuiltPlace(withYard, { ...set, expected: nothingThere });
+    expect(first.used).toBe(true);
+
+    // The location got the first set while a second one was being made for it.
+    const second = await saveBuiltPlace(first.project, { ...set, expected: nothingThere });
+    expect(second.used).toBe(false);
+    expect(second.project.assets!.yard.builtPlaceId).toBe(first.placeId);
+    expect(Object.keys(second.project.builtPlaces!)).toHaveLength(2);
+
+    // Another version was chosen while a new one was being made.
+    const third = await saveBuiltPlace(second.project, { ...set, placeId: first.placeId, expected: { versionId: 'v-before', assets: { yard: first.placeId } } });
+    expect(third.used).toBe(false);
+    expect(third.place.versionId).toBe(first.versionId);
+    expect(third.place.versions).toHaveLength(2);
+  }, 90_000);
 });

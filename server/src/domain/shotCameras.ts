@@ -90,10 +90,10 @@ export function shotLocation(project: CameraProject, previs: CameraOwner, planId
   return (plan && shotPlaceId(project, scene, plan)) ?? '';
 }
 
-/** A camera from before its location had a 3D set. It stays, but films another place than the shots in the set do. */
-export function madeWithoutSet(project: CameraProject & { builtPlaces?: Record<string, unknown> }, previs: CameraOwner, planId: string, camera: ShotCamera): boolean {
+/** A camera that is not in the 3D set its location has now: made before there was one, or in another set. It stays, but films another place. */
+export function notInSet(project: CameraProject & { builtPlaces?: Record<string, unknown> }, previs: CameraOwner, planId: string, camera: ShotCamera): boolean {
   const placeId = project.assets?.[shotLocation(project, previs, planId)]?.builtPlaceId;
-  return !camera.stagedIn && Boolean(placeId && project.builtPlaces?.[placeId]);
+  return Boolean(placeId && project.builtPlaces?.[placeId]) && camera.stagedIn?.placeId !== placeId;
 }
 
 /** The camera that counts for a shot of this Previs, or the one asked for. */

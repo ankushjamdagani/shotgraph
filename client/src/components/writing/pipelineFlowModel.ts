@@ -1,6 +1,7 @@
+import { setHasPlan } from '../../../../server/src/domain/builtPlace';
 import { isUntouched } from '../../../../server/src/domain/shotCameras';
 import { filmedPlan } from '../../../../server/src/domain/reframe';
-import { approvedCameraOf, madeWithoutSet, shotCameraOf } from '../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, notInSet, shotCameraOf } from '../../../../server/src/domain/shotCameras';
 import { evaluateProjectReadiness } from '../../../../server/src/domain/readiness';
 import { beatsForPanel } from '../../../../server/src/domain/beatTiming';
 import { layerPicture, planPreviewPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
@@ -259,7 +260,7 @@ export function buildPipelineFlowModel(
           const setName = set?.name;
           const emptyCamera = isEmptyCamera(project, sceneNode, previsNode, plan, setName);
           const counting = shotCameraOf(project, previsNode, plan.id);
-          const withoutSet = Boolean(previsNode && counting && !emptyCamera && madeWithoutSet(project, previsNode, plan.id, counting));
+          const withoutSet = Boolean(previsNode && counting && !emptyCamera && notInSet(project, previsNode, plan.id, counting));
           const hasPrevis = rehearsalState === 'approved' || rehearsalState === 'stale';
           const hasKeyframe = Boolean(layerPicture(project, sceneNode, plan, 'keyframe'));
           const usableTakes = shotNode
@@ -289,7 +290,7 @@ export function buildPipelineFlowModel(
             rehearsalState,
             ...(emptyCamera ? { emptyCamera } : {}),
             ...(withoutSet ? { withoutSet } : {}),
-            ...(location ? { place: { locationId: location.id, name: location.name, hasSet: Boolean(set) } } : {}),
+            ...(location ? { place: { locationId: location.id, name: location.name, hasSet: setHasPlan(set) } } : {}),
             cameraJob: rehearsalState === 'none' || emptyCamera
               ? partWork(jobs, 'previs-batch', sceneNode.id, plan.id, { previsId: previsNode?.id, setName }) : undefined,
             frameJob: frameWork(jobs, sceneNode.id, plan.id, shotNode),

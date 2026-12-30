@@ -9,7 +9,8 @@ import { cameraStepState } from './cameraState';
 
 const plan = { id: 'plan-1', label: 'Wide', shotType: 'WS', action: 'She waits.', notes: '', duration: 4, locationId: 'yard' };
 
-function state({ set = true, camera, approved = false, jobs, shot = {}, planned = {} }: {
+function state({ kind = 'plan', set = true, camera, approved = false, jobs, shot = {}, planned = {} }: {
+  kind?: 'plan' | 'detail';
   set?: boolean; camera?: object; approved?: boolean; jobs?: Array<Partial<ProjectJob>>; shot?: Partial<SceneShotEntry>; planned?: object;
 } = {}) {
   const now = { ...plan, ...planned };
@@ -20,7 +21,7 @@ function state({ set = true, camera, approved = false, jobs, shot = {}, planned 
   const project = {
     id: 'p', nodes: { 'scene-1': scene, 'previs-1': previs },
     assets: { yard: { id: 'yard', name: 'Yard', category: 'environment', variants: [], ...(set ? { builtPlaceId: 'set-1' } : {}) } },
-    builtPlaces: { 'set-1': { id: 'set-1', name: 'Yard', versionId: 'v2', versions: [] } },
+    builtPlaces: { 'set-1': { id: 'set-1', name: 'Yard', versionId: 'v2', versions: [{ id: 'v2', kind }] } },
   } as unknown as FilmProject;
   return cameraStepState({
     project, scene, previs, jobs: jobs as ProjectJob[],
@@ -59,6 +60,10 @@ describe('what the Camera step shows', () => {
     expect(state({ set: false, shot, jobs: [placeJob({ status: 'waiting', title: 'Yard: Planning' })] }))
       .toEqual({ kind: 'making-set', place: { locationId: 'yard', name: 'Yard' }, jobId: 'b1', words: 'Planning', follows: true });
     expect(state({ set: false, shot })).toMatchObject({ kind: 'making-set', jobId: 'b1', words: undefined });
+  });
+
+  it('a set that no camera can be placed in has to be made again', () => {
+    expect(state({ kind: 'detail' })).toEqual({ kind: 'no-set', place: { locationId: 'yard', name: 'Yard' }, again: true });
   });
 
   it('a camera being set up only while its job says so', () => {

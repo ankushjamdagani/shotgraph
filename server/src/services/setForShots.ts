@@ -81,11 +81,20 @@ export async function makeSet(
 ): Promise<PlaceJobRecord> {
   const placeId = project.assets?.[locationId]?.builtPlaceId;
   const place = placeId ? project.builtPlaces?.[placeId] : undefined;
-  return activeSetJob(project, [locationId], place?.id)
-    ?? startSet(project, { ...options, locationIds: [locationId], placeId: place?.id }, planner);
+  const running = () => activeSetJob(project, [locationId], place?.id);
+  const job = running();
+  if (job) return job;
+  try {
+    return await startSet(project, { ...options, locationIds: [locationId], placeId: place?.id }, planner);
+  } catch (error) {
+    // Somebody else asked for it at the same moment.
+    const other = running();
+    if (other) return other;
+    throw error;
+  }
 }
 
-export type SetAnswer = { placeId: string } | { failed: string } | { cancelled: true };
+export type SetAnswer = { placeId: string } | { ready: true } | { failed: string } | { cancelled: true };
 
 /** Waits for a set on behalf of a camera job. Stopping the wait stops the set, unless somebody else wants it. */
 export async function waitForSet(projectId: string, jobId: string, waiter: string, signal?: AbortSignal): Promise<SetAnswer> {

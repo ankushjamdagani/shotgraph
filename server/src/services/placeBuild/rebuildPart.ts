@@ -286,6 +286,7 @@ export async function rebuildPlacePart(
             placeId: options.placeId,
             note: options.ask.trim(),
             assetIds: linkedAssetIds,
+            expected: { versionId: place.versionId, assets: Object.fromEntries(linkedAssetIds.map((id) => [id, options.placeId])) },
             source: nextSource,
             views: fullViews,
             kind: 'detail',

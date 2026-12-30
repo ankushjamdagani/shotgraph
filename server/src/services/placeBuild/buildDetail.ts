@@ -380,6 +380,7 @@ export async function buildPlaceDetail(
           placeId: options.placeId,
           note: stopNote,
           assetIds: linkedAssetIds,
+          expected: { versionId: place.versionId, assets: Object.fromEntries(linkedAssetIds.map((id) => [id, options.placeId])) },
           source: lastGood.source,
           views: fullSite,
           kind: 'detail',

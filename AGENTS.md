@@ -90,6 +90,10 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **The camera a set was tested with** (`shotCamera/planned.ts`): `planShotCamera` uses it as the camera's `path` while the shot is still what the set was planned from (`input`) and it sees its lead, else the camera is worked out from the layout. A path that stands still (`pathStands`) leaves the dials on; turning one drops the path, so a new dial goes through `anew` in `CameraEditor`. In a set's plan, `solid: false` boxes are drawn see-through, and what moves in a shot belongs to the shot.
 
+**Making a 3D set** (`services/setForShots.ts`, client `services/missingSets.ts`): one job per location, which every camera job there waits for. Start one with `makeSet` or `startSet`, never `startPlacePlanJob` alone, or two are made. Cancelling a camera job stops the set only when nobody else waits and nobody asked for the set itself (`askForSet`). It takes long and costs a model run, so it starts only from a button that names the set; anything else goes through `withMissingSets`, which asks. A set overtaken by another choice is saved but not used (`expected`). A set without a plan counts as missing.
+
+**A camera without a set** (`services/cameraByHand.ts`): "Set it up myself" stands the cast on a plain floor (`floor`). Once the location has a set (or another one), `notInSet` refuses to keep or approve the camera, and "Place it in the set" makes a new one with the same framing. `previsBlocking` holds only where people and movable things start; `sceneStageSchema` refuses walls, buildings and roads.
+
 **A camera's job id is reserved before its camera is saved** (`reserveCameraJob`), or a parallel request takes the `making` camera for one a dead server left and removes it.
 
 **A language model in e2e**: set the node's `modelEngine` to `ollama` and start `fakeLanguageModel` (`e2e/languageModel.ts`) on `ports.language`.

@@ -972,6 +972,7 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
     createdAt: now,
     ...(options.note?.trim() ? { note: options.note.trim() } : {}),
     cost: baked.manifest.cost,
+    ...(options.planData ? { planned: true } : {}),
   };
 
   const { expected } = options;
@@ -1005,16 +1006,20 @@ async function buildAndSave(project: FilmProject, options: SaveBuiltPlaceOptions
         };
       }
 
-      for (const assetId of options.assetIds ?? []) {
-        const asset = fresh.assets?.[assetId];
-        if (!asset || asset.category !== 'environment' || asset.builtPlaceId === placeId) continue;
-        if (expected && asset.builtPlaceId !== expected.assets[assetId]) {
-          used = false;
-          continue;
+      if (!used) return;
+      // A location that got another set meanwhile keeps that one. The others still get what was asked for.
+      let linked = 0;
+      const locations = (options.assetIds ?? []).filter((id) => fresh.assets?.[id]?.category === 'environment');
+      for (const assetId of locations) {
+        const asset = fresh.assets![assetId];
+        if (asset.builtPlaceId !== placeId) {
+          if (expected && asset.builtPlaceId !== expected.assets[assetId]) continue;
+          asset.builtPlaceId = placeId;
+          asset.updatedAt = now;
         }
-        asset.builtPlaceId = placeId;
-        asset.updatedAt = now;
+        linked += 1;
       }
+      if (expected && !existing && locations.length && !linked) used = false;
     },
     { historyLabel: options.placeId ? `Update 3D set: ${trimmedName}` : `Save 3D set: ${trimmedName}` },
   ).catch(async (err: unknown) => {

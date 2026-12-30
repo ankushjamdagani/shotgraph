@@ -111,9 +111,9 @@ test('the script ends by planning the shots, and a scene moves on by itself', as
     }
     await route.fulfill({ json: { job: { id: 'batch', status: 'complete', panels: [] } } });
   });
-  await card(1).getByRole('button', { name: 'Set up 2 cameras for scene 1' }).click();
+  await card(1).getByRole('button', { name: /^Make the 3D set of .+, then 2 cameras for scene 1$/ }).click();
   await expect(card(1).getByRole('button', { name: 'Approve 2 cameras of scene 1' })).toBeVisible({ timeout: 30_000 });
-  await expect(card(2).getByRole('button', { name: 'Set up 1 camera for scene 2' })).toBeVisible();
+  await expect(card(2).getByRole('button', { name: /^Make the 3D set of .+, then 1 camera for scene 2$/ })).toBeVisible();
   await expect(card(3).getByRole('button', { name: 'Plan the shots', exact: true })).toBeVisible();
   await expect(card(1)).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('shots.png') });

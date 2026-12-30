@@ -379,6 +379,7 @@ describe('previsBatch in a location with a 3D set', () => {
   async function setProject(withPlan = true): Promise<FilmProject> {
     const project = await createSceneProject(3);
     project.assets!.road = buildProjectAsset({ id: 'road', name: 'Road', category: 'environment' });
+    home = Object.values(project.assets!).find(({ builtPlaceId }) => builtPlaceId)!.id;
     project.nodes.node_scene.shotList![2].locationId = 'road';
     await ProjectService.saveProject(project);
     if (!withPlan) await fs.rm(path.join(project.projectRoot, placeFiles('place-1', 'v1').plan));
@@ -524,6 +525,9 @@ describe('previsBatch in a location with a 3D set', () => {
     return { placeId, versionId, place: updated.builtPlaces![placeId], project: updated, manifest: {} as never };
   });
 
+  const EVERY = { get locationIds() { return ['pier', 'road', home]; } };
+  let home = '';
+
   /** Three shots at three places, two of them without a set. */
   async function threePlaces() {
     const project = await setProject();
@@ -540,7 +544,7 @@ describe('previsBatch in a location with a 3D set', () => {
       order.push(`set ${assetIds[0]}`);
       if (assetIds[0] === 'pier') throw new Error('The model did not answer.');
     }));
-    const { job } = await run(project, { makeSets: {}, planSet }, vi.fn(async ({ planId }: { planId: string }) => { order.push(planId); return inSet; }) as never);
+    const { job } = await run(project, { makeSets: EVERY, planSet }, vi.fn(async ({ planId }: { planId: string }) => { order.push(planId); return inSet; }) as never);
     expect(job.panels).toEqual([
       expect.objectContaining({ planId: 'pnl-1', status: 'done' }),
       expect.objectContaining({ planId: 'pnl-2', status: 'failed', reason: 'The model did not answer.' }),
@@ -560,13 +564,39 @@ describe('previsBatch in a location with a 3D set', () => {
     expect(await names()).toEqual(['Pier']);
   });
 
+  it('leaves a set alone that came while it waited its turn, and starts none that nobody agreed to', async () => {
+    const project = await threePlaces();
+    const make = planner();
+    const planSet = planner(vi.fn(async ({ assetIds }: PlanBuiltPlaceOptions) => {
+      if (assetIds[0] === 'pier') await make(project, { assetIds: ['road'] });
+    }));
+    const { job } = await run(project, { makeSets: EVERY, planSet });
+    expect(job.panels.map(({ status }) => status)).toEqual(['done', 'done', 'done']);
+    expect(planSet).toHaveBeenCalledTimes(1);
+
+    const other = await threePlaces();
+    const asked = planner();
+    const { job: second } = await run(other, { makeSets: { locationIds: ['road'] }, planSet: asked });
+    expect(second.panels.map(({ status, reason }) => [status, reason])).toEqual([
+      ['done', undefined], ['failed', 'Pier has no 3D set yet.'], ['done', undefined]]);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it('plans a new version of a set that has no plan', async () => {
     const project = await setProject(false);
     const planSet = planner();
-    const { job } = await run(project, { planIds: ['pnl-1'], makeSets: {}, planSet });
+    const { job } = await run(project, { planIds: ['pnl-1'], makeSets: EVERY, planSet });
     expect(planSet).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ placeId: 'place-1', previousPlan: undefined }));
     expect(job.panels[0]).toMatchObject({ status: 'done' });
     expect((await load(project)).builtPlaces!['place-1'].versions).toHaveLength(2);
+  });
+
+  it('makes one new version when two jobs find the same set without a plan', async () => {
+    const project = await setProject(false);
+    const planSet = planner();
+    const both = await Promise.all([1, 2].map(() => run(project, { planIds: ['pnl-1'], makeSets: EVERY, planSet })));
+    expect(both.map(({ job }) => job.panels[0].status).sort()).toEqual(['done', 'skipped']);
+    expect(planSet).toHaveBeenCalledTimes(1);
   });
 
   it('makes one set for two jobs, and stops it only when nobody waits any more', async () => {
@@ -574,7 +604,7 @@ describe('previsBatch in a location with a 3D set', () => {
     let finish = () => {};
     const planSet = planner(vi.fn(() => new Promise<void>((resolve) => { finish = resolve; })));
     const start = () => startPrevisBatchJob({
-      project, projectRoot: project.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: {}, planSet,
+      project, projectRoot: project.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: EVERY, planSet,
     });
     const one = start(), two = start();
     await vi.waitFor(() => expect(planSet).toHaveBeenCalled());
@@ -590,7 +620,7 @@ describe('previsBatch in a location with a 3D set', () => {
 
     const again = await threePlaces();
     const alone = startPrevisBatchJob({
-      project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: {}, planSet,
+      project: again, projectRoot: again.projectRoot, nodeId: 'node_scene', planIds: ['pnl-3'], planCamera: vi.fn(async () => inSet), makeSets: EVERY, planSet,
     });
     await vi.waitFor(() => expect(planSet).toHaveBeenCalledTimes(2));
     await new Promise((resolve) => setTimeout(resolve, 50));

@@ -5,6 +5,7 @@ import type { FilmProject, ProjectAsset } from '../../types';
 import { formatElapsed } from '../activity/projectJobs';
 import { useProjectJobs } from '../activity/useProjectJobs';
 import { AiActionButton } from '../ai/AiActionButton';
+import { setHasPlan } from '../../../../server/src/domain/builtPlace';
 import { textModelEngine, useAiAction } from '../ai/useAiAction';
 import type { CastActions } from '../cast/castApi';
 import { mediaUrl } from '../timeline/productionAssembly';
@@ -145,7 +146,7 @@ export function PlaceSection({
   const jobError = activeJob || hideJobError ? null : placeJobErrorForAsset(jobs, asset);
   const currentVersion = place?.versions.find((v) => v.id === place.versionId);
   const isPlanVersion = currentVersion?.kind === 'plan';
-  const hasPlan = Boolean(place?.versions.some((v) => v.kind === 'plan'));
+  const hasPlan = setHasPlan(place);
   const buttons = placeButtonsForState({
     versionKind: currentVersion?.kind,
     hasPlan,

@@ -1591,11 +1591,11 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
   if (input.revision !== (project.revision ?? 0)) {
     return reply.code(409).send({ error: 'Project changed. Reload before starting Previs batch.' });
   }
-  const { locationIds: agreed = [], ...setModel } = input.makeSets ?? {};
-  const planIds = input.planIds ?? (board.shotList ?? []).filter(inCut).map((plan) => plan.id);
+  const makeSets = input.makeSets ?? { locationIds: [] };
+  const planIds = input.planIds?.length ? input.planIds : (board.shotList ?? []).filter(inCut).map((plan) => plan.id);
   // A set that is being made already is waited for without asking.
   const missing = (await setsToMake(project, nodeId, planIds, { overwrite: input.overwrite }))
-    .filter(({ locationId }) => !agreed.includes(locationId) && !activeSetJob(project, [locationId], project.assets?.[locationId]?.builtPlaceId));
+    .filter(({ locationId }) => !makeSets.locationIds.includes(locationId) && !activeSetJob(project, [locationId], project.assets?.[locationId]?.builtPlaceId));
   if (missing.length) {
     return reply.code(409).send({
       error: `${missing.map(({ name }) => name).join(' and ')} ${missing.length === 1 ? 'has' : 'have'} no 3D set yet.`,
@@ -1610,7 +1610,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-batch', async (req, reply) =
     planIds: input.planIds,
     overwrite: input.overwrite,
     aspectRatio: input.aspectRatio,
-    makeSets: setModel,
+    makeSets,
   });
   return { success: true, job };
 });

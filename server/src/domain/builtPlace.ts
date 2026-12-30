@@ -54,6 +54,8 @@ export const builtPlaceVersionSchema = z
     createdAt: z.string().min(1),
     note: z.string().max(PLACE_NOTE_MAX).optional(),
     cost: builtPlaceCostSchema,
+    /** It was made from a plan of the place, so cameras can be placed in it. */
+    planned: z.literal(true).optional(),
   })
   .strict();
 export type BuiltPlaceVersion = z.infer<typeof builtPlaceVersionSchema>;
@@ -75,6 +77,12 @@ export const builtPlaceSchema = z
     path: ['versionId'],
   });
 export type BuiltPlace = z.infer<typeof builtPlaceSchema>;
+
+/** Whether cameras can be placed in the version of a set that is in use. A set brought in as a model has no plan. */
+export function setHasPlan(place: { versionId: string; versions: Pick<BuiltPlaceVersion, 'id' | 'kind' | 'planned'>[] } | undefined): boolean {
+  const version = place?.versions.find(({ id }) => id === place.versionId);
+  return Boolean(version && (version.kind === 'plan' || version.planned));
+}
 
 export function assertValidPlaceId(id: string, label = 'id'): string {
   if (typeof id !== 'string' || !PLACE_ID_RE.test(id)) {

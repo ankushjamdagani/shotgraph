@@ -2,7 +2,7 @@ import { planFacts } from './planFacts.js';
 import { effectivePlan } from './reframe.js';
 import { shotLayout } from './shotSet.js';
 import { planById } from './shotPlan.js';
-import { madeWithoutSet, approvedCameraOf, shotCameraOf } from './shotCameras.js';
+import { notInSet, approvedCameraOf, shotCameraOf } from './shotCameras.js';
 import { resolveRehearsalContext } from '../services/rehearsalContext.js';
 import { stableStringify } from './shotBundle.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
@@ -113,7 +113,7 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
       actionMarksFreshnessReasons(shot.actionMarks, approved.actionMarks, approved.durationSec).length ||
       stableStringify(shot.changes) !== stableStringify(approved.ownChanges)) return 'shot';
   const current = sceneInputs(project, previs, planId, shot);
-  if (!current || madeWithoutSet(project, previs, planId, shot)) return 'scene';
+  if (!current || notInSet(project, previs, planId, shot)) return 'scene';
   // Its own light is the camera's. A light that turns out the same, now from another source, changes nothing.
   if (stableStringify(shot.lightRig) !== stableStringify(approved.ownLight) && stableStringify(current.context.scene.environment?.lightRig)
     !== stableStringify(approved.context?.scene.environment?.lightRig)) return 'shot';
@@ -128,11 +128,11 @@ export function snapshotChange(project: FilmProject, previs: VersionNode, planId
 }
 
 /** Said wherever a camera from before the set is approved or kept. */
-export const WITHOUT_SET_WORDS = 'This camera was made without the 3D set. Place it in the set first.';
+export const NOT_IN_SET_WORDS = 'This camera is not in the 3D set of its place. Place it in the set first.';
 
 /** Whether a camera can be kept as it is after something around it changed. */
 export function mayKeep(project: FilmProject, previs: VersionNode, planId: string, camera: ShotCamera): { ok: true } | { ok: false; reason: string } {
-  if (madeWithoutSet(project, previs, planId, camera)) return { ok: false, reason: WITHOUT_SET_WORDS };
+  if (notInSet(project, previs, planId, camera)) return { ok: false, reason: NOT_IN_SET_WORDS };
   return snapshotChange(project, previs, planId, camera) === 'shot' && approvedCameraOf(project, previs, planId)?.id === camera.id
     ? { ok: false, reason: 'You changed this camera. Approve it again.' } : { ok: true };
 }

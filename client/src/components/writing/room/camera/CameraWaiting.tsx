@@ -44,7 +44,9 @@ export function CameraWaiting({ state, action, busy, picture, next, act, error, 
   const cancel = act.cancel && <Button key="cancel" variant="secondary" onClick={act.cancel}>Cancel</Button>;
   const [title, words, buttons, working]: [string, string | undefined, ReactNode, boolean?] =
     state.kind === 'no-camera-needed' ? ['No camera for this shot', 'The frame is made from the plan.', <Button key="after" variant="secondary" disabled={busy} onClick={act.afterAll}>Set one up after all</Button>]
-      : state.kind === 'no-set' ? (state.place.locationId
+      : state.kind === 'no-set' ? (state.again
+        ? [`The 3D set of ${place} has to be made again`, 'It has no plan, so no camera can be placed in it. The old set stays among its versions.', make]
+        : state.place.locationId
         ? [`${place} has no 3D set yet`, 'It is made once, and every shot there uses it. This can take a while, and you can leave.', make]
         : ['This shot has no place yet', 'Choose where it happens in the plan, or set the camera up yourself on a plain floor.', <Button key="place" onClick={act.choosePlace}>Choose a place</Button>])
       : state.kind === 'making-set' ? [`Making the 3D set of ${place}`, undefined, <>{follow}{cancel}</>, true]
@@ -83,7 +85,7 @@ export function CameraWaiting({ state, action, busy, picture, next, act, error, 
       action={<>
         {working && <p className="text-xs text-text-secondary">{state.kind === 'making-set' ? (state.follows ? 'You can leave. This shot’s camera follows by itself.' : 'You can leave. The set is there when it is done.') : 'You can leave. The camera waits here when it is done.'}</p>}
         {waits ? <Button className="w-full" onClick={act.toFrame}>Go to the frame</Button> : <>
-          <Button className="w-full" variant="secondary" disabled={busy || state.kind === 'setting-up'} onClick={act.myself}>Set it up myself</Button>
+          {!(state.kind === 'no-set' && state.again) && <Button className="w-full" variant="secondary" disabled={busy || state.kind === 'setting-up'} onClick={act.myself}>Set it up myself</Button>}
           {act.noCamera && <Button className="w-full" variant="ghost" disabled={busy} onClick={act.noCamera}>No camera needed</Button>}
         </>}
         {next}

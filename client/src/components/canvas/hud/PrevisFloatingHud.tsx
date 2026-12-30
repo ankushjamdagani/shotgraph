@@ -1,4 +1,4 @@
-import { approvedCameraOf, madeWithoutSet, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
+import { approvedCameraOf, notInSet, shotCameraOf } from '../../../../../server/src/domain/shotCameras';
 import { CameraBar } from './previs/CameraBar';
 import { PrevisTabs } from './previs/PrevisTabs';
 import { Button } from '../../ui/button';
@@ -305,7 +305,7 @@ function PrevisShotWorkspace({
                         seekTo(plannedDuration > 0 ? playheadSec * duration / plannedDuration : 0);
                       }} className="w-16 rounded border border-control bg-surface p-1 text-xs text-text-primary" />
                   s</label>;
-  const withoutSet = Boolean(inUse && madeWithoutSet(project, node, planId, inUse));
+  const withoutSet = Boolean(inUse && notInSet(project, node, planId, inUse));
   const approvalFooter = <>
       {isCurrent && warnings.map(issue =>
         <p role="status" key={issue.code} className="px-4 py-2 text-xs text-warning">{issue.message}</p>)}
@@ -322,7 +322,7 @@ function PrevisShotWorkspace({
         </div>
       </div>}
       {inUse && withoutSet && <div role="status" className="space-y-2 rounded border border-warning/40 bg-card p-2 text-xs">
-        <p>This camera was made without the 3D set. A new one with this framing can be placed in it, for you to approve.</p>
+        <p>This camera is not in the 3D set of its place. A new one with this framing can be placed in it, for you to approve.</p>
         <Button size="sm" variant="secondary" disabled={pending || beingMade} onClick={()=>void cameraAction('',{fromPlan:true,like:inUse.id})}>Place it in the set</Button>
       </div>}
       {status==='scene' && !withoutSet && !planChanged && !shotDirty && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning/40 bg-card p-2 text-xs">

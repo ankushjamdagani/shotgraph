@@ -7,7 +7,7 @@ import { effectiveOptics, pathStands } from '../../../../../../server/src/domain
 import { invalidActionMarks, sortActionMarks } from '../../../../../../server/src/domain/generationTiming';
 import { rehearsalPanelAspectRatio } from '../../../../../../server/src/domain/rehearsalIntent';
 import { rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
-import { camerasHere, madeWithoutSet, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
+import { camerasHere, notInSet, shotCameraOf, shotLocation } from '../../../../../../server/src/domain/shotCameras';
 import { previsAt, shotLayout, shotLight } from '../../../../../../server/src/domain/shotSet';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
 import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging';
@@ -271,7 +271,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
       toast.error(error instanceof Error ? error.message : `Could not leave ${name} out.`);
     }
   };
-  const withoutSet = Boolean(inUse && madeWithoutSet(project, node, planId, inUse));
+  const withoutSet = Boolean(inUse && notInSet(project, node, planId, inUse));
   const makeSet = async () => {
     try {
       const engine = textModelEngine(sets.model?.id);
@@ -286,9 +286,9 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const problem = (message: string, again?: () => void) => <p role="alert" className="text-xs text-danger">{message}{again && <> <button type="button" className="underline" onClick={again}>Retry</button></>}</p>;
   const late = invalidActionMarks(actionMarks, plannedDuration);
   const notes = <>
-    {inUse && withoutSet && <Note title="Made without the 3D set" actions={<Button size="sm" disabled={pending || Boolean(making)}
+    {inUse && withoutSet && <Note title="Not in the 3D set" actions={<Button size="sm" disabled={pending || Boolean(making)}
       onClick={() => void cameraAction('', { fromPlan: true, like: inUse.id })}>Place it in the set</Button>}>
-      {placeName} has its 3D set now. A new camera with this framing is placed in it, for you to approve. This one stays.</Note>}
+      {placeName} has a 3D set now that this camera is not in. A new camera with this framing is placed in it, for you to approve. This one stays.</Note>}
     {inUse && !inUse.stagedIn && !withoutSet && <Note title={!panelLocationId ? 'This shot has no place yet' : makingSet ? `The 3D set of ${placeName} is being made` : 'No set yet'}
       actions={!panelLocationId ? <Button size="sm" variant="secondary" onClick={onChangeShot}>Choose a place</Button>
         : !makingSet && <AiActionButton size="sm" action={sets} label="Make the 3D set" onClick={() => void makeSet()} />}>
