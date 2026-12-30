@@ -4,6 +4,7 @@ import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRa
 import type { FilmProject } from '../../types';
 import { planKey } from '../cast/castModel';
 import { cn } from '../ui/cn';
+import { usePhone } from '../ui/usePhone';
 import { SegmentedControl } from '../ui/segmented-control';
 import { StepTitle } from '../variants/VariantPill';
 import { measureCut, showArrival } from './cutArrival';
@@ -11,7 +12,9 @@ import { FilmMap } from './FilmMap';
 import { sceneColor } from './filmMapModel';
 import type { PipelineFlowModel, SceneFlowEntry, SceneRailStation, SceneShotEntry } from './pipelineFlowModel';
 import { prefersReducedMotion } from './roomMorph';
+import { PhoneFilter, PhoneScenes } from './PhoneShots';
 import { MissingLines, PlanCard, ShotCard } from './scene/BoardFrames';
+import { PhoneCard } from './scene/PhoneCard';
 import { SceneButton } from './scene/SceneActions';
 import { SceneLine } from './scene/SceneLine';
 import { SetCamerasNotice } from './SetCameras';
@@ -184,8 +187,10 @@ export function FilmStage({
   const drafts = useDraftStills(project, flowModel, active);
   const { width, view, board } = size;
   const aspect = aspectNumber(project);
-  const { columns, frameWidth } = boardFrames(width, aspect);
-  const narrow = columns === undefined;
+  const phone = usePhone();
+  const { columns, frameWidth } = phone ? { columns: 2 } : boardFrames(width, aspect);
+  const header = phone ? STAGE.phoneHeader : STAGE.header;
+  const narrow = phone || columns === undefined;
   const plan = useMemo(() => planStage(board, view, withEdit), [board, view, withEdit]);
 
   useEffect(() => onStep(step), [step, onStep]);
@@ -257,7 +262,7 @@ export function FilmStage({
         if (rest) putBack();
         found.current = 0;
         if (lap) showArrival(lap, 0, arrivalAt(0), null, undefined);
-        const line = top + STAGE.header + 60;
+        const line = top + header + 60;
         let under = Math.max(0, shownScenes.indexOf(true));
         lanes.current.slice(0, scenes.length).forEach((lane, i) => { if (shownScenes[i] && lane && lane.getBoundingClientRect().top <= line) under = i; });
         setCurrent(under);
@@ -335,7 +340,7 @@ export function FilmStage({
       scroller.removeEventListener('scroll', schedule);
       observer.disconnect();
     };
-  }, [scrollRef, plan, clips, scenes, width, view, board, aspect, reduced, withEdit, shownScenes]);
+  }, [scrollRef, plan, clips, scenes, width, view, board, aspect, reduced, withEdit, shownScenes, header]);
 
   /** Scrolls to a place on the board, measured from its top. */
   const scrollTo = useCallback((position: number, behavior?: ScrollBehavior) => {
@@ -360,20 +365,20 @@ export function FilmStage({
     if (!scroller || !outer || !stage || !lane) return;
     const top = stage.getBoundingClientRect().top;
     const at = (part ?? lane.querySelector<HTMLElement>('[data-scene-card]') ?? lane).getBoundingClientRect();
-    const line = lane.getBoundingClientRect().top - top - STAGE.header;
+    const line = lane.getBoundingClientRect().top - top - header;
     const scroll = scroller.getBoundingClientRect().top - outer.getBoundingClientRect().top;
     const from = at.top - top;
     const to = at.bottom - top;
     // The tools lie over the foot of the page.
     const room = scroller.clientHeight - 80;
-    const seen = scroll >= 0 && scroll <= plan.cut.from && from >= scroll + STAGE.header && to <= scroll + room;
-    if (!seen || toTop) scrollTo(Math.max(0, Math.min(plan.cut.from, to - line <= room ? line : from - STAGE.header - 48)), behavior);
+    const seen = scroll >= 0 && scroll <= plan.cut.from && from >= scroll + header && to <= scroll + room;
+    if (!seen || toTop) scrollTo(Math.max(0, Math.min(plan.cut.from, to - line <= room ? line : from - header - 48)), behavior);
     const shelf = part?.closest<HTMLElement>('[data-shot-shelf]');
     if (shelf && part) {
       const row = shelf.getBoundingClientRect();
       shelf.scrollLeft += Math.min(0, at.left - row.left) + Math.max(0, at.right - row.right);
     }
-  }, [scrollRef, plan, scrollTo]);
+  }, [scrollRef, plan, scrollTo, header]);
 
   const revealShot = useCallback((index: number, planId?: string | null) => {
     const shot = planId && scenes[index]?.shots.find((entry) => entry.plan?.id === planId);
@@ -453,6 +458,14 @@ export function FilmStage({
   const open = (scene: SceneFlowEntry, shot: SceneShotEntry, from: HTMLElement | null, stage?: ShotStage) =>
     onOpenRoom({ sceneIndex: scene.index, planId: shot.plan?.id ?? null, ...(stage ? PLACE[stage] : { step: shotStatus(shot).step }) }, from);
 
+  const changeFilter = (value: ShotFilter) => {
+    setFilter(value);
+    const scroller = scrollRef.current;
+    const outer = outerRef.current;
+    // Other scenes are under the title now, so the list starts from its top.
+    if (scroller && outer && outer.getBoundingClientRect().top < scroller.getBoundingClientRect().top) goTo('shots', 'instant');
+  };
+
   const away = leavingStage || !active;
   const playingShown = playing && !away && shownScenes[playing.scene]
     && scenes[playing.scene]?.shots.some((shot) => shot.id === playing.id && matches(shot, filter));
@@ -485,12 +498,12 @@ export function FilmStage({
       <div ref={stageRef} className="group/stage sticky pb-24 data-[flying]:pointer-events-none" style={{ top: Math.min(0, view - board), minHeight: view || undefined }}>
         <div
           className="sticky top-0 z-20 bg-[var(--project-body-background)] before:absolute before:inset-y-0 before:-left-[100vw] before:-right-[100vw] before:-z-10 before:bg-[var(--project-body-background)]"
-          style={{ height: STAGE.header }}
+          style={{ height: header }}
         >
         <div ref={titleRef} className="flex h-[60px] items-center justify-between gap-3">
           <StepTitle className={narrow ? 'sr-only' : undefined}>Shots</StepTitle>
           {!narrow && <div className="mr-auto min-w-0"><SetCamerasNotice project={project} /></div>}
-          <SegmentedControl
+          {phone ? <PhoneFilter filter={filter} counts={counts} onFilter={changeFilter} /> : <SegmentedControl
             label="Show shots"
             className={cn('flex-nowrap whitespace-nowrap', narrow && 'w-full overflow-x-auto [scrollbar-width:none] [&_button]:h-11 [&_button]:flex-1 [&_button]:px-2')}
             variant="inset"
@@ -501,16 +514,11 @@ export function FilmStage({
               disabled: value !== 'all' && counts[value] === 0,
               content: <>{value === 'all' ? 'All' : value === 'waiting' ? (narrow ? 'Waiting' : 'Waiting for you') : narrow ? STAGE_NAME[value] : `Needs ${value}`} <span className="font-mono opacity-75">{counts[value]}</span></>,
             }))}
-            onValueChange={(value) => {
-              setFilter(value as ShotFilter);
-              const scroller = scrollRef.current;
-              const outer = outerRef.current;
-              // Other scenes are under the title now, so the list starts from its top.
-              if (scroller && outer && outer.getBoundingClientRect().top < scroller.getBoundingClientRect().top) goTo('shots', 'instant');
-            }}
-          />
+            onValueChange={(value) => changeFilter(value as ShotFilter)}
+          />}
         </div>
         <FilmMap project={project} flow={flowModel} current={current} filter={filter} drafts={drafts} away={away} flying={leavingStage} onScene={showScene} onShot={(index, planId) => showShot(index, planId)} />
+        {phone && <PhoneScenes scenes={scenes} current={current} onScene={showScene} />}
         </div>
         {narrow && <SetCamerasNotice project={project} />}
         <div className="sr-only" role="status">
@@ -545,6 +553,7 @@ export function FilmStage({
                   actions={actions}
                   primary={i === nextScene}
                   narrow={narrow}
+                  phone={phone}
                   shown={scene.shots.filter((shot) => matches(shot, filter)).length}
                   playing={playing?.scene === i && playing.on}
                   onPlay={() => {
@@ -582,12 +591,16 @@ export function FilmStage({
                 )}
                 <div
                   data-shot-shelf={i}
-                  className={cn('gap-3', narrow ? 'flex snap-x snap-proximity overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0 [&>*]:snap-start' : 'grid')}
-                  style={narrow ? undefined : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+                  className={cn('gap-3', phone && 'gap-y-5', !columns ? 'flex snap-x snap-proximity overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0 [&>*]:snap-start' : 'grid')}
+                  style={!columns ? undefined : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
                 >
                   {(scene.shots.length ? scene.shots : [undefined]).map((shot, order) => (
                     <div key={shot?.id ?? id} hidden={Boolean(shot && !matches(shot, filter))} className="min-w-0" style={{ width: frameWidth }}>
-                      {shot ? (
+                      {shot && phone ? (
+                        <PhoneCard project={project} scene={scene} shot={shot} order={order} aspect={aspect} draftStill={drafts[shot.plan?.id ?? '']}
+                          dimmed={dimmed?.has(planKey(scene.sceneNode?.id ?? '', shot.plan?.id ?? '')) ?? false} playing={playing?.id === shot.id && playing.scene === i} onPlayed={(ended) => played(scene, shot.id, ended)}
+                          onOpen={(from) => open(scene, shot, from)} />
+                      ) : shot ? (
                         <ShotCard
                           project={project}
                           scene={scene}
@@ -608,7 +621,7 @@ export function FilmStage({
                   ))}
                   {filter === 'all' && <MissingLines scene={scene} aspect={aspect} width={frameWidth} actions={actions} />}
                 </div>
-                {narrow && <div className="mt-3 flex gap-2"><SceneButton scene={scene} actions={actions} primary={i === nextScene} className="h-11 flex-1" /></div>}
+                {narrow && <div className="mt-3 flex gap-2"><SceneButton scene={scene} actions={actions} primary={i === nextScene} onlyWork={phone} className="h-11 flex-1" /></div>}
               </li>
             );
           })}

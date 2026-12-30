@@ -71,8 +71,9 @@ const isDisabled = ({ scene, actions }: SceneProps, job: SceneJob) => {
 };
 
 /** The one job a scene asks for now, or the work that is running in it. */
-export function SceneButton({ scene, actions, primary, className }: SceneProps & { primary: boolean; className?: string }) {
+export function SceneButton({ scene, actions, primary, onlyWork, className }: SceneProps & { primary: boolean; /** Its next job is in the menu, so this stands here only while something runs. */ onlyWork?: boolean; className?: string }) {
   const work = currentWork({ scene, actions });
+  if (onlyWork && !work) return null;
   const first = work ? undefined : cardJobs(scene)[0];
   const title = first && jobLabel(first, scene);
   const button = (
@@ -97,10 +98,10 @@ export function SceneButton({ scene, actions, primary, className }: SceneProps &
 export interface SceneTool { label: string; run: () => void }
 
 /** Everything else that can be done to a scene, by name: its later jobs, then its tools. */
-export function SceneMenu({ scene, actions, tools }: SceneProps & { tools: SceneTool[] }) {
+export function SceneMenu({ scene, actions, tools, all }: SceneProps & { tools: SceneTool[]; /** Its next job has no button of its own. */ all?: boolean }) {
   const name = `Tools for scene ${scene.index + 1}`;
   const working = Boolean(currentWork({ scene, actions }));
-  const jobs = cardJobs(scene).slice(working ? 0 : 1).filter((job) => job.kind !== 'plan');
+  const jobs = cardJobs(scene).slice(working || all ? 0 : 1).filter((job) => job.kind !== 'plan' || (all && !working && scene.shots.length > 0));
   const afterClose = useRef<(() => void) | undefined>(undefined);
   const menu = (review?: () => void) => (
     <DropdownMenu>

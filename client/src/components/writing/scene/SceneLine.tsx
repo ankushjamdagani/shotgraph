@@ -12,13 +12,14 @@ import type { StageActions } from '../useStageActions';
 import { SceneButton, SceneMenu } from './SceneActions';
 
 /** A scene's line over its shots: where it plays, what it is for, who is in it, and what it needs now. */
-export function SceneLine({ project, scene, actions, primary, narrow, shown, playing, onPlay, onOpenScript, onToggleSettings, onUpdateProject }: {
+export function SceneLine({ project, scene, actions, primary, narrow, phone, shown, playing, onPlay, onOpenScript, onToggleSettings, onUpdateProject }: {
   project: FilmProject;
   scene: SceneFlowEntry;
   actions: StageActions;
   /** The film goes on here. */
   primary: boolean;
   narrow: boolean;
+  phone: boolean;
   /** How many of its shots the filter leaves on the board. */
   shown: number;
   playing: boolean;
@@ -89,7 +90,7 @@ export function SceneLine({ project, scene, actions, primary, narrow, shown, pla
           ))}
           {!narrow && <SceneFaces sceneId={id} placeId={locationId} />}
           {!narrow && <SceneButton scene={scene} actions={actions} primary={primary} />}
-          <SceneMenu scene={scene} actions={actions} tools={tools} />
+          <SceneMenu scene={scene} actions={actions} tools={tools} all={phone} />
         </div>
       </div>
       {reading && (

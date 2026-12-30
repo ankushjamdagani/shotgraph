@@ -21,6 +21,8 @@ export const STAGE = {
   minRow: 88,
   /** The title and filters of Shots with the map of the film under them, which stay in view over its scenes. */
   header: 120,
+  /** On a phone the way to the other scenes stands under the map. */
+  phoneHeader: 156,
   gap: 12,
   /** How wide a frame is meant to be, and how tall in a portrait film. */
   frameWidth: 280,

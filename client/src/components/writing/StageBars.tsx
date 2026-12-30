@@ -26,12 +26,12 @@ export function shotTone(shot: SceneShotEntry): StageTone {
 }
 
 /** How far a shot is, as three bars along the foot of its picture. */
-export function StageBars({ shot, className }: { shot: SceneShotEntry; className?: string }) {
+export function StageBars({ shot, onPage, className }: { shot: SceneShotEntry; /** They lie on the page, not on the picture. */ onPage?: boolean; className?: string }) {
   const tones = stageTones(shot);
   return (
     <span role="img" aria-label={STAGES.map((stage) => `${stage[0].toUpperCase()}${stage.slice(1)} ${TONE_WORDS[tones[stage]]}`).join(', ')} className={cn('flex gap-1', className)}>
       {STAGES.map((stage) => (
-        <span key={stage} data-stage={stage} data-state={tones[stage]} className={cn('h-[3px] flex-1 rounded-full', ON_PICTURE[tones[stage]])} />
+        <span key={stage} data-stage={stage} data-state={tones[stage]} className={cn('h-[3px] flex-1 rounded-full', (onPage ? STAGE_BAR : ON_PICTURE)[tones[stage]])} />
       ))}
     </span>
   );
