@@ -29,7 +29,8 @@ export function planChangeWords(camera: ShotCamera, plan: ShotPlan): string | un
 export function useCameraActions({ project, previsId, planId, onUpdateProject, onBusy }: {
   project: FilmProject; previsId: string; planId: string; onUpdateProject: (project: FilmProject) => void; onBusy: (busy: boolean) => void;
 }) {
-  return async (path: string, body: object = {}): Promise<{ job?: { id: string } } | undefined> => {
+  /** `at` is the Previs when it was made just before and is not on screen yet. */
+  return async (path: string, body: object = {}, at = previsId): Promise<{ job?: { id: string } } | undefined> => {
     const drafts = projectSaveState(project.id);
     onBusy(true);
     try {
@@ -39,7 +40,7 @@ export function useCameraActions({ project, previsId, planId, onUpdateProject, o
       }
       const result = await rebasedWrite(project.id, (_revision, rebases) =>
         apiJson<{ project: FilmProject; job?: { id: string } }>(
-          `/api/projects/${project.id}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/cameras${path}`,
+          `/api/projects/${project.id}/nodes/${at}/shots/${encodeURIComponent(planId)}/cameras${path}`,
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), errorToast: false, rebases },
         ));
       onUpdateProject(result.project);

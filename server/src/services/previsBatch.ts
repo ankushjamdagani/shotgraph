@@ -517,6 +517,8 @@ export function startCameraJob(options: {
   onlyInSet?: boolean;
   /** The side and height to keep, from a camera that was set up without the set. */
   keep?: Parameters<typeof planShotCamera>[0]['keep'];
+  /** The sketch whose framing it takes over. */
+  framing?: Parameters<typeof planShotCamera>[0]['framing'];
   planCamera?: typeof planShotCamera;
 }): PrevisBatchJob {
   const { project, projectRoot, jobId, previsId, planId, cameraId } = options;
@@ -549,8 +551,9 @@ export function startCameraJob(options: {
     if (!set) throw new Error(skippedShotWords(locationId ? 'set.missing' : 'place.missing', start.assets?.[locationId ?? '']?.name));
     if (!set.plan) throw new Error(skippedShotWords('set.no_plan', start.builtPlaces?.[set.placeId]?.name));
     const made = await (options.planCamera ?? planShotCamera)({
-      project: start, projectRoot, previsId, planId, cameraId, set: set.plan, input: set.input, placeId: set.placeId, signal: controller.signal, keep: options.keep,
+      project: start, projectRoot, previsId, planId, cameraId, set: set.plan, input: set.input, placeId: set.placeId, signal: controller.signal, keep: options.keep, framing: options.framing,
     });
+    if (options.framing && !made.sketched) throw new Error('No camera in this set could take over the framing of the sketch. Try again, or let Camera set one up from the plan.');
     const appliedDrafts = made.traceId ? await resolveAppliedDraftEntries(projectRoot, [made.traceId], 'previs-layout') : undefined;
     return (fresh: FilmProject, { shot }: NonNullable<ReturnType<typeof waiting>>) => {
       const now = locatedSet(fresh, fresh.nodes[scene.id], planById(fresh, previsId, planId)!.plan);
@@ -576,7 +579,7 @@ export function startCameraJob(options: {
         }
         fill(fresh, found);
         filled = true;
-      }, { historyLabel: 'Made a camera from the plan' });
+      }, { historyLabel: options.framing ? 'Made a camera from the sketch' : 'Made a camera from the plan' });
       if (!filled) throw new Error('cancelled');
       panel.status = 'done';
       job.status = 'complete';

@@ -96,6 +96,34 @@ describe('a camera set up by hand', () => {
     expect(placed.camera!.cameraOffset).toBeUndefined();
   });
 
+  it('takes over the framing of a sketch, with a model that takes pictures', async () => {
+    const { send, shot, layout, projectRoot, planId } = await bare();
+    const { cameraId } = await send('POST', '/cameras', { byHand: true });
+    const floor = (await layout(cameraId))!;
+    const frame = { id: 'sketch-1', mediaUrl: 'assets/storyboard/sketch-1.png', source: 'imported', createdAt: '2026-12-31T00:00:00.000Z' };
+    await ProjectService.mutateProject(projectRoot, (project) => { Object.assign(project.nodes[SCENE].shotList!.find(({ id }) => id === planId)!, { frame }); });
+    const ask = (framing: object, status?: number) => send('POST', '/cameras', { fromPlan: true, framing: { sketchId: frame.id, engine: 'codex-cli', ...framing } }, status);
+
+    expect((await ask({}, 422)).error).toContain('no 3D set');
+    await ProjectService.mutateProject(projectRoot, (project) => { addSet(project, 'loc_sample'); });
+    await writeSetPlan(projectRoot);
+    expect((await ask({ engine: 'claude-cli' }, 422)).error).toContain('no pictures');
+    expect((await ask({ sketchId: 'gone' }, 404)).error).toContain('gone');
+    expect((await shot()).cameras).toHaveLength(1);
+
+    planShotCamera.mockResolvedValue({ layout: floor, missing: [], unplaced: [], problems: [], sketched: true });
+    const { job } = await ask({});
+    expect(await waitForPrevisBatchJob(job.id)).toMatchObject({ status: 'complete' });
+    expect(planShotCamera).toHaveBeenLastCalledWith(expect.objectContaining({ framing: { path: frame.mediaUrl, engine: 'codex-cli' } }));
+    expect((await shot()).cameras.map(({ id }) => id)).toEqual([cameraId, expect.any(String)]);
+
+    // A camera that does not follow the sketch is not what was asked for.
+    planShotCamera.mockResolvedValue({ layout: floor, missing: [], unplaced: [], problems: [] });
+    const second = await ask({});
+    expect(await waitForPrevisBatchJob(second.job.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('framing of the sketch') });
+    expect((await shot()).cameras).toHaveLength(2);
+  });
+
   it('stands in the set when there is one, and asks for the set again when that has no plan', async () => {
     const { send, shot, layout, projectRoot, me, load, planId } = await bare();
 

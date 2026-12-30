@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+// Stands in for the Codex CLI: no spec may reach the real one. It hands the prompt and the pictures (base64)
+// to the spec's `fakeLanguageModel`, and fails while none is started.
+import { readFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+const images = args.flatMap((arg, at) => arg === '--image' ? [readFileSync(args[at + 1], 'base64')] : []);
+const prompt = args[args.indexOf('--') + 1] ?? '';
+fetch(`${process.env.STUDIO_OLLAMA_URL}/api/generate`, { method: 'POST', body: JSON.stringify({ prompt, images }) })
+  .then(async (answer) => {
+    if (!answer.ok) throw new Error(await answer.text());
+    process.stdout.write((await answer.json()).response);
+  })
+  .catch((error) => { console.error(`ERROR: ${error}`); process.exitCode = 1; });

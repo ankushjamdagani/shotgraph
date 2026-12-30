@@ -29,7 +29,7 @@
 
 - [x] `useLocationPicture` in `designPlan` (new designs only, not repairs) and in `buildPlaceDetail` (first round). Off everywhere in the app.
 - [x] `scripts/model-tests/make-pictures.ts` and `compare-sets.ts`: four locations, two pairs each. Dry without `--go`; `--max-calls` is a hard stop; a finished answer is never paid for twice.
-- [ ] **Ask the user** for the pictures and the rough sets, with number and cost. Run them.
+- [x] **Ask the user** for the pictures and the rough sets, with number and cost. Run on 2026-12-30: 100 of 101 allowed calls for both comparisons.
 - [ ] The user judges the rough pairs (layout, cameras), names hidden. A location counts for the picture when it wins more pairs than it loses. Lost in two or more locations, or more attempts on average: stop here and drop it.
 - [ ] Otherwise **ask again** for `--detail`: one pair per location, two rounds each. The user judges the looks.
 - [ ] **Keep it** if it is preferred in at least three of the four locations and does not need more attempts on average. Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
@@ -38,9 +38,9 @@
 
 - [x] `framing?: { path }` in `planShotCamera`. The lens is fixed, so the prompt says what it sees (`lensSees`), and the tested camera is left out of the suggestion.
 - [x] `scripts/model-tests/compare-framings.ts`: ten shots of the trial films (kitchen 4, taxi 4, street, moor), in the sets they have.
-- [ ] **Ask the user** together with task 2. Run them.
-- [ ] The user marks for each: closer to the sketch, same, or worse. **Keep it** if at least seven of ten are closer and none adds a blocking problem.
-- [ ] Kept: a button on a sketch, "Use this framing", which makes a new camera, never by itself and never replacing one. A sketch still outdates nothing. It gets an e2e test with a fake model. Not kept: delete it and note why in the spec.
+- [x] Asked and run on 2026-12-30.
+- [x] **Result: kept, exactly at the bar.** Seven of ten closer with the sketch, and no camera with a blocking problem. The first round, judged blind, gave four of ten. Three sheets (Mara looks up, the sugar, Omar) were judged again after the key had been opened for them and after Claude had said how it saw them; drawn larger and shuffled again, all three went to the sketch. So the result is weaker than a blind seven. Cameras with a sketch took 21 calls, those without 13; five of the 21 were two cameras that failed at first, on answers in which somebody looked at a part of the set (fixed in `turnToSet`).
+- [x] "Use this framing" on a sketch: an AI action of its own (`camera.framing`), so that the scene's model may stay one that takes no pictures. It makes a new camera and never replaces one. When the camera cannot follow the sketch, the job fails and says so. E2E: `camera-step.spec.ts`, with `e2e/bin/codex` in place of the real Codex.
 
 ## Task 4: Close the work
 

@@ -1,5 +1,6 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { z } from 'zod';
+import type { ModelEngine } from '../../skills/core/types.js';
 import { planCast } from '../../domain/assets.js';
 import type { PlacePlan, PlacePlanInput } from '../../domain/placePlan.js';
 import { isFeetInsideSolid, pointInTurnedBox, toLocalBox } from '../../domain/placeGeometry.js';
@@ -121,8 +122,8 @@ export function planShotCamera(options: {
   input?: PlacePlanInput;
   /** The side and height the camera has to keep, from one that was set up without the set. */
   keep?: Pick<NonNullable<PrevisLayout['camera']>, 'side' | 'angle'>;
-  /** On trial (`scripts/model-tests`): a sketch, relative to the project, whose framing the camera should have. */
-  framing?: { path: string };
+  /** A sketch, relative to the project, whose framing the camera should have, and the model that looks at it. */
+  framing?: { path: string; engine: ModelEngine; model?: string };
   signal?: AbortSignal; callModel?: typeof runModelJson;
 }): Promise<ShotCameraResult> {
   const { project, projectRoot, previsId, planId, set } = options;
@@ -132,9 +133,9 @@ export function planShotCamera(options: {
     const plans = scene?.shotList ?? [];
     const plan = plans.find(({ id }) => id === planId);
     if (previs?.stage !== 'previs' || !scene || !plan) throw Object.assign(new Error('Shot plan not found in this Previs.'), { statusCode: 404 });
-    const engine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']).safeParse(previs.modelEngine);
+    const engine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']).safeParse(options.framing?.engine ?? previs.modelEngine);
     if (!engine.success) throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
-    const model = engine.data === 'ollama' ? await resolveOllamaModel(previs.modelName) : previs.modelName;
+    const model = engine.data === 'ollama' ? await resolveOllamaModel(previs.modelName) : options.framing ? options.framing.model : previs.modelName;
 
     const camera = options.cameraId ? shotCameraOf(project, previs, planId, options.cameraId) : cameraInUseOf(project, previs, planId);
     const settings: NonNullable<ShotCamera['camera']> = camera?.camera ?? seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio).camera;
@@ -301,6 +302,9 @@ export function planShotCamera(options: {
     try {
       first = read(await ask([]));
       complaints = first.problems.map(cameraProblemWords);
+      if (options.framing && !first.sketched) {
+        complaints.push('sketchedCamera could not be used. Return no camera mount, and a sketchedCamera that has the composition of the sketch and still keeps to panelSpec.');
+      }
     } catch (error) {
       if (!(error instanceof z.ZodError)) throw error;
       complaints = error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`);
@@ -310,7 +314,9 @@ export function planShotCamera(options: {
       recordEvent('previs.shot_camera.retry', { problems: complaints.join('\n') });
       try {
         const second = read(await ask(complaints));
-        if (!first || !worse(second.problems, first.problems)) result = second;
+        // A camera that follows the sketch comes before one with fewer problems that does not.
+        const follows = Number(Boolean(second.sketched)) - Number(Boolean(first?.sketched));
+        if (!first || follows > 0 || (follows === 0 && !worse(second.problems, first.problems))) result = second;
       } catch (error) {
         // The first answer can be used, with its problems shown, unless the user stopped.
         if (!first || options.signal?.aborted) {

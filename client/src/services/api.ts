@@ -109,9 +109,9 @@ export function isAuthoringWrite(url: string, method: string) {
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
 
-/** The server looked at a camera or a frame and refused to approve it. That is an answer: no work is left unsaved. */
-const refusedApproval = (url: string, error: unknown) =>
-    error instanceof ApiError && error.status === 422 && /\/(cameras\/[^/]+\/approve|keyframe-approval)$/.test(url);
+/** The server refused to approve a camera or a frame, or to add a camera. That is an answer: no work is left unsaved. */
+const refusedAnswer = (url: string, error: unknown) =>
+    error instanceof ApiError && error.status === 422 && /\/(shots\/[^/]+\/cameras|cameras\/[^/]+\/approve|keyframe-approval)$/.test(url);
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
@@ -200,7 +200,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             // Nothing was saved and the caller asks the user; the project is not in conflict.
             if (decisionRequired(error)) throw error;
             if (rebases && error instanceof ApiError && error.status === 409 && !state?.getSnapshot().error) throw error;
-            if (state && !refusedApproval(url, error)) {
+            if (state && !refusedAnswer(url, error)) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null
                     ? async () => {

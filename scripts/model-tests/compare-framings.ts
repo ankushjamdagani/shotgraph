@@ -73,7 +73,7 @@ async function make(run: Run) {
   try {
     const made = await planShotCamera({
       project, projectRoot: project.projectRoot, previsId: previs.id, planId: run.shot, set: plan, placeId: place.id, input,
-      ...(run.sketched ? { framing: { path: sketch.path } } : {}),
+      ...(run.sketched ? { framing: { path: sketch.path, engine: 'codex-cli' as const } } : {}),
       callModel: model(`camera ${name(run)}`, async () => {
         const layout = shotLayout(project, previs, project.nodes[previs.parentId!].shotList!, run.shot), tested = plan.shots.find(({ id }) => id === run.shot)!.camera[0];
         return { ...layout, needsFromSet: [], sketchedCamera: [{ at: 0, position: tested.position, target: tested.target }] };

@@ -25,6 +25,7 @@ import { previsLayoutSchema } from '../services/previsLayout.js';
 import { ProjectService, type FilmProject, type ShotCamera } from '../services/projectService.js';
 import { asStep, type StepInfo } from '../services/projectUndo.js';
 import { ensurePrevisShot } from '../services/scenePrevisNode.js';
+import { takesPictures } from '../runners/modelRunner.js';
 import { currentTraceId } from '../observability/trace.js';
 
 export interface ShotCameraRouteDeps {
@@ -122,6 +123,8 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
         fromPlan: z.literal(true), revision: revision.optional(),
         /** A camera whose size, side, height, lens, move and length the new one keeps. */
         like: z.string().min(1).optional(),
+        /** The sketch of the shot whose framing the new one takes over, and the model that looks at it. */
+        framing: z.object({ sketchId: z.string().min(1), engine: z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']), model: z.string().min(1).optional() }).strict().optional(),
       }).strict(),
       // For somebody who places everything: the cast stands there already, and no model is asked.
       z.object({ byHand: z.literal(true), revision: revision.optional() }).strict(),
@@ -194,7 +197,14 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       if (camerasBeingMade(shot, locationId).length) throw fail('A camera is already being made for this shot.', 422);
       const like = input.like === undefined ? undefined : camerasHere(shot, locationId).find(({ id }) => id === input.like);
       if (input.like !== undefined && !like) throw fail('This camera is gone.', 404);
-      const framing = like && shotLayout(project, previs, scene.shotList, planId, like.id)?.camera;
+      const sketch = input.framing && [plan.frame, ...(plan.frameTakes ?? [])].find((frame) => frame?.id === input.framing!.sketchId);
+      if (input.framing) {
+        if (!sketch?.mediaUrl) throw fail('This sketch is gone.', 404);
+        if (!takesPictures(input.framing.engine)) throw fail('This model takes no pictures. Choose Codex.', 422);
+        const set = await setOfShot(project, scene, plan);
+        if (!set?.plan) throw fail(skippedShotWords(set ? 'set.no_plan' : 'set.missing', project.assets?.[locationId]?.name), 422);
+      }
+      const kept = like && shotLayout(project, previs, scene.shotList, planId, like.id)?.camera;
       const seed = seedPrevisShot(plan, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
       if (like) {
         // Where it stood means nothing in the set.
@@ -205,9 +215,10 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       const camera = addCamera(shot, { ...seed, locationId, madeFor: planFacts(plan), making: jobId });
       plan.noCamera = false;
       try {
-        await save(`Made ${cameraName(camera, name)} from the plan`, inUseAtClick ? { cameraBefore: { previsId: previs.id, planId, cameraId: inUseAtClick } } : {});
+        await save(`Made ${cameraName(camera, name)} from ${sketch ? 'its sketch' : 'the plan'}`, inUseAtClick ? { cameraBefore: { previsId: previs.id, planId, cameraId: inUseAtClick } } : {});
         const job = startCameraJob({ project, projectRoot, jobId, previsId: previs.id, planId, cameraId: camera.id, inUseAtClick,
-          ...(framing ? { keep: { side: framing.side, angle: framing.angle } } : {}) });
+          ...(kept ? { keep: { side: kept.side, angle: kept.angle } } : {}),
+          ...(sketch?.mediaUrl ? { framing: { path: sketch.mediaUrl, engine: input.framing!.engine, model: input.framing!.model } } : {}) });
         return { success: true, project, cameraId: camera.id, job };
       } finally {
         release();

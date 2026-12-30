@@ -15,7 +15,7 @@ const alice = { name: 'Alice', kind: 'actor', shape: 'cylinder', color: '#75869b
 const camera = { subjects: ['Alice'], angle: 'eye', side: 'front' };
 const good = { objects: [alice], camera, needsFromSet: [] };
 
-function run(answers: unknown[], { change, set = {}, input, signal, framing }: { framing?: { path: string }; change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; input?: PlacePlanInput; signal?: AbortSignal } = {}) {
+function run(answers: unknown[], { change, set = {}, input, signal, framing }: { framing?: { path: string; engine: 'codex-cli' }; change?: (project: FilmProject) => void; set?: Partial<PlacePlan>; input?: PlacePlanInput; signal?: AbortSignal } = {}) {
   const project = makeProject();
   project.nodes['previs-1'].modelEngine = 'claude-cli';
   project.nodes['scene-1'].assetBindings = [{ assetId: 'char-1' }];
@@ -165,7 +165,7 @@ describe('planning a camera in a set', () => {
 });
 
 describe('a camera after a sketch', () => {
-  const framing = { path: 'assets/sketch.png' };
+  const framing = { path: 'assets/sketch.png', engine: 'codex-cli' as const };
   const from = (position: number[]) => ({ ...good, sketchedCamera: [{ at: 0, position, target: [0, 1.4, 0] }] });
 
   it('sends the sketch and takes the camera of the answer, not the tested one', async () => {
@@ -186,5 +186,21 @@ describe('a camera after a sketch', () => {
     expect(hidden.callModel).toHaveBeenCalledTimes(2);
     const none = run([good, from([3, 1.5, 2])], { framing });
     expect((await none.result).sketched).toBe(true);
+  });
+
+  it('keeps a camera that follows the sketch when the second answer has fewer problems but does not follow it', async () => {
+    // A camera on somebody's head goes where they go, so it cannot follow a sketch.
+    const mounted = { ...from([3, 1.5, 2]), objects: [{ ...alice, endPosition: [1, 0.8, 0] }], camera: { ...camera, mount: 'pov' } };
+    const never = await run([mounted, mounted], { framing }).result;
+    expect(never.sketched).toBeUndefined();
+    const only = run([mounted, from([3, 1.5, 2])], { framing });
+    expect((await only.result).sketched).toBe(true);
+    expect(only.callModel).toHaveBeenCalledTimes(2);
+    const far = { ...good, sketchedCamera: [{ at: 0, position: [3, 1.5, 2], target: [0, 1.4, 0] }, { at: 1, position: [3, 1.5, 2], target: [3, 1.4, 9] }] };
+    const kept = run([far, mounted], { framing });
+    const made = await kept.result;
+    expect(made.sketched).toBe(true);
+    expect(made.problems.length).toBeGreaterThan(never.problems.length);
+    expect(kept.callModel).toHaveBeenCalledTimes(2);
   });
 });

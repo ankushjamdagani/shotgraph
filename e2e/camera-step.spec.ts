@@ -9,7 +9,8 @@ import { openShot, switchTheme } from './steps';
 
 // Cameras in a set are planned by the language model.
 let model: Awaited<ReturnType<typeof fakeLanguageModel>>;
-test.beforeAll(async ({ ports }) => { model = await fakeLanguageModel(ports.language, () => aliceWalks); });
+test.beforeAll(async ({ ports }) => { model = await fakeLanguageModel(ports.language, (prompt) => prompt.includes('The attached sketch')
+  ? { ...aliceWalks, sketchedCamera: [{ at: 0, position: [-2, 1.5, 5], target: [0, 1, 1] }] } : aliceWalks); });
 test.afterAll(() => model.close());
 
 const view = (position: number[], target = [0, 1, 0]) => ({ position, target, mm: 35 });
@@ -309,4 +310,44 @@ test('a change from another tab stays, a light stays with its camera, and Skip s
   expect(cameraOf(await shotOf('two')).lightRig).toBeUndefined();
   const stage = (await load()).nodes[previs.id];
   expect([stage.lightRig, ...Object.values(stage.places ?? {}).map((place: any) => place.lightRig)].filter(Boolean)).toEqual([]);
+});
+
+test('a sketch gives its framing to a new camera, only when somebody asks', async ({ page, request, project }, info) => {
+  test.slow();
+  const { room, shotOf, tab, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+  await tab('Plan').click();
+  const sketch = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await room.getByLabel('Import a sketch').setInputFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch });
+  const tools = room.getByRole('group', { name: 'Sketch' });
+  await expect(tools.getByRole('button', { name: 'Compare' })).toBeVisible();
+  // A sketch alone changes nothing.
+  expect((await shotOf('one')).cameras).toHaveLength(1);
+  expect(model.images.flat()).toEqual([]);
+
+  await tools.getByRole('button', { name: 'Choose model for Use this framing' }).click();
+  await expect(page.getByRole('menuitem', { name: /Claude CLI/ })).toBeDisabled();
+  await page.getByRole('menuitem', { name: /Codex CLI/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: /^Use this framing/ })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('use-this-framing.png') });
+  await tools.getByRole('button', { name: /^Use this framing/ }).click();
+  await expect(tab('Camera')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(async () => (await shotOf('one')).cameras.map((camera: any) => Boolean(camera.making)), { timeout: 30_000 }).toEqual([false, false]);
+  const [first, second] = (await shotOf('one')).cameras;
+  expect((await shotOf('one')).inUse).toBe(second.id);
+  expect(first.camera.path).toBeUndefined();
+  expect(second.camera.path.keys[0]).toMatchObject({ position: [-2, 1.5, 5] });
+  expect(model.images.flat()).toEqual([sketch.toString('base64')]);
+  await loaded();
+  await page.screenshot({ path: info.outputPath('framed-camera.png') });
+
+  await tab('Plan').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(tools.getByRole('button', { name: /^Use this framing/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('phone.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

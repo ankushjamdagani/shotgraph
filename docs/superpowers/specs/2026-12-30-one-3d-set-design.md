@@ -151,9 +151,9 @@ Light belongs to the scene at that location, so night in one scene never changes
 
 The diagram shows until there is a sketch, labelled "Diagram", with Make a sketch, Draw and Import beside it. It is not a sketch version: it is not counted in "Sketch 1 of 2", cannot be rated and is not draggable.
 
-**A sketch is only for comparing.** Compare puts it beside the camera or the frame. It never moves a camera, never changes the set and is never sent as a frame or a take's start image. Making, changing or picking a sketch never outdates an approval. Today it does, because the approval compares the sketch's address; that comparison goes.
+**A sketch is only for comparing.** Compare puts it beside the camera or the frame. It never moves a camera that is there, never changes the set and is never sent as a frame or a take's start image. Making, changing or picking a sketch never outdates an approval. Today it does, because the approval compares the sketch's address; that comparison goes.
 
-**Later, only if a test shows it helps:** "Use this framing" on a sketch, which makes a new camera from it. It is always a button, for drawn and imported sketches too, and never runs by itself.
+**"Use this framing"** on a sketch makes a new camera from it. It is always a button, for drawn and imported sketches too, never runs by itself and never replaces a camera. It was kept after a test with ten shots, where seven cameras were closer to the sketch than those made without it.
 
 ## Frame and take
 

@@ -1,6 +1,7 @@
 import type { AiOutputMedia } from '../domain/aiActions.js';
 import type { VoiceProviderDescriptor } from '../domain/voice.js';
 import { DEFAULT_OLLAMA_MODEL, listOllamaModels } from '../runners/ollamaRunner.js';
+import { takesPictures } from '../runners/modelRunner.js';
 import { commandExists } from './cliExecutable.js';
 import { listWorkflows, type Workflow } from './comfyWorkflows.js';
 import type { ImageProviderDescriptor } from './imageProviders.js';
@@ -94,7 +95,7 @@ export async function getAiModelCatalog(
       ollamaError = true;
     }
 
-    const models: AiModelOption[] = await Promise.all(
+    const listed: AiModelOption[] = await Promise.all(
       TEXT_ENGINES.map(async ([engineId, baseLabel, getCommand]) => {
         const id = `engine:${engineId}`;
         const disabledReason = accessReason(preferences.models[id], 'Text');
@@ -165,6 +166,7 @@ export async function getAiModelCatalog(
         };
       }),
     );
+    const models = listed.map((option) => ({ ...option, acceptsReference: takesPictures(option.id.slice('engine:'.length)) }));
 
     return {
       models,

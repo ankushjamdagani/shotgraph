@@ -62,6 +62,8 @@ export const test = base.extend<{
             // Nobody answers here until a spec starts `fakeLanguageModel`.
             STUDIO_OLLAMA_URL: `http://127.0.0.1:${ports.language}`,
             STUDIO_REVEAL_DISABLED: '1',
+            // `e2e/bin/codex` asks `fakeLanguageModel` too.
+            PATH: `${path.join(process.cwd(), 'e2e', 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
         }, serverLog);
         const client = launch('npm', ['--workspace=client', 'run', 'dev'], {
             STUDIO_CLIENT_PORT: String(ports.client), STUDIO_API_URL: apiUrl, STUDIO_E2E: '1',

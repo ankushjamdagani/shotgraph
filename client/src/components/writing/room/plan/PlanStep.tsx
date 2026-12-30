@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Minus, MoreHorizontal, Plus } from 'lucide-react';
 import { planCast, shotPlaceId } from '../../../../../../server/src/domain/assets';
+import { setHasPlan } from '../../../../../../server/src/domain/builtPlace';
 import { dialogueFit, fitDuration } from '../../../../../../server/src/domain/dialogueFit';
 import type { ScriptBeat } from '../../../../../../server/src/domain/screenplay';
 import { cameraInUseOf, isUntouched, notInSet } from '../../../../../../server/src/domain/shotCameras';
@@ -8,12 +9,15 @@ import { needsNoCamera, SIZE_WORDS } from '../../../../../../server/src/domain/s
 import { SHOT_TYPES, type ShotPlan, type ShotType, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { apiJson } from '../../../../services/api';
 import { listWords } from '../../../../services/cameraMoves';
+import { createPanelPrevis } from '../../../../services/createPanelPrevis';
 import { useProjectEditor } from '../../../../services/projectEditing';
+import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { isActiveProjectJob, type ProjectJob } from '../../../activity/projectJobs';
 import { FRAME_STYLE_OPTIONS } from '../../../canvas/hud/FrameProviderPicker';
-import { useCameraActions } from '../../../canvas/hud/previs/CameraBar';
+import { textModelEngine, useAiAction } from '../../../ai/useAiAction';
+import { useCameraActions, useMaking } from '../../../canvas/hud/previs/CameraBar';
 import type { useShotListController } from '../../../canvas/hud/shotList/useShotListController';
 import { Button, IconButton } from '../../../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
@@ -102,6 +106,32 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
   const changes = camera && saved && !needsNoCamera(saved) && !isUntouched(camera, saved) ? planChangeRows(project, camera, saved) : [];
   const act = useCameraActions({ project, previsId: previs?.id ?? '', planId: plan.id, onUpdateProject, onBusy: setChangingCamera });
 
+  // Only a model that takes pictures can look at the sketch, whatever makes the other cameras of the scene.
+  const framingModel = useAiAction(project, 'camera.framing', onUpdateProject, { requireReference: true });
+  const placeAsset = project.assets?.[shotPlaceId(project, scene, plan) ?? ''];
+  const beingMade = previs?.previsShots?.[plan.id]?.cameras.find(({ making }) => making);
+  const makingCamera = useMaking(project.id, beingMade?.making);
+  const takeFraming = async () => {
+    const engine = textModelEngine(framingModel.model?.id);
+    if (!plan.frame || !engine || !framingModel.ready) return;
+    const model = framingModel.model?.modelName;
+    setChangingCamera(true);
+    try {
+      if (!(await flush())) return;
+      let at = previs?.id;
+      if (!at) {
+        const made = await createPanelPrevis(project, scene, plan, undefined, project.aspectRatio);
+        onUpdateProject(made.project);
+        at = made.node.id;
+      }
+      if (await act('', { fromPlan: true, framing: { sketchId: plan.frame.id, engine, ...(model ? { model } : {}) } }, at)) onCamera();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'The camera could not be made.');
+    } finally {
+      setChangingCamera(false);
+    }
+  };
+
   const choices = [
     ...(camera ? [['camera', `Camera ${camera.number}`] as const] : []),
     ...sketches.flatMap(({ id }, i) => i === at ? [] : [[id, `Sketch ${i + 1}`] as const]),
@@ -123,7 +153,12 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
   const setSeconds = (value: number) => patch({ duration: Math.min(300, Math.max(0.5, Math.round(value * 10) / 10)) });
   const sketchNote = camera ? `Camera ${camera.number} stays as it is. Sketches are only for comparing.` : undefined;
   const sketchTools = <SketchTools plan={plan} controller={controller} busy={making} onMake={() => void make()} onDraw={() => setDrawing(true)} onImport={importFile}
-    onCompare={other ? () => setComparing(!comparing) : undefined} />;
+    onCompare={other ? () => setComparing(!comparing) : undefined}
+    framing={noCamera ? undefined : {
+      action: framingModel, busy: changingCamera, onUse: () => void takeFraming(),
+      blocked: !sketch ? 'The sketch could not be loaded.' : makingCamera ? 'A camera is being made for this shot.' : !written ? 'Say what we see first.' : !placeAsset ? 'Choose where the shot is first.'
+        : !placeAsset.builtPlaceId || !setHasPlan(project.builtPlaces?.[placeAsset.builtPlaceId]) ? `${placeAsset.name} has no 3D set yet. Open Camera to make it.` : undefined,
+    }} />;
 
   return (
     <RoomLayout

@@ -216,6 +216,8 @@ describe('project mutation transport', () => {
       init?.method ? json({ error: 'The camera is inside a wall.' }, 422) : json({ id: 'refused', nodes: {}, revision: 1 })));
     await apiFetch('/api/projects/refused');
     await expect(apiFetch('/api/projects/refused/nodes/pv/shots/s/cameras/c/approve', { method: 'POST', errorToast: false })).rejects.toMatchObject({ status: 422 });
+    await expect(apiFetch('/api/projects/refused/nodes/pv/shots/s/cameras', { method: 'POST', errorToast: false })).rejects.toMatchObject({ status: 422 });
+    expect(projectSaveState('refused').getSnapshot().error).toBeFalsy();
     expect(projectSaveState('refused').hasUnsavedChanges()).toBe(false);
   });
 
