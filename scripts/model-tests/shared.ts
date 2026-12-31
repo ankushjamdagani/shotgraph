@@ -66,7 +66,7 @@ export const writeJson = async (file: string, data: unknown) => {
 
 const copying = new Map<string, Promise<void>>();
 /** A copy of a film in a folder of its own, made once. */
-async function filmIn(dir: string, from: string): Promise<FilmProject> {
+export async function filmIn(dir: string, from: string): Promise<FilmProject> {
   const file = path.join(dir, '.studio', 'project.json');
   const copy = async () => {
     if (await readJson(file)) return;
@@ -85,9 +85,9 @@ export function placeOf(project: FilmProject) {
   const place = project.builtPlaces![asset.builtPlaceId!];
   return { asset, place };
 }
-const placeFile = (project: FilmProject, versionId: string, name: string) =>
+export const placeFile = (project: FilmProject, versionId: string, name: string) =>
   path.join(project.projectRoot, 'assets/places', placeOf(project).place.id, 'versions', versionId, name);
-const readZipped = async <T>(file: string) => JSON.parse(gunzipSync(await fs.readFile(file)).toString('utf8')) as T;
+export const readZipped = async <T>(file: string) => JSON.parse(gunzipSync(await fs.readFile(file)).toString('utf8')) as T;
 export const planOf = (project: FilmProject) => readZipped<PlacePlanStoredData>(placeFile(project, placeOf(project).place.versionId, 'plan.json.gz'));
 
 /** Runs a few at a time. One that fails is told, and the others go on. */

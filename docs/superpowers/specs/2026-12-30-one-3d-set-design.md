@@ -4,8 +4,8 @@ Status: **built**, 2026-12-31, in the order of the [roadmap](../plans/2026-12-30
 
 **Tried with real models and decided on 2026-12-31** ([numbers](../plans/2026-12-30-p9-model-tests.md)):
 
-- **Dropped: the location's picture for the 3D set.** Over four locations with two pairs each, sets made after the picture won four pairs and lost four, and most pairs looked alike. They needed about as many attempts. Only rough sets were compared, so whether the picture helps the materials of a detailed set was not tried.
-- **Kept: "Use this framing"**, by the narrowest margin (see [Sketches](#sketches)).
+- **Left out: the location's picture for the 3D set.** For rough sets the comparison gave no result. For detailed sets, judged blind and twice, the picture won three pairs of seven, tied four and lost none; six wins were needed. It leans towards the picture without proving it.
+- **Kept: "Use this framing"**, though the comparison does not show that it helps (see [Sketches](#sketches)).
 
 **Known limits:** a camera that waits for a set does not go on by itself after the server was restarted. A camera inside a car that films somebody always sits about 0.75 m in front of their face.
 

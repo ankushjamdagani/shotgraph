@@ -34,14 +34,28 @@
 - Not run: otherwise **ask again** for `--detail`: one pair per location, two rounds each. The user judges the looks.
 - Not reached: **keep it** if it is preferred in at least three of the four locations and does not need more attempts on average. Kept: the option becomes the way it works, and the location says "Made from the words and the picture", or why it could not use the picture. Not kept: delete the option and note why in the spec.
 
-- [x] **Result: dropped, by the user's choice on 2026-12-31.** With the picture against without it: kitchen 2 to 0, street 1 to 1, moor 1 to 1, taxi 0 to 2. Four pairs each, judged blind, "mostly similar". Only the kitchen counts for the picture and only the taxi was lost, so the rule above neither stopped it nor spoke for it. Attempts per finished set: 2.25 with the picture, 2.6 without. Detailed sets were not tried, so nothing is known about materials and looks.
+- [x] **Rough sets: no result.** The answer was "B" on all eight sheets and "mostly similar", so the count (four pairs each) only repeats how the sides were shuffled. Attempts per finished set: 2.25 with the picture, 2.6 without.
+- [x] **Detailed sets** (`compare-details.ts`, 34 calls, 2026-12-31): two pairs per location, both sides from the same rough set, the picture sent in every round. Judged blind, every pair twice with the sides swapped; an answer that changed counts as a tie. Agreed before: the picture comes back if it wins 7 of 8 pairs, or 6 of 7.
+
+  | Pair | First look | Second look | Counts as |
+  |---|---|---|---|
+  | Moor 1 | picture | picture | picture |
+  | Street 1 | picture | picture, slightly | picture |
+  | Taxi 2 | picture | picture, slightly | picture |
+  | Kitchen 2 | same | same | tie |
+  | Kitchen 1 | same | picture, slightly | tie |
+  | Taxi 1 | same | no picture, slightly | tie |
+  | Street 2 | no picture, slightly | same | tie |
+
+  Moor 2 dropped out: the set with the picture had not passed its check after two rounds, when the calls ran out. Both sets of Moor 1 had one round only, because Codex refused the second (usage limit).
+- [x] **Result: stays out, below the bar.** Three pairs won, four tied, none lost. That leans towards the picture, and every answer without "slightly" went to it, but three wins without a loss happen by chance one time in four (counting either side).
 
 ## Task 3: "Use this framing"
 
 - [x] `framing?: { path }` in `planShotCamera`. The lens is fixed, so the prompt says what it sees (`lensSees`), and the tested camera is left out of the suggestion.
 - [x] `scripts/model-tests/compare-framings.ts`: ten shots of the trial films (kitchen 4, taxi 4, street, moor), in the sets they have.
 - [x] Asked and run on 2026-12-30.
-- [x] **Result: kept, exactly at the bar.** Seven of ten closer with the sketch, and no camera with a blocking problem. The first round, judged blind, gave four of ten. Three sheets (Mara looks up, the sugar, Omar) were judged again after the key had been opened for them and after Claude had said how it saw them; drawn larger and shuffled again, all three went to the sketch. So the result is weaker than a blind seven. Cameras with a sketch took 21 calls, those without 13; five of the 21 were two cameras that failed at first, on answers in which somebody looked at a part of the set (fixed in `turnToSet`).
+- [x] **Result: kept.** Seven of ten closer with the sketch, and no camera with a blocking problem. The first round, judged blind, gave four of ten; its answer was "A" on all ten sheets, so that count only repeats how the sides were shuffled. Three sheets (Mara looks up, the sugar, Omar) were judged again after the key had been opened for them and after Claude had said how it saw them; drawn larger and shuffled again, all three went to the sketch. So the test does not show that a sketch helps; the button stays, because it runs only when somebody presses it and never replaces a camera. Cameras with a sketch took 21 calls, those without 13; five of the 21 were two cameras that failed at first, on answers in which somebody looked at a part of the set (fixed in `turnToSet`).
 - [x] "Use this framing" on a sketch: an AI action of its own (`camera.framing`), so that the scene's model may stay one that takes no pictures. It makes a new camera and never replaces one. When the camera cannot follow the sketch, the job fails and says so. E2E: `camera-step.spec.ts`, with `e2e/bin/codex` in place of the real Codex.
 
 ## Task 4: Close the work
