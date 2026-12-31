@@ -40,7 +40,7 @@ test('Take: what is asked for is what is sent, a failed try loses no words, and 
     await from.getByRole('button', { name: 'See all' }).click();
     const sent = room.getByRole('region', { name: 'What the model gets' });
     for (const words of ['Her face.', 'She is tired, not sad.', 'She moves more slowly.']) await expect(sent.getByRole('definition').filter({ hasText: words })).toBeVisible();
-    await expect(sent.getByText(/You came back/)).toBeVisible();
+    await expect(sent.getByRole('definition').filter({ hasText: /You came back/ })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sent).toHaveCount(0);
 
@@ -67,10 +67,19 @@ test('Take: what is asked for is what is sent, a failed try loses no words, and 
     await button(room, 'Close').click();
     await button(room, 'More for this take').click();
     await page.getByRole('menuitem', { name: 'What this take was sent' }).click();
+    await page.screenshot({ path: test.info().outputPath('take-sent.png') });
     const was = room.getByRole('region', { name: 'What take 2 was sent' });
-    await expect(was.getByText('She moves more slowly.')).toBeVisible();
+    await expect(was.getByRole('definition').filter({ hasText: 'She moves more slowly.' })).toBeVisible();
     await expect(was.getByText('7', { exact: true })).toBeVisible();
+    // A message leaves the main button free.
+    await was.getByRole('button', { name: 'Copy all' }).click();
+    const message = page.locator('[data-sonner-toast]').first();
+    await expect(message).toBeVisible();
     await button(room, 'Close').click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: test.info().outputPath('take-message.png') });
+    const told = (await message.boundingBox())!, main = (await button(room, 'Use take 2, go to shot 3').boundingBox())!;
+    expect(told.y >= main.y + main.height || told.y + told.height <= main.y).toBe(true);
 
     // One list: show, rename, use, put away.
     await takes.getByRole('button', { name: 'Take 2 of 2' }).click();

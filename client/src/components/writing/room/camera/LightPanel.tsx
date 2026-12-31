@@ -95,20 +95,26 @@ export function useCameraLight({ project, node, planId, locationId, camera, came
   return { rig, scope, setScope, set, saving, error, dirty, reach, save, discard };
 }
 
+const warmth = (kelvin: number) => (kelvin < 4300 ? 'Warm' : kelvin < 6000 ? 'Neutral' : 'Cool');
+const strength = (ratio: number) => (ratio < 3 ? 'Soft' : ratio < 6 ? 'Medium' : 'Strong');
+/** What the light that can be moved is called. */
+export const sunName = (rig: LightRig) => (/moon/i.test(rig.key.source) ? 'Moon' : 'Sun');
+
 export function LightPanel({ light, shotsHere, hasLamps, disabled }: { light: ReturnType<typeof useCameraLight>; shotsHere: number; hasLamps: boolean; disabled: boolean }) {
   const { rig, set } = light;
   const slider = 'mt-2 w-full accent-text-primary';
   return (
     <fieldset disabled={disabled} className="space-y-5">
       {rig ? <>
-        <label className="block text-xs text-text-secondary">Warm to cool
-          <input type="range" className={slider} min={1500} max={12000} step={100} value={rig.key.colorK ?? 5600} aria-valuetext={`${rig.key.colorK ?? 5600} kelvin`}
+        <label className="block text-xs text-text-secondary"><span className="flex justify-between">Warm to cool <span aria-hidden className="text-text-primary">{warmth(rig.key.colorK ?? 5600)}</span></span>
+          <input type="range" className={slider} min={1500} max={12000} step={100} value={rig.key.colorK ?? 5600} aria-label="Warm to cool" aria-valuetext={`${warmth(rig.key.colorK ?? 5600)}, ${rig.key.colorK ?? 5600} kelvin`}
             onChange={(event) => set({ ...rig, key: { ...rig.key, colorK: event.target.valueAsNumber } })} /></label>
-        <label className="block text-xs text-text-secondary">Soft to strong
-          <input type="range" className={slider} min={1} max={16} step={0.5} value={Math.min(16, rig.keyToFill)} aria-valuetext={`${rig.keyToFill} to 1`}
+        <label className="block text-xs text-text-secondary"><span className="flex justify-between">Soft to strong <span aria-hidden className="text-text-primary">{strength(rig.keyToFill)}</span></span>
+          <input type="range" className={slider} min={1} max={16} step={0.5} value={Math.min(16, rig.keyToFill)} aria-label="Soft to strong" aria-valuetext={`${strength(rig.keyToFill)}, ${rig.keyToFill} to 1`}
             onChange={(event) => set({ ...rig, keyToFill: event.target.valueAsNumber })} /></label>
         {hasLamps && <Chips label="Lamps in the set" value={rig.lamps ?? ''} options={[['', 'As built'], ['on', 'On'], ['off', 'Off']]}
           onChange={(value) => { const { lamps: _old, ...rest } = rig; set(value === 'on' || value === 'off' ? { ...rest, lamps: value } : rest); }} />}
+        {!rig.sun && <p className="text-xs text-text-secondary">This light comes from all around. <button type="button" className="text-text-primary underline underline-offset-4" onClick={() => set({ ...rig, sun: { azimuthDeg: 45, elevationDeg: 35 } })}>Add a sun</button> to give it a side.</p>}
         <details className="space-y-3">
           <summary className="cursor-pointer text-xs text-text-secondary">Sun and shadows</summary>
           <Chips label="Shadow edges" value={rig.key.hardness} options={[['soft', 'Soft'], ['hard', 'Hard']]} onChange={(value) => set({ ...rig, key: { ...rig.key, hardness: value as 'soft' | 'hard' } })} />

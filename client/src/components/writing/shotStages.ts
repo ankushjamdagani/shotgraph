@@ -32,13 +32,13 @@ export const stageInHand = (shot: SceneShotEntry): ShotStage | undefined => {
 
 export interface NextShot { sceneIndex: number; planId: string; number: number; shot: SceneShotEntry; stage: ShotStage; review: boolean }
 
-/** The next shot of the film that asks for something, after the given one and then from the start. */
-export function nextShotInLine(scenes: readonly SceneFlowEntry[], sceneIndex: number, planId: string | null): NextShot | undefined {
+/** The next shot of the film that asks for something, after the given one and then from the start. With `only`, among those it holds for. */
+export function nextShotInLine(scenes: readonly SceneFlowEntry[], sceneIndex: number, planId: string | null, only: (shot: SceneShotEntry) => boolean = () => true): NextShot | undefined {
   const all = scenes.flatMap((scene) => scene.shots.flatMap((shot, i) => (shot.plan ? [{ sceneIndex: scene.index, planId: shot.plan.id, number: i + 1, shot }] : [])));
   const at = all.findIndex((entry) => entry.sceneIndex === sceneIndex && entry.planId === planId);
   for (const entry of [...all.slice(at + 1), ...all.slice(0, Math.max(0, at))]) {
     const stage = stageInHand(entry.shot);
-    if (stage) return { ...entry, stage, review: shotStages(entry.shot)[stage] === 'review' };
+    if (stage && only(entry.shot)) return { ...entry, stage, review: shotStages(entry.shot)[stage] === 'review' };
   }
   return undefined;
 }

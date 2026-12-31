@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Minus, MoreHorizontal, Plus } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import { planCast, shotPlaceId } from '../../../../../../server/src/domain/assets';
 import { setHasPlan } from '../../../../../../server/src/domain/builtPlace';
 import { dialogueFit, fitDuration } from '../../../../../../server/src/domain/dialogueFit';
@@ -30,6 +30,8 @@ import { FromTheScript } from '../layout/FromTheScript';
 import { MakingPicture } from '../layout/MakingPicture';
 import { usePhone } from '../../../ui/usePhone';
 import { Note } from '../layout/Note';
+import { SecondsInput } from '../layout/SecondsInput';
+import { Warnings } from '../layout/Warnings';
 import { VersionBar } from '../layout/VersionBar';
 import { RoomLayout } from '../RoomLayout';
 import { planChangeRows } from './planChange';
@@ -184,6 +186,20 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
       versions={!drawing && sketch ? <VersionBar what="Sketch" number={at + 1} index={at} count={sketches.length} disabled={making} note={controller.frameIsOutdated(plan) ? 'The plan changed since' : undefined}
           onStep={(by) => { const to = sketches[at + by]; if (to) draft.selectSketchTake(plan.id, to.id); }} />
         : undefined}
+      warnings={!drawing && <Warnings>
+        {camera && changes.length > 0 && <Note title={`Camera ${camera.number} still shows the old plan`} actions={<>
+          <Button size="sm" disabled={changingCamera} title="Makes a new camera from the plan. This one stays." onClick={() => void act('', { fromPlan: true }).then((done) => { if (done) onCamera(); })}>Update the camera</Button>
+          {previs && !notInSet(project, previs, plan.id, camera) && <Button size="sm" variant="secondary" disabled={changingCamera} onClick={() => void act(`/${camera.id}/keep`)}>Keep camera {camera.number}</Button>}
+        </>}>
+          <dl className="space-y-1.5">{changes.map(({ name, from, to }) => <div key={name}>
+            <dt>{name}</dt><dd className="line-clamp-3 text-text-primary"><s className="text-text-muted">{from}</s> <span className="sr-only">now</span> {to}</dd>
+          </div>)}</dl>
+        </Note>}
+        {timing && fits !== undefined && keepsLength !== seconds && <Note title={`${speakers.length === 1 ? `${speakers[0]}’s line needs` : 'The lines need'} ${Math.max(0.1, Math.ceil((fits - timing.haveSec) * 10) / 10)} more seconds`} actions={<>
+          <Button size="sm" disabled={fits > 300} onClick={() => patch({ duration: fits })}>Make it {Math.round(fits * 100) / 100} seconds</Button>
+          <Button size="sm" variant="secondary" onClick={() => setKeepsLength(seconds)}>Keep {seconds}</Button>
+        </>}>At {Math.round(timing.haveSec * 100) / 100} seconds {speakers.length === 1 ? 'it gets' : 'they get'} cut off.</Note>}
+      </Warnings>}
       playBar={<FromTheScript lines={lines}>
         {sketch && plan.frame?.traceId && <OutputRating projectId={project.id} output={{ kind: 'frame', id: plan.frame.id, traceId: plan.frame.traceId }} />}
         <DropdownMenu>
@@ -201,18 +217,6 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
       </FromTheScript>}
       fields={<>
         {drawing && <section><h3 className="font-semibold">Draw it</h3><p className="mt-1 text-xs text-text-secondary">Stick people are fine. Only you and your crew see this.</p></section>}
-        {!drawing && camera && changes.length > 0 && <Note title={`Camera ${camera.number} still shows the old plan`} actions={<>
-          <Button size="sm" disabled={changingCamera} title="Makes a new camera from the plan. This one stays." onClick={() => void act('', { fromPlan: true }).then((done) => { if (done) onCamera(); })}>Update the camera</Button>
-          {previs && !notInSet(project, previs, plan.id, camera) && <Button size="sm" variant="secondary" disabled={changingCamera} onClick={() => void act(`/${camera.id}/keep`)}>Keep camera {camera.number}</Button>}
-        </>}>
-          <dl className="space-y-1.5">{changes.map(({ name, from, to }) => <div key={name}>
-            <dt>{name}</dt><dd className="line-clamp-3 text-text-primary"><s className="text-text-muted">{from}</s> <span className="sr-only">now</span> {to}</dd>
-          </div>)}</dl>
-        </Note>}
-        {!drawing && timing && fits !== undefined && keepsLength !== seconds && <Note title={`${speakers.length === 1 ? `${speakers[0]}’s line needs` : 'The lines need'} ${Math.max(0.1, Math.ceil((fits - timing.haveSec) * 10) / 10)} more seconds`} actions={<>
-          <Button size="sm" disabled={fits > 300} onClick={() => patch({ duration: fits })}>Make it {Math.round(fits * 100) / 100} seconds</Button>
-          <Button size="sm" variant="secondary" onClick={() => setKeepsLength(seconds)}>Keep {seconds}</Button>
-        </>}>At {Math.round(timing.haveSec * 100) / 100} seconds {speakers.length === 1 ? 'it gets' : 'they get'} cut off.</Note>}
         <label className="block font-semibold">What we see
           <textarea id="room-plan-action" rows={3} maxLength={2000} readOnly={drawing} placeholder="Who is here, and what happens?" value={plan.action} onChange={(event) => patch({ action: event.target.value })}
             className={`${field} resize-none text-writing font-normal [field-sizing:content]`} />
@@ -228,12 +232,7 @@ export function PlanStep({ project, scene, previs, sceneIndex, elements, plan, c
               </Select>
             </div>
             <div><label htmlFor="room-plan-seconds" className="text-text-secondary">Seconds</label>
-              <div className="mt-1 flex h-9 items-center rounded-md border border-control bg-surface">
-                <IconButton size="icon-sm" variant="quiet" label="Shorter" disabled={seconds <= 0.5} onClick={() => setSeconds(seconds - 0.5)}><Minus /></IconButton>
-                <input id="room-plan-seconds" type="number" min="0.1" max="300" step="0.1" value={plan.duration ?? ''} onChange={(event) => patch({ duration: event.target.valueAsNumber || undefined })}
-                  className="h-full w-0 min-w-0 flex-1 bg-transparent text-center tabular-nums outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
-                <IconButton size="icon-sm" variant="quiet" label="Longer" disabled={seconds >= 300} onClick={() => setSeconds(seconds + 0.5)}><Plus /></IconButton>
-              </div>
+              <SecondsInput id="room-plan-seconds" className="mt-1" value={plan.duration} onStep={(by) => setSeconds(seconds + by)} onChange={(value) => patch({ duration: value || undefined })} />
             </div>
           </div>
           <label className="block text-text-secondary">Notes

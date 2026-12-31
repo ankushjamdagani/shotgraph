@@ -154,11 +154,13 @@ export async function designPlan(project: FilmProject, options: PlanBuiltPlaceOp
       }
 
       if (!validPlan && problems.length === 0) {
-        throw new Error(`The model did not return a readable plan. ${invalidJsonError ?? ''}`.trim());
+        recordEvent('place.plan.unreadable', { 'studio.place.reason': invalidJsonError ?? '' });
+        throw new Error('The model’s answer could not be read. Try again, or choose another model.');
       }
       if (!validPlan) {
-        const summary = problems.slice(0, 3).map((p) => p.message).join('; ');
-        throw new Error(`The plan still has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}: ${summary}`);
+        // What was wrong is for whoever reads the trace. It names fields nobody sees on screen.
+        recordEvent('place.plan.unfinished', { 'studio.place.problems': problems.length, 'studio.place.reason': problems.slice(0, 3).map((p) => p.message).join('; ') });
+        throw new Error('The model did not finish the 3D set. Try again, or choose another model.');
       }
 
       return { input, plan: validPlan };

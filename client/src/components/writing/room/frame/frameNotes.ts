@@ -1,4 +1,5 @@
 import type { FramePicture, FramePictures } from '../../../../../../server/src/domain/framePictures';
+import { SIZE_WORDS } from '../../../../../../server/src/domain/shotSpec';
 import type { SentPicture } from '../layout/WhatIsSent';
 
 /** What the server answers when asked what a frame would be made from. */
@@ -74,6 +75,38 @@ const ROWS: Array<{ name: string; from?: string; keys: RegExp }> = [
   { name: 'The pictures', keys: /^picture_note$/ },
 ];
 
+/** Orders to the model, said as what they are for. */
+const ORDERS: Record<string, string> = {
+  composition_reference: 'It keeps to the camera’s picture: the same framing, with everybody in the same place.',
+  pov_rule: 'It shows only what this person sees.',
+  picture_note: 'It is told what each picture is for.',
+};
+const size = (word: string) => word === 'EWS' ? 'Very wide' : SIZE_WORDS[word as keyof typeof SIZE_WORDS] ?? word;
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One part of the prompt as somebody would say it. What it does not know stays as it is sent. */
+export function inPlainWords({ key, text }: { key: string; text: string }): string {
+  const words = text.trim();
+  if (ORDERS[key]) return ORDERS[key];
+  const said = (label: RegExp) => capital(words.replace(label, '').replace(/([.!?])\.$/, '$1'));
+  switch (key) {
+    case 'action': return said(/^Action beat: /);
+    case 'notes': return said(/^Composition notes: /);
+    case 'location': return said(/^Location: /);
+    case 'time_weather': return said(/^Time & weather: /);
+    case 'practicals': return `Lamps in the picture: ${words.replace(/^Practical lights in the set: /, '')}`;
+    case 'light_rig': return said(/^Light rig: /);
+    case 'entering_state': return `Before: ${words.replace(/^Continuity entering state: /, '')}`;
+    case 'exiting_state': return `After: ${words.replace(/^Continuity exiting state: /, '')}`;
+    case 'frame_direction': return said(/^Frame direction: /);
+    case 'aspect_ratio': return words.replace(/^Frame aspect ratio: /, 'Picture shape ');
+    case 'framing': return `${words.replace(/^Framing: /, '').replace(/\.$/, '').split(' · ').map(size).join(', ')}.`;
+    case 'subjects': return words.replace(/^Subjects\/Assets in frame: /, '').replace(/\.$/, '').split(' | ')
+      .map((entry) => entry.split(' — ').filter((part) => !/^\([^)]*\)$/.test(part) && part !== 'variant: Default').map((part) => part.replace(/^variant: /, '')).join(', ')).join('\n');
+    default: return words;
+  }
+}
+
 /** The words sent, in the order a person asks about them. What no row knows is shown too, never hidden. */
 export function sentRows({ sections, negative, pictures }: FrameInputs): Array<{ name: string; text: string; from?: string }> {
   const written = sections.filter(({ text }) => text.trim());
@@ -82,7 +115,7 @@ export function sentRows({ sections, negative, pictures }: FrameInputs): Array<{
   return [
     ...rows.map((row) => ({
       name: row.name, ...('from' in row && row.from ? { from: row.from } : {}),
-      text: written.filter((section) => rowOf(section) === row).map(({ text }) => text.trim()).join(' '),
+      text: written.filter((section) => rowOf(section) === row).map(inPlainWords).join(' '),
     })),
     { name: 'Leave out', text: negative },
     { name: 'Left out', text: pictures.noRoom.length ? `${pictures.noRoom.map(said).join(', ')}. ${limitWords(pictures.limit)}` : '' },

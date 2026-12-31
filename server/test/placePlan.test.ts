@@ -821,7 +821,7 @@ describe('planBuiltPlace service', () => {
         callModel,
         savePlace,
       }),
-    ).rejects.toThrow(/The plan still has \d+ problems?:/);
+    ).rejects.toThrow(/The model did not finish the 3D set/);
 
     expect(callModel).toHaveBeenCalledTimes(6);
     expect(savePlace).not.toHaveBeenCalled();

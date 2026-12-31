@@ -2,7 +2,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { goToShots, openShot } from './steps';
+import { goToShots, openShot, openWarnings, expectWarning } from './steps';
 
 /** A plain yard in which every shot of the test film works. */
 const yardPlan = (shots: string[]) => ({
@@ -106,7 +106,7 @@ test('a scene asks for its set by name, and a set that fails says why and can be
   await openShot(page, 5, 1);
   await tab('Camera').click();
   await expect(room.getByRole('heading', { name: 'The 3D set was not made' })).toBeVisible({ timeout: 60_000 });
-  await expect(room.getByText(/The plan still has/)).toBeVisible();
+  await expect(room.getByText(/The model did not finish the 3D set/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('failed.png') });
   onPlan = () => yardPlan(['one', 'two']);
   await room.getByRole('button', { name: /^Try again/ }).click();
@@ -121,21 +121,21 @@ test('a camera on a plain floor is offered a place in the set once there is one'
   await room.getByRole('button', { name: 'Set it up myself' }).click();
   await expect(controls).toBeVisible({ timeout: 30_000 });
   expect(cameraOf(await shotOf('one'))).toMatchObject({ number: 1, floor: true });
-  await expect(room.getByText('No set yet')).toBeVisible();
+  await expect((await openWarnings(room)).getByText('No set yet')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('floor.png') });
 
-  await room.getByRole('button', { name: /^Make the 3D set/ }).click();
-  const place = room.getByRole('button', { name: 'Place it in the set' });
-  await expect(place).toBeVisible({ timeout: 90_000 });
+  await (await openWarnings(room)).getByRole('button', { name: /^Make the 3D set/ }).click();
+  await page.keyboard.press('Escape');
+  await expectWarning(room, 'Not in the 3D set');
   // A camera that is not in the set can no longer be approved.
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('without-set.png') });
-  await place.click();
+  await (await openWarnings(room)).getByRole('button', { name: 'Place it in the set' }).click();
   await expect.poll(async () => (await shotOf('one')).cameras.filter((camera: any) => !camera.making).length, { timeout: 60_000 }).toBe(2);
   const cameras = (await shotOf('one')).cameras;
   expect(cameras[0].stagedIn).toBeUndefined();
   expect(cameras[1].stagedIn).toBeTruthy();
-  await expect(place).toHaveCount(0);
+  await expectWarning(room, 'Not in the 3D set', false);
 });
 
 test('cancelling while the set is made stops it, and the shot can start again', async ({ page, request, project }) => {

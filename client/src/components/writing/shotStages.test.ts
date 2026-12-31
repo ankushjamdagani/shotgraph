@@ -27,5 +27,7 @@ describe('shot stages', () => {
     expect(nextShotInLine(scenes, 0, 'b')).toMatchObject({ sceneIndex: 1, planId: 'd', number: 2, stage: 'camera' });
     expect(nextShotInLine(scenes, 1, 'd')).toMatchObject({ sceneIndex: 0, planId: 'a' });
     expect(nextShotInLine([scenes[1]], 1, 'd')).toBeUndefined();
+    expect(nextShotInLine(scenes, 0, 'b', ({ id }) => id === 'a')).toMatchObject({ planId: 'a' });
+    expect(nextShotInLine(scenes, 0, 'b', ({ id }) => id === 'c')).toBeUndefined();
   });
 });

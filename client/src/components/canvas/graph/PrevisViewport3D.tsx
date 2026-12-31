@@ -442,7 +442,7 @@ export function PrevisViewport3D({
             const facingDeg = THREE.MathUtils.radToDeg(object.rotation.y) % 360;
             if (!proxy.motion) return { ...proxy, facingDeg };
             const nearest = proxy.motion.reduce((a,b) => Math.abs(a.at-progress) <= Math.abs(b.at-progress) ? a : b);
-            return { ...proxy, motion: proxy.motion.map(m => m === nearest ? { ...m, facingDeg } : m) };
+            return { ...proxy, motion: proxy.motion.map(m => m === nearest ? { ...m, facingDeg, lookAt: undefined } : m) };
           }
           // The dragged object sits at its interpolated pose for the playhead, so
           // apply the drag distance to the stored marks rather than its absolute position.

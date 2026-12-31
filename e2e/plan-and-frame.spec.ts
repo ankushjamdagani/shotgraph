@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
-import { cameraControls, openShot, switchTheme } from './steps';
+import { cameraControls, openShot, switchTheme, openWarnings, expectWarning } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -91,12 +91,12 @@ test('Plan: a diagram follows the words, and a sketch leaves the approved camera
   // A changed plan names what is different; the camera is kept or made anew.
   await room.getByRole('checkbox', { name: 'Tomas' }).click();
   await room.getByRole('button', { name: 'Longer' }).click();
-  const old = room.getByRole('note').filter({ hasText: 'Camera 1 still shows the old plan' });
+  const old = (await openWarnings(room)).getByRole('note').filter({ hasText: 'Camera 1 still shows the old plan' });
   await expect(old).toContainText('Everyone in the scene');
   await expect(old).toContainText('2.5');
   await look(page, 'changed');
   await old.getByRole('button', { name: 'Keep camera 1' }).click();
-  await expect(old).toHaveCount(0);
+  await expectWarning(room, 'Camera 1 still shows the old plan', false);
   expect((await camera()).approvedRehearsal.id).toBe(approved.approvedRehearsal.id);
 
   // Another place is found by its name, and a new one can be written there.
@@ -270,11 +270,11 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-two/cameras/in-use`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
     await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-two/cameras/in-use/approve`));
     await open('Frame');
-    const old = room.getByRole('note').filter({ hasText: 'Frame 2 still shows the old camera' });
+    const old = (await openWarnings(room)).getByRole('note').filter({ hasText: 'Frame 2 still shows the old camera' });
     await expect(old.getByRole('button', { name: 'Make it again' })).toBeEnabled();
     await look(page, 'frame-older');
     await old.getByRole('button', { name: 'Keep frame 2' }).click();
-    await expect(old).toHaveCount(0);
+    await expectWarning(room, 'Frame 2 still shows the old camera', false);
     await expect(main('Go to the take')).toBeVisible();
     expect((await shot()).keyframes.approval.startFrameId).toBe(approved);
     expect((await shot()).keyframes.takes.filter((take: any) => take.which === 'start')).toHaveLength(2);

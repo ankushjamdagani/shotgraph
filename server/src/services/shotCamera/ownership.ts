@@ -177,6 +177,9 @@ export function shotThings({ layout, needsFromSet }: ShotAnswer, set: PlacePlan)
     const next = { ...object };
     // The parsed layout has already turned everyone to what they look at, so the direction stays.
     if (next.lookAt && !names.has(next.lookAt)) delete next.lookAt;
+    if (next.motion?.some(({ lookAt }) => lookAt && !names.has(lookAt))) {
+      next.motion = next.motion.map((mark) => { const { lookAt, ...rest } = mark; return lookAt && !names.has(lookAt) ? rest : mark; });
+    }
     const carrier = owner(next);
     if (next.attachedTo && !carrier) delete next.attachedTo;
     return carrier ? carriedBy(next, carrier) : next;

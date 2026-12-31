@@ -5,7 +5,7 @@ import { sceneChangeReach } from '../../../../../../server/src/domain/shotRehear
 import { rebaseFraming } from '../../../../../../server/src/domain/reframe';
 import { stableStringify } from '../../../../../../server/src/domain/shotBundle';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
-import type { PrevisLayout, PrevisObject } from '../../../../../../server/src/services/previsLayout';
+import { withoutGaze, type PrevisLayout, type PrevisObject } from '../../../../../../server/src/services/previsLayout';
 import { apiFetch, knownRevision, latestProject } from '../../../../services/api';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { useHudDraft } from '../../graph/HudDraftContext';
@@ -129,7 +129,7 @@ export function useShotSet(
     const next = withItemIds(updateGaze(before, input), before);
     const replacement = (o: PrevisObject) => next.objects.find((n) => n.id === o.id);
     // A gaze adjustment is a consequence of moving its target, not an edit to the watcher.
-    const authored = (o: PrevisObject) => stableStringify(o.lookAt ? { ...o, facingDeg: undefined } : o);
+    const authored = (o: PrevisObject) => stableStringify(withoutGaze(o));
     const old =
       before.objects.find((o) => !replacement(o)) ??
       before.objects.find((o) => replacement(o)?.name !== o.name) ??

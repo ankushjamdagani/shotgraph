@@ -122,3 +122,21 @@ export async function cameraMore(room: Locator, item: string) {
   await room.getByRole('button', { name: 'More for this camera' }).click();
   await room.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
+
+/** Opens the list of warnings on the shot's picture, and gives it back. */
+export async function openWarnings(room: Locator) {
+  const list = room.page().getByRole('dialog', { name: /^(Warnings|Notes)$/ });
+  if (!await list.isVisible()) await room.getByRole('button', { name: /^\d+ (warning|note)s?$/ }).click();
+  await list.waitFor();
+  return list;
+}
+
+/** Waits until a warning is there, or gone, and leaves the list closed. */
+export async function expectWarning(room: Locator, text: string | RegExp, there = true) {
+  const trigger = room.getByRole('button', { name: /^\d+ (warning|note)s?$/ });
+  await expect(async () => {
+    const listed = await trigger.isVisible() ? await (await openWarnings(room)).getByText(text).count() : 0;
+    if (await trigger.isVisible()) await room.page().keyboard.press('Escape');
+    expect(listed > 0).toBe(there);
+  }).toPass({ timeout: 90_000 });
+}

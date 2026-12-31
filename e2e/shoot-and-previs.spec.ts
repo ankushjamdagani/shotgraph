@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
-import { cameraControls, cameraDial, cameraMore, clickOnStage, openShot } from './steps';
+import { cameraControls, cameraDial, cameraMore, clickOnStage, openShot, openWarnings, expectWarning } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -75,6 +75,7 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   const approvedId = cameraOf((await stored()).previsShots['p-wide']).approvedRehearsal.id;
 
   await cameraMore(room, 'Fine control');
+  await room.getByText('People and things in numbers').click();
   await room.getByRole('button', { name: /^Mara/ }).click();
   await expect(room.getByText('Moves in this shot')).toBeVisible();
   await room.getByRole('button', { name: /^Crate/ }).click();
@@ -88,9 +89,9 @@ test('Camera: what you move decides its reach, and a set change flags approved s
   await expect.poll(async () => (await stored()).previsBlocking.objects.find((o: any) => o.name === 'Crate').position[0]).toBe(3);
 
   // The shot kept its own move, and its picture, but asks for a look.
-  await expect(room.getByText('Something changed since you approved this camera.')).toBeVisible();
+  await expectWarning(room, 'Something changed since you approved this camera.');
   await expect(tab(room, 'Camera')).toHaveAccessibleDescription('Needs a look');
-  await room.getByRole('button', { name: 'Keep camera' }).click();
+  await (await openWarnings(room)).getByRole('button', { name: 'Keep camera' }).click();
   await expect(shoot).toBeVisible();
   const after = cameraOf((await stored()).previsShots['p-wide']);
   expect(after.approvedRehearsal.id).toBe(approvedId);
@@ -183,13 +184,13 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     const { project: revised } = await approveCamera();
     const newest = cameraOf(revised.nodes[previs.id].previsShots['p-wide']).approvedRehearsal.id;
     await open('Take');
-    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toBeVisible();
+    await expectWarning(room, 'The frame still shows the old camera');
     await expect(main('Make another take')).toHaveCount(0);
-    await main('Keep the frame').click();
+    await (await openWarnings(room)).getByRole('button', { name: 'Keep the frame' }).click();
     await expect.poll(async () => (await shot()).sourceRehearsal.id).toBe(newest);
-    await expect(room.getByRole('heading', { name: 'Take 1 still shows the old camera' })).toBeVisible();
-    await main('Keep take 1').click();
-    await expect(room.getByRole('heading', { name: 'Take 1 still shows the old camera' })).toHaveCount(0);
+    await expectWarning(room, 'Take 1 still shows the old camera');
+    await (await openWarnings(room)).getByRole('button', { name: 'Keep take 1' }).click();
+    await expectWarning(room, 'Take 1 still shows the old camera', false);
     await expect(main('Make another take')).toBeEnabled();
     expect(await takes()).toHaveLength(1);
 
@@ -199,12 +200,12 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     const { cameraId: second } = await ok(await request.post(cameras, { data: { copyOf: first } }));
     await ok(await request.post(`${cameras}/${second}/approve`));
     await open('Take');
-    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toBeVisible();
+    await expectWarning(room, 'The frame still shows the old camera');
     await main('Take 1').click();
     await expect(page.getByRole('list', { name: 'Takes' }).getByText('made with camera 1')).toBeVisible();
     expect(await takes()).toHaveLength(1);
     await ok(await request.post(`${cameras}/${first}/approve`));
-    await expect(room.getByRole('heading', { name: 'The frame still shows the old camera' })).toHaveCount(0);
+    await expectWarning(room, 'The frame still shows the old camera', false);
     await expect(page.getByText('made with camera 1')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(main('Make another take')).toBeEnabled();
@@ -286,10 +287,11 @@ test('Camera: a shot has several, and switching right after an edit keeps each o
   // A changed plan asks about the camera, and keeping it keeps its approval.
   const plans = (await read()).nodes[alley.id].shotList;
   await ok(await request.patch(`${base}/nodes/${alley.id}`, { data: { shotList: plans.map((plan: any) => plan.id === 'p-wide' ? { ...plan, action: 'She runs.' } : plan) } }));
-  await expect(room.getByText('The action changed after camera 2 was made.')).toBeVisible();
-  await expect(room.getByRole('button', { name: 'Update the camera' })).toBeVisible();
-  await room.getByRole('button', { name: 'Keep camera 2' }).click();
-  await expect(room.getByText('The action changed after camera 2 was made.')).toHaveCount(0);
+  await expectWarning(room, 'The action changed after camera 2 was made.');
+  const warnings = await openWarnings(room);
+  await expect(warnings.getByRole('button', { name: 'Update the camera' })).toBeVisible();
+  await warnings.getByRole('button', { name: 'Keep camera 2' }).click();
+  await expectWarning(room, 'The action changed after camera 2 was made.', false);
   await expect(room.getByRole('button', { name: 'Go to the frame' })).toBeVisible();
   expect((await shot()).cameras[1].approvedRehearsal.id).toBe(cameras[1].approvedRehearsal.id);
 });

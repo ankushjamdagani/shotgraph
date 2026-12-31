@@ -640,7 +640,7 @@ function PrevisShotWorkspace({
               </select></label>
             </div>}
             {failed && <button className="p-2 text-xs text-warning" onClick={()=>{setFailed(false);setRetry(n=>n+1);}}>Enable WebGL, then retry 3D</button>}
-            <VirtualCamera tray={null} key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId,inUse?.number])}
+            <VirtualCamera key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId,inUse?.number])}
               selected={Boolean(standIn)} reveal={()=>setCollapsed(false)} onStage={()=>{setTop(false);setTab('stage');}} unavailable={failed} inspector={keyPanel} tracks={tracks}
               map={!clean && top && tab==='stage' && stageLayout && !playing && !savingBlocking ? <StageMap layout={stageLayout} select={selectActor} change={changeStageBlocking}/> : undefined}
               lighting={tab === 'lighting'} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording}

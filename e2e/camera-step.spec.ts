@@ -5,7 +5,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { openShot, switchTheme } from './steps';
+import { openShot, switchTheme, openWarnings } from './steps';
 
 // Cameras in a set are planned by the language model.
 let model: Awaited<ReturnType<typeof fakeLanguageModel>>;
@@ -146,11 +146,15 @@ test('the dials change the camera, and approving it goes to the frame', async ({
   // A camera in the ground cannot be approved, and there is one press to get it out.
   await room.getByRole('button', { name: 'More for this camera' }).click();
   await page.getByRole('menuitem', { name: 'Fine control' }).click();
-  await room.getByRole('group', { name: 'Move the camera (metres)' }).getByRole('spinbutton', { name: 'Up' }).fill('-9');
+  await room.getByRole('group', { name: 'Exact numbers' }).getByRole('spinbutton', { name: 'Height (m)' }).fill('-5');
+  await expect(room.getByRole('spinbutton', { name: 'Height (m)' })).toHaveValue('-5');
   await expect(room.getByRole('alert').filter({ hasText: 'The camera is under the ground' })).toBeVisible();
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeDisabled();
   await shoot(page, 'blocked');
-  await room.getByRole('button', { name: 'Move it out' }).click();
+  await room.getByRole('button', { name: 'Show how to fix it' }).click();
+  await page.waitForTimeout(300);
+  await shoot(page, 'warnings');
+  await (await openWarnings(room)).getByRole('button', { name: 'Move it out' }).click();
   await expect(room.getByRole('alert')).toHaveCount(0);
   await expect.poll(async () => Boolean((await saved()).camera.path)).toBe(true);
   await room.getByRole('button', { name: 'Done', exact: true }).click();
@@ -393,4 +397,42 @@ test('the view from inside a car in a set shows the driver, not the car around t
   expect(Math.min(...seen.corner)).toBeGreaterThan(80);
   // Alice, who is bluer than anything behind her.
   expect(seen.middle[2]).toBeGreaterThan(seen.middle[0] * 1.3);
+});
+
+test('people get steps, the sun is moved on the map, and the panel names where a move starts and ends', async ({ page, request, project }) => {
+  test.slow();
+  const { load, previs, room, shotOf, tab, dial, loaded } = await film(page, request, project);
+  await openShot(page, 5, 1);
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await loaded();
+
+  await dial('People');
+  const does = room.getByRole('group', { name: 'What Alice does' });
+  await does.getByRole('button', { name: '+ Add a step' }).click();
+  await expect(room.getByText('Alice, step 3 of 3')).toBeVisible();
+  await room.getByRole('button', { name: 'Sits', exact: true }).click();
+  await expect(does.getByRole('button', { name: /sits/i })).toHaveAttribute('aria-pressed', 'true');
+  await shoot(page, 'steps');
+  const alice = async () => {
+    const stage = (await load()).nodes[previs.id], camera = cameraOf(await shotOf('one'));
+    return JSON.stringify([camera?.changes, stage.previsBlocking, stage.places, (await shotOf('one')).changes]);
+  };
+  await expect.poll(alice).toContain('"sit"');
+
+  await dial('Movement');
+  await room.getByRole('button', { name: 'Push in', exact: true }).click();
+  const map = room.getByRole('button', { name: /^Camera at the start/ });
+  await expect(map).toBeVisible();
+  await shoot(page, 'start-end');
+
+  await dial('Light');
+  await room.getByRole('button', { name: 'Only this shot', exact: true }).click();
+  await room.getByRole('group', { name: 'Light' }).getByRole('button', { name: 'Night', exact: true }).click();
+  await expect.poll(async () => cameraOf(await shotOf('one')).lightRig?.key?.source).toBe('moon');
+  const before = cameraOf(await shotOf('one')).lightRig.sun.azimuthDeg;
+  await room.getByRole('slider', { name: 'Where the moon stands' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => cameraOf(await shotOf('one')).lightRig.sun.azimuthDeg).toBe((before + 5) % 360);
+  await shoot(page, 'moon');
 });

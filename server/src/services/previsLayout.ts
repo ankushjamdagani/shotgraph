@@ -27,6 +27,8 @@ const motionSchema = z.array(z.object({
   at: time,
   position: vector,
   facingDeg: z.number().finite().min(-360).max(360).optional(),
+  /** Whom somebody looks at from this moment on. `facingDeg` always follows from it. */
+  lookAt: name.optional(),
   stance: z.enum(PREVIS_STANCES).optional(),
   easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out', 'hold']).optional(),
 }).strict()).min(2).max(12).refine(
@@ -98,16 +100,36 @@ const layoutFields = z.object({
 
 export type PrevisLayout = z.infer<typeof layoutFields>;
 
+type Vector = z.infer<typeof vector>;
+const bearing = ([x, , z]: Vector, [toX, , toZ]: Vector) => Math.atan2(toX - x, toZ - z) * 180 / Math.PI;
+/** Where something stands at a moment of the shot, on the straight way between its marks. */
+function placeAt({ position, endPosition, motion }: PrevisLayout['objects'][number], at: number): Vector {
+  const marks = motion ?? (endPosition ? [{ at: 0, position }, { at: 1, position: endPosition }] : [{ at: 0, position }]);
+  const next = marks.findIndex(mark => mark.at >= at);
+  if (next <= 0) return marks[next < 0 ? marks.length - 1 : 0].position;
+  const from = marks[next - 1], to = marks[next], part = (at - from.at) / (to.at - from.at);
+  return from.position.map((value, i) => value + (to.position[i] - value) * part) as Vector;
+}
+
 export function resolveLookAt(layout: PrevisLayout): PrevisLayout {
+  const find = (wanted: string) => layout.objects.find(item => item.name === wanted);
   return { ...layout, objects: layout.objects.map(object => {
-    if (!object.lookAt || object.facingDeg !== undefined) return object;
-    const target = layout.objects.find(item => item.name === object.lookAt);
-    if (!target) return object;
-    const [x, , z] = target.motion?.[0].position ?? target.position;
-    const [ox, , oz] = object.motion?.[0].position ?? object.position;
-    return { ...object, facingDeg: Math.atan2(x - ox, z - oz) * 180 / Math.PI };
+    const motion = object.motion?.some(mark => mark.lookAt) ? object.motion.map(mark => {
+      const target = mark.lookAt && find(mark.lookAt);
+      return target ? { ...mark, facingDeg: bearing(mark.position, placeAt(target, mark.at)) } : mark;
+    }) : object.motion;
+    const item = motion === object.motion ? object : { ...object, motion };
+    if (!object.lookAt || object.facingDeg !== undefined) return item;
+    const target = find(object.lookAt);
+    return target ? { ...item, facingDeg: bearing(placeAt(object, 0), placeAt(target, 0)) } : item;
   }) };
 }
+
+/** Somebody without the directions that only follow from whom they look at. */
+export const withoutGaze = (object: PrevisLayout['objects'][number]): PrevisLayout['objects'][number] => ({
+  ...object, ...(object.lookAt ? { facingDeg: undefined } : {}),
+  ...(object.motion ? { motion: object.motion.map(mark => mark.lookAt ? { ...mark, facingDeg: undefined } : mark) } : {}),
+});
 
 export const previsLayoutSchema = layoutFields.superRefine(({ objects, axis }, ctx) => {
   const ids = objects.flatMap(o=>o.id ? [o.id] : []);
@@ -120,6 +142,11 @@ export const previsLayoutSchema = layoutFields.superRefine(({ objects, axis }, c
     if (object.lookAt && (!subject(object.lookAt) || object.lookAt === object.name)) {
       ctx.addIssue({ code: 'custom', path: ['objects', index, 'lookAt'], message: 'Choose another uniquely named subject.' });
     }
+    object.motion?.forEach((mark, m) => {
+      if (mark.lookAt && (!subject(mark.lookAt) || mark.lookAt === object.name)) {
+        ctx.addIssue({ code: 'custom', path: ['objects', index, 'motion', m, 'lookAt'], message: 'Choose another uniquely named subject.' });
+      }
+    });
   });
   if (!axis) return;
   const a = subject(axis.a)?.position, b = subject(axis.b)?.position;

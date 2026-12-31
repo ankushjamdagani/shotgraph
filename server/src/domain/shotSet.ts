@@ -56,7 +56,9 @@ export function itemId(object: PrevisObject, layout: PrevisLayout) {
 }
 
 function parts({ position, endPosition, motion, lookAt, facingDeg, id, ...fields }: PrevisObject) {
-  return { id, place: { position, endPosition, motion }, gaze: lookAt ? { lookAt } : { facingDeg }, fields };
+  // The direction of a step that looks at somebody follows from it, so it is no change of its own.
+  const steps = motion?.map((mark) => { const { facingDeg: _follows, ...rest } = mark; return mark.lookAt ? rest : mark; });
+  return { id, place: { position, endPosition, motion: steps }, gaze: lookAt ? { lookAt } : { facingDeg }, fields };
 }
 const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
 
@@ -116,6 +118,11 @@ export function applyChanges(base?: PrevisLayout, changes: ShotSetChanges = {}):
       delete o.facingDeg;
       if (!subject(o.lookAt) || o.lookAt === o.name) delete o.lookAt;
     }
+  for (const o of objects)
+    if (o.motion?.some((mark) => mark.lookAt)) o.motion = o.motion.map((mark) => {
+      const { lookAt, ...rest } = mark;
+      return lookAt && (!subject(lookAt) || lookAt === o.name) ? rest : mark;
+    });
   const layout: PrevisLayout = { objects };
   const axis = changes.axis === undefined ? base?.axis : changes.axis;
   if (axis) {

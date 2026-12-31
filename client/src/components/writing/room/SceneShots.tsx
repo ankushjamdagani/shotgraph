@@ -12,7 +12,7 @@ import { shotStatus } from '../shotStatus';
 /** The open shot's name on a phone. Behind it are the shots of its scene, and the next one of the film that asks for something. */
 export function SceneShots({ project, scene, number, label, planId, disabled, next, onOpen }: {
   project: FilmProject; scene: SceneFlowEntry; number: number; label: string; planId: string | null; disabled: boolean;
-  next?: { shot: SceneShotEntry; number: number; /** Only when it is in another scene. */ scene?: number; go: () => void };
+  next?: { /** Whether it waits for somebody, and in which other scene. */ heading: string; shot: SceneShotEntry; number: number; go: () => void };
   onOpen: (planId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,7 +32,7 @@ export function SceneShots({ project, scene, number, label, planId, disabled, ne
       <PopoverContent sheet side="bottom" align="center" aria-label="Shots of the scene">
         <SheetTitle always>{scene.index + 1} {heading}</SheetTitle>
         {next && <div className="mb-2 flex items-center gap-3 border-b border-subtle px-1 pb-3">
-          <span className="min-w-0 flex-1 text-sm"><span className="block text-xs text-text-secondary">Next waiting{next.scene ? `, scene ${next.scene}` : ''}</span><span className="block truncate font-medium">{next.number} {next.shot.label}</span></span>
+          <span className="min-w-0 flex-1 text-sm"><span className="block text-xs text-text-secondary">{next.heading}</span><span className="block truncate font-medium">{next.number} {next.shot.label}</span></span>
           <Button className="h-11 px-4 text-sm" onClick={() => pick(next.go)}>Go there</Button>
         </div>}
         <ul ref={list}>

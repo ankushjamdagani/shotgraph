@@ -142,6 +142,7 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     // The phone says why it will ask, then it is the camera.
     await cameraDial(room, 'Movement');
     await room.getByRole('spinbutton', { name: 'Seconds' }).fill('6');
+    await press('Done');
     await press('Record a move');
     await shoot(page, 'asks');
     await sheet(page, 'Use your phone as the camera').getByRole('button', { name: 'Turn the phone' }).click();

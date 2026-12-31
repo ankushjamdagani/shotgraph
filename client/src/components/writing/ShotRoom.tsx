@@ -36,10 +36,11 @@ import { closedTab, coveredLines, filmStops, roomTab, shotAngles, TAB_NAME, tabS
 import { FilmMap } from "./FilmMap";
 import { sceneColor } from "./filmMapModel";
 import { stageTones } from "./StageBars";
-import { nextShotInLine, shotStages, STAGE_NAME, type StageState } from "./shotStages";
+import { nextShotInLine, shotStages, STAGE_NAME, type NextShot, type StageState } from "./shotStages";
 import { shotStatus } from "./shotStatus";
 import { Filmstrip } from "./room/Filmstrip";
 import { PlanStep } from "./room/plan/PlanStep";
+import { waitsForYou } from "./shotFilter";
 import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
 import { FrameAndTake } from "./room/FrameAndTake";
@@ -481,22 +482,29 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const tab = roomTab(step, view, selectedShot);
   const number = (activeScene?.shots.findIndex((shot) => shot.plan?.id === leadId) ?? -1) + 1;
   const inLine = nextShotInLine(flowModel.scenes, sceneIndex, leadId);
+  const goTo = ({ shot, stage, sceneIndex: scene, planId }: NextShot) => {
+    const place = closedTab(stage, shot) ? { step: shotStatus(shot).step } : PLACE[stage];
+    // Going on to the next shot is passing by: nothing is set up until somebody asks for it there.
+    void go({ sceneIndex: scene, planId, ...place, opened: undefined });
+  };
   const next = inLine
     ? {
         to: inLine.sceneIndex === sceneIndex ? `to shot ${inLine.number}` : `to scene ${inLine.sceneIndex + 1}, shot ${inLine.number}`,
         why: `Next in line: ${inLine.shot.plan?.label || `shot ${inLine.number}`} ${inLine.review ? "needs a look" : `needs a ${STAGE_NAME[inLine.stage].toLowerCase()}`}`,
-        go: () => {
-          const { shot, stage } = inLine;
-          const place = closedTab(stage, shot) ? { step: shotStatus(shot).step } : PLACE[stage];
-          // Going on to the next shot is passing by: nothing is set up until somebody asks for it there.
-          void go({ sceneIndex: inLine.sceneIndex, planId: inLine.planId, ...place, opened: undefined });
-        },
+        go: () => goTo(inLine),
       }
     : { to: "back to all shots", why: "Every shot has its take.", go: onClose };
 
+  // Only a shot with something to decide waits for somebody. Without one, the next thing to make is named, and not called waiting.
+  const waiting = nextShotInLine(flowModel.scenes, sceneIndex, leadId, waitsForYou);
+  const upNext = waiting ?? inLine;
+  const nextShot = upNext && {
+    heading: `${waiting ? "Next waiting" : "Next to do"}${upNext.sceneIndex === sceneIndex ? "" : `, scene ${upNext.sceneIndex + 1}`}`,
+    shot: upNext.shot, number: upNext.number, go: () => goTo(upNext),
+  };
   // On a phone it is behind the shot's name.
-  const nextWaiting = !phone && inLine && <NextWaiting number={inLine.number} label={inLine.shot.plan?.label} scene={inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1}
-              picture={<ShotPicture project={project} shot={inLine.shot} className="size-full object-cover" />} onSkip={next.go} />;
+  const nextWaiting = !phone && nextShot && <NextWaiting heading={nextShot.heading} number={nextShot.number} label={nextShot.shot.plan?.label}
+              picture={<ShotPicture project={project} shot={nextShot.shot} className="size-full object-cover" />} onSkip={nextShot.go} />;
 
   const stages = selectedShot && shotStages(selectedShot);
   const tones = selectedShot && stageTones(selectedShot);
@@ -514,7 +522,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       commit={commit}
       title={phone && activeScene && (
         <SceneShots project={project} scene={activeScene} number={number} label={selectedPlan.label || "Untitled shot"} planId={leadId} disabled={changing}
-          next={inLine && { shot: inLine.shot, number: inLine.number, scene: inLine.sceneIndex === sceneIndex ? undefined : inLine.sceneIndex + 1, go: next.go }}
+          next={nextShot}
           onOpen={(id) => openShot(sceneIndex, id)} />
       )}
     >

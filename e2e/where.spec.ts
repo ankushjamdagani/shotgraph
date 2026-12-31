@@ -77,6 +77,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await step('Camera');
   await cameraControls(room);
   await cameraMore(room, 'Fine control');
+  await room.getByText('People and things in numbers').click();
   await expect(room.getByRole('button', { name: /^Crate/ })).toHaveCount(0);
   await expect(room.getByRole('button', { name: /^Mara/ })).toBeVisible();
   await room.getByRole('button', { name: 'Add thing' }).click();
@@ -95,6 +96,7 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await step('Camera');
   await cameraControls(room);
   await cameraMore(room, 'Fine control');
+  await room.getByText('People and things in numbers').click();
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();
   await cameraDial(room, 'Light');
   await expect(room.getByRole('button', { name: 'All 2 shots here' })).toHaveAttribute('aria-pressed', 'true');

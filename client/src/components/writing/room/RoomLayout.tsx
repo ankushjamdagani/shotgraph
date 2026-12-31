@@ -17,6 +17,8 @@ export interface RoomLayoutProps {
   bar?: ReactNode;
   /** Which of its versions this is. */
   versions?: ReactNode;
+  /** What there is to know about this shot, behind one icon on the picture. */
+  warnings?: ReactNode;
   /** A few words about this one, on the picture. */
   badge?: ReactNode;
   /** Play and scrub, right under the picture. */
@@ -29,13 +31,16 @@ export function RoomLayout(props: RoomLayoutProps) {
   return usePhone() ? <PhoneLayout {...props} /> : <WideLayout {...props} />;
 }
 
-function WideLayout({ picture, bar, versions, badge, playBar, fields, action }: RoomLayoutProps) {
+function WideLayout({ picture, bar, versions, warnings, badge, playBar, fields, action }: RoomLayoutProps) {
   return (
     <div className="grid h-full grid-cols-[minmax(0,1fr)] gap-x-7 overflow-y-auto px-7 min-[900px]:grid-cols-[minmax(0,1fr)_320px] min-[900px]:grid-rows-1">
       <div className="flex min-w-0 flex-col min-[900px]:min-h-0">
         <div className="relative min-h-60 flex-1 overflow-hidden rounded-lg bg-black min-[900px]:min-h-0">
           {picture}
-          {(bar || versions || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">{badge}{bar}{versions}</div>}
+          {(bar || versions || warnings || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">
+            {(warnings || badge) && <div className="flex items-start gap-2 empty:hidden [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">{warnings}{badge}</div>}
+            {bar}{versions}
+          </div>}
         </div>
         {playBar && <div className="shrink-0 py-2">{playBar}</div>}
       </div>
@@ -55,12 +60,13 @@ function WideLayout({ picture, bar, versions, badge, playBar, fields, action }: 
  * The picture stays on top while what is under it scrolls, unless the phone is too low for both. While somebody writes,
  * only the picture and what they write in are left; while two pictures are compared, only those.
  */
-function PhoneLayout({ picture, bar, versions, badge, playBar, fields, action }: RoomLayoutProps) {
+function PhoneLayout({ picture, bar, versions, warnings, badge, playBar, fields, action }: RoomLayoutProps) {
   return (
     <div className="group/phone flex h-full flex-col [@media(max-height:699px)]:block [@media(max-height:699px)]:overflow-y-auto">
       <div data-room-picture className="relative h-[clamp(200px,calc(100vw/var(--shot-ratio,1.78)),46dvh)] shrink-0 overflow-hidden bg-black group-data-[typing]/room:h-[38%] has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:overflow-y-auto">
         {picture}
         {versions && <div style={OVER_PICTURE} className="on-cover absolute right-2 top-2 z-20 max-w-[calc(100%-16px)] text-text-primary group-has-[[data-compare]]/phone:hidden">{versions}</div>}
+        {warnings && <div style={OVER_PICTURE} className="on-cover absolute left-2 top-2 z-20 text-text-primary group-has-[[data-compare]]/phone:hidden">{warnings}</div>}
         {badge && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute bottom-2 left-2 z-20 text-text-primary group-has-[[data-compare]]/phone:hidden">{badge}</div>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [@media(max-height:699px)]:overflow-visible">

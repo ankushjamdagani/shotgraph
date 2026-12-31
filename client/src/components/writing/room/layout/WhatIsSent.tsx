@@ -30,6 +30,8 @@ export function WhatIsSent({ title, pictures, rows, copy, onClose }: {
           <dt className="text-text-secondary">{name}</dt><dd className="whitespace-pre-wrap break-words">{text}</dd>{from && <dd className="text-xs text-text-secondary">{from}</dd>}
         </div>)}
       </dl>
+      {/* The rows say it in plain words. Whoever wants to check finds the very words here. */}
+      <details className="mt-2 border-t border-subtle pt-3 text-xs text-text-secondary"><summary className="cursor-pointer">The exact words sent</summary><p className="mt-2 whitespace-pre-wrap break-words">{copy}</p></details>
     </section>
   );
 }

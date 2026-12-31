@@ -16,6 +16,7 @@ import { CompareView } from '../layout/CompareView';
 import { FromTheScript } from '../layout/FromTheScript';
 import { MakingPicture } from '../layout/MakingPicture';
 import { Note } from '../layout/Note';
+import { Warnings } from '../layout/Warnings';
 import { VersionBar } from '../layout/VersionBar';
 import { WhatIsSent } from '../layout/WhatIsSent';
 import { PlanDiagram } from '../plan/PlanPicture';
@@ -151,6 +152,19 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
           onStep={(by) => { const to = versions[at + by]; if (to) void frames.handleSelectTake(which, to.id); }}
           list={{ onPick: (id) => void frames.handleSelectTake(which, id), items: versions.map(({ id, mediaUrl, refinement, source }, i) => ({
             id, name: `${what} ${i + 1}`, src: media(mediaUrl), words: source === 'imported' ? 'Imported' : refinement?.direction || 'No extra words' })) }} />}
+      warnings={!over && <Warnings>
+        {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}
+        {older && frame && <Note title={`${name} still shows the old ${older.kind === 'frame_camera' ? 'camera' : 'plan'}`} actions={<>
+          <Button size="sm" disabled={busy || !action.ready || noEndView} onClick={() => void make()}>Make it again</Button>
+          <Button size="sm" variant="secondary" disabled={busy || frames.keeping} onClick={onKeep}>{endWanted && !oneOlder ? 'Keep both frames' : `Keep ${name.toLowerCase()}`}</Button>
+        </>}>{older.kind === 'frame_camera' ? 'Another camera was approved after it.' : 'The plan, the people or the film look changed after it.'}</Note>}
+        {otherOlder && <Note title={`${oneOlder === 'end' ? 'How it ends' : 'How it starts'} still shows the old ${otherOlder.kind === 'frame_camera' ? 'camera' : 'plan'}`}
+          actions={<Button size="sm" variant="secondary" onClick={() => onWhich(oneOlder!)}>Look at it</Button>}>This frame is up to date.</Note>}
+        {conflict && <Note title="The film look contradicts itself" actions={<Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-settings'))}>Open the look</Button>}>
+          {conflict.conflicts.map(({ negative, shared }) => <p key={negative}>It asks for {shared.join(', ') || negative}, and also leaves out {negative}.</p>)}
+        </Note>}
+        {noEndView && <Note title="The camera has no end view yet" actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>The end frame is drawn over it. You can also import one.</Note>}
+      </Warnings>}
       playBar={<FromTheScript lines={lines}>
         {frame?.traceId && <OutputRating projectId={project.id} output={{ kind: 'frame', id: frame.id, traceId: frame.traceId }} />}
         {frame && <DropdownMenu>
@@ -167,17 +181,6 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         </DropdownMenu>}
       </FromTheScript>}
       fields={<>
-        {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}
-        {older && frame && <Note title={`${name} still shows the old ${older.kind === 'frame_camera' ? 'camera' : 'plan'}`} actions={<>
-          <Button size="sm" disabled={busy || !action.ready || noEndView} onClick={() => void make()}>Make it again</Button>
-          <Button size="sm" variant="secondary" disabled={busy || frames.keeping} onClick={onKeep}>{endWanted && !oneOlder ? 'Keep both frames' : `Keep ${name.toLowerCase()}`}</Button>
-        </>}>{older.kind === 'frame_camera' ? 'Another camera was approved after it.' : 'The plan, the people or the film look changed after it.'}</Note>}
-        {otherOlder && <Note title={`${oneOlder === 'end' ? 'How it ends' : 'How it starts'} still shows the old ${otherOlder.kind === 'frame_camera' ? 'camera' : 'plan'}`}
-          actions={<Button size="sm" variant="secondary" onClick={() => onWhich(oneOlder!)}>Look at it</Button>}>This frame is up to date.</Note>}
-        {conflict && <Note title="The film look contradicts itself" actions={<Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-settings'))}>Open the look</Button>}>
-          {conflict.conflicts.map(({ negative, shared }) => <p key={negative}>It asks for {shared.join(', ') || negative}, and also leaves out {negative}.</p>)}
-        </Note>}
-        {noEndView && <Note title="The camera has no end view yet" actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>The end frame is drawn over it. You can also import one.</Note>}
         <label className="block font-semibold">{isEnd ? 'How is the end different?' : frame ? 'What should be different?' : 'What should it look like?'}
           <textarea rows={2} maxLength={1000} placeholder={isEnd || frame ? 'Optional' : 'Light, colour, mood'} value={words.direction ?? ''} onChange={(event) => change({ direction: event.target.value })} className={field} />
         </label>
@@ -187,7 +190,7 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
           <textarea rows={1} maxLength={500} placeholder="Optional" value={words.negative ?? ''} onChange={(event) => change({ negative: event.target.value })} className={field} />
         </label>
         {!noEndView && <ModelChoice action={action} />}
-        {frame && !older && !noEndView && makeButton(`Make another ${isEnd ? 'end frame' : 'frame'}`, false)}
+        {frame && !noEndView && makeButton(`Make another ${isEnd ? 'end frame' : 'frame'}`, false)}
       </>}
       action={<>
         {error && <Note alert title={file ? 'The frame was not imported' : 'The frame was not made'} actions={<Button size="sm" variant="secondary" onClick={() => void (file ? importFile(file) : make())}>Try again</Button>}>{error} Your words are safe.</Note>}

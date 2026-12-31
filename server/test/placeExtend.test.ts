@@ -94,7 +94,7 @@ describe('adding to a set that is filmed in', () => {
     const { prompts, saved, error } = await extend([{ objects: [{ ...makeBasePlan().objects[1], turn: 45 }] }]);
     expect(prompts).toHaveLength(PLACE_PLAN_MAX_ATTEMPTS);
     expect(saved).toEqual([]);
-    expect(error?.message).toMatch(/still has/);
+    expect(error?.message).toMatch(/did not finish the 3D set/);
   });
 
   it('takes a pier for a shot that came after the set, with a view of it for the detailed build', async () => {

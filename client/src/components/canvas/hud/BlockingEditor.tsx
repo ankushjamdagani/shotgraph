@@ -24,7 +24,8 @@ export function renameSubject(layout: PrevisLayout, index: number, name?: string
     ...layout, axis: a !== undefined && b !== undefined ? { a, b } : undefined,
     objects: layout.objects.flatMap((item, i) => {
       if (i === index) return name === undefined ? [] : [{ ...item, name }];
-      return item.lookAt === old ? [{ ...item, lookAt: name, facingDeg: undefined }] : [item];
+      const motion = item.motion?.some(mark => mark.lookAt === old) ? item.motion.map(mark => mark.lookAt === old ? { ...mark, lookAt: name } : mark) : item.motion;
+      return [{ ...item, ...(motion ? { motion } : {}), ...(item.lookAt === old ? { lookAt: name, facingDeg: undefined } : {}) }];
     }),
     camera: layout.camera && subjects?.length ? { ...layout.camera, subjects,
       reveal: layout.camera.reveal?.subject === old ? name ? { ...layout.camera.reveal, subject: name } : undefined : layout.camera.reveal,

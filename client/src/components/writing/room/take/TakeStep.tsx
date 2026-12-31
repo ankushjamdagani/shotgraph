@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Film, MoreHorizontal, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, Film, MoreHorizontal } from 'lucide-react';
 import { approvedCameraOf } from '../../../../../../server/src/domain/shotCameras';
 import { alignedSourceStart } from '../../../../../../server/src/domain/generationTiming';
 import { approvedKeyframes } from '../../../../../../server/src/domain/shotBundleReadiness';
@@ -27,6 +27,7 @@ import { ModelChoice } from '../frame/ModelChoice';
 import { FromTheScript } from '../layout/FromTheScript';
 import { MakingPicture } from '../layout/MakingPicture';
 import { Note } from '../layout/Note';
+import { Warnings } from '../layout/Warnings';
 import { WhatIsSent, type SentPicture } from '../layout/WhatIsSent';
 import type { NextInLine } from '../FrameAndTake';
 import { RoomLayout } from '../RoomLayout';
@@ -37,7 +38,7 @@ import { CompareTakes, type CompareChoice } from './CompareTakes';
 import { MadeFrom } from './MadeFrom';
 import { TakeList } from './TakeList';
 import { canMake, inSentence, mainButton, takeState, type TakeSituation } from './takeState';
-import { PICTURE_NAME, requestRows, takeTiles } from './takeWords';
+import { PICTURE_NAME, requestRows, ROW_NAME, takeTiles } from './takeWords';
 import { useTakeRequest } from './useTakeRequest';
 import { useTakeNote, type LastingWords } from './useTakeWords';
 
@@ -236,12 +237,26 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
           </div>
         </div>}
         {making && <MakingPicture title={stopping ? 'Stopping' : makes.saving ? 'Saving the take' : `Making take ${takes.takes.length + 1}`} since={makes.job?.startedAt ?? running?.startedAt ?? startedAt} note={time.startsWith('About') ? `${time} in all` : undefined} onCancel={stopping ? undefined : cancel} />}
-        {page === 'next' && request && <WhatIsSent title="What the model gets" pictures={sent(request)} rows={requestRows(request, since)} copy={requestRows(request).map(({ name: row, text }) => `${row}: ${text}`).join('\n\n')} onClose={() => setOver(undefined)} />}
+        {page === 'next' && request && <WhatIsSent title="What the model gets" pictures={sent(request)} rows={requestRows(request, since)} copy={request.rows.map(({ key, text }) => `${ROW_NAME[key].name}: ${text}`).join('\n\n')} onClose={() => setOver(undefined)} />}
         {page === 'made' && shown && <WhatIsSent title={`What ${said} was sent`} pictures={sent(madeWith)} rows={madeWith ? [...requestRows(madeWith), ...(madeWith.seed === undefined ? [] : [{ name: 'Seed', text: String(madeWith.seed) }]), { name: 'Model', text: madeWith.model }] : [{ name: 'Words', text: shown.prompt }]} copy={shown.prompt} onClose={() => setOver(undefined)} />}
       </>}
-      badge={!page && !comparing && (firstFrame?.matches !== undefined || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">
-          {firstFrame?.matches === false ? <><TriangleAlert aria-hidden className="size-3.5 text-warning" />Does not start on the frame</> : inFilm ? 'In the film' : <><Check aria-hidden className="size-3.5" />Starts on the frame</>}
+      badge={!page && !comparing && (firstFrame?.matches || inFilm) && src && <span role="status" className="flex h-9 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 text-xs font-medium">
+          {inFilm ? 'In the film' : <><Check aria-hidden className="size-3.5" />Starts on the frame</>}
         </span>}
+      warnings={!page && <Warnings>
+        {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}
+        {oldFrame && <Note title={`The frame still shows the old ${oldFrame.kind === 'frame_camera' ? 'camera' : 'plan'}`} actions={<>
+          <Button size="sm" onClick={onOpenFrame}>Go to the frame</Button>
+          <Button size="sm" variant="secondary" disabled={frames.keeping || takes.takeBusy} onClick={() => void onKeep()}>Keep the frame</Button>
+        </>}>{src && shown?.generatedAgainst ? `${name} was made from it. Make the frame again, or keep it.` : 'Make it again, or keep it. Then a take can be made.'}</Note>}
+        {oldTake && <Note title={`${name} still shows the old ${oldTake.kind === 'take_camera' ? 'camera' : 'frame'}`} actions={<>
+          {!phone && again}
+          <Button size="sm" variant="secondary" disabled={takes.takeBusy || making} onClick={() => void onKeep()}>Keep {said}</Button>
+        </>}>{oldTake.kind === 'take_camera' ? 'Another camera was approved after it.' : 'Another frame was approved after it.'}</Note>}
+        {!frameApproved && !oldFrame && shown && <Note title="A take is made from an approved frame" actions={<Button size="sm" variant="secondary" onClick={onOpenFrame}>Go to the frame</Button>}>{frames.startWorkingTake ? 'Approve one to make another take.' : 'Make one to make another take.'}</Note>}
+        {code && info && src && shown?.isStale && <Note title="The code changed after this was drawn">Open it to draw it again.</Note>}
+        {src && firstFrame?.matches === false && <Note title={`${name} does not start on the frame`}>Its first picture is not the approved frame. Make another one, or use it as it is.</Note>}
+      </Warnings>}
       bar={page ? undefined : <div role="group" aria-label="Take" className="flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1">
           {src && choices.length > 0 && <Button size="sm" variant="ghost" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>Compare</Button>}
           {src && marks.length === 1 && <Button size="sm" variant="ghost" className="max-w-56" onClick={() => void markHere(marks[0])}><span className="truncate">“{marks[0].label}” is here</span></Button>}
@@ -263,20 +278,9 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
           onShow={onShow} onUse={(id) => void takes.updateTakes('prefer', id)} onArchive={(id, archived) => void takes.updateTakes('archive', id, archived)} onUpdateProject={onUpdateProject} />}
       playBar={video && src ? <RoomPlayer video={video} heard={comparing ? heard : video} fps={project.fps || 24} name={name} marks={marks}>{more}</RoomPlayer> : <FromTheScript lines={lines}>{more}</FromTheScript>}
       fields={<>
-        {flag?.kind === 'rehearsal_outdated' && <Note title={flag.message} actions={<Button size="sm" variant="secondary" onClick={onOpenCamera}>Go to the camera</Button>}>Look at the camera again, then approve it.</Note>}
-        {oldFrame && <Note title={`The frame still shows the old ${oldFrame.kind === 'frame_camera' ? 'camera' : 'plan'}`} actions={<>
-          <Button size="sm" onClick={onOpenFrame}>Go to the frame</Button>
-          <Button size="sm" variant="secondary" disabled={frames.keeping || takes.takeBusy} onClick={() => void onKeep()}>Keep the frame</Button>
-        </>}>{src && shown?.generatedAgainst ? `${name} was made from it. Make the frame again, or keep it.` : 'Make it again, or keep it. Then a take can be made.'}</Note>}
-        {oldTake && <Note title={`${name} still shows the old ${oldTake.kind === 'take_camera' ? 'camera' : 'frame'}`} actions={<>
-          {!phone && again}
-          <Button size="sm" variant="secondary" disabled={takes.takeBusy || making} onClick={() => void onKeep()}>Keep {said}</Button>
-        </>}>{oldTake.kind === 'take_camera' ? 'Another camera was approved after it.' : 'Another frame was approved after it.'}</Note>}
-        {!frameApproved && !oldFrame && shown && <Note title="A take is made from an approved frame" actions={<Button size="sm" variant="secondary" onClick={onOpenFrame}>Go to the frame</Button>}>{frames.startWorkingTake ? 'Approve one to make another take.' : 'Make one to make another take.'}</Note>}
         {code && info && <section aria-label="Code animation" className="space-y-3">
           <h3 className="font-semibold">Code animation</h3>
           <p className="text-text-secondary">Drawn by code, not by a model. {info.dimensionsLabel}{info.durationSec ? `, ${info.durationSec} seconds` : ''}.</p>
-          {src && shown?.isStale && <Note title="The code changed after this was drawn">Open it to draw it again.</Note>}
           {main !== 'open-code' && <Button variant="secondary" className="w-full" onClick={() => onOpenCodeTake(shown!.id)}>Open the code animation</Button>}
           {!withModel && <Button variant="secondary" className="w-full" onClick={() => frameApproved ? setWithModel(true) : onOpenFrame()}>Make a take with a model instead</Button>}
         </section>}
@@ -286,7 +290,7 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
             <MadeFrom tiles={tiles} cannot={request?.cannot ?? []} failed={requestFailed} srcOf={media} onSeeAll={() => setOver('next')}
               picture={makes.workflow?.reference ? { value: makes.reference, frame: makes.keyframeReference, others: makes.references.filter(({ url }) => url !== makes.keyframeReference), disabled: making, onChange: makes.setReference } : undefined} />
             <ModelChoice action={makes.takeAction} time={time} cost={cost} beside={makes.workflow?.seed && <SeedChoice seed={makes.seed} onChange={makes.setSeed} />} />
-            {main !== 'make' && !oldTake && !failed && makeButton(takes.takes.length ? 'Make another take' : 'Make a take', false)}
+            {main !== 'make' && !(phone && oldTake) && !failed && makeButton(takes.takes.length ? 'Make another take' : 'Make a take', false)}
           </>}
         </>}
       </>}

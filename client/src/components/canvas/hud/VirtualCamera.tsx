@@ -20,12 +20,15 @@ export interface CameraRecorder {
   walk: (across: number, forward: number) => void;
   /** Looks this far away from where the recording started, however it was turned before. */
   gaze: (turned: Gaze) => void;
+  /** Makes the camera's place at this moment a point of its path. */
+  addPoint: () => void;
 }
+/** What a drag from above does: draws a path, or moves the point at this moment or where it looks from there. */
+export interface PathTool { mode: 'draw' | 'position' | 'target'; /** Whom a drawn path looks at. */ track: string }
 type Props = {
   recorder?: Ref<CameraRecorder>;
-  /** What its own Record button does instead, when something has to be asked first. */
-  onRecord?: () => void;
-  tray?: HTMLElement|null;
+  /** The screen around it has buttons, points and a timeline of its own, so only the picture is drawn. */
+  bare?: { tool: PathTool; onTool: (tool: PathTool) => void };
   unavailable: boolean;
   clean: boolean;
   reveal: () => void;
@@ -107,7 +110,7 @@ function carry(key: Key, [across, forward]: readonly [number, number], aim?: { f
   return { ...key, position: position.toArray(), target: look.add(position).toArray() };
 }
 
-export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
+export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onStage, selected, unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
   const path = view.path;
@@ -128,8 +131,13 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
     if (x<el.scrollLeft || x>el.scrollLeft+el.clientWidth) el.scrollLeft=x-el.clientWidth/2;
   },[at,zoom]);
 
-  const [mode, setMode] = useState<'translate' | 'rotate' | 'scale' | 'draw' | 'position' | 'target'>('translate');
-  const [track, setTrack] = useState('');
+  const [ownMode, setOwnMode] = useState<'translate' | 'rotate' | 'scale' | PathTool['mode']>('translate');
+  const [ownTrack, setTrack] = useState('');
+  const mode = bare?.tool.mode ?? ownMode, track = bare?.tool.track ?? ownTrack;
+  const setMode = (next: typeof ownMode) => {
+    if (!bare) setOwnMode(next);
+    else if (next === 'draw' || next === 'position' || next === 'target') bare.onTool({ ...bare.tool, mode: next });
+  };
   const subject = view.blocking?.objects.find(o => o.name === track);
   const drawing = mode === 'draw' && stage && !view.isPlaying;
   const disabled = Boolean(clean || unavailable || lighting || view.isPlaying || stage);
@@ -194,7 +202,7 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
     show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
   };
   useImperativeHandle(recorder, () => ({
-    record, stop: finish, discard,
+    record, stop: finish, discard, addPoint: () => write(pose()),
     walk: (across, forward) => { hand.current.walk = [across, forward]; },
     gaze: (turned) => {
       // Until now it may have been turned with a finger, so it goes on from there.
@@ -240,9 +248,8 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
   };
   const active = preview ?? current;
   const previewPath: CameraPath | undefined = preview ? { easing: 'linear', keys: [preview] } : path;
-  const inTray = (element:React.ReactNode) => tray ? createPortal(element,tray) : element;
   return <>
-    {!clean && !unavailable && !lighting && !view.isPlaying && inTray(<div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
+    {!bare && !clean && !unavailable && !lighting && !view.isPlaying && <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
       {stage && map ? null : stage ? <>
         {selected && ([['translate','Move'],['rotate','Rotate'],['scale','Scale']] as const).map(([id,label]) =>
           <button key={id} type="button" aria-pressed={mode === id} disabled={view.isPlaying}
@@ -263,15 +270,14 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
         </select>}
       </> : <>
       {!recording && <button className={button} onClick={()=>{setMode('draw');onStage();}}>Draw path</button>}
-      {/* A screen with a recorder of its own offers this itself. */}
-      {!recording && recovered && !recorder && <>
+      {!recording && recovered && <>
         <button className={button} onClick={()=>{onPath(recovered);setRecovered(undefined);interruptedTakes.delete(takeId);}}>Recover take</button>
         <button onClick={()=>{setRecovered(undefined);interruptedTakes.delete(takeId);}}>Dismiss</button>
       </>}
       <button title="Starts at zero from the current pose. Undo restores the previous path." className={button + (recording ? ' bg-danger text-surface' : '')} disabled={disabled}
         onClick={() => {
           if (recording) finish();
-          else (onRecord ?? record)();
+          else record();
         }}>
         {recording ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-danger text-danger" />}
         {recording ? 'Stop recording' : 'Record move'}
@@ -290,7 +296,7 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
         </select>
         <button disabled={recording} className={button} onClick={() => { setMode('translate'); onPath(undefined); }}>Restore {view.moveType?.replaceAll("_"," ")}</button>
       </>}
-    </div>)}
+    </div>}
     <div data-camera-surface className="relative min-h-0 flex-1 p-2">
       {map ?? <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
         pathHandle={handle ? current?.[handle] : undefined}
@@ -339,7 +345,7 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
           onEnded={undefined} showOverlay={false} />
       </div>}
     </div>
-    {!clean && inTray(<div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
+    {!bare && !clean && <div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
       {!unavailable && !lighting && !view.isPlaying && !recording && <div className="flex flex-wrap items-center justify-between gap-1 text-text-secondary">
         <span>{hints && (map ? 'Drag a stand-in on the map' : handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor · Tracking is sampled once per stroke' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag or fly to set a key · WASD or arrows move · Q/E height · Shift fast')}</span>
         <button className="ml-auto" aria-expanded={hints} onClick={()=>{sessionStorage.setItem("previs-hide-tips",hints?"yes":"no");setHints(!hints);}}>{hints?'Hide tips':'Shortcuts'}</button>
@@ -430,6 +436,6 @@ export function VirtualCamera({ recorder, onRecord, tray, clean, reveal, fps, ta
           <Diamond className="size-3 fill-current" />
         </button>)}
       </div></div></div>
-    </div>)}
+    </div>}
   </>;
 }

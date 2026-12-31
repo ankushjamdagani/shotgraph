@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { clickOnStage, goToShots, openShot, undoButton } from './steps';
+import { clickOnStage, goToShots, openShot, undoButton, openWarnings, expectWarning } from './steps';
 
 type Point = [number, number, number];
 /** A plain yard. The camera of shot "two" stands where `two` says, and `more` are things only this version has. */
@@ -97,11 +97,13 @@ test('after the set changed, the cameras that still fit are kept together and th
 
   await list.getByRole('button', { name: 'Open camera of 5.2' }).click();
   const room = page.getByRole('region', { name: 'Shot room' });
-  await expect(room.getByText('The 3D set changed')).toBeVisible();
-  await expect(room.getByText('A shed was added.')).toBeVisible();
-  await expect(room.getByText('Fix this before you approve.')).toBeVisible();
-  await expect(room.getByText(/Approve it again/)).toHaveCount(0);
+  const warnings = await openWarnings(room);
+  await expect(warnings.getByText('The 3D set changed')).toBeVisible();
+  await expect(warnings.getByText('A shed was added.')).toBeVisible();
+  await expect(warnings.getByText('Fix this before you approve.')).toBeVisible();
+  await expect(warnings.getByText(/Approve it again/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('camera.png') });
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'All shots' }).click();
   await room.waitFor({ state: 'hidden' });
 
@@ -132,8 +134,9 @@ test('a set is extended by what a shot needs, without moving anything, and the c
   await openShot(page, 5, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
-  await expect(room.getByText('Needs ladder')).toBeVisible();
-  await room.getByRole('button', { name: 'Extend the set' }).click();
+  const warnings = await openWarnings(room);
+  await expect(warnings.getByText('Needs ladder')).toBeVisible();
+  await warnings.getByRole('button', { name: 'Extend the set' }).click();
   const ask = page.getByRole('dialog', { name: 'Extend the 3D set of Yard' });
   await expect(ask.getByLabel('What does it need?')).toHaveValue('ladder');
   await expect(ask).toContainText('This may affect 2 approved cameras: Across, Closer.');
@@ -148,10 +151,11 @@ test('a set is extended by what a shot needs, without moving anything, and the c
   await expect.poll(async () => (await load()).builtPlaces[placeId].versions.length, { timeout: 90_000 }).toBe(2);
   expect(additions).toEqual([]);
   expect((await load()).builtPlaces[placeId].versions[1].note).toBe('Added: ladder');
-  await expect(room.getByText('Needs ladder')).toHaveCount(0);
+  await expectWarning(room, 'Needs ladder', false);
   // The camera says at once that it still fits.
-  await expect(room.getByText('Nothing in its picture changed.')).toBeVisible();
-  await expect(room.getByRole('button', { name: 'Keep camera 1' })).toBeVisible();
+  await expect((await openWarnings(room)).getByText('Nothing in its picture changed.')).toBeVisible();
+  await expect((await openWarnings(room)).getByRole('button', { name: 'Keep camera 1' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'All shots' }).click();
   await room.waitFor({ state: 'hidden' });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FramePicture } from '../../../../../../server/src/domain/framePictures';
-import { frameNotes, pickEffects, sentRows } from './frameNotes';
+import { frameNotes, inPlainWords, pickEffects, sentRows } from './frameNotes';
 
 const picture = (role: FramePicture['role'], name: string, extra: Partial<FramePicture> = {}): FramePicture => ({ role, name, path: `${name}${extra.detail ?? ''}.png`, ...extra });
 const camera = picture('camera', 'Camera');
@@ -46,12 +46,21 @@ describe('pickEffects', () => {
   it('says nothing while nothing changes', () => expect(pickEffects(usual, usual)).toEqual([]));
 });
 
+describe('inPlainWords', () => {
+  it('leaves out the labels that are only for the model', () => {
+    expect(inPlainWords({ key: 'action', text: 'Action beat: mara looks up..' })).toBe('Mara looks up.');
+    expect(inPlainWords({ key: 'framing', text: 'Framing: WS · 24mm · Static.' })).toBe('Wide, 24mm, Static.');
+    expect(inPlainWords({ key: 'subjects', text: 'Subjects/Assets in frame: Mara — (character) — a pilot — variant: Default | Tomas — variant: In uniform.' })).toBe('Mara, a pilot\nTomas, In uniform');
+  });
+  it('leaves what it does not know as it is sent', () => expect(inPlainWords({ key: 'something_new', text: 'New: words.' })).toBe('New: words.'));
+});
+
 describe('sentRows', () => {
   it('shows every section once, also one it does not know', () => {
     const keys = ['style_lead', 'composition_reference', 'aspect_ratio', 'framing', 'frame_direction', 'action', 'location', 'light_rig', 'treatment_feel', 'subjects', 'picture_note', 'something_new'];
     const rows = sentRows({ prompt: '', negative: 'text', sections: keys.map((key) => ({ key, text: `<${key}>` })), pictures: { limit: 4, sent: [], noRoom: [tomas] } });
     const all = rows.map(({ text }) => text).join(' ');
-    for (const key of keys) expect(all.split(`<${key}>`)).toHaveLength(2);
+    for (const key of keys) expect(all.split(inPlainWords({ key, text: `<${key}>` }))).toHaveLength(2);
     expect(rows.find(({ name }) => name === 'Also')?.text).toBe('<something_new>');
     expect(rows.at(-1)).toEqual({ name: 'Left out', text: 'Tomas. This model takes 4 pictures at most.' });
   });
