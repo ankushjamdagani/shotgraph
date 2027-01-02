@@ -134,8 +134,16 @@ async function seekMedia(media: HTMLMediaElement, time: number, playing: boolean
     media.loop = loop;
     // A looping layer repeats its source: the wanted position wraps around the media length.
     if (loop && Number.isFinite(media.duration) && media.duration > 0) time %= media.duration;
-    const target = Math.max(0, Math.min(time, Number.isFinite(media.duration) ? Math.max(0, media.duration - .00001) : time));
-    if (Math.abs(media.currentTime - target) > (capture ? .00001 : .08))
+    // Imported WebM video rounds PTS to milliseconds. At 24 fps the frame at
+    // 41.667 ms starts at 42 ms. Account for half a millisecond of rounding and
+    // one microsecond of seek truncation, without moving audio or animation time.
+    const exactVideo = (capture || !playing) && media instanceof HTMLVideoElement;
+    const sample = exactVideo && time > 0 ? time + .000501 : time;
+    // A WebM without an index can report its last presentation timestamp
+    // as the duration. Clamping below that timestamp loses its last frame.
+    const end = exactVideo ? media.duration : media.duration - .00001;
+    const target = Math.max(0, Math.min(sample, Number.isFinite(end) ? end : sample));
+    if (Math.abs(media.currentTime - target) > (capture || exactVideo ? .00001 : .08))
         await timeout(new Promise<void>((resolve, reject) => { const done = () => { media.removeEventListener('seeked', done); resolve(); }; media.addEventListener('seeked', done, { once: true }); try {
             media.currentTime = target;
         }

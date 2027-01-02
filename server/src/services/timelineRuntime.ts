@@ -239,6 +239,9 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             return `[${i}:a]atrim=start=${e.source}:duration=${e.duration},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=${e.volume}${fadeIn}${fadeOut},adelay=${Math.round(e.start * 1000)}|${Math.round(e.start * 1000)}[a${i}]`;
         });
 
+        // amix can inherit a discontinuous timestamp from its first clip, even
+        // at zero volume. The delays above already encode all placement times.
+        const finishMix = `asetpts=N/SR/TB,apad,atrim=duration=${totalSec}[pre_norm]`;
         let finalLabel = 'mix';
         if (applyDucking) {
             const dlgIn = dialogueIndices.map(i => `[a${i}]`).join('');
@@ -246,10 +249,10 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             const dlgBus = dialogueIndices.length === 1 ? `${dlgIn}anull[dlg_bus]` : `${dlgIn}amix=inputs=${dialogueIndices.length}:normalize=0[dlg_bus]`;
             const bedBus = bedIndices.length === 1 ? `${bedIn}anull[bed_bus]` : `${bedIn}amix=inputs=${bedIndices.length}:normalize=0[bed_bus]`;
             const ratio = Math.min(20, Math.max(2, Math.round(duckDb / 2)));
-            filters.push(dlgBus, bedBus, '[dlg_bus]asplit=2[dlg_mix][dlg_sc]', `[bed_bus][dlg_sc]sidechaincompress=threshold=0.02:ratio=${ratio}:attack=25:release=300[bed_ducked]`, `[dlg_mix][bed_ducked]amix=inputs=2:normalize=0,apad,atrim=duration=${totalSec}[pre_norm]`);
+            filters.push(dlgBus, bedBus, '[dlg_bus]asplit=2[dlg_mix][dlg_sc]', `[bed_bus][dlg_sc]sidechaincompress=threshold=0.02:ratio=${ratio}:attack=25:release=300[bed_ducked]`, `[dlg_mix][bed_ducked]amix=inputs=2:normalize=0,${finishMix}`);
             finalLabel = 'pre_norm';
         } else {
-            filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,apad,atrim=duration=${totalSec}[pre_norm]`);
+            filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,${finishMix}`);
             finalLabel = 'pre_norm';
         }
         if (applyLoudnorm) {
@@ -308,9 +311,21 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         // The prepared source catalog may be reused while timing changes. Capture always installs this exact saved document.
         await page.evaluate(document => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { channel: 'shotgraph-timeline', type: 'document', document } })), doc);
         const rate = rationalFrameRate(doc.fps);
+        // PNG screenshots are RGB. Convert to the same matrix that the file
+        // declares, or the encoder and HD players can choose different defaults.
+        const rec709 = colorSpace === 'rec709';
+        const pad = 'pad=ceil(iw/2)*2:ceil(ih/2)*2';
+        const videoFilters = rec709
+            ? [pad, 'scale=out_color_matrix=bt709:out_range=tv', 'format=yuv420p',
+                'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'].join(',')
+            : pad;
+        const colorTags = rec709
+            ? ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+            : [];
         const codecArgs = isProResMaster
             ? ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
-            : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'];
+            : ['-c:v', 'libx264', ...(options.intent === 'master_conform' ? ['-crf', '14'] : []),
+                '-pix_fmt', 'yuv420p', '-vf', videoFilters, ...colorTags, '-movflags', '+faststart'];
         const ffmpegArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', ...codecArgs, output];
         await withSpan('process.exec', 'process', { 'process.command': 'ffmpeg', 'process.command_args': ffmpegArgs, 'process.cwd': project.projectRoot }, async encodeSpan => {
             const ffmpeg = spawn('ffmpeg', ffmpegArgs, { signal, stdio: ['pipe', 'ignore', 'pipe'] });

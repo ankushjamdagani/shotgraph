@@ -144,6 +144,22 @@ async function waitForMotionJob(projectId: string, nodeId: string) {
 }
 
 describe('timeline export tracing', () => {
+  it('converts PNG screenshots to the same Rec.709 matrix declared in the H.264 master', async () => {
+    const { project, timelineId } = await setupExportProject();
+    startMotionJob(project, timelineId, 'render', (job, signal) =>
+      renderTimeline(project, timelineId, job, signal, { profile:'h264_review', intent:'master_conform' }),
+    );
+    const result = await waitForMotionJob(project.id, timelineId);
+    expect(result.status, result.message).toBe('complete');
+    await handle.flush();
+    const encoder = byName(memory.getFinishedSpans(), 'process.exec')!;
+    const args = JSON.parse(String(encoder.attributes['process.command_args'])) as string[];
+    expect(args[args.indexOf('-vf') + 1]).toContain('scale=out_color_matrix=bt709:out_range=tv');
+    for (const tag of ['-color_trc', '-color_primaries', '-colorspace']) {
+      expect(args[args.indexOf(tag) + 1]).toBe('bt709');
+    }
+  });
+
   it('records export attributes on the real motion job span and nests the spawn encoder span under it', async () => {
     const { project, timelineId } = await setupExportProject();
 

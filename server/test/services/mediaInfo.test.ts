@@ -22,6 +22,35 @@ describe('Take media information', () => {
     expect(mediaRate('0/0')).toBeUndefined();
     expect(mediaRate('25/0')).toBeUndefined();
   });
+  it('keeps the encoded video of an intact silent H.264 take and still trims on a requested frame', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'take-copy-'));
+    try {
+      const source = path.join(root, 'source.mp4');
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=1', '-c:v', 'libx264', '-crf', '14', '-pix_fmt', 'yuv420p', source]);
+      const bytes = await fs.readFile(source);
+      const media = await importMedia(root, bytes, 'take.mp4', 0, 1);
+      const packets = (file: string) => execFileSync('ffmpeg', ['-v','error','-i',file,'-map','0:v','-c:v','copy','-f','hash','pipe:1'], {encoding:'utf8'});
+      expect(packets(path.join(root,media.relative))).toBe(packets(source));
+      const cut = await importMedia(root, bytes, 'take.mp4', .25, .5);
+      expect(cut.duration).toBeCloseTo(.5,2);
+      expect(packets(path.join(root,cut.relative))).not.toBe(packets(source));
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
+  it('preserves the audio stream when a full H.264 take is imported', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'take-audio-'));
+    try {
+      const source = path.join(root, 'with-audio.mp4');
+      execFileSync('ffmpeg', [
+        '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=24:d=1',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', source,
+      ]);
+      const take = await importMedia(root, await fs.readFile(source), 'take.mp4', 0, 1);
+      expect(take).toMatchObject({ hasAudio: true, hasVideo: true });
+      expect(take.waveform.some(level => level > 0)).toBe(true);
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
+
   it('probes the encoded output rather than carrying over source codec metadata', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'take-format-'));
     try {
