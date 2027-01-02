@@ -1,3 +1,4 @@
+import { otherWays, waysRequest } from '../skills/storyboard/otherWays.js';
 import { frameFreshness } from '../services/frameFreshness.js';
 import type { FastifyInstance } from 'fastify';
 import { currentTraceId } from '../observability/trace.js';
@@ -374,7 +375,27 @@ async function runBatchJob(
   }
 }
 
+export const WAYS_ROUTE = '/api/projects/:id/nodes/:nodeId/plans/:planId/ways';
+
 export function registerStoryboardRoutes(server: FastifyInstance, deps: StoryboardRouteDeps): void {
+  server.post<{ Params: Record<'id' | 'nodeId' | 'planId', string> }>(WAYS_ROUTE, async (req, reply) => {
+    const { id, nodeId, planId } = req.params;
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ error: 'Project not found.' });
+    const scene = project.nodes[nodeId];
+    if (scene?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
+    const plan = requirePanel(scene, planId);
+    const body = waysRequest.parse(req.body ?? {});
+    if (reply.raw.destroyed) return;
+    const controller = new AbortController();
+    reply.raw.once('close', () => controller.abort());
+    try {
+      return { ways: await otherWays(project, scene, plan, body, controller.signal) };
+    } catch (error) {
+      return reply.code(502).send({ error: error instanceof Error ? error.message : 'The model could not suggest other ways.' });
+    }
+  });
+
   server.post(
     '/api/projects/:id/nodes/:nodeId/plans/:planId/frames',
     async (req, reply) => {

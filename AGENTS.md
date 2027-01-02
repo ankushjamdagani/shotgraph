@@ -64,6 +64,8 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Which camera a frame is made with**: a shot takes over a newer approved camera only when a frame is made, so until then `composition` in `keyframes/status` is the old camera's and `next` the newer one's. Read `next ?? composition` for what the next frame gets. The approval covers both ends at once; `approval.start` and `approval.end` in the same answer say which of the two is older. Words for a frame that is not made yet live outside React (`changeWords` in `useShotFrames.ts`), because the frame may be done while another shot is open.
 
+**Other ways to film it**: keep the scene id in the suggestion store key because a copied scene can reuse plan ids, and flush the draft on both sides of a choice so Undo leaves earlier typing intact.
+
 **A shot without a sketch shows a diagram** (`planDiagram` in `planPicture.ts`), drawn from the draft as it is typed. It is no sketch: never put it in `plan.frame`, count it or send it to a model.
 
 **What lies over the picture of the shot room** (picker, "What the model gets", the drawing pad) carries `data-room-overlay`, and its way out `data-room-cancel`. Escape then presses that button instead of closing the room.

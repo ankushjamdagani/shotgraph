@@ -92,6 +92,7 @@ const RATINGS_ROUTE_RE = /^\/api\/projects\/[^/]+\/ratings(?:\/|$|\?)/;
  * stopping one loses nothing. Anything unknown counts as a save; `saveRoutes.test.ts` has every new route sorted.
  */
 const ASKS = [
+    /\/nodes\/[^/]+\/plans\/[^/]+\/ways$/,
     /\/writing\/(next-question|review-answers|story-part|screenplay|alternatives)$/,
     /\/ai\/writing-partner$/,
     /\/assets\/[^/]+\/draft-identity$/,

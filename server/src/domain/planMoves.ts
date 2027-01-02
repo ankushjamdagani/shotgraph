@@ -1,5 +1,10 @@
-import { parseRehearsalMove, type RehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
-import { MOVES } from '../camera/dials';
+import { parseRehearsalMove, type RehearsalMove } from './rehearsalIntent.js';
+
+export const MOVES: ReadonlyArray<readonly [RehearsalMove, string]> = [
+  ['static', 'Still'], ['push_in', 'Push in'], ['pull_out', 'Pull back'], ['pan_left', 'Turn left'], ['pan_right', 'Turn right'],
+  ['tilt_up', 'Look up'], ['tilt_down', 'Look down'], ['crane_up', 'Rise'], ['crane_down', 'Sink'], ['orbit', 'Go around'],
+  ['tracking', 'Follow'], ['handheld', 'Handheld'],
+];
 
 export interface PlanMoveChoice {
   id: RehearsalMove;

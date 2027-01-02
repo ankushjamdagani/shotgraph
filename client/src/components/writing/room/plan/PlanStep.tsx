@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { planCast, shotPlaceId } from '../../../../../../server/src/domain/assets';
-import { beatsForPanel, DIALOGUE_TRAILING_PAUSE_SEC, lineLengthSec } from '../../../../../../server/src/domain/beatTiming';
-import { dialogueFit, fitDuration } from '../../../../../../server/src/domain/dialogueFit';
+import { beatsForPanel } from '../../../../../../server/src/domain/beatTiming';
+import { dialogueFit, fitDuration, spokenLength } from '../../../../../../server/src/domain/dialogueFit';
 import type { ScriptBeat } from '../../../../../../server/src/domain/screenplay';
 import { approvedCameraOf, cameraInUseOf, isUntouched, notInSet } from '../../../../../../server/src/domain/shotCameras';
 import { needsNoCamera } from '../../../../../../server/src/domain/shotSpec';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
-import { preferredDialogueTake } from '../../../../../../server/src/domain/voiceContracts';
 import { apiJson } from '../../../../services/api';
 import { listWords } from '../../../../services/cameraMoves';
 import { useProjectEditor } from '../../../../services/projectEditing';
@@ -28,6 +27,7 @@ import { VersionBar } from '../layout/VersionBar';
 import { RoomLayout } from '../RoomLayout';
 import { LinedScript } from './LinedScript';
 import { planChangeRows } from './planChange';
+import { OtherWays } from './OtherWays';
 import { PlanFacts } from './PlanFacts';
 import { PlanDiagram } from './PlanPicture';
 import { SketchPad } from './SketchPad';
@@ -154,11 +154,7 @@ export function PlanStep({
   // Compute spoken duration directly from covered beats so Length always shows true speech time.
   const lead = shotAngles(draft.plans, plan.id)[0] ?? plan;
   const dialogue = beatsForPanel(lead, elements).filter(beat => beat.kind === 'dialogue');
-  let spokenSec = 0;
-  for (const [index, beat] of dialogue.entries()) {
-    if (index) spokenSec += DIALOGUE_TRAILING_PAUSE_SEC;
-    spokenSec += lineLengthSec(beat, preferredDialogueTake(beat));
-  }
+  const { needSec: spokenSec } = spokenLength(lead, elements);
 
   const timing = dialogueFit(project, scene.id, draft.plans).find(({ planId }) => planId === plan.id);
   const fits = timing && fitDuration(timing.needSec, project.fps);
@@ -225,7 +221,7 @@ export function PlanStep({
             <div key={name}>
               <dt className="inline font-medium">{name}: </dt>
               <dd className="inline text-text-primary">
-                <s className="text-text-muted">{from}</s> {to}
+                {from && <s className="text-text-muted">{from}</s>} {to}
               </dd>
             </div>
           ))}
@@ -432,13 +428,13 @@ export function PlanStep({
       action={
         drawing ? (
           <div ref={setActions} data-room-overlay className="flex items-center gap-1" />
-        ) : noCamera ? (
-          <>
-            <Button variant="ghost" disabled={busy} onClick={onCamera}>Go to the camera</Button>
-            <Button disabled={busy} onClick={onFrame}>Go to the frame</Button>
-          </>
         ) : (
-          <Button disabled={busy} onClick={onCamera}>Go to the camera</Button>
+          <div className="flex flex-wrap items-center justify-end gap-1 phone:w-full phone:gap-2 phone:[&_button]:h-12 phone:[&_button]:text-sm">
+            <OtherWays key={plan.id} projectId={project.id} sceneId={scene.id} plan={plan} action={controller.refineAction}
+              flush={flush} patch={patch} covered={!!beatsForPanel(lead, elements).length} />
+            <Button variant={noCamera ? 'ghost' : 'primary'} disabled={busy} onClick={onCamera}>Go to the camera</Button>
+            {noCamera && <Button className="phone:flex-1" disabled={busy} onClick={onFrame}>Go to the frame</Button>}
+          </div>
         )
       }
     />

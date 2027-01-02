@@ -212,7 +212,7 @@ function plannedShotTitle(action: unknown) {
   return words.length ? words.join(' ').replace(/[.,;:]+$/, '') : 'Shot';
 }
 
-function panelForPlanning(panel: ShotPlan | undefined) {
+export function panelForPlanning(panel: ShotPlan | undefined) {
   if (!panel) return undefined;
   const { id, label, action, shotType, seenFrom, subjectAssetIds, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
   return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, action, shotType, seenFrom, subjectAssetIds, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration };

@@ -48,6 +48,7 @@ describe('what counts as a save', () => {
         "POST /built-places/plan",
         "POST /exports/:exportId/reveal",
         "POST /nodes/:nodeId/motion/export",
+        "POST /nodes/:nodeId/plans/:planId/ways",
         "POST /nodes/:nodeId/take-batch",
         "POST /shot-plan-batch",
         "POST /writing/alternatives",

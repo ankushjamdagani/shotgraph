@@ -26,7 +26,7 @@ import { IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import { Popover, PopoverContent, PopoverTrigger, SheetTitle } from '../../../ui/popover';
 import { EDITABLE_WORD } from '../../BriefSentence';
-import { PLAN_MOVES, resolvePlanMove } from './planMoves';
+import { PLAN_MOVES, resolvePlanMove } from '../../../../../../server/src/domain/planMoves';
 import { SizeFigure } from './SizeFigure';
 import { WhereField } from './WhereField';
 

@@ -226,6 +226,15 @@ test('a small phone that keeps its movement to itself records with fingers', asy
   for (const step of ['Plan', 'Camera', 'Frame', 'Take']) {
     await room.getByRole('tab', { name: step, exact: true }).click();
     await page.waitForTimeout(700);
+    if (step === 'Plan') {
+      const ways = room.getByRole('button', { name: 'Other ways to film it' });
+      await expect(ways).toHaveText('Other ways');
+      await ways.click();
+      const panel = sheet(page, 'Other ways to film it');
+      await expect(panel.getByLabel('Say what you want')).toHaveCSS('font-size', '16px');
+      await fits(page);
+      await panel.getByRole('button', { name: 'Done' }).click();
+    }
     await shoot(page, `small-${step.toLowerCase()}`);
     await fits(page);
   }

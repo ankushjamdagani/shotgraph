@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
-import { cameraControls, openShot, switchTheme, openWarnings, expectWarning } from './steps';
+import { fakeLanguageModel } from './languageModel';
+import { expectSaved, undoButton, cameraControls, openShot, switchTheme, openWarnings, expectWarning } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -284,5 +285,96 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     expect((await shot()).keyframes.takes.filter((take: any) => take.which === 'start')).toHaveLength(2);
   } finally {
     await new Promise<void>((resolve) => provider.close(() => resolve()));
+  }
+});
+
+test('Plan: other ways wait for a choice, undo in one step and leave a failed request saved', async ({ page, request, project, ports }) => {
+  test.setTimeout(90_000);
+  const ways = [
+    { title: 'By the lamp', action: 'Mara waits in the light.', notes: 'Warm light.', shotType: 'CU', seenFrom: 'shoulder', movement: 'push_in', duration: 4 },
+    { title: 'A still moment', action: 'Mara stands waiting.', notes: '', shotType: 'MS', movement: 'static', duration: 3 },
+    { title: 'In the shadows', action: 'Mara waits beside the lamp.', notes: '', shotType: 'MCU', movement: 'pull_out', duration: 5 },
+  ];
+  let answer!: () => void;
+  const wait = new Promise<void>(resolve => { answer = resolve; });
+  let fail = false;
+  const model = await fakeLanguageModel(ports.language, async () => {
+    await wait;
+    if (fail) throw new Error('Offline');
+    return { ways };
+  });
+  try {
+    const { base, ok, read, plan, camera, room, open, scene, mara, tomas } = await setUp(page, request, project);
+    const [first, second] = (await read()).nodes[scene.id].shotList;
+    await ok(await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList: [
+      { ...first, lens: '35mm', subjectAssetIds: [mara.id, tomas.id], beatIds: ['sc_cabin_action'] }, second,
+    ] } }));
+    await ok(await request.patch(`${base}/ai/action-models`, { data: { revision: (await read()).revision, action: 'shotList.refine', modelId: 'engine:ollama' } }));
+    await open('Plan');
+    await room.getByLabel('Import a sketch').setInputFiles(png);
+    await expect(room.getByText('Sketch 1', { exact: true })).toBeVisible();
+    const before = await plan();
+    const approved = await camera();
+    const trigger = room.getByRole('button', { name: 'Other ways to film it' });
+    const panel = page.getByRole('dialog', { name: 'Other ways to film it' });
+    await trigger.click();
+    await expect(panel).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await panel.getByLabel('Say what you want').fill('Make it lonelier');
+    expect(model.prompts).toHaveLength(0);
+    await panel.getByRole('button', { name: 'Suggest three ways' }).click();
+    await expect(panel.getByText(/Reading the scene/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await panel.getByRole('button', { name: 'Suggest three ways' }).click();
+    await expect(panel.getByText(/Reading the scene/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Done' }).click();
+    await expect(room.getByRole('button', { name: 'Finding other ways…' })).toBeVisible();
+    before.notes = 'Keep the glow.';
+    await room.getByLabel('How it should look').fill(before.notes);
+    // The answer arrives while another shot is open, and waits at its own.
+    await openShot(page, 5, 2);
+    await tab(room, 'Plan').click();
+    await expect(trigger).toBeVisible();
+    answer();
+    await page.waitForTimeout(1_000);
+    await expect(trigger).toBeVisible();
+    await openShot(page, 5, 1);
+    await tab(room, 'Plan').click();
+    await room.getByRole('button', { name: '3 other ways' }).click();
+    await expect(panel.getByText('You changed the plan since. Suggest again for ways that fit it.')).toBeVisible();
+    expect(model.prompts[0]).toContain('Make it lonelier');
+    await panel.getByRole('button', { name: /By the lamp/ }).click();
+    await expect(room.getByLabel('What happens')).toHaveValue(ways[0].action);
+    await expect(room.getByText('What happens: Rewritten')).toBeVisible();
+    await expect(room.getByLabel('How it should look')).toHaveValue(ways[0].notes);
+    await expect(room.getByRole('button', { name: 'Size: Close-up, over the shoulder' })).toBeVisible();
+    await expect(room.getByRole('button', { name: 'Camera: Push in' })).toBeVisible();
+    await expect(room.getByRole('button', { name: 'Length: 4 s' })).toBeVisible();
+    await expectSaved(page);
+    const expected = { ...before, ...ways[0], movement: 'Push in' };
+    delete expected.title;
+    delete expected.lens;
+    await expect.poll(plan).toEqual(expected);
+    expect(await camera()).toEqual(approved);
+    await undoButton(page).click();
+    await expect(room.getByLabel('What happens')).toHaveValue(before.action);
+    await expectSaved(page);
+    expect(await plan()).toEqual(before);
+    fail = true;
+    await trigger.click();
+    const again = panel.getByRole('button', { name: 'Suggest again' });
+    await again.click();
+    await expect(panel.getByRole('alert')).toHaveText('The selected model could not answer this request.');
+    expect(model.prompts.at(-1)).toContain(JSON.stringify(ways.map(way => way.title)));
+    await expect(panel.getByLabel('Say what you want')).toHaveValue('Make it lonelier');
+    await expect(again).toBeEnabled();
+    await expectSaved(page);
+    expect(await plan()).toEqual(before);
+  } finally {
+    answer();
+    await model.close();
   }
 });

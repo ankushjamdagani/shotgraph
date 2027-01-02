@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseRehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
-import { PLAN_MOVES, resolvePlanMove } from './planMoves';
+import { PLAN_MOVES, resolvePlanMove } from '../../../../../../server/src/domain/planMoves';
 
 it('maps every named move two ways through parseRehearsalMove', () => {
   for (const move of PLAN_MOVES) {

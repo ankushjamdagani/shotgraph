@@ -8,10 +8,11 @@ const rows = (changes: object) => planChangeRows(project, { madeFor: planFacts(p
 
 it('says what the camera was made from and what the plan says now', () => {
   expect(rows({})).toEqual([]);
-  expect(rows({ duration: 3.5, shotType: 'CU' })).toEqual([{ name: 'Shot type', from: 'Wide', to: 'Close-up' }, { name: 'Seconds', from: '2', to: '3.5' }]);
-  expect(rows({ subjectAssetIds: ['m', 't'] })).toEqual([{ name: 'In this shot', from: 'Everyone in the scene', to: 'Mara, Tomas' }]);
+  expect(rows({ duration: 3.5, shotType: 'CU' })).toEqual([{ name: 'Size', from: 'Wide', to: 'Close-up' }, { name: 'Length', from: '2 s', to: '3.5 s' }]);
+  expect(rows({ subjectAssetIds: ['m', 't'] })).toEqual([{ name: 'In it', from: 'Everyone in the scene', to: 'Mara, Tomas' }]);
   expect(rows({ subjectAssetIds: [], locationId: 'deck' }).map(({ to }) => to)).toEqual(['Nobody', 'Ferry deck']);
-  expect(rows({ action: '' })).toEqual([{ name: 'What we see', from: 'She waits.', to: 'Nothing' }]);
+  expect(rows({ action: '' })).toEqual([{ name: 'What happens', to: 'Empty now' }]);
+  expect(rows({ action: 'She leaves.', notes: 'Cold light.' })).toEqual([{ name: 'What happens', to: 'Rewritten' }, { name: 'How it should look', to: 'New' }]);
 });
 
 it('leaves out what no camera is made from', () => {

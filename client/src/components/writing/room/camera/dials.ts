@@ -1,5 +1,4 @@
 import type { ShotType } from '../../../../../../server/src/domain/creativePlan';
-import type { RehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
 import type { SeenFrom } from '../../../../../../server/src/domain/storyboard';
 import { isPerformer } from '../../../../../../server/src/domain/shotSet';
 import { previsSubjectKey, type PrevisLayout } from '../../../../../../server/src/services/previsLayout';
@@ -17,11 +16,7 @@ export const LENSES: readonly Stop[] = [['24mm', '24 mm'], ['35mm Prime', '35 mm
 
 export const HEIGHTS: ReadonlyArray<readonly [Framing['angle'], string]> = [['low', 'Low'], ['eye', 'Eye level'], ['high', 'High'], ['overhead', 'Overhead']];
 
-export const MOVES: ReadonlyArray<readonly [RehearsalMove, string]> = [
-  ['static', 'Still'], ['push_in', 'Push in'], ['pull_out', 'Pull back'], ['pan_left', 'Turn left'], ['pan_right', 'Turn right'],
-  ['tilt_up', 'Look up'], ['tilt_down', 'Look down'], ['crane_up', 'Rise'], ['crane_down', 'Sink'], ['orbit', 'Go around'],
-  ['tracking', 'Follow'], ['handheld', 'Handheld'],
-];
+export { MOVES } from '../../../../../../server/src/domain/planMoves';
 /** Moves that go a distance of their own. */
 export const HAS_AMOUNT = new Set<string>(['push_in', 'pull_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'crane_up', 'crane_down', 'orbit']);
 

@@ -69,7 +69,7 @@ import { registerWritingPartnerRoutes } from './routes/writingPartnerRoutes.js';
 import { recordExport } from './services/exportHistory.js';
 import { deliveryProfileSchema, timelineColorSpaceSchema } from './domain/timeline.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
-import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
+import { registerStoryboardRoutes, WAYS_ROUTE } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
@@ -230,7 +230,7 @@ server.addHook('preHandler', async (req, reply) => {
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
  // Generation deletes re-check references inside the project lock.
  // Removing a project takes the whole folder, whatever its revision, and must work when project.json is missing or unreadable.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:shotId/keyframes/inputs','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',UNDO_ROUTE,CAMERA_BLOCKING_ROUTE,CHECK_CAMERAS_ROUTE].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:shotId/keyframes/inputs','/api/projects/:id/nodes/:nodeId/plans/:planId/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/frames','/api/projects/:id/nodes/:previsId/shots/:planId/move-clips/encode','/api/projects/:id/ratings','/api/projects/:id/generations','/api/projects/:id/remove',WAYS_ROUTE,UNDO_ROUTE,CAMERA_BLOCKING_ROUTE,CHECK_CAMERAS_ROUTE].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
