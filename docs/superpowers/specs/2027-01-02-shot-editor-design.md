@@ -341,9 +341,9 @@ Before the first paid take, the limits of Kling, Higgsfield and Veo in `capabili
 
 | # | Slice | Size |
 |---|---|---|
-| 1 | Shared frame, and Plan | medium |
-| 2 | Plan: Other ways to film it | small |
-| 3 | Frame: panel by selection, lists, Compare, How many, Change it | medium |
+| 1 | Shared frame, and Plan. **Built** | medium |
+| 2 | Plan: Other ways to film it. **Built** | small |
+| 3 | Frame: panel by selection, lists, Compare, How many, Change it. **Built** | medium |
 | 4 | Take: time axis, notes, New take, Play with the shots around it | medium |
 | 5 | Camera: set, picture, list, tools and panel with what the app stores today. Measure the speed first | large |
 | 6 | Camera: timeline, easing, Update the plan, corrected words for the models | medium |
@@ -430,4 +430,4 @@ Until slice 5 the Camera step keeps today's controls inside the new frame.
 4. **Parts of the set** may be changed from a shot, for this shot or for all shots here. The rule of 30 December no longer counts, and existing projects need no care.
 5. **Changing a frame** is built without a trial: picture models do this well.
 
-**Who does what:** agy builds, Codex reviews, Claude reviews at the end of each step.
+**Who does what:** agy and Codex build and review, never both on the same job; Claude reviews at the end of each step. How, and the state of the work: [handover](../../handover/README.md).

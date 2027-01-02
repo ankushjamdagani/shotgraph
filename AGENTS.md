@@ -1,5 +1,7 @@
 # Agent notes
 
+Work in progress (shot editor, points from the "Floor 9" walkthrough): start with `docs/handover/README.md`.
+
 ## three.js
 
 Project skills `threejs-*` (from CloudAI-X/threejs-skills, installed via `npx skills add cloudai-x/threejs-skills`) target three r186. Facts they cannot know about this repo:

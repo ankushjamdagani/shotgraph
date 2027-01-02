@@ -1,0 +1,161 @@
+# Handover: shot editor and the "Floor 9" walkthrough
+
+Written on 2 January 2027, for whoever continues, person or AI model. It needs no knowledge of the earlier conversation.
+
+**In one minute**
+
+- Shotgraph is being used to make one test film, "Floor 9", step by step, and every pain point is written down: [walkthrough](../walkthrough-floor-9.md).
+- Steps 1 to 7 are reviewed. Steps 8 (Edit) and 9 (Export) are on hold.
+- The points are sorted into packages A to J. **A (Saving) is built** and waits for the user's review. **B (Shot editor) is in the middle**: slices 1 to 3 of 9 are built.
+- **Next: the user looks at slice 3 (Frame). Then slice 4 (Take)**, brief ready: [slice-4-brief.md](slice-4-brief.md). Start a slice only when the user says so, and stop after it.
+- Branch: `fix/review-findings`, not merged. The whole browser suite has **not** been run on it.
+
+## Read in this order
+
+1. [AGENTS.md](../../AGENTS.md): rules of the code base. Long, but each rule is there because something broke.
+2. [Shot editor design](../superpowers/specs/2027-01-02-shot-editor-design.md): approved. Section 9 lists where the prototype is overruled, section 10 the slices, section 12 the user's decisions.
+3. The [prototype](../prototypes/shot-editor/NOTES.md): how it should look and behave, and why each field is there or gone. Run it and click through it; it settles most questions.
+4. [Walkthrough](../walkthrough-floor-9.md): all pain points and the work list.
+5. [Inventory](../shot-view-inventory.md): every control of the old shot view. No control may be dropped without a reason; section 11 of the design gives each its new place.
+
+## Where the shot editor stands
+
+| # | Slice | State |
+|---|---|---|
+| 1 | Shared frame, and Plan | Built, shown |
+| 2 | Plan: Other ways to film it | Built, shown |
+| 3 | Frame: panel by selection, lists, Compare, How many, Change it | Built, **waiting for the user's review** |
+| 4 | Take | Next |
+| 5 | Camera: set, picture, list, tools and panel. Measure the speed first | Open, large |
+| 6 | Camera: timeline, easing, Update the plan, corrected words for the models | Open |
+| 7 | Camera: recording | Open |
+| 8 | Camera: parts of the set, for this shot and for all shots here | Open, large. First try moving and resizing parts of a real detailed set |
+| 9 | Camera: separate lamps, from the planning of the set to the panel | Open, large |
+
+Until slice 5, the Camera step shows the old controls (dial, modes, map) inside the new frame. That is on purpose.
+
+### Where the code is
+
+| What | Files |
+|---|---|
+| The room and its slots | `client/src/components/writing/ShotRoom.tsx`, `room/RoomLayout.tsx`, `room/layout/` |
+| Shared parts to reuse | `layout/ModelAction.tsx` (button with model, cost, time), `layout/CompareLine.tsx` (line to drag), `layout/MakingPicture.tsx`, `layout/News.tsx` (notices, most urgent first) |
+| Plan | `room/plan/`: `LinedScript`, `PlanFacts`, `OtherWays`; server `domain/planMoves.ts`, `skills/storyboard/otherWays.ts` |
+| Frame | `room/frame/`: `FrameStep`, `FrameLists`, `FramePins`, `frameSelection.ts`, `WordsSent`; hook `canvas/hud/shot/useShotFrames.ts`, `frameDrafts.ts`; server `services/frameChange.ts`, `domain/framePictures.ts`, `routes/shotKeyframeRoutes.ts` |
+| Take, still the old screen | `room/take/`, `room/FrameAndTake.tsx`; server `domain/takeRequest.ts` |
+| Camera, still the old screen | `room/camera/`, `canvas/hud/previs/useCameraDraft.ts` |
+| Saving (package A) | `client/src/services/api.ts` (`isAuthoringWrite`), `calmSaveState.ts`, `saveRoutes.test.ts` |
+
+### What was checked, and what was not
+
+On the last state: `npm run check` and `npm run lint` without errors, 741 client tests and 1618 server tests pass. Browser specs `plan-and-frame`, `shot-room`, `phone-room`, `take-step`, `shoot-and-previs`, `camera-step`, `linear-flow`: 42 of 44 passed, the other two on a second run.
+
+- One real "Change it" run with Antigravity worked: 64 seconds, only the named thing changed.
+- **Not checked by hand:** "Detail the set" in Frame, making several frames with a real model, the end frame with a real model, and the Frame panel in Nodes after the change. Tests with fake providers cover several frames and the end frame.
+- **Not run:** the whole browser suite.
+
+## Open problems found on the way
+
+| Problem | Where to start |
+|---|---|
+| Two browser tests failed once while their test project was set up: `POST …/film-timeline` gave an empty answer, or one without a project. They were the first tests of their workers. Cause unknown. | `e2e/fixtures.ts`, `project`; `.tmp-e2e/worker-N/server.log` right after it happens |
+| Camera of shot 1.2 in Floor 9 shows only grey, with two warnings. Probably 7.3 of the walkthrough (camera behind a wall), but not looked into. | `checkShotCamera`, `cameraStepState`. See whether it still happens in slice 5 |
+| Starting pictures and cameras still counts as a save (left over from package A). | Walkthrough, "Audit of the queue, left over" |
+| The size in the words for the models is the planned one, even when the camera was moved closer by hand. Height follows two different rules. | Design, section 6. Slice 6 |
+| The limits of Kling, Higgsfield and Veo are marked UNVERIFIED. | `server/src/services/videoAdapters/capabilities.ts`. Before the first paid take |
+| The "Layouts on trial" panel covers the top of the page (development only). It is from other work; the user has not chosen a layout yet. | `IdeaLayoutPanel.tsx`, `useIdeaLayout.ts`; points 2.7 and 2.12. Set `VITE_LAYOUT_PANEL=off` to hide it |
+
+## Everything else the user raised
+
+The walkthrough has each point with its weight, cause and idea, and the user's own words under "Your points". This is the overview, so nothing is forgotten.
+
+| Package | The user's main wishes | Before building |
+|---|---|---|
+| A. Saving | No false errors, no flicker, a press for every question | Built. Ask for the review |
+| B. Shot editor | See above | Slices 4 to 9 |
+| C. One way to start AI | The model is asked for wherever AI is used. One way of waiting: same place, model, time so far, Cancel. Frame's button and waiting card are the pattern | Design first |
+| D. Story | Structure and model are chosen on the Story page before anything is written. The structure shapes the story. Changing it later offers to retell the story as a new variant. Your own text is one entry in the list of alternatives | Mostly agreed, short design |
+| E. Floating bar | Redundant; remove it. Play, Ask AI and the useful warnings of "Left to do" need new places | Short proposal. **The user still expects a final verdict** |
+| F. Cast | The same backdrop and light for every person. Looks (how somebody appears in the story) and versions (another try at the same look) are two things; drop the word "variant" there | Design first, except 6.1 and 5.1 |
+| G. Shots and frames | Time divided by content; a missing video model is said early; the detailed 3D set is offered at the right moment. "Change this frame" (part of G) is done with slice 3 | Short proposal |
+| H. Scene AI | Rethink it: say what the button does, choose a model, use one's own words. The speaker of a line becomes a link to the actor | Design first |
+| I. New project | One screen that always lands in Linear | Needs the list below |
+| J. Look and small things | Polish, listed by number in the walkthrough | Build |
+
+**Still owed to the user**
+
+1. Steps 8 (Edit) and 9 (Export) of the walkthrough, when they say so. Do a step, write down what you met, let them add points, then go on.
+2. A list of **all ways to start a project**. Known from the screen: Blank Canvas, Guided setup, Start Writing, Open Folder. The code has to be searched for more.
+3. The verdict on the floating bar.
+4. An offer without an answer: default 3D sets with real colours and lamps. The user asked why the app's set looks plainer than the prototype's. Lamps come with slice 9.
+
+## How the user wants to work
+
+- **One step at a time.** Do the step that was asked for, show it, stop.
+- **Correct comes before fast.** Never trade the quality of what is generated for speed.
+- **Design questions: show two or three variants** that differ clearly, as something to click. Refine one section at a time. Remove what was not chosen.
+- **Calm screens.** Show only what belongs to the selection. No lists that repeat, no warnings about what the picture already shows. But no control disappears without a word: say where it went, or why it is gone.
+- Labels on fields, pictures for visual choices, main actions in a floating panel at the bottom right. "Make", never "Generate".
+- **Plain language** in documents, screens and reports.
+- **No real video generation, ever, by an agent.** It costs money; only the user starts it. Test with the fake providers. Single real pictures through a subscription (ChatGPT, Antigravity) have been fine; paid API models have not been used.
+- Existing projects do not matter and the app is not released: convert old values or drop them, and leave no code for old formats.
+- Commit and push only when the user asks. The repository is **public**: no keys, no personal details, no files of unknown origin. The untracked folder `assets/` with `reference.mp4` was left out on purpose.
+- Already decided, do not bring up again: the location's picture stays out of making 3D sets; no trace viewer inside the app; no list of shots in the shot view; the dial and six modes of Camera go.
+
+## How a slice is made
+
+1. Read the section in the design, the same step in the prototype and its notes, and the code as it is now.
+2. Write a brief: what is on the screen, in which state, what is saved, rules, tests. [Slice 3's brief](slice-3-brief.md) shows how detailed.
+3. One tool builds, **another one** reviews, never both on the same job. Slice 3: Codex built, agy reviewed with [these instructions](review-instructions.md).
+   ```bash
+   codex exec -s workspace-write "$(cat docs/handover/slice-4-brief.md)" </dev/null
+   ```
+   ```bash
+   agy -p "$(cat docs/handover/review-instructions.md)" --settings scripts/agy-settings.json
+   ```
+   Both can hit a quota in the middle and leave half the work in the folder. Check `git status` and go on from there. Without these tools, do the same steps yourself and review the diff with fresh eyes.
+4. Read the whole diff yourself. Compare the screen with the prototype at 1440 × 900 and at 390 × 844. The first build usually works but looks looser than the prototype.
+5. Run the checks, then only the browser specs the slice touches:
+   ```bash
+   npm run check
+   ```
+   ```bash
+   npm run lint
+   ```
+   ```bash
+   npm run test:client
+   ```
+   ```bash
+   npm --workspace=server test
+   ```
+   ```bash
+   STUDIO_E2E_WORKERS=3 npx playwright test e2e/take-step.spec.ts --reporter=line
+   ```
+   One Playwright run at a time, and no edits in `client/` meanwhile. Before the merge to main, once: `npm run test:e2e:full`.
+6. Update AGENTS.md where a rule changed, and the state in this file and in the walkthrough. Show it, and stop.
+
+## Running it
+
+Needs Node 24, or 22.13 and later on the 22 line. Run `npm install` once. `server/.env` holds keys and is not in git.
+
+The prototype, then open `http://127.0.0.1:5760/` (`?frame=a` and `?take=a` open those steps with examples):
+
+```bash
+python3 -m http.server 5760 --directory docs/prototypes/shot-editor
+```
+
+The app on its own ports, with its own list of projects, so the user's servers on 3000 and 3030 stay alone. Server first, then the client in a second terminal, then `http://127.0.0.1:5700`:
+
+```bash
+PORT=5731 STUDIO_HOME="$HOME/.shotgraph-handover" STUDIO_ORIGINS=http://127.0.0.1:5700 node --env-file-if-exists=server/.env --import tsx server/src/index.ts
+```
+
+```bash
+STUDIO_CLIENT_PORT=5700 STUDIO_API_URL=http://127.0.0.1:5731 npm --workspace=client run dev
+```
+
+Work on a copy of the film: copy `~/Movies/VS_Projects/floor_9` to a scratch folder and open it with Open Folder. The film exists only on the user's machine. This server does not reload: restart it after every change in `server/`.
+
+## The commits of this work
+
+One commit per step, in this order: design and walkthrough documents; fixes from an earlier review together with package A (they were mixed in one folder and could not be told apart safely); slice 1; slice 2; slice 3; this handover. Checks were run on the last state, not on each commit.

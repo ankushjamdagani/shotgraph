@@ -1,6 +1,6 @@
 # Walkthrough: "Floor 9"
 
-One film taken through the whole product, one step at a time, to collect pain points. After each step Claude logs what it met, then the user reviews and adds their own points. The walkthrough pauses after step 7 (1 January 2027) to work on what was found; Edit and Export follow later. The order is under "Work list".
+One film taken through the whole product, one step at a time, to collect pain points. After each step Claude logs what it met, then the user reviews and adds their own points. The walkthrough pauses after step 7 (1 January 2027) to work on what was found; Edit and Export follow later. The order is under "Work list". To continue this work, start with the [handover](handover/README.md).
 
 - **Film:** a lift repairwoman, alone at night, gets an emergency call from herself, twenty minutes from now. One actor in two roles, two or three places, a little dialogue, 45 seconds.
 - **Project:** `~/Movies/VS_Projects/floor_9`, opened in Linear.
@@ -18,8 +18,8 @@ Weight: **High** loses work or blocks, **Medium** confuses or slows, **Low** is 
 | 5. Script | Reviewed |
 | 6. Cast and places | Reviewed |
 | 7. Shots: plan, camera, frame, take | Reviewed: the shot view needs a new design |
-| 8. Edit | |
-| 9. Export | |
+| 8. Edit | On hold |
+| 9. Export | On hold |
 
 ## Work list
 
@@ -28,12 +28,12 @@ One package at a time; each is reviewed before the next one starts. "Design firs
 | Package | What it settles | Points | Way | State |
 |---|---|---|---|---|
 | A. Saving | False "Couldn't save", autosave going off, the flicker, lost questions; a press for every question | 2.1, 2.2, 2.3, 2.8, 2.10, 4.6, 5.15, save status 1 to 5 | Build | Built, waiting for review |
-| B. Shot editor | One open 3D editor in place of the mode buttons; what Plan is for; walls; the open shot in the strip; "Next to do" goes | 7.3, 7.5, 7.12, 7.13, your points on step 7 | Design first | |
+| B. Shot editor | One open 3D editor in place of the mode buttons; what Plan is for; walls; the open shot in the strip; "Next to do" goes | 7.3, 7.5, 7.12, 7.13, your points on step 7 | Design first | Design approved, slices 1 to 3 of 9 built; slice 3 waits for review |
 | C. One way to start AI | Model, time so far and Cancel at every AI button; one image model for the project; one list, with what works on top; one way of waiting | 2.4, 3.4, 3.5, 3.10, 4.4, 5.8, 5.9, 6.3, 6.10, 6.11, 7.7, 7.8 | Design first | |
 | D. Story | Structure and model before writing, retelling as a new variant, your own text in the list of alternatives | 4.1, 4.3, 4.5, 4.10, 4.12, 4.13 | Design first, mostly agreed | |
 | E. Floating bar | Remove it; new places for Play, the partner and the useful part of "Left to do" | 2.5, 2.6, 4.2, 7.9 | Build, after a short proposal | |
 | F. Cast | Everybody from the script, descriptions filled in, a look keeps the face, looks and versions apart, standard backdrop, all pictures at once | 5.1, 5.4, 6.1 to 6.9, 6.12 to 6.15 | 6.1 and 5.1 build; the rest design first | |
-| G. Shots and frames | Time divided by content, missing video model said early, "Change this frame", offer of the detailed set | 7.1, 7.2, 7.4, 7.6, 7.10, 7.11, 7.14, Frame fields | Build, after a short proposal | |
+| G. Shots and frames | Time divided by content, missing video model said early, "Change this frame" (done with B, slice 3), offer of the detailed set | 7.1, 7.2, 7.4, 7.6, 7.10, 7.11, 7.14, Frame fields | Build, after a short proposal | |
 | H. Scene AI | One assistant with your own words; findings one can act on | 5.3, 5.5 to 5.7, 5.11, 5.13, speaker as a link | Design first | |
 | I. New project | One screen that lands in Linear | 1.1 to 1.11 | Design first; needs the list of all ways to start | |
 | J. Look and small things | Reference pictures that know the idea; wording and polish | 2.7, 2.9, 2.11, 2.12, 3.1 to 3.3, 3.6 to 3.9, 3.11 to 3.13, 4.7 to 4.9, 4.11, 4.14, 4.15, 5.2, 5.10, 5.12, 5.14, 5.16 | Build | |
@@ -349,4 +349,4 @@ This replaces the earlier choice of one dial with six modes on the picture ("Hol
 
 **Take step (2027-01-02):** two designs, **chosen: A, one take watched large**, with a time axis and notes at a moment. Fields and reasons are in the prototype's `NOTES.md`.
 
-**Design for the real app (2027-01-02), for review:** [2027-01-02-shot-editor-design.md](superpowers/specs/2027-01-02-shot-editor-design.md), with the place of every control, what has to be built, and the order. Nothing is built yet.
+**Design for the real app (2027-01-02), for review:** [2027-01-02-shot-editor-design.md](superpowers/specs/2027-01-02-shot-editor-design.md), with the place of every control, what has to be built, and the order. Approved the same day. Built so far: shared frame and Plan, Other ways to film it, Frame. State and next steps: [handover](handover/README.md).
