@@ -28,7 +28,7 @@ export function takeState({ frameApproved, making, failed, take, flag }: TakeSit
 /** The one big button. `use` puts the take on screen in the film and goes on. */
 export function mainButton(situation: TakeSituation): 'make' | 'use' | 'go' | 'frame' | 'open-code' | undefined {
   const { take, making, owed, failed, flag, frameApproved } = situation;
-  if (making) return 'go';
+  if (making) return take ? 'go' : undefined;
   if (take?.playable && !take.archived) return take.inFilm && (!flag || flag.kind === 'rehearsal_outdated') ? 'go' : 'use';
   if (take?.code && !take.archived) return 'open-code';
   if (!frameApproved) return 'frame';

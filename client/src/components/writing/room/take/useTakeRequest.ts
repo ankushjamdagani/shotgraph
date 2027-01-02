@@ -2,12 +2,18 @@ import { useEffect, useState } from 'react';
 import type { TakeRequest } from '../../../../../../server/src/domain/takeRequest';
 import { apiJson } from '../../../../services/api';
 import type { FilmProject } from '../../../../types';
+import type { ShotVideoNoteInput } from './takeJobs';
 
 /** What the next take would be made from. The server works it out the way it does when the take is made; nothing is saved or paid. */
-export function useTakeRequest(project: Pick<FilmProject, 'id' | 'revision'>, nodeId: string, input: { modelId: string; reference?: string; seed?: number; note?: string }, active: boolean) {
+export function useTakeRequest(
+  project: Pick<FilmProject, 'id' | 'revision'>,
+  nodeId: string,
+  input: { modelId: string; reference?: string; seed?: number; note?: string; notes?: ShotVideoNoteInput[]; leaveOut?: string; after?: string },
+  active: boolean,
+) {
   const [answer, setAnswer] = useState<{ of?: string; request?: TakeRequest; failed?: string }>({});
   // Another model or picture is another list. While words are typed the last one stays.
-  const of = `${nodeId} ${input.modelId} ${input.reference ?? ''}`;
+  const of = `${nodeId} ${input.modelId} ${input.reference ?? ''} ${input.after ?? ''}`;
   const body = JSON.stringify({ nodeId, ...input });
   const ready = active && Boolean(input.modelId);
   useEffect(() => {

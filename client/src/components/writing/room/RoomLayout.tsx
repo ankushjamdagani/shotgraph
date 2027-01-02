@@ -3,7 +3,7 @@ import { usePhone } from "../../ui/usePhone";
 import { Button } from "../../ui/button";
 
 /** Big enough for a finger on a phone. */
-const TOUCH = "[&_button:not([role=switch],[role=checkbox])]:min-h-11 [&_summary]:min-h-11";
+const TOUCH = "[&_button:not([role=switch],[role=checkbox],[data-on-track])]:min-h-11 [&_summary]:min-h-11";
 
 /** What lies over the picture is dark and light on it in every theme (`on-cover`), and lets a little of it through. */
 const OVER_PICTURE = { "--bg-surface": "rgb(9 8 7 / .86)", "--border-subtle": "transparent" } as CSSProperties;
@@ -112,9 +112,9 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
     <div className="relative h-full min-h-0">
       <div className="grid h-full grid-cols-[minmax(0,1fr)] gap-x-7 overflow-y-auto px-7 pb-[var(--action-space,7rem)] min-[900px]:grid-cols-[minmax(0,1fr)_320px] min-[900px]:grid-rows-1 min-[900px]:pb-0">
         <div className={`flex min-w-0 flex-col min-[900px]:min-h-0 ${lists ? "min-[900px]:[container-type:size]" : ""}`}>
-          <div className={lists ? "shrink-0" : "relative min-h-60 flex-1 overflow-hidden rounded-lg bg-black min-[900px]:min-h-0"}>
-            {/* The name row and the lists under it take 184 px. */}
-            {lists && <div className="relative aspect-[var(--shot-ratio,1.78)] w-full overflow-hidden rounded-lg min-[900px]:max-w-[calc((100cqh-184px)*var(--shot-ratio,1.78))]">{picture}</div>}
+          <div className={lists ? "relative min-[900px]:min-h-60 min-[900px]:[container-type:size] min-[900px]:[flex:0_1_calc(100cqw/var(--shot-ratio,1.78))]" : "relative min-h-60 flex-1 overflow-hidden rounded-lg bg-black min-[900px]:min-h-0"}>
+            {/* As wide as the column, and smaller when what is under it needs the height. */}
+            {lists && <div className="relative aspect-[var(--shot-ratio,1.78)] w-full overflow-hidden rounded-lg min-[900px]:max-w-[calc(100cqh*var(--shot-ratio,1.78))]">{picture}</div>}
             {!lists && picture}
             {(bar || versions || warnings || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">
               {(warnings || badge) && <div className="flex items-start gap-2 empty:hidden [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">{warnings}{badge}</div>}

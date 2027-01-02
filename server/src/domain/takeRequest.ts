@@ -2,7 +2,7 @@
 // take, and shared with the page.
 
 /** The parts of the prompt, in the order they are shown. */
-export const TAKE_ROWS = ['action', 'every', 'this', 'scene', 'moves', 'heard', 'people', 'camera', 'look', 'continuity', 'negative', 'length'] as const;
+export const TAKE_ROWS = ['action', 'every', 'this', 'notes', 'scene', 'moves', 'heard', 'people', 'camera', 'look', 'continuity', 'negative', 'length'] as const;
 export type TakeRowKey = (typeof TAKE_ROWS)[number];
 export interface TakeRow { key: TakeRowKey; text: string }
 

@@ -102,17 +102,18 @@ test('the room walks the film: one note makes another take, and what fits leads 
     const tab = (name: string) => room.getByRole('tablist', { name: 'Shot steps' }).getByRole('tab', { name, exact: true });
     await expect(tab('Take')).toHaveAttribute('aria-selected', 'true');
     for (const name of ['Plan', 'Camera', 'Frame', 'Take']) await expect(tab(name)).toHaveAccessibleDescription('Done');
-    const takes = room.getByRole('group', { name: 'Takes of this shot' });
-    await expect(takes.getByRole('button', { name: 'Take 1 of 2' })).toBeVisible();
-    await expect(room.getByRole('status').filter({ hasText: 'In the film' })).toBeVisible();
+    const takes = room.getByRole('region', { name: 'Takes' });
+    await expect(takes.getByRole('button', { name: 'Take 1' })).toBeVisible();
+    await expect(room.getByText('In the film')).toBeVisible();
 
     // The room has its own player.
     const player = room.getByRole('group', { name: 'Player of Take 1' });
-    await expect(player.getByText('0:00 / 0:06')).toBeVisible();
+    await expect(player.getByText('0.0 s of 6.0 s')).toBeVisible();
     await player.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
-    await player.getByRole('slider', { name: 'Time' }).fill('5');
-    await expect(player.getByText('0:05 / 0:06')).toBeVisible();
+    await room.getByRole('slider', { name: 'Time' }).focus();
+    await page.keyboard.press('End');
+    await expect(player.getByText('6.0 s of 6.0 s')).toBeVisible();
 
     await expect(page.locator('[data-lane-index="0"] [aria-label^="Open shot "]')).toHaveCount(3);
     // The shot menu navigates between shots of the film.
@@ -135,14 +136,14 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await expect(room.getByRole('button', { name: 'Her face, shot menu' })).toBeVisible();
     await tab('Take').click();
 
-    await room.getByLabel('What should be different?').fill('She turns away more slowly.');
+    await room.getByLabel('For the whole take').fill('She turns away more slowly.');
     await expect(room.getByText(/runs on your own server/)).toBeVisible();
-    await room.getByRole('button', { name: 'Make another take', exact: true }).click();
+    await room.getByRole('button', { name: /^Make another take/ }).click();
     await expect.poll(() => provider.prompts.length).toBe(1);
     expect(provider.prompts[0]).toContain('She turns away more slowly.');
     provider.release();
-    await expect(takes.getByRole('button', { name: 'Take 2 of 2' })).toBeVisible({ timeout: 30_000 });
-    await expect(room.getByLabel('What should be different?')).toHaveValue('');
+    await expect(takes.getByRole('button', { name: 'Take 2' })).toBeVisible({ timeout: 30_000 });
+    await expect(room.getByLabel('For the whole take')).toHaveValue('');
     await room.getByRole('button', { name: 'Use take 2, go to shot 3' }).click();
     await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true');
     await expect(room.getByRole('button', { name: 'The lantern goes out, shot menu' })).toBeVisible();

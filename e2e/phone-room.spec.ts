@@ -214,7 +214,9 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await press('Make the take');
     await expect.poll(() => provider.prompts.length, { timeout: 20_000 }).toBe(1);
     provider.release();
-    await expect(room.getByRole('group', { name: 'Takes of this shot' })).toBeVisible({ timeout: 30_000 });
+    await expect(room.getByRole('region', { name: 'Takes' }).getByRole('button', { name: 'Take 1' })).toBeVisible({ timeout: 30_000 });
+    await expect(room.locator('[data-track]')).toHaveCSS('touch-action', 'none');
+    await expect(room.getByLabel('For the whole take')).toHaveCSS('font-size', '16px');
     await shoot(page, 'take');
     await fits(page);
   } finally {

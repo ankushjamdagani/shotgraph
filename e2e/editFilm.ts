@@ -115,6 +115,7 @@ export async function seedEditFilm(call: Call, project: any) {
 /** A video provider that finishes each job as soon as `release` is called. */
 export async function fakeVideoProvider(port: number, video: Buffer) {
   const prompts: string[] = [];
+  const negativePrompts: string[] = [];
   const seeds: number[] = [];
   const jobs = new Set<string>();
   let released = false;
@@ -128,8 +129,10 @@ export async function fakeVideoProvider(port: number, video: Buffer) {
       for await (const chunk of req) chunks.push(chunk as Buffer);
       if (lose) { lose = false; return req.socket.destroy(); }
       if (refuse) { refuse = false; res.statusCode = 400; return json({ error: { message: 'Out of memory' } }); }
-      const { text, seed } = JSON.parse(Buffer.concat(chunks).toString()).prompt.text.inputs;
+      const promptGraph = JSON.parse(Buffer.concat(chunks).toString()).prompt;
+      const { text, seed } = promptGraph.text.inputs;
       prompts.push(text);
+      negativePrompts.push(promptGraph.neg?.inputs?.text ?? '');
       seeds.push(seed);
       const id = randomUUID();
       jobs.add(id);
@@ -146,15 +149,21 @@ export async function fakeVideoProvider(port: number, video: Buffer) {
     return json({ error: 'Unexpected provider request' });
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
-  return { prompts, seeds, release: () => { released = true; }, refuseNext: () => { refuse = true; }, loseNext: () => { lose = true; }, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  return { prompts, negativePrompts, seeds, release: () => { released = true; }, refuseNext: () => { refuse = true; }, loseNext: () => { lose = true; }, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
 /** Points the project's takes at the provider. */
 export async function useFakeProvider(call: Call, base: string) {
   const { workflow } = await call('POST', `${base}/comfy/workflows`, {
     name: 'Video fixture', kind: 'video', outputNodeId: 'save',
-    workflow: { text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } }, save: { class_type: 'SaveVideo', inputs: {} } },
-    prompt: { nodeId: 'text', input: 'text' }, seed: { nodeId: 'text', input: 'seed' },
+    workflow: {
+      text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } },
+      neg: { class_type: 'Prompt', inputs: { text: '' } },
+      save: { class_type: 'SaveVideo', inputs: {} },
+    },
+    prompt: { nodeId: 'text', input: 'text' },
+    negativePrompt: { nodeId: 'neg', input: 'text' },
+    seed: { nodeId: 'text', input: 'seed' },
   });
   await call('PATCH', `${base}/ai/action-models`, { revision: (await call('GET', base)).revision, action: 'take.generate', modelId: `workflow:${workflow.id}` });
 }

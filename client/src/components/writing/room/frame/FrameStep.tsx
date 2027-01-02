@@ -11,7 +11,7 @@ import { ModelAction } from '../layout/ModelAction';
 import { CompareLine } from '../layout/CompareLine';
 import { FrameLists } from './FrameLists';
 import { FramePins, markedCopy } from './FramePins';
-import { WordsSent } from './WordsSent';
+import { WordsSent } from '../layout/WordsSent';
 import { frameWords, selectedFrame, type Selection } from './frameSelection';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { approvedCameraOf } from '../../../../../../server/src/domain/shotCameras';

@@ -4,6 +4,7 @@ export const ROW_NAME: Record<TakeRowKey, { name: string; from?: string }> = {
   action: { name: 'What happens', from: 'Plan' },
   every: { name: 'For every take' },
   this: { name: 'This take' },
+  notes: { name: 'Notes on the take' },
   scene: { name: 'The scene', from: 'Script' },
   moves: { name: 'Who moves', from: 'Camera' },
   heard: { name: 'Timed into it' },
@@ -44,6 +45,9 @@ export function requestRows(request: TakeRequest, since?: { name: string; change
     ...(since ? [{ name: `New since ${since.name}`, text: since.changes.length ? since.changes.map(changeWords).join('\n') : 'Nothing.' }] : []),
   ];
 }
+
+/** The very words that are sent, part by part. */
+export const exactWords = (request: TakeRequest) => request.rows.map(({ key, text }) => `${ROW_NAME[key].name}: ${text}`).join('\n\n');
 
 export interface TakeTile { id: string; name: string; how: string; sent: boolean; path?: string }
 

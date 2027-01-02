@@ -150,6 +150,12 @@ export interface ShotCamera {
 /** A shot's cameras inside a Scene's Previs, keyed by shot plan id. Ask `shotCameras.ts` which one counts. */
 export interface PrevisShot { cameras: ShotCamera[]; inUse?: string; approved?: string; lastNumber: number }
 
+export interface TakeNote {
+  id: string;
+  atSec: number;
+  text: string;
+}
+
 export interface VersionNode {
   id: string;
   type?: string;
@@ -183,6 +189,7 @@ export interface VersionNode {
   sourceRehearsal?: RehearsalSnapshot;
   actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: ActionAlignment;
+  takeNotes?: TakeNote[];
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   plannedDurationSec?: number;

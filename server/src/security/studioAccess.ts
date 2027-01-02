@@ -25,7 +25,7 @@ export const DEFAULT_HOST = '127.0.0.1';
 /** Routes reachable without a token. The WebSocket gateway checks the token in its handshake query itself. */
 const PUBLIC_ROUTES = new Set(['/api/session', '/api/health', '/ws/ag-ui']);
 const READ_METHODS = new Set(['GET', 'HEAD']);
-const MEDIA_ROUTE = '/api/projects/:id/media/*';
+const MEDIA_ROUTES = new Set(['/api/projects/:id/media/*', '/api/projects/:id/nodes/:nodeId/strip']);
 
 /** Read-only key for one project's media; see the module comment. */
 export function projectMediaKey(token: string, projectId: string) {
@@ -101,7 +101,7 @@ function rejection(req: FastifyRequest, { token, cookieName, remoteAccess, isOri
   if (PUBLIC_ROUTES.has(req.routeOptions.url ?? '')) return undefined;
   if (sameToken(req.headers['x-studio-token'], token)) return undefined;
   if (READ_METHODS.has(req.method) && sameToken(cookieValue(req.headers.cookie, cookieName), token)) return undefined;
-  if (READ_METHODS.has(req.method) && req.routeOptions.url === MEDIA_ROUTE) {
+  if (READ_METHODS.has(req.method) && MEDIA_ROUTES.has(req.routeOptions.url ?? '')) {
     const projectId = (req.params as { id?: unknown }).id;
     const key = (req.query as { key?: unknown }).key;
     if (typeof projectId === 'string' && sameToken(key, projectMediaKey(token, projectId))) return undefined;

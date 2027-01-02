@@ -7,12 +7,13 @@ import type { ProjectJob } from '../../activity/projectJobs';
 import type { ShotFloatingHudProps } from '../../canvas/hud/ShotFloatingHud';
 import { useShotFrames } from '../../canvas/hud/shot/useShotFrames';
 import { useShotTakes } from '../../canvas/hud/shot/useShotTakes';
-import { useTakeGeneration } from '../../canvas/hud/shot/useTakeGeneration';
 import type { coveredLines } from '../shotRoomModel';
 import type { Selection } from './frame/frameSelection';
 import { FrameStep } from './frame/FrameStep';
 import { shotFlag } from './shotFlag';
 import { TakeStep } from './take/TakeStep';
+import { leaveTakeSelection, selectedTake, takeArriveSelection, type TakeSelection } from './take/takeSelection';
+import { useTakeJobs } from './take/useTakeJobs';
 import { useLastingWords } from './take/useTakeWords';
 
 /** Where the film needs work after this shot, in words, or the way back once nothing does. */
@@ -43,33 +44,43 @@ export interface FrameAndTakeProps {
 }
 
 /** What Frame and Take share: the frames, the takes, a take on its way, and what is older than what it was made from. */
-export function FrameAndTake({ selections, scene, onPlan, project, node, plan, view, onView, next, jobs, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
+export function FrameAndTake({ selections, scene, onPlan, project, node, plan, view, onView, next, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
   const frames = useShotFrames({ project, node, onUpdateProject, onApproved: () => onView('take') });
   const takes = useShotTakes({ project, node, onUpdateProject, onOpenCodeTake });
-  const makes = useTakeGeneration({ project, node, onUpdateProject, autoAttach: true });
   // Kept here, so that leaving for Frame does not drop what is not saved yet.
   const lasting = useLastingWords(project, node, onUpdateProject);
+
+  const [takeSelection, setTakeSelection] = useState<TakeSelection | undefined>(() =>
+    takes.currentTake ? { id: takes.currentTake.id } : undefined,
+  );
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const makes = useTakeJobs({
+    project,
+    node,
+    onUpdateProject,
+    onArrived: (takeId, job, isFirstOfGroup) => {
+      setTakeSelection((current) =>
+        takeArriveSelection(current, { isNew: !job.asked?.after, afterId: job.asked?.after }, takeId, isFirstOfGroup),
+      );
+    },
+  });
+
   useEffect(() => {
     if (view === 'take') selections.delete(node.id);
+    else setTakeSelection((current) => leaveTakeSelection(current));
   }, [view, selections, node.id]);
-  const [takeId, setTakeId] = useState(takes.currentTake?.id);
 
-  // A new take shows itself, and so does the one that was chosen for the film.
-  const takeCount = useRef(takes.takes.length);
-  useEffect(() => {
-    if (takes.takes.length > takeCount.current) {
-      setTakeId(takes.takes.at(-1)!.id);
-      onView('take');
-    }
-    takeCount.current = takes.takes.length;
-  }, [takes.takes.length]);
   const shownPick = useRef(takes.pickedTakeId);
   useEffect(() => {
-    if (takes.pickedTakeId && takes.pickedTakeId !== shownPick.current) setTakeId(takes.pickedTakeId);
+    if (takes.pickedTakeId && takes.pickedTakeId !== shownPick.current) {
+      setTakeSelection({ id: takes.pickedTakeId });
+    }
     shownPick.current = takes.pickedTakeId;
   }, [takes.pickedTakeId]);
 
-  const shown = takes.visibleTakes.find((take) => take.id === takeId) ?? takes.currentTake;
+  const shown = selectedTake(takeSelection, takes.visibleTakes, takes.currentTake);
   // The names its switcher and Edit give them.
   const names = new Map(takes.takes[0] ? variantsOf(project, takes.takes[0]).map((take) => [take.id, take.name]) : []);
   const nameOf = (take: VersionNode) => names.get(take.id) ?? take.title;
@@ -107,8 +118,11 @@ export function FrameAndTake({ selections, scene, onPlan, project, node, plan, v
       onOpenCamera={onOpenCamera} onTake={() => onView('take')} />
   );
   return (
-    <TakeStep project={project} node={node} plan={plan} frames={frames} takes={takes} makes={makes} lasting={lasting} shown={shown} flag={flag} frameApproved={approved} nameOf={nameOf}
-      jobs={jobs} lines={lines} next={next} onShow={setTakeId} onKeep={keep} onOpenCamera={onOpenCamera} onOpenFrame={() => onView('frame')}
+    <TakeStep project={project} sceneNode={scene} node={node} plan={plan} frames={frames} takes={takes} makes={makes} lasting={lasting}
+      shown={shown} flag={flag} frameApproved={approved} nameOf={nameOf}
+      lines={lines} next={next}
+      onSelect={(id) => setTakeSelection(id ? { id } : { isNew: true })}
+      onPlan={onPlan} onKeep={keep} onOpenCamera={onOpenCamera} onOpenFrame={() => onView('frame')}
       onOpenCodeTake={onOpenCodeTake} onPlaceTake={onPlaceTake} onMediaDrop={onMediaDrop} onUpdateProject={onUpdateProject} />
   );
 }

@@ -10,7 +10,7 @@ export function CompareLine({ left, right, leftName, rightName }: {
     move((e.clientX - box.left) * 100 / box.width);
   };
   const label = 'absolute bottom-2 rounded bg-black/70 px-2 py-1 text-xs text-white';
-  return <div data-room-overlay className="absolute inset-0 cursor-ew-resize touch-none select-none"
+  return <div data-room-overlay data-wipe className="absolute inset-0 cursor-ew-resize touch-none select-none"
     onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drag(e); }}
     onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(e); }}>
     <div className="absolute inset-0 bg-black">{right}</div>

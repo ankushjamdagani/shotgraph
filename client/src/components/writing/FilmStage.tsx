@@ -18,6 +18,8 @@ import { PhoneCard } from './scene/PhoneCard';
 import { SceneButton } from './scene/SceneActions';
 import { SceneLine } from './scene/SceneLine';
 import { SetCamerasNotice } from './SetCameras';
+import { StepNotice } from './StepNotice';
+import { useAiAction } from '../ai/useAiAction';
 import { filterCounts, matches, scenesShown, type ShotFilter } from './shotFilter';
 import { STAGE_NAME, STAGES, type ShotStage } from './shotStages';
 import { shotStatus } from './shotStatus';
@@ -476,6 +478,17 @@ export function FilmStage({
     setPlaying((now) => (now?.id !== id || now.scene !== scene.index ? now : ended && now.on && next ? { ...now, id: next.id } : undefined));
   };
 
+  const takeAction = useAiAction(project, 'take.generate', onUpdateProject);
+  const needsTakeModel = !takeAction.loading && takeAction.options.length === 0
+    && scenes.some((scene) => scene.shots.some((shot) => shot.bestLayer !== 'take'));
+  const noVideoModel = needsTakeModel ? (
+    <StepNotice
+      muted
+      label="No video model is connected"
+      onOpen={() => window.dispatchEvent(new CustomEvent('studio:open-settings'))}
+    />
+  ) : null;
+
   const shotsLabel = (n: number) => `${n} ${n === 1 ? 'shot' : 'shots'}`;
 
   return (
@@ -502,7 +515,7 @@ export function FilmStage({
         >
         <div ref={titleRef} className="flex h-[60px] items-center justify-between gap-3">
           <StepTitle className={narrow ? 'sr-only' : undefined}>Shots</StepTitle>
-          {!narrow && <div className="mr-auto min-w-0"><SetCamerasNotice project={project} /></div>}
+          {!narrow && <div className="mr-auto flex min-w-0 items-center gap-4"><SetCamerasNotice project={project} />{noVideoModel}</div>}
           {phone ? <PhoneFilter filter={filter} counts={counts} onFilter={changeFilter} /> : <SegmentedControl
             label="Show shots"
             className={cn('flex-nowrap whitespace-nowrap', narrow && 'w-full overflow-x-auto [scrollbar-width:none] [&_button]:h-11 [&_button]:flex-1 [&_button]:px-2')}
@@ -521,6 +534,7 @@ export function FilmStage({
         {phone && <PhoneScenes scenes={scenes} current={current} onScene={showScene} />}
         </div>
         {narrow && <SetCamerasNotice project={project} />}
+        {narrow && noVideoModel}
         <div className="sr-only" role="status">
           {shotsLabel(counts[filter])} in {shownCount} {shownCount === 1 ? 'scene' : 'scenes'}
         </div>

@@ -24,11 +24,12 @@ export function ShotGenerationReview({
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<BriefDraft>();
   const [saving, setSaving] = useState(false);
-  const fields = draft ?? {
-    extraDirection: brief?.extraDirection ?? '',
-    performanceBeatIds: brief?.selectedBeatIds ?? [],
+  const beatIds = draft?.performanceBeatIds ?? brief?.selectedBeatIds ?? [];
+  const fields = {
+    extraDirection: draft?.extraDirection ?? brief?.extraDirection ?? '',
+    performanceBeatIds: beatIds,
   };
-  const signature = draft ? `${node.id}:${draft.extraDirection}:${draft.performanceBeatIds.join(',')}` : undefined;
+  const signature = draft ? `${node.id}:${draft.extraDirection}:${draft.performanceBeatIds?.join(',') ?? ''}` : undefined;
   const edit = (next: BriefFields) => setDraft({ ...next, base: draft?.base ?? storedBrief(node) });
   const save = async (over?: unknown) => {
     if (!draft) return false;
@@ -102,7 +103,7 @@ export function ShotGenerationReview({
       {performance.length > 0 && (
         <details>
           <summary className="cursor-pointer">
-            Dialogue and cues timed into this shot ({fields.performanceBeatIds.length})
+            Dialogue and cues timed into this shot ({beatIds.length})
           </summary>
           <ul className="mt-1 space-y-1">
             {performance.map((beat) => (
@@ -110,13 +111,13 @@ export function ShotGenerationReview({
                 <label className="flex items-start gap-2">
                   <input
                     type="checkbox"
-                    checked={fields.performanceBeatIds.includes(beat.id)}
+                    checked={beatIds.includes(beat.id)}
                     onChange={(event) =>
                       edit({
                         ...fields,
                         performanceBeatIds: event.target.checked
-                          ? [...fields.performanceBeatIds, beat.id]
-                          : fields.performanceBeatIds.filter((id) => id !== beat.id),
+                          ? [...beatIds, beat.id]
+                          : beatIds.filter((id) => id !== beat.id),
                       })
                     }
                   />
@@ -130,14 +131,14 @@ export function ShotGenerationReview({
           </ul>
         </details>
       )}
-      {fields.performanceBeatIds.some((id) => !performance.some((beat) => beat.id === id)) && (
+      {beatIds.some((id) => !performance.some((beat) => beat.id === id)) && (
         <Button
           size="sm"
           variant="secondary"
           onClick={() =>
             edit({
               ...fields,
-              performanceBeatIds: fields.performanceBeatIds.filter((id) => performance.some((beat) => beat.id === id)),
+              performanceBeatIds: beatIds.filter((id) => performance.some((beat) => beat.id === id)),
             })
           }
         >

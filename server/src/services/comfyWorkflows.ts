@@ -75,6 +75,14 @@ export interface WorkflowCapabilities {
   unsupportedReasons: string[];
 }
 
+export type MediaJobNote = { atSec: number; text: string };
+export type MediaJobAsked = {
+  note?: string;
+  notes?: MediaJobNote[];
+  leaveOut?: string;
+  after?: string;
+};
+
 export type MediaJob = {
   id: string;
   nodeId: string;
@@ -112,6 +120,11 @@ export type MediaJob = {
   unsupportedSettings?: string[];
   /** What it was sent, in parts a person can read. */
   request?: TakeRequest;
+  asked?: MediaJobAsked;
+  /** The same for all takes asked with one press. */
+  group?: string;
+  /** Its take was saved once. A deleted take does not come back by itself. */
+  saved?: boolean;
 };
 
 async function client(endpoint?: string) { return new ComfyClient(endpoint ?? (await getAIProviders()).comfyEndpoint); }
@@ -157,16 +170,52 @@ const pending = new Map<string, Promise<MediaJob | undefined>>();
 const fileFor = (project: FilmProject, id: string) =>
   join(directory(project), 'job-' + z.string().regex(/^[a-f0-9]{64}$/).parse(id) + '.json');
 
-type MediaJobInput = { nodeId: string; workflowId: string; prompt?: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string;
+type MediaJobInput = {
+  nodeId: string;
+  workflowId: string;
+  prompt?: string;
+  reference?: string;
+  seed?: number;
+  fresh?: boolean;
+  reviewId?: string;
   /** What this one video should do differently. It is part of the prompt and is not kept on the Shot. */
-  note?: string };
+  note?: string;
+  notes?: MediaJobNote[];
+  leaveOut?: string;
+  after?: string;
+  group?: string;
+};
 
-export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string, note?: string) {
-  return planWithParts(project, nodeId, promptOverride, note)?.plan;
+const UNKNOWN_SUBMISSION = 'Submission status is unknown. Check the ComfyUI queue before starting another job.';
+
+function normalizeTakeNotes(notes?: readonly MediaJobNote[]): MediaJobNote[] {
+  if (!notes?.length) return [];
+  return [...notes]
+    .map((entry) => ({ atSec: entry.atSec, text: entry.text.trim() }))
+    .filter((entry) => entry.text.length > 0)
+    .sort((left, right) => left.atSec - right.atSec);
+}
+
+function mergeNegativePrompt(base: string, extra?: string): string {
+  if (!extra?.trim()) return base;
+  const parts = base.split(',').map((item) => item.trim()).filter(Boolean);
+  const seen = new Set(parts.map((item) => item.toLowerCase()));
+  for (const item of (extra ?? '').split(',').map((part) => part.trim()).filter(Boolean)) {
+    const key = item.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      parts.push(item);
+    }
+  }
+  return parts.join(', ');
+}
+
+export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string, note?: string, notes?: readonly MediaJobNote[]) {
+  return planWithParts(project, nodeId, promptOverride, note, notes)?.plan;
 }
 
 /** The plan, and the parts its concept was joined from. */
-function planWithParts(project: FilmProject, nodeId: string, promptOverride?: string, note?: string) {
+function planWithParts(project: FilmProject, nodeId: string, promptOverride?: string, note?: string, notes?: readonly MediaJobNote[]) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const scene = project.scenes.find((item) => item.id === target.sceneId);
@@ -191,10 +240,17 @@ function planWithParts(project: FilmProject, nodeId: string, promptOverride?: st
     : (promptOverride?.trim() || target.prompt || target.title);
   const extraDirection = target.stage === 'shot' ? target.extraDirection?.trim() : undefined;
   const lines = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join('\n');
+  const sortedNotes = normalizeTakeNotes(notes);
   const parts: Partial<Record<TakeRowKey, string>> = {
     action: baseAction,
     every: extraDirection,
     this: note?.trim(),
+    notes: sortedNotes.length
+      ? lines(
+          'What was wrong in the take before, and what it should be:',
+          ...sortedNotes.map((entry) => `At ${Number(entry.atSec.toFixed(2))} s: ${entry.text}`),
+        )
+      : undefined,
     scene: lines(
       brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
       sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
@@ -396,18 +452,24 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
       throw Object.assign(new Error('Approve current keyframes before generating video.'), { statusCode: 409 });
     }
   }
+  if (input.after !== undefined) {
+    const afterTake = project.nodes[input.after];
+    if (!afterTake || afterTake.stage !== 'footage' || (afterTake.shotId !== input.nodeId && afterTake.parentId !== input.nodeId)) {
+      throw Object.assign(new Error('Choose a take of this shot.'), { statusCode: 422 });
+    }
+  }
   await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
   const panelReference = target.stage === 'shot' ? approvedKeyframes(target)?.start.mediaUrl : undefined;
   const inheritedReference = typeof panelReference === 'string' && panelReference.startsWith('assets/') ? panelReference : undefined;
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
-  const { plan, parts } = planWithParts(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt, input.note)!;
+  const { plan, parts } = planWithParts(project, input.nodeId, target.stage === 'shot' ? undefined : input.prompt, input.note, input.notes)!;
   const { active, sections: planSections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
   const prompt = active.prompt;
   const promptSections = locateSections(prompt, planSections);
   const planFieldSources = creativePlanFieldSources(plan);
-  const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');
+  const negativePrompt = mergeNegativePrompt(active.negativePrompt ?? plan.combinedNegativeGuards.join(', '), input.leaveOut);
   const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);
 
   const referenceFile = reference
@@ -516,6 +578,17 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
       length: workflow.durationSec || workflow.frames ? `${Number(plan.durationSec.value.toFixed(2))} s` : undefined,
     }),
   };
+  const sortedNotes = normalizeTakeNotes(input.notes);
+  const trimmedNote = input.note?.trim() || undefined;
+  const trimmedLeaveOut = input.leaveOut?.trim() || undefined;
+  const askedObj: MediaJobAsked = {
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+    ...(sortedNotes.length ? { notes: sortedNotes } : {}),
+    ...(trimmedLeaveOut ? { leaveOut: trimmedLeaveOut } : {}),
+    ...(input.after ? { after: input.after } : {}),
+  };
+  const asked = Object.keys(askedObj).length ? askedObj : undefined;
+  const group = input.group?.trim() || undefined;
   return {
     id,
     workflow,
@@ -545,6 +618,8 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     promptSections,
     planFieldSources,
     request,
+    asked,
+    group,
   };
 }
 
@@ -575,7 +650,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
     endReferenceBytes, endReferencePath, endReferenceHash, endReference,
     motionReferenceBytes, motionReferencePath, motionReferenceHash, motionReference,
     cleanMotionReferenceBytes, cleanMotionReferencePath, cleanMotionReferenceHash, cleanMotionReference,
-    newSeed, comfyEndpoint, shotPlan, styleHash, request,
+    newSeed, comfyEndpoint, shotPlan, styleHash, request, asked, group,
   } =
     await withSpan('prompt.assemble media-job', 'prompt', { [ATTR.nodeId]: input.nodeId, 'studio.workflow.id': input.workflowId }, async span => {
       const prepared = await prepareMediaJob(project, input);
@@ -626,6 +701,8 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       appliedParameters: capabilities.appliedParameters,
       unsupportedSettings: capabilities.unsupportedReasons,
       request,
+      ...(asked ? { asked } : {}),
+      ...(group ? { group } : {}),
     };
     await writeJson(path, job);
     emitJobChange(project.id);
@@ -675,7 +752,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       // A request that was turned down is not in the queue. Any other failure may have come after it got there.
       if (job.status !== 'submitting' || (error instanceof ComfyRefusal && error.status < 500)) job.status = 'failed';
       job.error = job.status === 'submitting'
-        ? 'Submission status is unknown. Check the ComfyUI queue before starting another job.'
+        ? UNKNOWN_SUBMISSION
         : error instanceof Error ? error.message : 'Could not prepare the request.';
     }
     await writeJson(path, job);
@@ -708,6 +785,12 @@ export async function listMediaJobs(project: FilmProject) {
     .map((file) => readJson<MediaJob>(join(root, file))));
   return jobs.filter((job): job is MediaJob => !!job)
     .sort((left, right) => right.startedAt - left.startedAt);
+}
+
+export async function markMediaJobSaved(project: FilmProject, id: string) {
+  const path = fileFor(project, id);
+  const job = await readJson<MediaJob>(path);
+  if (job && !job.saved) await writeJson(path, { ...job, saved: true });
 }
 
 export async function latestMediaJob(project: FilmProject, nodeId: string) {
@@ -866,6 +949,11 @@ export async function getMediaJob(project: FilmProject, id: string) {
     if (job?.status === 'preparing') {
       job.status = 'failed';
       job.error = 'The service restarted before this job was submitted. Generate again to retry.';
+      await writeJson(path, job);
+    }
+    // Nobody is sending it any more, and whether it got there is not known.
+    if (job?.status === 'submitting' && !job.error) {
+      job.error = UNKNOWN_SUBMISSION;
       await writeJson(path, job);
     }
     if (!job?.promptId || job.status !== 'waiting') return job;

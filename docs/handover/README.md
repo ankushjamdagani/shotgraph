@@ -6,8 +6,8 @@ Written on 2 January 2027, for whoever continues, person or AI model. It needs n
 
 - Shotgraph is being used to make one test film, "Floor 9", step by step, and every pain point is written down: [walkthrough](../walkthrough-floor-9.md).
 - Steps 1 to 7 are reviewed. Steps 8 (Edit) and 9 (Export) are on hold.
-- The points are sorted into packages A to J. **A (Saving) is built** and waits for the user's review. **B (Shot editor) is in the middle**: slices 1 to 3 of 9 are built.
-- **Next: the user looks at slice 3 (Frame). Then slice 4 (Take)**, brief ready: [slice-4-brief.md](slice-4-brief.md). Start a slice only when the user says so, and stop after it.
+- The points are sorted into packages A to J. **A (Saving) is built** and waits for the user's review. **B (Shot editor) is in the middle**: slices 1 to 4 of 9 are built.
+- **Next: the user looks at slices 3 (Frame) and 4 (Take). Then slice 5 (Camera)**, which has no brief yet. Start a slice only when the user says so, and stop after it.
 - Branch: `fix/review-findings`, not merged. The whole browser suite has **not** been run on it.
 
 ## Read in this order
@@ -25,7 +25,7 @@ Written on 2 January 2027, for whoever continues, person or AI model. It needs n
 | 1 | Shared frame, and Plan | Built, shown |
 | 2 | Plan: Other ways to film it | Built, shown |
 | 3 | Frame: panel by selection, lists, Compare, How many, Change it | Built, **waiting for the user's review** |
-| 4 | Take | Next |
+| 4 | Take: panel by selection, notes at a moment, several at once, track with moments, Compare, play with the shots around it ([brief](slice-4-brief.md)) | Built, **waiting for the user's review** |
 | 5 | Camera: set, picture, list, tools and panel. Measure the speed first | Open, large |
 | 6 | Camera: timeline, easing, Update the plan, corrected words for the models | Open |
 | 7 | Camera: recording | Open |
@@ -41,17 +41,18 @@ Until slice 5, the Camera step shows the old controls (dial, modes, map) inside 
 | The room and its slots | `client/src/components/writing/ShotRoom.tsx`, `room/RoomLayout.tsx`, `room/layout/` |
 | Shared parts to reuse | `layout/ModelAction.tsx` (button with model, cost, time), `layout/CompareLine.tsx` (line to drag), `layout/MakingPicture.tsx`, `layout/News.tsx` (notices, most urgent first) |
 | Plan | `room/plan/`: `LinedScript`, `PlanFacts`, `OtherWays`; server `domain/planMoves.ts`, `skills/storyboard/otherWays.ts` |
-| Frame | `room/frame/`: `FrameStep`, `FrameLists`, `FramePins`, `frameSelection.ts`, `WordsSent`; hook `canvas/hud/shot/useShotFrames.ts`, `frameDrafts.ts`; server `services/frameChange.ts`, `domain/framePictures.ts`, `routes/shotKeyframeRoutes.ts` |
-| Take, still the old screen | `room/take/`, `room/FrameAndTake.tsx`; server `domain/takeRequest.ts` |
+| Frame | `room/frame/`: `FrameStep`, `FrameLists`, `FramePins`, `frameSelection.ts` (`WordsSent` is in `room/layout/`); hook `canvas/hud/shot/useShotFrames.ts`, `frameDrafts.ts`; server `services/frameChange.ts`, `domain/framePictures.ts`, `routes/shotKeyframeRoutes.ts` |
+| Take | `room/take/`: `TakeStep`, `TakePanel`, `NewTakePanel`, `TakePlayer`, `TakeLists`, `takeNews`, rules in `takeState.ts`, `takeSelection.ts`, `takeJobs.ts`, `aroundShot.ts`, `takeTrack.ts`; `room/FrameAndTake.tsx`; server `domain/takeRequest.ts`, `domain/shotVideoJobs.ts`, `services/videoStrip.ts` |
 | Camera, still the old screen | `room/camera/`, `canvas/hud/previs/useCameraDraft.ts` |
 | Saving (package A) | `client/src/services/api.ts` (`isAuthoringWrite`), `calmSaveState.ts`, `saveRoutes.test.ts` |
 
 ### What was checked, and what was not
 
-On the last state: `npm run check` and `npm run lint` without errors, 741 client tests and 1618 server tests pass. Browser specs `plan-and-frame`, `shot-room`, `phone-room`, `take-step`, `shoot-and-previs`, `camera-step`, `linear-flow`: 42 of 44 passed, the other two on a second run.
+After slice 4 (2 January 2027): `npm run check` and `npm run lint` without errors, 764 client tests and 1629 server tests pass. Browser specs `take-step`, `phone-room`, `shoot-and-previs`, `linear-flow`, `edit-step`, `plan-and-frame` and `shot-room`: 38 of 38 passed. `camera-step` was last run after slice 3.
 
 - One real "Change it" run with Antigravity worked: 64 seconds, only the named thing changed.
 - **Not checked by hand:** "Detail the set" in Frame, making several frames with a real model, the end frame with a real model, and the Frame panel in Nodes after the change. Tests with fake providers cover several frames and the end frame.
+- **Take, not checked with a real video model:** how well a model follows notes at a moment and "Leave out". Everything was tried with a fake provider, and by eye with two stand-in clips made from the frame.
 - **Not run:** the whole browser suite.
 
 ## Open problems found on the way
@@ -60,6 +61,7 @@ On the last state: `npm run check` and `npm run lint` without errors, 741 client
 |---|---|
 | Two browser tests failed once while their test project was set up: `POST …/film-timeline` gave an empty answer, or one without a project. They were the first tests of their workers. Cause unknown. | `e2e/fixtures.ts`, `project`; `.tmp-e2e/worker-N/server.log` right after it happens |
 | Camera of shot 1.2 in Floor 9 shows only grey, with two warnings. Probably 7.3 of the walkthrough (camera behind a wall), but not looked into. | `checkShotCamera`, `cameraStepState`. See whether it still happens in slice 5 |
+| Cancel marks a ComfyUI take as "Stopping", but the video server still finishes it. It was like that before. | `services/comfyWorkflows.ts` |
 | Starting pictures and cameras still counts as a save (left over from package A). | Walkthrough, "Audit of the queue, left over" |
 | The size in the words for the models is the planned one, even when the camera was moved closer by hand. Height follows two different rules. | Design, section 6. Slice 6 |
 | The limits of Kling, Higgsfield and Veo are marked UNVERIFIED. | `server/src/services/videoAdapters/capabilities.ts`. Before the first paid take |
@@ -106,9 +108,9 @@ The walkthrough has each point with its weight, cause and idea, and the user's o
 
 1. Read the section in the design, the same step in the prototype and its notes, and the code as it is now.
 2. Write a brief: what is on the screen, in which state, what is saved, rules, tests. [Slice 3's brief](slice-3-brief.md) shows how detailed.
-3. One tool builds, **another one** reviews, never both on the same job. Slice 3: Codex built, agy reviewed with [these instructions](review-instructions.md).
+3. One tool builds, **another one** reviews, never both on the same job. Slice 3: Codex built, agy reviewed with [these instructions](review-instructions.md). Slice 4: agy built it in three parts (server, panel, player), Claude reviewed each; that caught a dozen faults, some of which could have paid twice for a take.
    ```bash
-   codex exec -s workspace-write "$(cat docs/handover/slice-4-brief.md)" </dev/null
+   codex exec -s workspace-write "$(cat docs/handover/slice-5-brief.md)" </dev/null
    ```
    ```bash
    agy -p "$(cat docs/handover/review-instructions.md)" --settings scripts/agy-settings.json

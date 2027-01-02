@@ -123,7 +123,7 @@ import { workingCutSchema } from './services/workingCutSequence.js';
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
 import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
 import { getProviderPreferences, patchProviderPreferences, providerPreferencePatch, requireProviderAccess } from './services/providerPreferences.js';
-import { getMediaJob, mediaGenerationPlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { getMediaJob, mediaGenerationPlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, markMediaJobSaved, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { describeCutEdit, describeNodeEdit, describeScriptEdit } from './domain/editLabels.js';
@@ -152,6 +152,7 @@ import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { containedPath } from './services/fileSafety.js';
 import { resolveProjectMedia } from './services/mediaServe.js';
+import { buildVideoStrip } from './services/videoStrip.js';
 import { acquireServerLock } from './services/serverLock.js';
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -1009,6 +1010,14 @@ server.get('/api/projects/:id/media/*', async (req, reply) => {
   return reply.sendFile(path.basename(fullPath), path.dirname(fullPath));
 });
 
+server.get('/api/projects/:id/nodes/:nodeId/strip', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project || !project.nodes[nodeId]) return reply.code(404).send({ error: 'Node not found.' });
+  const jpeg = await buildVideoStrip(project, project.nodes[nodeId]);
+  return reply.type('image/jpeg').send(jpeg);
+});
+
 // Update project settings, scenes, sticky notes, or metadata
 server.patch('/api/projects/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
@@ -1453,6 +1462,7 @@ server.post('/api/projects/:id/nodes/:takeId/reuse-take', async (req, reply) => 
   clone.sceneId = shot.sceneId;
   clone.shotId = shotId;
   clone.versionOfId = undefined;
+  delete clone.takeNotes;
   clone.generatedAgainst = generatedAgainst(shot);
   clone.position = placeDirectorChild(project, clone.stage, shot);
   clone.metadata = { ...clone.metadata, createdAt: new Date().toISOString() };
@@ -1830,10 +1840,19 @@ const comfyJobInput = z.object({
   fresh: z.boolean().optional(),
 }).strict();
 
+const shotVideoNoteInput = z.object({
+  atSec: z.number().finite().min(0),
+  text: z.string().trim().min(1).max(300),
+}).strict();
+
 const shotVideoInput = comfyJobInput.omit({ workflowId: true, prompt: true }).extend({
   modelId: z.string().min(1),
   reviewId: z.string().optional(),
   note: z.string().trim().max(1000).optional(),
+  notes: z.array(shotVideoNoteInput).max(8).optional(),
+  leaveOut: z.string().trim().max(500).optional(),
+  after: z.string().min(1).optional(),
+  group: z.string().trim().min(1).max(64).optional(),
 }).strict();
 
 server.post('/api/projects/:id/shot-video/:providerId/:action', async (req, reply) => {
@@ -1845,7 +1864,10 @@ server.post('/api/projects/:id/shot-video/:providerId/:action', async (req, repl
   const provider = shotVideoProvider(providerId);
   if (!project || project.nodes[input.nodeId]?.stage !== 'shot' || !provider)
     return reply.code(404).send({ error: 'Shot or video provider not found.' });
-  if (action === 'review') return { provider: provider.id, review: await provider.review(project, input) };
+  if (action === 'review') {
+    if (input.group !== undefined) return reply.code(422).send({ error: 'Group is only used when generating takes.' });
+    return { provider: provider.id, review: await provider.review(project, input) };
+  }
   if (!input.reviewId) return reply.code(422).send({ error: 'Review the Shot inputs before generating.' });
   return { provider: provider.id, job: await provider.start(project, input) };
 });
@@ -1858,6 +1880,15 @@ server.get('/api/projects/:id/shot-video/:providerId/nodes/:nodeId/latest', asyn
     return reply.code(404).send({ error: 'Shot or video provider not found.' });
   const job = await provider.latest(project, nodeId);
   return { success: true, job: job && !project.nodes[provider.takeId(job.id)] ? job : undefined };
+});
+
+server.get('/api/projects/:id/shot-video/:providerId/nodes/:nodeId/jobs', async (req, reply) => {
+  const { id, providerId, nodeId } = req.params as { id: string; providerId: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const provider = shotVideoProvider(providerId);
+  if (!project || project.nodes[nodeId]?.stage !== 'shot' || !provider)
+    return reply.code(404).send({ error: 'Shot or video provider not found.' });
+  return { jobs: await provider.jobs(project, nodeId) };
 });
 
 server.get('/api/projects/:id/shot-video/:providerId/jobs/:jobId', async (req, reply) => {
@@ -2052,7 +2083,7 @@ async function saveGeneratedMedia(project: FilmProject, provider: ShotVideoProvi
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.request ? { request: job.request } : {}), ...(job.traceId ? { attachedTraceId: currentTraceId() } : {}) },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.request ? { request: job.request } : {}), ...(job.asked ? { asked: job.asked } : {}), ...(job.traceId ? { attachedTraceId: currentTraceId() } : {}) },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
@@ -2073,6 +2104,7 @@ async function saveGeneratedMedia(project: FilmProject, provider: ShotVideoProvi
       fresh.nodes[nodeId].staleReason = 'The generation inputs changed while this Take was running.';
     }
     await ProjectService.saveProject(fresh);
+    if (isVideo) await markMediaJobSaved(fresh, job.id);
   }
   return { project: fresh, node: fresh.nodes[nodeId] };
 }
@@ -2437,7 +2469,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional(), moveCameras:z.boolean().optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), lightRig:lightRigSchema.nullable().transform(value => value ?? undefined).optional(), locationId:z.string().min(1).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), takeNotes:z.array(z.object({ id:z.string().min(1), atSec:z.number().finite().min(0), text:z.string().max(300) }).strict()).max(8).optional(), creativeBrief:creativeBriefSchema.optional(), treatment:lookFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional(), removedScenes:z.record(z.enum(['delete', 'keep'])).optional(), moveCameras:z.boolean().optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2500,6 +2532,15 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     const takeDuration = Number(existing.artifacts?.metadata?.durationSec);
     if (Number.isFinite(takeDuration) && nodePatch.actionAlignment.takeSec > takeDuration + 1e-6) {
       return reply.code(422).send({ error: 'Aligned time exceeds the take duration.' });
+    }
+  }
+  if (nodePatch.takeNotes !== undefined) {
+    if (existing?.stage !== 'footage' || !existing.artifacts?.mediaUrl) {
+      return reply.code(422).send({ error: 'Notes belong to a video take with media.' });
+    }
+    const takeDuration = Number(existing.artifacts?.metadata?.durationSec);
+    if (Number.isFinite(takeDuration) && nodePatch.takeNotes.some(note => note.atSec > takeDuration + 1e-6)) {
+      return reply.code(422).send({ error: 'Note time exceeds the take duration.' });
     }
   }
   if (existing?.stage === 'footage' && existing.shotId && existing.artifacts.mediaUrl && nodePatch.artifacts) {
@@ -2938,17 +2979,18 @@ server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) =>
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { extraDirection, performanceBeatIds } = z.object({
     extraDirection: z.string().trim().max(2000),
-    performanceBeatIds: z.array(z.string().min(1)).max(100),
+    /** Left out, the shot keeps its lines: those the plan gives it, or the ones somebody chose. */
+    performanceBeatIds: z.array(z.string().min(1)).max(100).optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const brief = project && shotGenerationBrief(project, nodeId);
   if (!project || !brief) return reply.code(404).send({ error: 'Shot not found.' });
   const valid = new Set(brief.performance.map(beat => beat.id));
-  if (performanceBeatIds.some(id => !valid.has(id))) {
+  if (performanceBeatIds?.some(id => !valid.has(id))) {
     return reply.code(422).send({ error: 'A selected beat is no longer on this scene. Review the screenplay.' });
   }
   const node = await ProjectService.updateNode(project, nodeId, {
-    extraDirection: extraDirection || undefined, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
+    extraDirection: extraDirection || undefined, ...(performanceBeatIds ? { shotPerformanceBeatIds: [...new Set(performanceBeatIds)] } : {}),
   }, { save: asStep(req.headers, { label: `Edited the direction of ${project.nodes[nodeId].title}` }) });
   return { project, node, brief: shotGenerationBrief(project, nodeId) };
 });

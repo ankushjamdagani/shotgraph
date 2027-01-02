@@ -10,6 +10,7 @@ describe('takeState', () => {
   it.each([
     ['no-frame', 'frame', at({ frameApproved: false })],
     ['first', 'make', at()],
+    ['making', undefined, at({ making: true })],
     ['making', 'go', at({ making: true, take: shown })],
     ['failed', undefined, at({ failed: true })],
     ['failed', 'use', at({ failed: true, take: shown })],

@@ -69,7 +69,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   scene: { plannedDurationSec: 'Changed the length of', lookShift: 'Changed the look of', sceneNotes: 'Edited the notes of', environment: 'Changed the setting of', continuity: 'Edited the continuity of', aspectRatio: 'Changed the frame shape of' },
   previs: { lightRig: 'Changed the light', places: 'Changed the light' },
   shot: { prompt: 'Edited the direction of', extraDirection: 'Edited the direction of', shotPerformanceBeatIds: 'Changed the lines played in' },
-  footage: { actionAlignment: 'Lined up a take' },
+  footage: { actionAlignment: 'Lined up a take', takeNotes: 'Changed the notes on a take' },
 };
 const ANY_EDIT: Record<string, string> = { ideation: 'Edited the idea', story: 'Edited the story', treatment: 'Edited the look', scene: 'Edited' };
 

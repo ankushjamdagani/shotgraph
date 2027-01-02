@@ -1,6 +1,6 @@
 import { cameraOf } from '../helpers/cameras.js';
 import { buildProjectAsset } from '../../src/domain/assets.js';
-import { makeRehearsalCurrent, shotProject } from '../helpers/shotProject.js';
+import { makeRehearsalCurrent, refreshFixtureFrames, shotProject } from '../helpers/shotProject.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -528,6 +528,124 @@ test('uploads start, end, and move clip bytes to loopback ComfyUI and binds each
     vi.restoreAllMocks();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});
+
+test('includes sorted notes after this, deduplicates leaveOut in negativePrompt, and validates after', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-notes-'));
+  const reference = 'assets/board.png';
+  const project = makeRehearsalCurrent({ ...shotProject(), projectRoot });
+  project.nodes.shot_1.keyframes!.takes[0].mediaUrl = reference;
+  project.nodes.take_1 = {
+    id: 'take_1',
+    stage: 'footage',
+    parentId: 'shot_1',
+    shotId: 'shot_1',
+    title: 'Take 1',
+    prompt: '',
+    modelEngine: 'external',
+    versionLabel: 'v1',
+    artifacts: { mediaUrl: 'assets/take_1.mp4' },
+    metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+  };
+  project.nodes.take_other = {
+    id: 'take_other',
+    stage: 'footage',
+    parentId: 'shot_2',
+    shotId: 'shot_2',
+    title: 'Other Take',
+    prompt: '',
+    modelEngine: 'external',
+    versionLabel: 'v1',
+    artifacts: { mediaUrl: 'assets/other.mp4' },
+    metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+  };
+  vi.stubGlobal('fetch', vi.fn(async (endpoint: string) => {
+    const path = new URL(endpoint).pathname;
+    if (path === '/object_info') return Response.json({ Example: {} });
+    if (path === '/upload/image') return Response.json({ name: 'uploaded.png' });
+    if (path === '/prompt') return Response.json({ prompt_id: 'pid-notes' });
+    throw new Error(`Unexpected: ${path}`);
+  }));
+  try {
+    await mkdir(join(projectRoot, 'assets'));
+    await writeFile(join(projectRoot, reference), 'board image');
+    const withNeg = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video with neg', kind: 'video',
+      workflow: { prompt: { class_type: 'Example', inputs: { text: '', neg: '', image: '' } } },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      negativePrompt: { nodeId: 'prompt', input: 'neg' },
+      reference: { nodeId: 'prompt', input: 'image' },
+      outputNodeId: 'prompt',
+    }));
+    const withoutNeg = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video no neg', kind: 'video',
+      workflow: { prompt: { class_type: 'Example', inputs: { text: '', image: '' } } },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'prompt', input: 'image' },
+      outputNodeId: 'prompt',
+    }));
+
+    const notes = [
+      { atSec: 1.5, text: 'Keep the door closed.' },
+      { atSec: 0.8, text: 'She lifts it slower.' },
+    ];
+    const review = await inspectMediaJob(project, {
+      nodeId: 'shot_1',
+      workflowId: withNeg.id,
+      note: 'Steadier framing.',
+      notes,
+      leaveOut: 'blurry, extra hands, blurry',
+      after: 'take_1',
+    });
+    const thisIdx = review.request.rows.findIndex((r) => r.key === 'this');
+    const notesIdx = review.request.rows.findIndex((r) => r.key === 'notes');
+    expect(thisIdx).toBeGreaterThan(-1);
+    expect(notesIdx).toBe(thisIdx + 1);
+    expect(review.request.rows[notesIdx]!.text).toBe(
+      'What was wrong in the take before, and what it should be:\nAt 0.8 s: She lifts it slower.\nAt 1.5 s: Keep the door closed.',
+    );
+    expect(review.prompt).toContain('What was wrong in the take before, and what it should be:\nAt 0.8 s: She lifts it slower.\nAt 1.5 s: Keep the door closed.');
+    expect(review.prompt).not.toContain('take_1');
+    expect(review.negativePrompt).toContain('extra hands');
+    expect(review.negativePrompt.match(/blurry/gi)?.length).toBe(1);
+    expect(review.request.cannot).not.toContain('What to leave out is not sent.');
+
+    // Without negative input and with only leaveOut (no look negative guards)
+    project.styleTokens = { negativeConstraints: [] };
+    delete project.nodes.treatment_1;
+    refreshFixtureFrames(project);
+    const noNegBase = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: withoutNeg.id });
+    const noNegLeaveOut = await inspectMediaJob(project, { nodeId: 'shot_1', workflowId: withoutNeg.id, leaveOut: 'extra hands' });
+    expect(noNegLeaveOut.reviewId).not.toBe(noNegBase.reviewId);
+    expect(noNegLeaveOut.request.cannot).toContain('What to leave out is not sent.');
+
+    // Refuses after from another shot
+    await expect(inspectMediaJob(project, { nodeId: 'shot_1', workflowId: withNeg.id, after: 'take_other' }))
+      .rejects.toMatchObject({ statusCode: 422 });
+
+    // Start stores asked and group
+    const job = await startMediaJob(project, {
+      nodeId: 'shot_1',
+      workflowId: withNeg.id,
+      note: 'Steadier framing.',
+      notes,
+      leaveOut: 'extra hands',
+      after: 'take_1',
+      group: 'grp_1',
+    });
+    expect(job.group).toBe('grp_1');
+    expect(job.asked).toEqual({
+      note: 'Steadier framing.',
+      notes: [
+        { atSec: 0.8, text: 'She lifts it slower.' },
+        { atSec: 1.5, text: 'Keep the door closed.' },
+      ],
+      leaveOut: 'extra hands',
+      after: 'take_1',
+    });
+  } finally {
     await rm(projectRoot, { force: true, recursive: true });
   }
 });

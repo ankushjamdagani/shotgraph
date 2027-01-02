@@ -1,5 +1,11 @@
-import { getMediaJob, inspectMediaJob, latestMediaJob, listWorkflows, requestJobCancellation, startMediaJob } from './comfyWorkflows.js';
+import { filterActiveShotJobs } from '../domain/shotVideoJobs.js';
+import { getMediaJob, inspectMediaJob, latestMediaJob, listMediaJobs, listWorkflows, requestJobCancellation, startMediaJob, type MediaJob } from './comfyWorkflows.js';
 import type { FilmProject } from './projectService.js';
+
+export interface ShotVideoNote {
+  atSec: number;
+  text: string;
+}
 
 export interface ShotVideoRequest {
   nodeId: string;
@@ -11,6 +17,10 @@ export interface ShotVideoRequest {
   reviewId?: string;
   /** What this one take should do differently. */
   note?: string;
+  notes?: ShotVideoNote[];
+  leaveOut?: string;
+  after?: string;
+  group?: string;
 }
 
 export interface ShotVideoProvider {
@@ -18,6 +28,7 @@ export interface ShotVideoProvider {
   label: string;
   review(project: FilmProject, request: ShotVideoRequest): Promise<unknown>;
   latest(project: FilmProject, nodeId: string): ReturnType<typeof latestMediaJob>;
+  jobs(project: FilmProject, nodeId: string): Promise<MediaJob[]>;
   get(project: FilmProject, jobId: string): ReturnType<typeof getMediaJob>;
   cancel(project: FilmProject, jobId: string): ReturnType<typeof requestJobCancellation>;
   takeId(jobId: string): string;
@@ -35,6 +46,18 @@ const comfyUI: ShotVideoProvider = {
   id: 'comfyui',
   label: 'ComfyUI',
   latest: latestMediaJob,
+  async jobs(project, nodeId) {
+    const all = await listMediaJobs(project);
+    const active = filterActiveShotJobs(all, nodeId, (job) => Boolean(project.nodes[comfyUI.takeId(job.id)]));
+    return Promise.all(active.map(async (job) => {
+      if (job.status === 'complete' || (job.status === 'submitting' && job.error)) return job;
+      try {
+        return await getMediaJob(project, job.id);
+      } catch {
+        return job;
+      }
+    }));
+  },
   get: getMediaJob,
   cancel: (project, jobId) => requestJobCancellation(project, jobId, 'shot'),
   takeId: jobId => 'node_comfy_' + jobId,
