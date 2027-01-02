@@ -16,7 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { planCast, resolveNodeAssets, toggledSubjects } from '../../../../../../server/src/domain/assets';
-import type { RehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
+import type { PlanMoveId } from '../../../../../../server/src/domain/planMoves';
 import { SEEN_FROM_WORDS, SIZE_WORDS } from '../../../../../../server/src/domain/shotSpec';
 import { SEEN_FROM, SHOT_TYPES, type SeenFrom, type ShotPlan, type ShotType } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
@@ -40,7 +40,7 @@ const focusChosen = (event: Event) => {
 
 const focus = 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
 
-function MoveSign({ id }: { id: RehearsalMove }) {
+function MoveSign({ id }: { id: PlanMoveId }) {
   const cls = 'size-4 shrink-0 text-text-secondary';
   switch (id) {
     case 'push_in': return <ZoomIn aria-hidden className={cls} />;

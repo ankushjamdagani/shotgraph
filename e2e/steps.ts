@@ -107,16 +107,33 @@ export async function openShot(page: Page, scene: number, shot: number) {
 
 /** Opens the camera's controls in the room. A shot whose place has no 3D set is set up by hand. */
 export async function cameraControls(room: Locator) {
-  const controls = room.getByRole('group', { name: 'Camera controls' });
-  const byHand = room.getByRole('button', { name: 'Set it up myself' });
-  await controls.or(byHand).first().waitFor({ timeout: 30_000 });
-  if (await byHand.isVisible()) await byHand.click();
-  await controls.waitFor();
+  const controls = room.locator('[data-camera-field="Shot size"]');
+  const byHand = room.getByRole('button', { name: 'Set it up myself', disabled: false });
+  // A planned set briefly offers manual setup too, while automatic setup starts.
+  const missing = room.getByRole('heading', { name: /has no (3D set|place) yet$/ });
+  await controls.or(missing).first().waitFor({ timeout: 30_000 });
+  if (await missing.isVisible()) await byHand.click();
+  await controls.waitFor({ timeout: 30_000 });
 }
 
-/** Picks one of the camera's dials: How close, Which side, How high, Movement, People, Light or Compare. */
-export const cameraDial = (room: Locator, name: string) =>
-  room.getByRole('group', { name: 'Camera controls' }).getByRole('button', { name, exact: true }).click();
+export async function cameraField(room: Locator, name: string) {
+  const field = room.locator(`[data-camera-field="${name}"]`);
+  const toggle = field.locator('button[aria-expanded]').first();
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return field;
+}
+
+export async function selectInScene(room: Locator, name: string) {
+  const sheet = room.getByRole('button', { name: 'In the scene', exact: true });
+  const show = room.getByRole('button', { name: 'Show what is in the scene' });
+  const phone = await sheet.isVisible();
+  if (phone) await sheet.click();
+  else if (await show.isVisible()) await show.click();
+  const list = phone ? room.page().getByRole('dialog', { name: 'In the scene' }) : room;
+  await list.locator('[data-scene-row]').filter({ has: room.page().getByText(name, { exact: true }) }).click();
+  if (phone) await expect(list).toBeHidden();
+}
 
 /** Picks something from the camera's "…" menu. */
 export async function cameraMore(room: Locator, item: string) {
@@ -124,21 +141,24 @@ export async function cameraMore(room: Locator, item: string) {
   await room.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-/** Opens the list of warnings on the shot's picture, and gives it back. */
-export async function openWarnings(room: Locator) {
-  const list = room.page().getByRole('dialog', { name: /^(Warnings|Notes)$/ });
-  if (!await list.isVisible()) await room.getByRole('button', { name: /^\d+ (warning|note)s?$/ }).click();
-  await list.waitFor();
-  return list;
+/** The first item stays in the panel. The others open in a portal. */
+export async function openNews(room: Locator) {
+  const more = room.getByRole('button', { name: /^\d+ more$/ });
+  const list = room.page().getByRole('dialog', { name: 'More status' });
+  if (await more.isVisible() && !await list.isVisible()) await more.click();
+  return room.locator('[role="note"], [role="alert"]').or(list);
 }
 
-/** Waits until a warning is there, or gone, and leaves the list closed. */
-export async function expectWarning(room: Locator, text: string | RegExp, there = true) {
-  const trigger = room.getByRole('button', { name: /^\d+ (warning|note)s?$/ });
+export async function expectNews(room: Locator, text: string | RegExp, there = true) {
   await expect(async () => {
-    const listed = await trigger.isVisible() ? await (await openWarnings(room)).getByText(text).count() : 0;
-    if (await trigger.isVisible()) await room.page().keyboard.press('Escape');
-    expect(listed > 0).toBe(there);
+    const news = await openNews(room);
+    const found = await news.getByText(text).count();
+    const more = room.getByRole('button', { name: /^\d+ more$/, expanded: true });
+    // On a phone the list is a sheet over its own button.
+    const done = room.page().getByRole('dialog', { name: 'More status' }).getByRole('button', { name: 'Done' });
+    if (await done.isVisible()) await done.click();
+    else if (await more.isVisible()) await more.click();
+    expect(found > 0).toBe(there);
   }).toPass({ timeout: 90_000 });
 }
 

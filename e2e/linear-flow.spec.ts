@@ -2,7 +2,7 @@ import { cameraOf } from './cameras';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { caller, clip, fakeVideoProvider, seedEditFilm, useFakeProvider } from './editFilm';
-import { goToShots, openShot } from './steps';
+import { cameraField, goToShots, openShot } from './steps';
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 900 } });
 
@@ -65,10 +65,10 @@ test('a camera size is offered once and saved in the words the camera reads', as
   await openShot(page, 1, 2);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: /^(Previs|Camera)$/ }).click();
-  const sizes = room.getByRole('group', { name: 'How close' });
-  await expect(sizes.getByRole('button', { name: /^close.up$/i })).toHaveCount(1);
-  await expect(sizes.getByRole('button', { name: 'Close-up', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await sizes.getByRole('button', { name: 'Wide', exact: true }).click();
+  const sizes = await cameraField(room, 'Shot size');
+  await expect(sizes.getByRole('button', { name: /^close.up\b/i })).toHaveCount(1);
+  await expect(sizes.getByRole('button', { name: /^Close-up\b/ })).toHaveAttribute('aria-pressed', 'true');
+  await sizes.getByRole('button', { name: /^Wide\b/ }).click();
   await expect.poll(async () => cameraOf((await film.read()).nodes[film.previs.id].previsShots['p-face']).camera.shotType).toBe('wide_establishing');
 });
 

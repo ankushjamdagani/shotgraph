@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { FilmProject } from '../../../../types';
 import type { SceneShotEntry } from '../../pipelineFlowModel';
-import { Dial } from './Dial';
 import { CameraStep } from './CameraStep';
 
 vi.mock('../../../canvas/hud/VirtualCamera', () => ({ VirtualCamera: () => null, interruptedTake: () => undefined, forgetTake: () => {} }));
@@ -35,12 +34,20 @@ it('says that a shot without a camera goes straight to its frame', () => {
   for (const text of ['No camera for this shot', 'Set one up after all', 'Go to the frame']) expect(html).toContain(text);
   expect(html).not.toContain('Set it up myself');
 });
-it('shows the dials once there is a camera', () => {
+it('shows the scene, the camera and its settings once there is a camera', () => {
   const html = render(film({ camera: { shotType: 'MS', lensFocalLength: '35mm', cameraMovement: 'static' } }));
-  for (const text of ['How close', 'Which side', 'How high', 'Movement', 'People', 'Light', 'Compare', 'Camera 1', 'Approve, go to the frame', 'More for this camera']) expect(html).toContain(text);
+  for (const text of ['In the scene', 'Mood', 'Tools of the set', 'Shot size', 'Side', 'Height', 'Lens', 'Movement', 'Add mark', 'Record', 'Compare', 'Camera 1', 'Approve, go to the frame', 'More for this camera']) expect(html).toContain(text);
 });
-it('names every stop of a dial and reads the chosen one out', () => {
-  const html = renderToStaticMarkup(createElement(Dial, { label: 'How high', value: 'eye', stops: [['low', 'Low'], ['eye', 'Eye level']], onChange: vi.fn() }));
-  expect(html).toContain('aria-valuetext="Eye level"');
-  expect(html.match(/aria-pressed="true"[^>]*>([^<]*)</)?.[1]).toBe('Eye level');
+
+it('offers sketch framing only with a sketch and a planned set, even before Previs exists', () => {
+  const project = film(undefined, { frame: { id: 'drawn', mediaUrl: '/sketch.png' } });
+  expect(render(project)).not.toContain('Start from the sketch');
+  Object.assign(project.assets!.cabin, { builtPlaceId: 'set' });
+  Object.assign(project, { builtPlaces: { set: { versionId: 'v', versions: [{ id: 'v', kind: 'plan' }] } } });
+  for (const html of [render(project), render(project, false)]) {
+    expect(html).toContain('Set up the camera');
+    expect(html).toContain('Start from the sketch');
+  }
+  delete project.nodes.scene.shotList![0].frame;
+  expect(render(project)).not.toContain('Start from the sketch');
 });

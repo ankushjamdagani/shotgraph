@@ -29,9 +29,10 @@ export interface WaitingActions {
 const sentences = (reason: string | undefined, then: string) => reason ? `${reason.trim().replace(/[^.!?]$/, '$&.')} ${then}` : then;
 
 /** Everything the Camera step says while there is no camera to look at. */
-export function CameraWaiting({ state, action, busy, picture, act, error, sets }: {
+export function CameraWaiting({ state, action, busy, picture, act, error, sets, sketch }: {
   /** What makes a 3D set. */
   sets: AiActionState;
+  sketch?: ReactNode;
   state: CameraStepState; action?: string; busy: boolean; picture: ReactNode; act: WaitingActions; error?: string;
 }) {
   const place = 'place' in state ? state.place.name ?? 'this place' : '';
@@ -53,14 +54,14 @@ export function CameraWaiting({ state, action, busy, picture, act, error, sets }
       : state.kind === 'set-failed' ? ['The 3D set was not made', sentences(state.error, 'Shots in other places go on.'), make]
       : state.kind === 'setting-up' ? ['Setting up from your plan', undefined, cancel, true]
       : state.kind === 'failed' ? ['The camera was not set up', sentences(state.error, 'The plan is safe.'), again]
-      : ['No camera yet', `It is set up in the 3D set of ${place}, from your plan.`, setUp];
+      : ['No camera yet', `It is set up in the 3D set of ${place}, from your plan.`, <>{setUp}{sketch}</>];
   const waits = state.kind === 'no-camera-needed';
   return (
     <RoomLayout
       picture={
         <div className="absolute inset-0 flex overflow-y-auto bg-canvas">
           <div aria-hidden="true" className="absolute inset-0 opacity-25 [&>*]:size-full [&>*]:object-contain">{picture}</div>
-          <div role={working ? 'status' : undefined} className="relative m-auto max-w-md space-y-3 rounded-xl bg-app/90 px-8 py-6 text-center phone:space-y-2 phone:px-4 phone:py-3 phone:[&_button]:h-11">
+          <div role={working ? 'status' : undefined} className="relative m-auto max-w-lg space-y-3 rounded-xl bg-app/90 px-8 py-6 text-center phone:space-y-2 phone:px-4 phone:py-3 phone:[&_button]:h-11">
             <h2 className="flex items-center justify-center gap-2 text-heading font-semibold text-text-primary">
               {working && state.kind !== 'making-set' && <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />}{title}
             </h2>

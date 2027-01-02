@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { clickOnStage, goToShots, openShot, undoButton, openWarnings, expectWarning } from './steps';
+import { clickOnStage, goToShots, openShot, undoButton, openNews, expectNews } from './steps';
 
 type Point = [number, number, number];
 /** A plain yard. The camera of shot "two" stands where `two` says, and `more` are things only this version has. */
@@ -43,7 +43,7 @@ async function film(page: Page, request: APIRequestContext, project: any, lacks:
   const yard = await createAsset(request, base, { name: 'Yard', category: 'environment' });
   await createAsset(request, base, { name: 'Alice', category: 'character' });
   const script = Object.values((await load()).nodes).find((node: any) => node.stage === 'script') as any;
-  const { sc_yard: scene } = await writeScriptScenes(request, base, script.id, [{ id: 'sc_yard', name: 'Alice waits in the yard.', locationId: yard.id }]);
+  const { sc_yard: scene } = await writeScriptScenes(request, base, script.id, [{ id: 'sc_yard', name: 'Alice waits in the yard.' }]);
   const shot = (id: string, label: string) => ({ id, label, shotType: 'WS', action: `Alice waits. ${label}.`, notes: '', duration: 4, locationId: yard.id });
   const planned = await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList: [shot('one', 'Across'), shot('two', 'Closer')] } });
   expect(planned.ok(), await planned.text()).toBeTruthy();
@@ -97,13 +97,14 @@ test('after the set changed, the cameras that still fit are kept together and th
 
   await list.getByRole('button', { name: 'Open camera of 5.2' }).click();
   const room = page.getByRole('region', { name: 'Shot room' });
-  const warnings = await openWarnings(room);
-  await expect(warnings.getByText('The 3D set changed')).toBeVisible();
-  await expect(warnings.getByText('A shed was added.')).toBeVisible();
-  await expect(warnings.getByText('Fix this before you approve.')).toBeVisible();
-  await expect(warnings.getByText(/Approve it again/)).toHaveCount(0);
+  await expect(room.getByText('Shot size', { exact: true })).toBeVisible();
+  const news = await openNews(room);
+  await expect(news.getByText('The 3D set changed')).toBeVisible();
+  await expect(news.getByText('A shed was added.')).toBeVisible();
+  await expect(news.getByText('Fix this before you approve.')).toBeVisible();
+  await expect(news.getByText(/Approve it again/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('camera.png') });
-  await page.keyboard.press('Escape');
+  if (await page.getByRole('dialog', { name: 'More status' }).isVisible()) await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'All shots' }).click();
   await room.waitFor({ state: 'hidden' });
 
@@ -134,9 +135,10 @@ test('a set is extended by what a shot needs, without moving anything, and the c
   await openShot(page, 5, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
-  const warnings = await openWarnings(room);
-  await expect(warnings.getByText('Needs ladder')).toBeVisible();
-  await warnings.getByRole('button', { name: 'Extend the set' }).click();
+  await expect(room.getByText('Shot size', { exact: true })).toBeVisible();
+  const news = await openNews(room);
+  await expect(news.getByText('Needs ladder')).toBeVisible();
+  await news.getByRole('button', { name: 'Extend the set' }).click();
   const ask = page.getByRole('dialog', { name: 'Extend the 3D set of Yard' });
   await expect(ask.getByLabel('What does it need?')).toHaveValue('ladder');
   await expect(ask).toContainText('This may affect 2 approved cameras: Across, Closer.');
@@ -151,11 +153,11 @@ test('a set is extended by what a shot needs, without moving anything, and the c
   await expect.poll(async () => (await load()).builtPlaces[placeId].versions.length, { timeout: 90_000 }).toBe(2);
   expect(additions).toEqual([]);
   expect((await load()).builtPlaces[placeId].versions[1].note).toBe('Added: ladder');
-  await expectWarning(room, 'Needs ladder', false);
+  await expectNews(room, 'Needs ladder', false);
   // The camera says at once that it still fits.
-  await expect((await openWarnings(room)).getByText('Nothing in its picture changed.')).toBeVisible();
-  await expect((await openWarnings(room)).getByRole('button', { name: 'Keep camera 1' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect((await openNews(room)).getByText('Nothing in its picture changed.')).toBeVisible();
+  await expect((await openNews(room)).getByRole('button', { name: 'Keep camera 1' })).toBeVisible();
+  if (await page.getByRole('dialog', { name: 'More status' }).isVisible()) await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'All shots' }).click();
   await room.waitFor({ state: 'hidden' });

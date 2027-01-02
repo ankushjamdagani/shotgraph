@@ -157,6 +157,7 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await useModel(models.find((model: any) => model.id.startsWith('provider:') && model.acceptsReference !== false).id);
     await open('Camera');
     await cameraControls(room);
+    await expect(room.getByRole('heading', { name: 'Camera 1', exact: true })).toBeVisible();
     await room.getByRole('button', { name: 'Approve, go to the frame' }).click();
     await expect(tab(room, 'Frame')).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
     const shot = async () => Object.values((await read()).nodes).find((n: any) => n.stage === 'shot' && n.parentId === previs.id) as any;

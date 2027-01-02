@@ -164,8 +164,8 @@ describe('bird previs', () => {
   test('a POV head flying past a vent stays outside it and asks for a near plane that fits', () => {
     const glide: PrevisObject = { ...sparrow, motion: [{ at: 0, position: [-1, 0.3, 0] }, { at: 1, position: [1, 0.3, 0] }] };
     const vent: PrevisObject = { name: 'Vent', kind: 'prop', shape: 'box', color: '#777777', position: [0, 0.3, 0], size: [0.4, 0.4, 0.4] };
-    const keys = planPrevisCamera({ camera: { subjects: ['Parent Sparrow'], angle: 'eye', side: 'front', mount: 'pov' }, objects: [glide, vent] },
-      'handheld', 2, '24mm', 16 / 9)!;
+    const keys = planPrevisCamera({ camera: { subjects: ['Parent Sparrow'], angle: 'eye', side: 'front', mount: 'pov', shake: 0.3 }, objects: [glide, vent] },
+      'static', 2, '24mm', 16 / 9)!;
     for (const key of keys) {
       const [x, y, z] = key.position;
       const inside = Math.abs(x) < 0.2 && Math.abs(y - 0.3) < 0.2 && Math.abs(z) < 0.2;
@@ -220,8 +220,8 @@ describe('bird previs', () => {
     const nest: PrevisObject = { name: 'Nest', kind: 'prop', shape: 'cylinder', color: '#6b5032', position: [0, 0.05, 0], size: [0.22, 0.1, 0.22] };
     const parent: PrevisObject = { ...sparrow, name: 'Parent', position: [2, 0.04, 0],
       motion: [{ at: 0, position: [2, 0.04, 0] }, { at: 1, position: [0.12, 0.14, 0] }] };
-    const keys = planPrevisCamera({ camera: { subjects: ['Parent', 'Nest'], angle: 'eye', side: 'front', mount: 'pov' }, objects: [parent, nest] },
-      'handheld', 2.5, '24mm', 16 / 9)!;
+    const keys = planPrevisCamera({ camera: { subjects: ['Parent', 'Nest'], angle: 'eye', side: 'front', mount: 'pov', shake: 0.3 }, objects: [parent, nest] },
+      'static', 2.5, '24mm', 16 / 9)!;
     const last = keys.at(-1)!;
     const lens = new Vector3(...last.position);
     expect(lens.distanceTo(new Vector3(0, 0.05, 0))).toBeGreaterThan(0.28);

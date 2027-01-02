@@ -5,12 +5,12 @@ import { isStoryboardFrameStale, shotFraming, type ShotPlan, type ShotType } fro
 
 export const REHEARSAL_MOVES = [
   'static', 'push_in', 'pull_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'tracking',
-  'crane_up', 'crane_down', 'handheld', 'orbit', 'dolly_zoom',
+  'crane_up', 'crane_down', 'orbit', 'dolly_zoom',
   'whip_pan', 'crash_zoom', 'drone_dive', 'chase',
 ] as const;
 export type RehearsalMove = typeof REHEARSAL_MOVES[number];
 
-export function moveDirection(move: RehearsalMove) {
+export function moveDirection(move: RehearsalMove | 'handheld') {
   switch (move) {
     case 'pan_left': return 'left';
     case 'pan_right': return 'right';
@@ -33,7 +33,6 @@ const moveSynonyms: [RegExp, RehearsalMove][] = [
   [/\b(track|tracking|dolly|truck|steadicam)\b/, 'tracking'],
   [/\b(crane|jib|boom|pedestal)\b.*\b(down|lower|descend\w*)\b|\bdescend\w*\b.*\b(crane|jib|boom|pedestal)\b|\bsink\b/, 'crane_down'],
   [/\b(crane|jib|boom|pedestal|rise)\b/, 'crane_up'],
-  [/\b(handheld|shaky|hand[ _-]?held)\b/, 'handheld'],
   [/\b(orbit|arc|circle|go around)\b/, 'orbit'],
   [/\bpan\b.*\bleft\b|\bleft\b.*\bpan\b|\bturn left\b/, 'pan_left'],
   [/\bpan\b|\bturn right\b/, 'pan_right'],
@@ -50,6 +49,10 @@ export function parseRehearsalMove(movement: string | undefined): RehearsalMove 
   const words = key.replace(/_/g, ' ');
   return moveSynonyms.find(([pattern]) => pattern.test(words))?.[1] ?? 'static';
 }
+
+const HANDHELD_WORDS = /\b(handheld|shaky|hand[ _-]?held)\b/i;
+export const isHandheldMovement = (movement: string | undefined): boolean => HANDHELD_WORDS.test(movement ?? '');
+export const movementShake = (movement: string | undefined): number | undefined => isHandheldMovement(movement) ? 0.3 : undefined;
 
 const shotTypes: Record<string, string> = {
   EWS: 'extreme_wide', WS: 'wide_establishing', MS: 'medium_shot', MCU: 'medium_close_up',

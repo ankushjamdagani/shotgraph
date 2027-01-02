@@ -179,7 +179,8 @@ function mountedCamera(subjects: PrevisObject[], mount: CameraMount, plan: Camer
 const up = new Vector3(0, 1, 0);
 export const PREVIS_SIDE_ANGLES = {
   front: 0, front_three_quarter: Math.PI / 4, right: Math.PI / 2,
-  rear_three_quarter: Math.PI * 0.75, rear: Math.PI, left: -Math.PI / 2,
+  rear_three_quarter: Math.PI * 0.75, rear: Math.PI,
+  rear_three_quarter_left: -Math.PI * 0.75, left: -Math.PI / 2, front_three_quarter_left: -Math.PI / 4,
 };
 const sides = PREVIS_SIDE_ANGLES;
 const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -458,7 +459,7 @@ function chooseVisibleCamera(
       const alignment = direction0(turn, scale, lift, share) * wanted;
       const across = screenVector.dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
       const matches = alignment > 0.02 && (!axial || Math.abs(across) <= 0.02);
-      score += matches ? 5 * alignment : -10_000;
+      score += matches ? (request ? 5 * alignment : 0) : -10_000;
     }
     for (const [index, stage] of stages.entries()) {
       const frame = poses(sampleTimes[index], turn, scale, lift, share);
@@ -524,6 +525,103 @@ function chooseVisibleCamera(
   return best;
 }
 
+const setPiece = (object: PrevisObject) => ['building', 'wall', 'road', 'bridge', 'barrier'].includes(object.kind ?? '');
+
+function framingContext(
+  layout: PrevisLayout,
+  move: RehearsalMove,
+  duration: number,
+  shotType?: string,
+) {
+  const plan = layout.camera;
+  if (!plan) return undefined;
+  const subjects = resolvePrevisCameraSubjects(layout);
+  if (!subjects.length) return undefined;
+  const subject = subjects[0];
+  const marks = subjects.flatMap(object => object.motion?.map(mark => mark.at) ?? []);
+  const samples = [...new Set([...marks, ...Array.from({ length: 25 }, (_, i) => i / 24)])].sort((a, b) => a - b);
+  const pan = move === 'pan_left' || move === 'pan_right';
+  const tilt = move === 'tilt_up' || move === 'tilt_down';
+  const follow = !pan && !tilt && (plan.follow ?? (move === 'tracking' || move === 'chase' || move === 'drone_dive'));
+  const overhead = plan.angle === 'overhead';
+  const anchored = !plan.everyone && plan.anchor && plan.anchor !== 'center';
+  const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
+  const groupSubjects = subjects.some(object => !setPiece(object)) ? subjects.filter(object => !setPiece(object)) : subjects;
+  const framedSubjects = overhead ? (follow ? [subject] : groupSubjects)
+    : plan.everyone ? groupSubjects
+    : wide && move !== 'pull_out' ? subjects : [subject];
+  const opening = subjectBounds(framedSubjects, 0);
+  const swept = samples.reduce((bounds, s) => bounds.union(subjectBounds(framedSubjects, s)), opening.clone());
+  const landing = move === 'pull_out' && !follow && !overhead;
+  const framing = pan || tilt ? opening : landing ? subjectBounds(framedSubjects, 1) : overhead || !follow ? swept : opening;
+  const bodyScale = Math.max(...framedSubjects.map(object => Math.max(...object.size)));
+  const sweptSize = swept.getSize(new Vector3());
+  const closeShot = /close/.test(shotType ?? '');
+  const trackExtent = bodyScale * (wide ? 20 : closeShot ? 5 : 8);
+  const travel = Math.max(sweptSize.x, sweptSize.z, sweptSize.y);
+  const trackOverhead = overhead && (follow ? travel > bodyScale * 3 : Math.max(sweptSize.x, sweptSize.z) > trackExtent * 1.5);
+  const overheadCenter = (t: number) => {
+    const reach = Math.min(1, t / 0.12, (1 - t) / 0.12);
+    return [-0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12]
+      .reduce((sum, offset) => sum.add(subjectBounds(framedSubjects, t + offset * reach).getCenter(new Vector3())), new Vector3())
+      .divideScalar(7);
+  };
+  const companions = overhead && follow && wide ? groupSubjects : framedSubjects;
+  const span = trackOverhead
+    ? new Vector3(Math.max(trackExtent, Math.min(companions === framedSubjects ? Infinity : trackExtent * 2,
+      samples.reduce((maximum, s) => {
+        const size = subjectBounds(companions, s).getSize(new Vector3());
+        return Math.max(maximum, size.x, size.z);
+      }, 0))), 0, 0)
+    : follow && !overhead
+    ? samples.reduce((maximum, s) => maximum.max(subjectBounds(framedSubjects, s).getSize(new Vector3())), new Vector3())
+    : framing.getSize(new Vector3());
+  const center = framing.getCenter(new Vector3());
+  if (landing) center.lerp(opening.getCenter(new Vector3()), 0.25);
+
+  const focusPoint = (t: number) => {
+    if (overhead) {
+      return trackOverhead
+        ? overheadCenter(t).setY(subjectBounds(framedSubjects, t).max.y)
+        : center.clone().setY(framing.max.y);
+    }
+    if (anchored) return subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor, duration);
+    if (follow) return subjectBounds(framedSubjects, t).getCenter(new Vector3());
+    return center.clone();
+  };
+
+  return {
+    plan, subjects, subject, samples, pan, tilt, follow, overhead, anchored, wide,
+    framedSubjects, swept, landing, bodyScale, trackOverhead,
+    companions, span, center, focusPoint,
+  };
+}
+
+/**
+ * The point, size and direction the camera planner frames on at normalized time `t`.
+ */
+export function framedOn(
+  layout: PrevisLayout,
+  t: number,
+  duration: number,
+  shotType?: string,
+  move: RehearsalMove = 'static',
+): { point: [number, number, number]; size: [number, number, number]; kind: PrevisObject['kind']; facingDeg: number } | undefined {
+  const ctx = framingContext(layout, move, duration, shotType);
+  if (!ctx) return undefined;
+  const point = ctx.focusPoint(t);
+  const size: [number, number, number] = ctx.framedSubjects.length === 1 || ctx.anchored
+    ? [...ctx.subject.size]
+    : [ctx.span.x, ctx.span.y, ctx.span.z];
+  const facingDeg = MathUtils.radToDeg(samplePrevisObject(ctx.subject, ctx.follow ? t : 0).yaw);
+  return {
+    point: point.toArray(),
+    size,
+    kind: ctx.subject.kind,
+    facingDeg,
+  };
+}
+
 export function planPrevisCamera(
   layout: PrevisLayout,
   move: RehearsalMove,
@@ -535,62 +633,19 @@ export function planPrevisCamera(
   targetOffset?: [number, number, number],
   optics = effectiveOptics(undefined, undefined, aspect, lensLabel),
 ): CameraKeyframe[] | undefined {
-  const plan = layout.camera;
-  if (!plan) return;
-  const subjects = resolvePrevisCameraSubjects(layout);
-  if (!subjects.length) return;
-  const subject = subjects[0];
+  const ctx = framingContext(layout, move, duration, shotType);
+  if (!ctx) return;
+  const {
+    plan, subjects, subject, samples, pan, tilt, follow, overhead, anchored, wide,
+    framedSubjects, swept, landing, bodyScale, trackOverhead,
+    companions, span, center, focusPoint,
+  } = ctx;
   const displacement = leadTravel(subject);
   const worldYaw = plan.travel && displacement.lengthSq() ? Math.atan2(displacement.x, displacement.z)
     + sides[plan.travel === 'L->R' ? 'left' : plan.travel === 'R->L' ? 'right'
       : plan.travel === 'toward_camera' ? 'front' : 'rear'] : undefined;
-  const marks = subjects.flatMap(object => object.motion?.map(mark => mark.at) ?? []);
-  const samples = [...new Set([...marks, ...Array.from({ length: 25 }, (_, i) => i / 24)])].sort((a, b) => a - b);
-  const pan = move === 'pan_left' || move === 'pan_right';
-  const tilt = move === 'tilt_up' || move === 'tilt_down';
-  const follow = !pan && !tilt && (plan.follow ?? (move === 'tracking' || move === 'chase' || move === 'drone_dive'));
-  const overhead = plan.angle === 'overhead';
   // How far the move goes. "Some" is a factor of one, so a camera that says nothing moves as it always has.
   const much = plan.amount === 'little' ? 0.5 : plan.amount === 'lot' ? 1.8 : 1;
-  const anchored = plan.anchor && plan.anchor !== 'center';
-  const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
-  // A following overhead rides the lead subject down (a drone over a diving sparrow); a static overhead frames the
-  // group, but never stretches to a wall or building named alongside the movers.
-  const setPiece = (object: PrevisObject) => ['building', 'wall', 'road', 'bridge', 'barrier'].includes(object.kind ?? '');
-  const groupSubjects = subjects.some(object => !setPiece(object)) ? subjects.filter(object => !setPiece(object)) : subjects;
-  const framedSubjects = overhead ? (follow ? [subject] : groupSubjects)
-    : wide && move !== 'pull_out' ? subjects : [subject];
-  const opening = subjectBounds(framedSubjects, 0);
-  const swept = samples.reduce((bounds, t) => bounds.union(subjectBounds(framedSubjects, t)), opening.clone());
-  const landing = move === 'pull_out' && !follow && !overhead;
-  const framing = pan || tilt ? opening : landing ? subjectBounds(framedSubjects, 1) : overhead || !follow ? swept : opening;
-  // A bird crossing a street is a pixel in an overhead framed on its whole path. Like a drone operator, track
-  // small subjects from above at a framing a few dozen body lengths wide instead.
-  const bodyScale = Math.max(...framedSubjects.map(object => Math.max(...object.size)));
-  const sweptSize = swept.getSize(new Vector3());
-  const closeShot = /close/.test(shotType ?? '');
-  const trackExtent = bodyScale * (wide ? 20 : closeShot ? 5 : 8);
-  const travel = Math.max(sweptSize.x, sweptSize.z, sweptSize.y);
-  const trackOverhead = overhead && (follow ? travel > bodyScale * 3 : Math.max(sweptSize.x, sweptSize.z) > trackExtent * 1.5);
-  // A symmetric window smooths a weaving path; it narrows at the ends so the frame never lags a fast subject.
-  const overheadCenter = (t: number) => {
-    const reach = Math.min(1, t / 0.12, (1 - t) / 0.12);
-    return [-0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12]
-      .reduce((sum, offset) => sum.add(subjectBounds(framedSubjects, t + offset * reach).getCenter(new Vector3())), new Vector3())
-      .divideScalar(7);
-  };
-  // A wide following overhead stays on the lead but opens up toward the others (a hawk peeling off), up to twice the
-  // track width, so the lead never shrinks to a pixel.
-  const companions = overhead && follow && wide ? groupSubjects : framedSubjects;
-  const span = trackOverhead
-    ? new Vector3(Math.max(trackExtent, Math.min(companions === framedSubjects ? Infinity : trackExtent * 2,
-      samples.reduce((maximum, t) => {
-        const size = subjectBounds(companions, t).getSize(new Vector3());
-        return Math.max(maximum, size.x, size.z);
-      }, 0))), 0, 0)
-    : follow && !overhead
-    ? samples.reduce((maximum, t) => maximum.max(subjectBounds(framedSubjects, t).getSize(new Vector3())), new Vector3())
-    : framing.getSize(new Vector3());
   // A companion that closes on the lead (the hawk stooping on the sparrow) joins the framing: the lens rises above
   // its top, or a hawk a few metres under the drone sits beside the lens instead of in the frame, and the frame
   // shifts toward the pair. Both blend with horizontal distance, so the camera stays continuous in t.
@@ -614,8 +669,6 @@ export function planPrevisCamera(
   const opening2Shot = (focus: Vector3, t: number) => tiltedDive
     ? focus.lerp(subjectBounds(others, t).getCenter(new Vector3()), 0.5 * (1 - smooth(0, 0.45, t)))
     : focus;
-  const center = framing.getCenter(new Vector3());
-  if (landing) center.lerp(opening.getCenter(new Vector3()), 0.25);
   const [width, height, length] = subject.size;
   // The panel spec's lens (plan.lensMm) outranks the free-text label.
   const focal = plan.lensMm ?? (Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35);
@@ -674,13 +727,10 @@ export function planPrevisCamera(
     };
     const trackPosition = follow && !overhead;
     const yaw = overhead ? (tiltedDive ? openingYaw + Math.PI : 0) : worldYaw ?? (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
-    const subjectCenter = subjectBounds(framedSubjects, t).getCenter(new Vector3());
     // Overhead frames the top plane of the action: a sparrow diving off a ledge stays below the lens, never above it.
-    const focus = overhead ? (trackOverhead
-      ? opening2Shot(withCompanions(overheadCenter(t).setY(subjectBounds(framedSubjects, t).max.y), t), t)
-      : center.clone().setY(framing.max.y))
-      : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor, duration)
-        : follow ? subjectCenter : center.clone();
+    const focus = overhead && trackOverhead
+      ? opening2Shot(withCompanions(focusPoint(t), t), t)
+      : focusPoint(t);
     const origin = focus.clone();
     const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9 * much
       : move === 'chase' && !overhead ? Math.sin(t * Math.PI) * 0.35 : 0;
@@ -704,7 +754,6 @@ export function planPrevisCamera(
     const position = origin.add(new Vector3(Math.sin(yaw + orbit + turn) * horizontal,
       Math.sin(elevation) * radius + lift, Math.cos(yaw + orbit + turn) * horizontal));
     if (!overhead) position.y = Math.max(0.23, position.y);
-    if (move === 'handheld') position.x += Math.sin(t * 34) * 0.027;
     // Crash zoom: hold, then slam the focal length in over a few frames and hold on the detail.
     const crash = move === 'crash_zoom' ? 1 - 0.68 * smooth(0.36, 0.5, t) : 1;
     const zoomedFov = move === 'dolly_zoom' ? MathUtils.radToDeg(2 * Math.atan(Math.tan(vfov / 2) / zoom))
@@ -739,10 +788,22 @@ export function planPrevisCamera(
     return { ...frame, target: target.toArray() };
   };
 
+  const inFrame = (frame: CameraKeyframe): CameraKeyframe => {
+    if (!plan.inFrame || mounted || (plan.shoulder && subjects[1]) || overhead) return frame;
+    const position = new Vector3(...frame.position);
+    const gaze = new Vector3(...frame.target).sub(position);
+    const right = gaze.clone().cross(up);
+    if (right.lengthSq() < 1e-8) return frame;
+    const camUp = right.normalize().cross(gaze).normalize();
+    const hfovHalfTan = Math.tan(MathUtils.degToRad(frame.fov) / 2) * aspect;
+    const turn = Math.atan(hfovHalfTan / 3) * (plan.inFrame === 'left' ? -1 : 1);
+    return { ...frame, target: position.add(gaze.applyAxisAngle(camUp, turn)).toArray() };
+  };
+
   const roll = MathUtils.clamp(plan.roll ?? 0, -60, 60);
   const shake = MathUtils.clamp(plan.shake ?? (move === 'chase' ? 0.35 : mounted ? 0.25 : move === 'drone_dive' ? 0.12 : 0), 0, 1);
   const finish = (frame: CameraKeyframe, t: number): CameraKeyframe => {
-    const framed = whip(frame, t);
+    const framed = inFrame(whip(frame, t));
     if (!shake && !roll) return framed;
     if (!shake) return { ...framed, roll: (framed.roll ?? 0) + roll };
     const sec = t * duration;

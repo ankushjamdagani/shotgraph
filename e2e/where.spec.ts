@@ -1,7 +1,7 @@
 import { cameraOf } from './cameras';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, writeScriptScenes } from './fixtures';
-import { cameraControls, cameraDial, cameraMore, openShot } from './steps';
+import { cameraControls, cameraField, selectInScene, openShot } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -76,18 +76,19 @@ test('a shot at a second place has its own set and light, and changing Where ask
   // The diner starts with the people of the scene and none of its things.
   await step('Camera');
   await cameraControls(room);
-  await cameraMore(room, 'Fine control');
-  await room.getByText('People and things in numbers').click();
+  await selectInScene(room, 'Mara');
   await expect(room.getByRole('button', { name: /^Crate/ })).toHaveCount(0);
   await expect(room.getByRole('button', { name: /^Mara/ })).toBeVisible();
-  await room.getByRole('button', { name: 'Add thing' }).click();
-  await expect(room.getByText('Moves in the only shot')).toBeVisible();
-  await expect.poll(async () => (await stored()).places?.[diner.id]?.previsBlocking?.objects.map((o: any) => o.name)).toEqual(['Mara', 'Thing 2']);
+  await room.getByRole('button', { name: 'Add to the scene' }).click();
+  await page.getByRole('menuitem', { name: 'A thing (only this shot)' }).click();
+  await expect(room.getByRole('button', { name: 'Take Thing 1 out' })).toBeVisible();
+  await expect.poll(async () => (await stored()).places?.[diner.id]?.previsBlocking?.objects.map((o: any) => o.name)).toEqual(['Mara', 'Thing 1']);
   expect((await stored()).previsBlocking.objects.map((o: any) => [o.name, o.position[0]])).toEqual([['Mara', 0], ['Crate', 2]]);
 
-  await cameraDial(room, 'Light');
-  await expect(room.getByRole('button', { name: 'The shots here' })).toHaveAttribute('aria-pressed', 'true');
-  await room.getByRole('button', { name: 'Night', exact: true }).click();
+  await selectInScene(room, 'Mood');
+  await cameraField(room, 'Counts for');
+  await expect(room.getByRole('button', { name: 'The shots here', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await (await cameraField(room, 'Mood')).getByRole('button', { name: 'Night', exact: true }).click();
   await expect.poll(async () => (await stored()).places[diner.id].lightRig?.key.source).toBe('moon');
   expect((await stored()).lightRig).toBeUndefined();
 
@@ -95,11 +96,11 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await openShot(page, 5, 1);
   await step('Camera');
   await cameraControls(room);
-  await cameraMore(room, 'Fine control');
-  await room.getByText('People and things in numbers').click();
+  await selectInScene(room, 'Mara');
   await expect(room.getByRole('button', { name: /^Crate/ })).toBeVisible();
-  await cameraDial(room, 'Light');
-  await expect(room.getByRole('button', { name: 'All 2 shots here' })).toHaveAttribute('aria-pressed', 'true');
+  await selectInScene(room, 'Mood');
+  await cameraField(room, 'Counts for');
+  await expect(room.getByRole('button', { name: 'All 2 shots here', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('writing another place in a scene heading asks about the cameras of its shots', async ({ page, request, project }) => {

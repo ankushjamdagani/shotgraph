@@ -46,5 +46,5 @@ export function layoutByHand(project: FilmProject, previs: VersionNode, scene: V
   const spec = shotSpecFromPanel(filmed, { aperture: settings?.aperture, viewpointSubject: shotViewpointSubject(project.assets, filmed) });
   const actors = layout.objects.filter(({ kind }) => kind === 'actor').map(({ name }) => name);
   layout.camera = start?.camera ?? { subjects: (actors.length ? actors : [layout.objects[0].name]).slice(0, 4), angle: 'eye', side: 'front' };
-  return constrainPrevisToSpec(completePrevisCamera(layout, plan.notes ?? '', parseRehearsalMove(settings?.cameraMovement), plan.action), spec);
+  return constrainPrevisToSpec(completePrevisCamera(layout, [plan.notes, plan.movement].filter(Boolean).join('. '), parseRehearsalMove(settings?.cameraMovement), plan.action), spec);
 }

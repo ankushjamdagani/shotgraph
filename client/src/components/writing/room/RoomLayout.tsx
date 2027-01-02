@@ -14,13 +14,19 @@ const TOOL_ROWS = "[&_[role=group]]:flex [&_[role=group]]:w-full [&_[role=group]
 export interface RoomLayoutProps {
   /** Narrow script column on the left (Plan step). */
   script?: ReactNode;
-  picture: ReactNode;
+  picture?: ReactNode;
+  /** Camera step: scene list column on the left. */
+  scene?: ReactNode;
+  /** Camera step: 3D stage filling the centre column above the play bar. */
+  stage?: ReactNode;
+  /** Camera step: toolbar overlaid on the stage. */
+  tools?: ReactNode;
+  /** Camera step: the camera's picture and its footer at the top of the right column. */
+  corner?: ReactNode;
   /** What can be done with the picture. */
   bar?: ReactNode;
   /** Which of its versions this is. */
   versions?: ReactNode;
-  /** What there is to know about this shot, behind one icon on the picture. */
-  warnings?: ReactNode;
   /** A few words about this one, on the picture. */
   badge?: ReactNode;
   /** Play and scrub, right under the picture. */
@@ -68,7 +74,50 @@ function RoomAction({ className, children }: { className: string; children: Reac
 const FLOATING_ACTION =
   "pointer-events-auto absolute bottom-5 right-5 z-30 flex items-center gap-1 rounded-xl border border-subtle bg-surface p-1.5 shadow-[0_12px_36px_rgb(0_0_0/0.45)] empty:hidden [&_button]:min-h-9 [&_button]:whitespace-nowrap";
 
-function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
+function WideLayout({ script, picture, scene, stage, tools, corner, bar, versions, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
+  if (stage !== undefined) {
+    return (
+      <div className="relative h-full min-h-0 overflow-hidden">
+        <div
+          className={
+            scene
+              ? "grid h-full min-h-0 grid-cols-[200px_minmax(0,1fr)_346px] grid-rows-[minmax(0,1fr)_auto] gap-x-5 px-5"
+              : !corner && !fields ? "grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] px-5"
+              : "grid h-full min-h-0 grid-cols-[minmax(0,1fr)_346px] grid-rows-[minmax(0,1fr)_auto] gap-x-5 px-5"
+          }
+        >
+          {scene && (
+            <div className="row-span-2 min-h-0 overflow-y-auto py-2">
+              {scene}
+            </div>
+          )}
+          <div className="relative min-h-0 min-w-0 overflow-hidden rounded-lg bg-black">
+            {stage}
+            {tools && (
+              <div
+                style={OVER_PICTURE}
+                className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 text-text-primary [&>*]:pointer-events-auto"
+              >
+                {tools}
+              </div>
+            )}
+          </div>
+          <div className={scene ? "col-start-2 row-start-2 shrink-0 py-2" : "col-start-1 row-start-2 shrink-0 py-2"}>
+            {playBar}
+          </div>
+          <div className={!corner && !fields ? "hidden" : scene ? "col-start-3 row-span-2 row-start-1 flex min-h-0 flex-col py-2" : "col-start-2 row-span-2 row-start-1 flex min-h-0 flex-col py-2"}>
+            {corner && <div className="shrink-0">{corner}</div>}
+            <div className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pb-[var(--action-space,7rem)] pr-1 text-sm">
+              {fields}
+              {status && <div className="space-y-2 empty:hidden">{status}</div>}
+            </div>
+          </div>
+        </div>
+        <RoomAction className={FLOATING_ACTION}>{action}</RoomAction>
+      </div>
+    );
+  }
+
   if (script) {
     return (
       <div className="relative h-full min-h-0">
@@ -81,9 +130,9 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
               <div className="min-w-0">
                 <div className="relative aspect-[var(--shot-ratio,1.78)] w-full overflow-hidden rounded-lg bg-black">
                   {picture}
-                  {(warnings || badge) && (
+                  {badge && (
                     <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 text-text-primary [&>*]:pointer-events-auto">
-                      {warnings}{badge}
+                      {badge}
                     </div>
                   )}
                 </div>
@@ -116,8 +165,8 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
             {/* As wide as the column, and smaller when what is under it needs the height. */}
             {lists && <div className="relative aspect-[var(--shot-ratio,1.78)] w-full overflow-hidden rounded-lg min-[900px]:max-w-[calc(100cqh*var(--shot-ratio,1.78))]">{picture}</div>}
             {!lists && picture}
-            {(bar || versions || warnings || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">
-              {(warnings || badge) && <div className="flex items-start gap-2 empty:hidden [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">{warnings}{badge}</div>}
+            {(bar || versions || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">
+              {badge && <div className="flex items-start gap-2 empty:hidden [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">{badge}</div>}
               {bar}{versions}
             </div>}
           </div>
@@ -140,7 +189,8 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
  * The picture stays on top while what is under it scrolls, unless the phone is too low for both. While somebody writes,
  * only the picture and what they write in are left; while two pictures are compared, only those.
  */
-function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
+function PhoneLayout({ script, picture, stage, tools, corner, bar, versions, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
+  const shownPicture = stage ?? picture;
   return (
     <div className="group/phone flex h-full flex-col [@media(max-height:699px)]:block [@media(max-height:699px)]:overflow-y-auto">
       {script && (
@@ -156,13 +206,14 @@ function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar,
             : "relative h-[clamp(200px,calc(100vw/var(--shot-ratio,1.78)),46dvh)] shrink-0 overflow-hidden bg-black group-data-[typing]/room:h-[38%] has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:overflow-y-auto"
         }
       >
-        {picture}
+        {shownPicture}
+        {tools && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2 text-text-primary [&>*]:pointer-events-auto group-has-[[data-compare]]/phone:hidden">{tools}</div>}
         {versions && <div style={OVER_PICTURE} className="on-cover absolute right-2 top-2 z-20 max-w-[calc(100%-16px)] text-text-primary group-has-[[data-compare]]/phone:hidden">{versions}</div>}
-        {warnings && <div style={OVER_PICTURE} className="on-cover absolute left-2 top-2 z-20 text-text-primary group-has-[[data-compare]]/phone:hidden">{warnings}</div>}
         {badge && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute bottom-2 left-2 z-20 text-text-primary group-has-[[data-compare]]/phone:hidden">{badge}</div>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [@media(max-height:699px)]:overflow-visible">
         {playBar && <div className={`px-4 pt-2 group-data-[typing]/room:hidden ${TOUCH}`}>{playBar}</div>}
+        {corner && <div className={`px-4 pt-2 group-data-[typing]/room:hidden ${TOUCH}`}>{corner}</div>}
         {lists && <div className={`px-4 group-data-[typing]/room:hidden ${TOUCH}`}>{lists}</div>}
         {bar && <div className={`px-4 pt-2 group-data-[typing]/room:hidden group-has-[[data-compare]]/phone:hidden ${TOUCH} ${TOOL_ROWS}`}>{bar}</div>}
         <div data-room-fields className={`space-y-5 p-4 text-sm ${TOUCH}`}>

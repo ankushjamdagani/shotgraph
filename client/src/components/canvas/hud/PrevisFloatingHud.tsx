@@ -446,7 +446,9 @@ function PrevisShotWorkspace({
             {framing && !path && (wide ? tab==="spline" : tab==="stage") && (
               <div className="space-y-2 rounded-lg border border-subtle p-2.5">
                 <p className="text-text-secondary">
-                  Camera aims at {framing.subjects.join(', ')} · {framing.angle} angle
+                  Camera aims at {framing.everyone ? 'everyone' : framing.subjects.join(', ')} · {framing.angle} angle
+                  {framing.inFrame ? ` · ${framing.inFrame} third` : ''}
+                  {framing.shake ? ` · Shake ${Math.round(framing.shake * 100)}%` : ''}
                   {framing.anchor === 'tail_light' ? ' · Tail light' : ''}
                   {framing.reveal ? ` · Reveal near ${(framing.reveal.at * plannedDuration).toFixed(2)}s` : ''}
                 </p>

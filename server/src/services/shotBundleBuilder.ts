@@ -93,7 +93,7 @@ function cameraDirection(spec: ShotSpec, screenWords: string | undefined): Bundl
   }
 }
 
-function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], aperture: string, words?: ReturnType<typeof rehearsalCameraWords>): string {
+function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], aperture: string, words?: ReturnType<typeof rehearsalCameraWords>, shakes = false): string {
   const stop = Number(aperture.replace('f/', ''));
   // Ultra-wide lenses hold focus at any practical stop; never promise a shallow look there.
   const wide = spec.lensMm !== undefined && spec.lensMm <= 24;
@@ -110,6 +110,7 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
     depth,
     moveText,
+    shakes && move.move !== 'handheld' ? 'handheld' : undefined,
     spec.travel ? `travel: ${travelMeaning(spec.travel)}` : undefined,
     spec.lookTarget ? `look target: ${spec.lookTarget}` : undefined,
     spec.look ? `look: ${lookMeaning(spec.look)}` : undefined,
@@ -227,14 +228,19 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const actionMarks = resolveGeneratedActionMarks(rawActionMarks, effectiveHeadSec);
   const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;
+  const cameraShake = rehearsal ? (rehearsal.blocking?.camera?.shake ?? 0) : (spec.movement === 'handheld' ? 0.3 : 0);
+  const shakes = cameraShake > 0;
+  const bundleMove: SpecMove = spec.movement === 'handheld' && !shakes ? 'static'
+    : spec.movement === 'static' && shakes ? 'handheld'
+    : spec.movement;
   const speed = shot.shotContextOverrides?.motionSpeed;
-  const intensity: BundleIntensity | undefined = words?.cameraMoveWords || spec.movement === 'static' ? undefined
-    : speed && speed !== 'normal' ? SPEED_INTENSITY[speed] : DEFAULT_INTENSITY[spec.movement];
+  const intensity: BundleIntensity | undefined = words?.cameraMoveWords || bundleMove === 'static' ? undefined
+    : speed && speed !== 'normal' ? SPEED_INTENSITY[speed] : DEFAULT_INTENSITY[bundleMove];
   const camera: ShotBundle['motion']['camera'] = words?.cameraMoveWords ? { move: 'path', locked: false } : {
-    move: spec.movement,
+    move: bundleMove,
     ...(cameraDirection(spec, leadWords) ? { direction: cameraDirection(spec, leadWords) } : {}),
     ...(intensity ? { intensity } : {}),
-    locked: spec.movement === 'static',
+    locked: bundleMove === 'static',
   };
   provenance['motion.camera'] = words?.cameraMoveWords
     ? { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.camera.path' }
@@ -290,7 +296,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       motionWords.length ? `Screen direction: ${motionWords.join('; ')}` : undefined,
       ...actionMarks.map(mark => formatActionMarkPromptLine(mark)),
     ]).replace(/\s+/g, ' ') + '.'),
-    camera: cameraSentence(spec, camera, aperture, words),
+    camera: cameraSentence(spec, camera, aperture, words, shakes),
     environment: stripCoordinates(sentenceJoin([
       ...(environment?.location ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
       environment?.location, environment?.timeAndWeather, environment?.practicals && `Practical lights in the set: ${environment.practicals}`,

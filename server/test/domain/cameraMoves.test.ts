@@ -82,7 +82,7 @@ describe('moves with a direction', () => {
   });
   it.each([
     ['Still', 'static'], ['Push in', 'push_in'], ['Pull back', 'pull_out'],
-    ['Go around', 'orbit'], ['Follow', 'tracking'], ['Handheld', 'handheld'],
+    ['Go around', 'orbit'], ['Follow', 'tracking'], ['Handheld', 'static'],
   ])('reads the %s button', (text, move) => {
     expect(parseRehearsalMove(text)).toBe(move);
   });

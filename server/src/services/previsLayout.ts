@@ -55,7 +55,11 @@ const cameraSchema = z.object({
   travel: z.enum(SPEC_TRAVELS).optional(),
   subjects: z.array(name).min(1).max(4),
   angle: z.enum(['overhead', 'high', 'eye', 'low']),
-  side: z.enum(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter']),
+  side: z.enum(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter', 'front_three_quarter_left', 'rear_three_quarter_left']),
+  /** Where the framed subject sits horizontally in the picture (absent is the middle). */
+  inFrame: z.enum(['left', 'right']).optional(),
+  /** Frame all groupSubjects instead of only the first. */
+  everyone: z.literal(true).optional(),
   anchor: z.enum(['center', 'head', 'front', 'rear', 'tail_light']).optional(),
   follow: z.boolean().optional(),
   /** How far its move goes. Left out, it is in between. */
@@ -368,7 +372,10 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
       : layout.objects.some(movingVehicle)) ? proposedMount : undefined;
   const dutch = /\b(dutch|canted|tilted horizon)\b/.test(note);
   const roll = layout.camera?.roll ?? (dutch ? 18 : undefined);
-  const shake = layout.camera?.shake ?? (/\b(shaky|shake|rattling|vibrat\w*|impact)\b/.test(note) ? 0.5 : undefined);
+  const shake = layout.camera?.shake
+    ?? (/\b(shaky|shake|rattling|vibrat\w*|impact)\b/.test(note) ? 0.5
+      : /\b(handheld|hand[ _-]?held)\b/.test(note) || (typeof move === 'string' && /\b(handheld|shaky|hand[ _-]?held)\b/i.test(move)) ? 0.3
+      : undefined);
   const moving = layout.objects.filter(object => object.motion || object.endPosition);
   const vehicles = layout.objects.filter(object => object.kind === 'vehicle');
   const match = (subject: string, object: PrevisObject) => [object.name, object.subjectId].some(name =>

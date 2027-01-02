@@ -28,7 +28,7 @@ One package at a time; each is reviewed before the next one starts. "Design firs
 | Package | What it settles | Points | Way | State |
 |---|---|---|---|---|
 | A. Saving | False "Couldn't save", autosave going off, the flicker, lost questions; a press for every question | 2.1, 2.2, 2.3, 2.8, 2.10, 4.6, 5.15, save status 1 to 5 | Build | Built, waiting for review |
-| B. Shot editor | One open 3D editor in place of the mode buttons; what Plan is for; walls; the open shot in the strip; "Next to do" goes | 7.3, 7.5, 7.12, 7.13, your points on step 7 | Design first | Design approved, slices 1 to 4 of 9 built; slices 3 and 4 wait for review |
+| B. Shot editor | One open 3D editor in place of the mode buttons; what Plan is for; walls; the open shot in the strip; "Next to do" goes | 7.3, 7.5, 7.12, 7.13, your points on step 7 | Design first | Design approved, slices 1 to 5 of 9 built; slices 3 to 5 wait for review |
 | C. One way to start AI | Model, time so far and Cancel at every AI button; one image model for the project; one list, with what works on top; one way of waiting | 2.4, 3.4, 3.5, 3.10, 4.4, 5.8, 5.9, 6.3, 6.10, 6.11, 7.7, 7.8 | Design first | |
 | D. Story | Structure and model before writing, retelling as a new variant, your own text in the list of alternatives | 4.1, 4.3, 4.5, 4.10, 4.12, 4.13 | Design first, mostly agreed | |
 | E. Floating bar | Remove it; new places for Play, the partner and the useful part of "Left to do" | 2.5, 2.6, 4.2, 7.9 | Build, after a short proposal | |

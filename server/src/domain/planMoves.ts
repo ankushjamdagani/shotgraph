@@ -1,18 +1,20 @@
 import { parseRehearsalMove, type RehearsalMove } from './rehearsalIntent.js';
 
-export const MOVES: ReadonlyArray<readonly [RehearsalMove, string]> = [
+export type PlanMoveId = RehearsalMove | 'handheld';
+
+export const MOVES: ReadonlyArray<readonly [PlanMoveId, string]> = [
   ['static', 'Still'], ['push_in', 'Push in'], ['pull_out', 'Pull back'], ['pan_left', 'Turn left'], ['pan_right', 'Turn right'],
   ['tilt_up', 'Look up'], ['tilt_down', 'Look down'], ['crane_up', 'Rise'], ['crane_down', 'Sink'], ['orbit', 'Go around'],
   ['tracking', 'Follow'], ['handheld', 'Handheld'],
 ];
 
 export interface PlanMoveChoice {
-  id: RehearsalMove;
+  id: PlanMoveId;
   label: string;
   description: string;
 }
 
-const MOVE_DESC: Partial<Record<RehearsalMove, string>> = {
+const MOVE_DESC: Partial<Record<PlanMoveId, string>> = {
   static: 'Does not move',
   push_in: 'Comes slowly closer',
   pull_out: 'Goes slowly back',
@@ -57,7 +59,7 @@ export function resolvePlanMove(movement: string | undefined): {
   }
   const key = trimmed.toLowerCase();
   const choice = PLAN_MOVES.find(move => move.id === key || move.label.toLowerCase() === key)
-    ?? (EXACT_ALIASES.has(key) ? MOVE_BY_ID.get(parseRehearsalMove(key)) : undefined);
+    ?? (key === 'hand held' ? MOVE_BY_ID.get('handheld') : EXACT_ALIASES.has(key) ? MOVE_BY_ID.get(parseRehearsalMove(key)) : undefined);
   if (choice) return { choice, label: choice.label, custom: false };
   return { label: trimmed, custom: true };
 }

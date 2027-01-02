@@ -3,7 +3,7 @@ import { lensProjection } from './cameraPackage.js';
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
 import { SHOT_SIZES, SHOT_TYPES, shotFraming, type SeenFrom, type ShotType, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
-import { parseRehearsalMove } from './rehearsalIntent.js';
+import { isHandheldMovement, parseRehearsalMove } from './rehearsalIntent.js';
 
 export const SPEC_SHOT_SIZES = SHOT_SIZES;
 export type SpecShotSize = StoryboardShotSize;
@@ -162,6 +162,7 @@ export function parseTransition(value: string | undefined | null): SpecTransitio
 }
 
 function specMove(movement: string | undefined | null): SpecMove {
+  if (isHandheldMovement(movement ?? undefined)) return 'handheld';
   const move = parseRehearsalMove(movement ?? undefined);
   return move === 'drone_dive' ? 'crane_down' : move;
 }
@@ -228,19 +229,19 @@ export const needsNoCamera = (plan: ShotPlan) => plan.noCamera ?? canSkipPrevis(
 // The previs camera orbits its first subject at `side`, measured from the subject's own facing (facingDeg 0 faces +Z,
 // 90 faces +X; see PREVIS_SIDE_ANGLES). Working the camera basis through (camera at yaw θ from the subject, camera
 // right vector (cosθ, 0, -sinθ)) gives, for a subject looking along its own facing:
-//   side 'left'                                   -> the subject looks toward SCREEN-RIGHT
-//   side 'right' | 'front_three_quarter' | 'rear_three_quarter' -> the subject looks toward SCREEN-LEFT
+//   side 'left' | 'front_three_quarter_left' | 'rear_three_quarter_left' -> the subject looks toward SCREEN-RIGHT
+//   side 'right' | 'front_three_quarter' | 'rear_three_quarter'     -> the subject looks toward SCREEN-LEFT
 //   side 'front'                                  -> the subject looks into the lens
 //   side 'rear'                                   -> the subject looks away from the lens
-// Look therefore maps: L->R => 'left'; R->L => 'right' (or a three-quarter on that same side); to_camera => 'front'.
+// Look therefore maps: L->R => 'left' (or a left three-quarter); R->L => 'right' (or a right three-quarter); to_camera => 'front'.
 // up/down constrain the camera angle, not the side.
 
-export type PrevisSideName = 'front' | 'rear' | 'left' | 'right' | 'front_three_quarter' | 'rear_three_quarter';
+export type PrevisSideName = 'front' | 'rear' | 'left' | 'right' | 'front_three_quarter' | 'rear_three_quarter' | 'front_three_quarter_left' | 'rear_three_quarter_left';
 
 export const LOOK_SIDES: Record<'L->R' | 'R->L' | 'to_camera', readonly PrevisSideName[]> = {
-  'L->R': ['left'],
+  'L->R': ['left', 'front_three_quarter_left', 'rear_three_quarter_left'],
   'R->L': ['right', 'front_three_quarter', 'rear_three_quarter'],
-  to_camera: ['front', 'front_three_quarter'],
+  to_camera: ['front', 'front_three_quarter', 'front_three_quarter_left'],
 };
 
 /** Keeps `current` when it already satisfies the look; otherwise the nearest side that does. */
@@ -248,9 +249,15 @@ export function sideForLook(look: SpecLook | undefined, current: PrevisSideName)
   if (!look || look === 'up' || look === 'down') return current;
   const allowed = LOOK_SIDES[look];
   if (allowed.includes(current)) return current;
-  if (look === 'L->R') return 'left';
+  if (look === 'L->R') {
+    return current === 'front' || current === 'front_three_quarter' ? 'front_three_quarter_left'
+      : current === 'rear' || current === 'rear_three_quarter' ? 'rear_three_quarter_left'
+      : 'left';
+  }
   if (look === 'to_camera') return 'front';
-  return current === 'front' ? 'front_three_quarter' : current === 'rear' ? 'rear_three_quarter' : 'right';
+  return current === 'front' || current === 'front_three_quarter_left' ? 'front_three_quarter'
+    : current === 'rear' || current === 'rear_three_quarter_left' ? 'rear_three_quarter'
+    : 'right';
 }
 
 export function lookMeaning(look: SpecLook): string {

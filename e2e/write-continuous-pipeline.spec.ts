@@ -123,7 +123,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   // 3. Previs: approve the camera, then open the shot it creates, and go back again.
   await room.getByRole('button', { name: 'Go to the camera' }).click();
   await cameraControls(room);
-  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeEnabled();
   await capture('03-room-previs');
   const approvalResponse = page.waitForResponse(
     (res) => /\/shots\/plan-alley-wide\/cameras\/[^/]+\/approve/.test(res.url()) && res.request().method() === 'POST',
@@ -132,7 +132,7 @@ test('Write navigates the whole film: script, film stage, shot room and cut', as
   const approval = await approvalResponse;
   expect(approval.ok(), await approval.text()).toBeTruthy();
   await expect(step('Frame')).toHaveAttribute('aria-selected', 'true');
-  await expect(room.getByText('Approved camera', { exact: true })).toBeVisible();
+  await expect(room.getByText('What the camera sees', { exact: true })).toBeVisible();
   await capture('04-room-shoot');
   await step('Camera').click();
   await expect(step('Camera')).toHaveAttribute('aria-selected', 'true');

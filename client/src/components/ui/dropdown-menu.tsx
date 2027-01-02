@@ -65,7 +65,7 @@ export const DropdownMenuSub = Primitive.Sub;
 export function DropdownMenuSubTrigger(props: React.ComponentProps<typeof Primitive.SubTrigger>) {
   return <Primitive.SubTrigger className="flex items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus:bg-hover [&_svg]:size-4" {...props} />;
 }
-export function DropdownMenuSubContent(props: React.ComponentProps<typeof Primitive.SubContent>) {
+export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof Primitive.SubContent>) {
   return <Primitive.Portal><Primitive.SubContent data-sheet sideOffset={5}
-    className="z-[60] min-w-40 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog" {...props} /></Primitive.Portal>;
+    className={cn('z-[60] min-w-40 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog', className)} {...props} /></Primitive.Portal>;
 }

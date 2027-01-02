@@ -2,7 +2,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { goToShots, openShot, openWarnings, expectWarning } from './steps';
+import { goToShots, openShot, openNews, expectNews } from './steps';
 
 /** A plain yard in which every shot of the test film works. */
 const yardPlan = (shots: string[]) => ({
@@ -48,7 +48,7 @@ async function film(page: Page, request: APIRequestContext, project: any) {
   const yard = await createAsset(request, base, { name: 'Yard', category: 'environment' });
   await createAsset(request, base, { name: 'Alice', category: 'character' });
   const script = Object.values((await load()).nodes).find((node: any) => node.stage === 'script') as any;
-  const { sc_yard: scene } = await writeScriptScenes(request, base, script.id, [{ id: 'sc_yard', name: 'Alice waits in the yard.', locationId: yard.id }]);
+  const { sc_yard: scene } = await writeScriptScenes(request, base, script.id, [{ id: 'sc_yard', name: 'Alice waits in the yard.' }]);
   const plan = (id: string, label: string) => ({ id, label, shotType: 'WS', action: `Alice waits. ${label}.`, notes: '', duration: 4, locationId: yard.id });
   const planned = await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList: [plan('one', 'Across'), plan('two', 'Closer')] } });
   expect(planned.ok(), await planned.text()).toBeTruthy();
@@ -62,7 +62,7 @@ async function film(page: Page, request: APIRequestContext, project: any) {
     base, load, room, yard, scene,
     lane: page.locator('[data-lane-index="4"]'),
     tab: (name: string) => room.getByRole('tab', { name, exact: true }),
-    controls: room.getByRole('group', { name: 'Camera controls' }),
+    controls: room.locator('[data-camera-field="Shot size"]'),
     shotOf: async (id: string) => (await load()).nodes[previs.id].previsShots?.[id],
   };
 }
@@ -121,21 +121,20 @@ test('a camera on a plain floor is offered a place in the set once there is one'
   await room.getByRole('button', { name: 'Set it up myself' }).click();
   await expect(controls).toBeVisible({ timeout: 30_000 });
   expect(cameraOf(await shotOf('one'))).toMatchObject({ number: 1, floor: true });
-  await expect((await openWarnings(room)).getByText('No set yet')).toBeVisible();
+  await expect((await openNews(room)).getByText('No set yet')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('floor.png') });
 
-  await (await openWarnings(room)).getByRole('button', { name: /^Make the 3D set/ }).click();
-  await page.keyboard.press('Escape');
-  await expectWarning(room, 'Not in the 3D set');
+  await (await openNews(room)).getByRole('button', { name: /^Make the 3D set/ }).click();
+  await expectNews(room, 'Not in the 3D set');
   // A camera that is not in the set can no longer be approved.
   await expect(room.getByRole('button', { name: 'Approve, go to the frame' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('without-set.png') });
-  await (await openWarnings(room)).getByRole('button', { name: 'Place it in the set' }).click();
+  await (await openNews(room)).getByRole('button', { name: 'Place it in the set' }).click();
   await expect.poll(async () => (await shotOf('one')).cameras.filter((camera: any) => !camera.making).length, { timeout: 60_000 }).toBe(2);
   const cameras = (await shotOf('one')).cameras;
   expect(cameras[0].stagedIn).toBeUndefined();
   expect(cameras[1].stagedIn).toBeTruthy();
-  await expectWarning(room, 'Not in the 3D set', false);
+  await expectNews(room, 'Not in the 3D set', false);
 });
 
 test('cancelling while the set is made stops it, and the shot can start again', async ({ page, request, project }) => {

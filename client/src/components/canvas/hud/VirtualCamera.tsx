@@ -22,13 +22,26 @@ export interface CameraRecorder {
   gaze: (turned: Gaze) => void;
   /** Makes the camera's place at this moment a point of its path. */
   addPoint: () => void;
+  /** Gives it the keys. */
+  focus: () => void;
+  /** Makes a way drawn on the floor the camera's path, at the height it has now. */
+  draw: (points: Vector3[]) => void;
 }
 /** What a drag from above does: draws a path, or moves the point at this moment or where it looks from there. */
 export interface PathTool { mode: 'draw' | 'position' | 'target'; /** Whom a drawn path looks at. */ track: string }
 type Props = {
   recorder?: Ref<CameraRecorder>;
   /** The screen around it has buttons, points and a timeline of its own, so only the picture is drawn. */
-  bare?: { tool: PathTool; onTool: (tool: PathTool) => void };
+  bare?: {
+    tool: PathTool;
+    onTool: (tool: PathTool) => void;
+    /** When set, draws no PrevisViewport3D and tells `onPreview` the live preview path instead. */
+    surface?: {
+      onPreview: (path: CameraPath | undefined) => void;
+      /** Flown there with the keys. Without a recording this moves the camera, it does not make a path. */
+      onFlown: (key: Key) => void;
+    };
+  };
   unavailable: boolean;
   clean: boolean;
   reveal: () => void;
@@ -177,7 +190,10 @@ export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onSt
   const release = () => {
     pressed.current.clear();
     drag.current = undefined;
-    if (live.current && !recording) write(live.current);
+    if (!live.current || recording) return;
+    if (!bare?.surface) return write(live.current);
+    bare.surface.onFlown(live.current);
+    show();
   };
   const finish = () => {
     const last = pose();
@@ -202,7 +218,7 @@ export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onSt
     show(); interruptedTakes.delete(takeId); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
   };
   useImperativeHandle(recorder, () => ({
-    record, stop: finish, discard, addPoint: () => write(pose()),
+    record, stop: finish, discard, addPoint: () => write(pose()), draw: drawPath, focus: () => screen.current?.focus({ preventScroll: true }),
     walk: (across, forward) => { hand.current.walk = [across, forward]; },
     gaze: (turned) => {
       // Until now it may have been turned with a finger, so it goes on from there.
@@ -248,6 +264,19 @@ export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onSt
   };
   const active = preview ?? current;
   const previewPath: CameraPath | undefined = preview ? { easing: 'linear', keys: [preview] } : path;
+  const surfacePreview = bare?.surface?.onPreview;
+  const livePreviewPath = useMemo<CameraPath | undefined>(
+    () => (preview ? { easing: 'linear', keys: [preview] } : undefined),
+    [preview],
+  );
+  useEffect(() => {
+    if (!surfacePreview) return;
+    surfacePreview(livePreviewPath);
+  }, [surfacePreview, livePreviewPath]);
+  useEffect(() => {
+    if (!surfacePreview) return;
+    return () => surfacePreview(undefined);
+  }, [surfacePreview]);
   return <>
     {!bare && !clean && !unavailable && !lighting && !view.isPlaying && <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
       {stage && map ? null : stage ? <>
@@ -298,11 +327,11 @@ export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onSt
       </>}
     </div>}
     <div data-camera-surface className="relative min-h-0 flex-1 p-2">
-      {map ?? <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
+      {map ?? (bare?.surface ? null : <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
         pathHandle={handle ? current?.[handle] : undefined}
         onMoveHandle={point => { if (current && handle) write({ ...current, [handle]: point }); }}
         transformMode={mode === 'rotate' || mode === 'scale' ? mode : 'translate'} onDrawPath={drawing ? drawPath : undefined}
-        onBlockingChange={drawing || handle ? undefined : view.onBlockingChange} />}
+        onBlockingChange={drawing || handle ? undefined : view.onBlockingChange} />)}
       {!disabled && <div ref={screen} tabIndex={0} role="group" aria-label="Virtual camera"
         className="absolute inset-2 touch-none cursor-crosshair rounded-lg focus:outline focus:outline-focus"
         onKeyDown={e => {
@@ -340,7 +369,7 @@ export function VirtualCamera({ recorder, bare, clean, reveal, fps, takeId, onSt
           if (recording && e.deltaY) show(move(pose(), new Set([e.deltaY < 0 ? 'w' : 's'])));
         }}
         onPointerUp={release} onPointerCancel={release} />}
-      {stage && !unavailable && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
+      {stage && !unavailable && !bare?.surface && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
         <PrevisViewport3D {...view} fill names={undefined} onUnavailable={undefined} viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
           onEnded={undefined} showOverlay={false} />
       </div>}

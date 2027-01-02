@@ -7,10 +7,12 @@ import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
 import type { ProjectJob } from '../../../activity/projectJobs';
 import { useCameraEditorKey } from '../../../canvas/hud/previs/useCameraDraft';
-import { useMaking } from '../../../canvas/hud/previs/CameraBar';
+import { useSketchFraming } from './useSketchFraming';
+import { AiActionButton } from '../../../ai/AiActionButton';
+import { useCameraActions, useMaking } from '../../../canvas/hud/previs/CameraBar';
 import type { SceneShotEntry } from '../../pipelineFlowModel';
-import { CameraEditor, type CameraDial } from './CameraEditor';
-import type { LightDraft } from './LightPanel';
+import { CameraEditor } from './CameraEditor';
+import type { LightDraft } from './cameraLight';
 import { CameraWaiting } from './CameraWaiting';
 import { cameraStepState } from './cameraState';
 import { startCameras, withMissingSets } from '../../../../services/missingSets';
@@ -31,7 +33,6 @@ export interface CameraStepProps {
 export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, picture, onUpdateProject, onFlushSave, onUndo, onGoToFrame, onNoCamera, onNeedsCamera, onChangeShot }: CameraStepProps) {
   const plans = useMemo(() => scene.shotList ?? [], [scene.shotList]);
   const state = cameraStepState({ project, scene, previs, shot, jobs });
-  const [dial, setDial] = useState<CameraDial>('close');
   const sets = useAiAction(project, 'place.plan', onUpdateProject);
   const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<{ planId: string; message: string }>();
@@ -108,7 +109,10 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
 
   if (!previs || waiting) {
     const shown = waiting && running && ['not-set-up', 'failed'].includes(state.kind) ? { kind: 'setting-up' as const, jobId: reserved?.making } : state;
-    return <CameraWaiting state={shown} sets={sets} action={shot.plan?.action} busy={starting.has(planId)} picture={picture} error={error?.planId === planId ? error.message : undefined}
+    return <CameraWaiting sketch={shown.kind === 'not-set-up' && shot.plan?.frame?.mediaUrl && (
+      <SketchSetup project={project} scene={scene} shot={shot} planId={planId} onUpdateProject={onUpdateProject}
+        busy={starting.has(planId)} start={start} />
+    )} state={shown} sets={sets} action={shot.plan?.action} busy={starting.has(planId)} picture={picture} error={error?.planId === planId ? error.message : undefined}
       act={{
         setUp: () => void setUp(), myself: () => void myself(), noCamera: onNoCamera, cancel, toFrame: onGoToFrame,
         makeSet: makeSet && (() => void makeSet()), follow: () => void follow(), choosePlace: onChangeShot,
@@ -116,7 +120,25 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
       }} />;
   }
   const locatedAt = shotLocation(project, previs, planId);
-  return <CameraEditor key={key} sets={sets} makingSet={Boolean(locatedAt && placeJobForAsset(jobs ?? [], { id: locatedAt }))} project={project} node={previs} scene={scene} plans={plans} planId={planId} dial={dial} onDial={setDial} light={ownLight} cameraKey={cameraKey} onLight={setLight}
+  return <CameraEditor key={key} sets={sets} makingSet={Boolean(locatedAt && placeJobForAsset(jobs ?? [], { id: locatedAt }))} project={project} node={previs} scene={scene} plans={plans} planId={planId} light={ownLight} cameraKey={cameraKey} onLight={setLight}
     making={running && reserved && shotLocation(project, previs, planId) === reserved.locationId ? `Making camera ${reserved.number}…` : undefined} setChanged={state.kind === 'set-changed'}
     onUpdateProject={onUpdateProject} onUndo={onUndo} onGoToFrame={onGoToFrame} onNoCamera={onNoCamera} onChangeShot={onChangeShot} />;
+}
+
+function SketchSetup({ project, scene, shot, planId, onUpdateProject, busy, start }:
+  Pick<CameraStepProps, 'project' | 'scene' | 'shot' | 'planId' | 'onUpdateProject'> & {
+    busy: boolean;
+    start: (then: (previsId: string) => Promise<void>) => Promise<void>;
+  }) {
+  const [posting, setPosting] = useState(false);
+  const cameraAction = useCameraActions({ project, previsId: '', planId, onUpdateProject, onBusy: setPosting });
+  const { framingModel, framingBlocked, applySketchFraming, hasSketch } = useSketchFraming(project, scene, shot.plan, onUpdateProject, cameraAction);
+  if (!hasSketch) return null;
+  const reason = framingBlocked ?? framingModel.unavailableReason;
+  return <>
+    <AiActionButton action={framingModel} label="Start from the sketch" busy={busy || posting}
+      disabled={Boolean(framingBlocked) || !framingModel.ready} onClick={() => void start(applySketchFraming)} />
+    {framingModel.model?.cost && <span className="self-center font-mono text-xs text-text-muted">{framingModel.model.cost}</span>}
+    {reason && <p className="w-full text-xs text-text-secondary">{reason}</p>}
+  </>;
 }

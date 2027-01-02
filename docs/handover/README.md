@@ -6,8 +6,8 @@ Written on 2 January 2027, for whoever continues, person or AI model. It needs n
 
 - Shotgraph is being used to make one test film, "Floor 9", step by step, and every pain point is written down: [walkthrough](../walkthrough-floor-9.md).
 - Steps 1 to 7 are reviewed. Steps 8 (Edit) and 9 (Export) are on hold.
-- The points are sorted into packages A to J. **A (Saving) is built** and waits for the user's review. **B (Shot editor) is in the middle**: slices 1 to 4 of 9 are built.
-- **Next: the user looks at slices 3 (Frame) and 4 (Take). Then slice 5 (Camera)**, which has no brief yet. Start a slice only when the user says so, and stop after it.
+- The points are sorted into packages A to J. **A (Saving) is built** and waits for the user's review. **B (Shot editor) is in the middle**: slices 1 to 5 of 9 are built.
+- **Next: the user looks at slices 3 (Frame), 4 (Take) and 5 (Camera). Then slice 6**, which has no brief yet. Start a slice only when the user says so, and stop after it.
 - Branch: `fix/review-findings`, not merged. The whole browser suite has **not** been run on it.
 
 ## Read in this order
@@ -26,13 +26,13 @@ Written on 2 January 2027, for whoever continues, person or AI model. It needs n
 | 2 | Plan: Other ways to film it | Built, shown |
 | 3 | Frame: panel by selection, lists, Compare, How many, Change it | Built, **waiting for the user's review** |
 | 4 | Take: panel by selection, notes at a moment, several at once, track with moments, Compare, play with the shots around it ([brief](slice-4-brief.md)) | Built, **waiting for the user's review** |
-| 5 | Camera: set, picture, list, tools and panel. Measure the speed first | Open, large |
+| 5 | Camera: set, picture, list, tools and panel ([brief](slice-5-brief.md)) | Built, **waiting for the user's review** |
 | 6 | Camera: timeline, easing, Update the plan, corrected words for the models | Open |
 | 7 | Camera: recording | Open |
 | 8 | Camera: parts of the set, for this shot and for all shots here | Open, large. First try moving and resizing parts of a real detailed set |
 | 9 | Camera: separate lamps, from the planning of the set to the panel | Open, large |
 
-Until slice 5, the Camera step shows the old controls (dial, modes, map) inside the new frame. That is on purpose.
+The old dial, modes, map and "Fine control" are gone. Easing, "Update the plan", hiding parts of the set and lamps are not there yet: slices 6 to 9.
 
 ### Where the code is
 
@@ -43,16 +43,18 @@ Until slice 5, the Camera step shows the old controls (dial, modes, map) inside 
 | Plan | `room/plan/`: `LinedScript`, `PlanFacts`, `OtherWays`; server `domain/planMoves.ts`, `skills/storyboard/otherWays.ts` |
 | Frame | `room/frame/`: `FrameStep`, `FrameLists`, `FramePins`, `frameSelection.ts` (`WordsSent` is in `room/layout/`); hook `canvas/hud/shot/useShotFrames.ts`, `frameDrafts.ts`; server `services/frameChange.ts`, `domain/framePictures.ts`, `routes/shotKeyframeRoutes.ts` |
 | Take | `room/take/`: `TakeStep`, `TakePanel`, `NewTakePanel`, `TakePlayer`, `TakeLists`, `takeNews`, rules in `takeState.ts`, `takeSelection.ts`, `takeJobs.ts`, `aroundShot.ts`, `takeTrack.ts`; `room/FrameAndTake.tsx`; server `domain/takeRequest.ts`, `domain/shotVideoJobs.ts`, `services/videoStrip.ts` |
-| Camera, still the old screen | `room/camera/`, `canvas/hud/previs/useCameraDraft.ts` |
+| Camera | `room/camera/`: `useCameraEditor.ts` (state), `CameraEditor.tsx`, `CameraStageView`, `CameraCorner`, `CameraBar`, `StageTools`, `SceneList`, `cameraNews`, `panel/`, `stage/` (drawing); rules in `measured.ts`, `handMoves.ts`, `cameraPoses.ts`; shared draft `canvas/hud/previs/useCameraDraft.ts` |
 | Saving (package A) | `client/src/services/api.ts` (`isAuthoringWrite`), `calmSaveState.ts`, `saveRoutes.test.ts` |
 
 ### What was checked, and what was not
 
-After slice 4 (2 January 2027): `npm run check` and `npm run lint` without errors, 764 client tests and 1629 server tests pass. Browser specs `take-step`, `phone-room`, `shoot-and-previs`, `linear-flow`, `edit-step`, `plan-and-frame` and `shot-room`: 38 of 38 passed. `camera-step` was last run after slice 3.
+After slice 5 (3 January 2027): `npm run check` and `npm run lint` without errors, 796 client tests and 1634 server tests pass. Browser specs `camera-step`, `phone-room`, `shoot-and-previs`, `places`, `where`, `undo-film`, `make-set`, `set-changes`, `linear-flow`, `plan-and-frame` and `write-continuous-pipeline`: all 60 tests passed, the last ones after fixes. `take-step`, `edit-step` and `shot-room` were last run after slice 4.
 
+- The Camera drag test checks that Height previews refresh after a move. In browser tests, wait for the missing-set or missing-place heading before choosing manual setup. A shot with a set also shows the manual button briefly while automatic setup starts.
 - One real "Change it" run with Antigravity worked: 64 seconds, only the named thing changed.
 - **Not checked by hand:** "Detail the set" in Frame, making several frames with a real model, the end frame with a real model, and the Frame panel in Nodes after the change. Tests with fake providers cover several frames and the end frame.
 - **Take, not checked with a real video model:** how well a model follows notes at a moment and "Leave out". Everything was tried with a fake provider, and by eye with two stand-in clips made from the frame.
+- **Camera, tried by hand on Floor 9 and its plain set:** moving with the arrows and by the picture, lens, marks, recording, light, Undo, the phone's width. **Not tried:** "Start from the sketch" with a real model, a real phone as the camera, and a detailed (heavy) set.
 - **Not run:** the whole browser suite.
 
 ## Open problems found on the way
@@ -60,7 +62,8 @@ After slice 4 (2 January 2027): `npm run check` and `npm run lint` without error
 | Problem | Where to start |
 |---|---|
 | Two browser tests failed once while their test project was set up: `POST …/film-timeline` gave an empty answer, or one without a project. They were the first tests of their workers. Cause unknown. | `e2e/fixtures.ts`, `project`; `.tmp-e2e/worker-N/server.log` right after it happens |
-| Camera of shot 1.2 in Floor 9 shows only grey, with two warnings. Probably 7.3 of the walkthrough (camera behind a wall), but not looked into. | `checkShotCamera`, `cameraStepState`. See whether it still happens in slice 5 |
+| In a small place (the lift of Floor 9) some choices put the camera behind a wall, and its picture is then grey. That is true: a camera *in* a wall blocks the approval, one *behind* a wall only warns. Hiding a wall for a shot comes with slice 8. | `checkShotCamera`, `cameraStepState` |
+| `AGENTS.md` is longer than the 32 KB Codex reads, so Codex misses its end (tests, token use). Put what it must know in the brief, or shorten the file. | `AGENTS.md` |
 | Cancel marks a ComfyUI take as "Stopping", but the video server still finishes it. It was like that before. | `services/comfyWorkflows.ts` |
 | Starting pictures and cameras still counts as a save (left over from package A). | Walkthrough, "Audit of the queue, left over" |
 | The size in the words for the models is the planned one, even when the camera was moved closer by hand. Height follows two different rules. | Design, section 6. Slice 6 |
@@ -74,7 +77,7 @@ The walkthrough has each point with its weight, cause and idea, and the user's o
 | Package | The user's main wishes | Before building |
 |---|---|---|
 | A. Saving | No false errors, no flicker, a press for every question | Built. Ask for the review |
-| B. Shot editor | See above | Slices 4 to 9 |
+| B. Shot editor | See above | Slices 6 to 9 |
 | C. One way to start AI | The model is asked for wherever AI is used. One way of waiting: same place, model, time so far, Cancel. Frame's button and waiting card are the pattern | Design first |
 | D. Story | Structure and model are chosen on the Story page before anything is written. The structure shapes the story. Changing it later offers to retell the story as a new variant. Your own text is one entry in the list of alternatives | Mostly agreed, short design |
 | E. Floating bar | Redundant; remove it. Play, Ask AI and the useful warnings of "Left to do" need new places | Short proposal. **The user still expects a final verdict** |
@@ -110,7 +113,7 @@ The walkthrough has each point with its weight, cause and idea, and the user's o
 2. Write a brief: what is on the screen, in which state, what is saved, rules, tests. [Slice 3's brief](slice-3-brief.md) shows how detailed.
 3. One tool builds, **another one** reviews, never both on the same job. Slice 3: Codex built, agy reviewed with [these instructions](review-instructions.md). Slice 4: agy built it in three parts (server, panel, player), Claude reviewed each; that caught a dozen faults, some of which could have paid twice for a take.
    ```bash
-   codex exec -s workspace-write "$(cat docs/handover/slice-5-brief.md)" </dev/null
+   codex exec -s workspace-write "$(cat docs/handover/slice-6-brief.md)" </dev/null
    ```
    ```bash
    agy -p "$(cat docs/handover/review-instructions.md)" --settings scripts/agy-settings.json
@@ -160,4 +163,4 @@ Work on a copy of the film: copy `~/Movies/VS_Projects/floor_9` to a scratch fol
 
 ## The commits of this work
 
-One commit per step, in this order: design and walkthrough documents; fixes from an earlier review together with package A (they were mixed in one folder and could not be told apart safely); slice 1; slice 2; slice 3; this handover. Checks were run on the last state, not on each commit.
+One commit per step, in this order: design and walkthrough documents; fixes from an earlier review together with package A (they were mixed in one folder and could not be told apart safely); slice 1; slice 2; slice 3; this handover, then slice 4 (Take) and slice 5 (Camera). Checks for the first three slices were run together.

@@ -171,8 +171,7 @@ export function createDefaultTrajectory(
     case 'pan_right':
     case 'tilt_up':
     case 'tilt_down':
-    case 'tracking':
-    case 'handheld': {
+    case 'tracking': {
       const position: CameraKeyframe['position'] = [0, 1.35, 2.8];
       const target: CameraKeyframe['target'] = [0, 1.2, 0];
       const start = { timeSec: 0, position, target, fov: 42.5 };
@@ -191,13 +190,7 @@ export function createDefaultTrajectory(
         start.position = [-0.75, 1.35, 2.8];
         end.position = [0.75, 1.35, 2.8];
       }
-      const keyframes = moveType === 'handheld'
-        ? Array.from({ length: 9 }, (_, index): CameraKeyframe => ({
-            ...start, timeSec: durationSec * index / 8,
-            position: [Math.sin(index * 2.4) * 0.035, 1.35 + Math.sin(index * 1.7) * 0.025, 2.8],
-          }))
-        : [start, end];
-      return new CameraSplineTrajectory(keyframes, durationSec);
+      return new CameraSplineTrajectory([start, end], durationSec);
     }
     case 'static':
     default:

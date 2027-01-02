@@ -33,11 +33,11 @@ describe('camera words', () => {
   });
   it('recognises compound moves across many small steps', () => {
     const lead = { start: layout.objects[0].position, end: layout.objects[0].position };
-    const describeMove = (move: 'orbit' | 'dolly_zoom' | 'handheld') =>
-      cameraMoveWords(planPrevisCamera(layout, move, 4, '35mm', 16 / 9)!, lead);
+    const describeMove = (move: 'orbit' | 'dolly_zoom' | 'static', shake?: number) =>
+      cameraMoveWords(planPrevisCamera({ ...layout, camera: { ...layout.camera!, shake } }, move, 4, '35mm', 16 / 9)!, lead);
     expect(describeMove('orbit')).toMatch(/^Orbits the subject/);
     expect(describeMove('dolly_zoom')).toMatch(/^Pulls back while zooming in/);
-    expect(describeMove('handheld')).toBe('Holds still');
+    expect(describeMove('static', 0.3)).toBe('Holds still');
   });
   it('ignores handheld jitter without losing slow travel', () => {
     const frames = Array.from({ length: 101 }, (_, i) => frame(i / 25, 5 - i / 100, i % 2 * 0.02));

@@ -4,7 +4,7 @@ import { PLAN_MOVES, resolvePlanMove } from '../../../../../../server/src/domain
 
 it('maps every named move two ways through parseRehearsalMove', () => {
   for (const move of PLAN_MOVES) {
-    expect(parseRehearsalMove(move.label)).toBe(move.id);
+    expect(parseRehearsalMove(move.label)).toBe(move.id === 'handheld' ? 'static' : move.id);
     expect(resolvePlanMove(move.label)).toEqual({ choice: move, label: move.label, custom: false });
     expect(resolvePlanMove(move.id)).toEqual({ choice: move, label: move.label, custom: false });
   }

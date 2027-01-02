@@ -135,7 +135,7 @@ describe('action camera vocabulary', () => {
     const driver = { name: 'Kael', kind: 'actor' as const, shape: 'box' as const, color: '#333333', position: [-3.3, 0.8, 0] as [number, number, number], size: [0.55, 1.15, 0.55] as [number, number, number],
       motion: [{ at: 0, position: [-3.3, 0.8, 0] as [number, number, number] }, { at: 1, position: [-1.3, 0.8, 220] as [number, number, number] }] };
     const layout: PrevisLayout = { objects: [chase.objects[1], driver], camera: { subjects: ['Hero car', 'Kael'], angle: 'eye', side: 'front', mount: 'interior', shake: 0 } };
-    const keys = planPrevisCamera(layout, 'handheld', 4, '35mm', 16 / 9)!;
+    const keys = planPrevisCamera(layout, 'static', 4, '35mm', 16 / 9)!;
     const mid = keys.find(frame => Math.abs(frame.timeSec - 2) < 1e-6)!;
     const face = samplePrevisObject(driver, 0.5).position;
     const gap = new Vector3(...mid.position).distanceTo(face);

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { caller, clip, fakeVideoProvider, seedEditFilm, useFakeProvider } from './editFilm';
 import { expect, test } from './fixtures';
-import { cameraControls, cameraDial } from './steps';
+import { cameraControls, cameraField, selectInScene, expectNews } from './steps';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -135,21 +135,22 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await cameraControls(room);
     const [previs] = Object.values((await film.read()).nodes).filter((node: any) => node.stage === 'previs' && node.previsShots?.['p-rope']) as any[];
     const camera = async () => cameraOf((await film.read()).nodes[previs.id].previsShots['p-rope']);
-    await room.getByRole('group', { name: 'How close' }).getByRole('button', { name: 'Close-up', exact: true }).click();
+    await (await cameraField(room, 'Shot size')).getByRole('button', { name: /^Close-up\b/ }).click();
     await expect.poll(async () => (await camera()).camera.shotType).toBe('close_up');
 
-    // From above the picture goes into the corner, and a press on it brings it back.
-    await cameraDial(room, 'From above');
-    await expect(room.getByRole('group', { name: 'From above' })).toBeVisible();
+    await press('The set');
+    await expect(room.getByRole('button', { name: 'Camera', exact: true })).toBeVisible();
     await shoot(page, 'from-above');
-    await press('Back to the picture');
-    await expect(room.getByRole('group', { name: 'From above' })).toHaveCount(0);
+    await press('Camera');
+    await selectInScene(room, 'Mood');
+    await expect(room.getByRole('heading', { name: 'Mood of the light' })).toBeVisible();
+    await selectInScene(room, 'Camera');
 
     // The phone says why it will ask, then it is the camera.
-    await cameraDial(room, 'Movement');
-    await room.getByRole('spinbutton', { name: 'Seconds' }).fill('6');
-    await press('Done');
-    await press('Record a move');
+    const length = (await cameraField(room, 'Length')).getByRole('spinbutton');
+    await length.fill('6');
+    await length.blur();
+    await press('Record');
     await shoot(page, 'asks');
     await sheet(page, 'Use your phone as the camera').getByRole('button', { name: 'Turn the phone' }).click();
     await expect(room.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
@@ -174,8 +175,8 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await page.mouse.up();
     await press('Stop and keep it');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(room.getByRole('button', { name: 'Record again' })).toBeVisible();
-    await expect(room.getByRole('heading', { name: 'In words' })).toBeVisible();
+    await expect(room.getByRole('button', { name: 'Record' })).toBeVisible();
+    await expect(room.getByText('What the models are told')).toBeVisible();
     await shoot(page, 'recorded');
     await expect.poll(async () => (await camera()).camera.path?.keys.length ?? 0).toBeGreaterThan(5);
     const { keys } = (await camera()).camera.path;
@@ -187,14 +188,14 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     // Twice more on its side, turned upright in the middle: one recording never ends another. Escape stops and keeps it.
     for (const angle of [20, 40]) {
       await page.setViewportSize({ width: 844, height: 390 });
-      await press('Record again');
+      await press('Record');
       await hold(page, 0);
       await page.setViewportSize({ width: 390, height: 844 });
       await hold(page, angle);
       await page.waitForTimeout(700);
       await expect(room.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(room.getByRole('button', { name: 'Record again' })).toBeVisible();
+      await expect(room.getByRole('button', { name: 'Record' })).toBeVisible();
       await expect.poll(async () => {
         const path = (await camera()).camera.path.keys;
         return Math.round((looks(path.at(-1)) - looks(path[0])) / 5) * 5;
@@ -246,13 +247,13 @@ test('a small phone that keeps its movement to itself records with fingers', asy
     await fits(page);
   }
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
-  await cameraDial(room, 'Movement');
-  await room.getByRole('button', { name: 'Record a move' }).click();
+  await cameraControls(room);
+  await room.getByRole('button', { name: 'Record' }).click();
   await sheet(page, 'Use your phone as the camera').getByRole('button', { name: 'Turn the phone' }).click();
-  await expect(room.getByText(/told not to share how it moves/)).toBeVisible();
-  await expect(room.getByRole('button', { name: 'Turn the phone' })).toBeDisabled();
+  await expectNews(room, /told not to share how it moves/);
+  await expect(room.getByRole('button', { name: 'Turn the phone' })).toHaveCount(0);
 
-  await room.getByRole('button', { name: 'Record a move' }).click();
+  await room.getByRole('button', { name: 'Record' }).click();
   await expect(room.getByText(/Drag the picture to look around/)).toBeVisible();
   await page.mouse.move(180, 250);
   await page.mouse.down();
@@ -261,6 +262,6 @@ test('a small phone that keeps its movement to itself records with fingers', asy
   await page.mouse.up();
   await shoot(page, 'small-recording');
   await room.getByRole('button', { name: 'Stop and keep it' }).click();
-  await expect(room.getByRole('button', { name: 'Record again' })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Record' })).toBeVisible();
   await expect.poll(async () => cameraOf((await film.read()).nodes[film.previs.id].previsShots['p-lantern']).camera.path?.keys.length ?? 0).toBeGreaterThan(2);
 });

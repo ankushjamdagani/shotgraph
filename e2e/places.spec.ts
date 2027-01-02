@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, expect, createAsset, writeScriptScenes } from './fixtures';
 import { aliceWalks, fakeLanguageModel } from './languageModel';
-import { cameraDial, cameraMore, clickOnStage, goToShots, openShot } from './steps';
+import { cameraField, selectInScene, cameraMore, clickOnStage, goToShots, openShot } from './steps';
 import { effectiveOptics, verticalFov } from '../server/src/domain/previs/camera';
 
 test.describe.configure({ mode: 'parallel' });
@@ -230,7 +230,7 @@ async function setupStagedShot({
   // Create a scene at Yard gate with one shot in cut
   const script = Object.values(current.nodes).find((n: any) => n.stage === 'script') as any;
   const { sc_yard: yardScene } = await writeScriptScenes(request, base, script.id, [
-    { id: 'sc_yard', name: 'Alice crosses the yard.', locationId: gate.id },
+    { id: 'sc_yard', name: 'Alice crosses the yard.' },
   ]);
   const shotPlanId = 'shot-1';
   const patchedScene = await request.patch(`${base}/nodes/${yardScene.id}`, {
@@ -306,8 +306,8 @@ test('A shot can be staged in a planned 3D set, survives reload, and approves a 
   const { load, placeId, previsId, shotPlanId, openShotPrevis } = await setupStagedShot({ page, request, project });
 
   let room = await openShotPrevis();
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
-  await expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
+  await expect(room.getByText('Loading 3D set…')).toHaveCount(0, { timeout: 20_000 });
 
   // The open editor must take over the staged camera, not autosave its old one over it.
   await page.waitForTimeout(4000);
@@ -321,7 +321,7 @@ test('A shot can be staged in a planned 3D set, survives reload, and approves a 
   await openShot(page, 5, 1);
   room = page.getByRole('region', { name: 'Shot room' });
   await room.getByRole('tab', { name: 'Camera', exact: true }).click();
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
 
   // Approve rehearsal and verify stored still is not blank
   await room.getByRole('button', { name: /Approve/ }).click();
@@ -341,8 +341,8 @@ test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the 
   const { load, previsId, shotPlanId, openShotPrevis } = await setupStagedShot({ page, request, project });
 
   let room = await openShotPrevis();
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
-  await expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
+  await expect(room.getByText('Loading 3D set…')).toHaveCount(0, { timeout: 20_000 });
 
   await cameraMore(room, 'Open the 3D set');
   const viewer = page.getByRole('dialog', { name: 'Yard' });
@@ -373,7 +373,7 @@ test('Scouting from a staged shot saves a bookmark, sets the lens, and uses the 
 
   await page.reload();
   room = await openShotPrevis();
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
   await cameraMore(room, 'Open the 3D set');
   await expect(viewer.getByRole('button', { name: 'Gate 50' })).toBeVisible({ timeout: 20_000 });
 });
@@ -396,8 +396,8 @@ test("Set up cameras puts a scene's shots in its 3D set", async ({ page, request
   await page.screenshot({ path: test.info().outputPath('board.png') });
 
   const room = await openShotPrevis();
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
-  await expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
+  await expect(room.getByText('Loading 3D set…')).toHaveCount(0, { timeout: 20_000 });
   await page.screenshot({ path: test.info().outputPath('camera.png') });
 
   // The open editor must not save an old camera over the placed one.
@@ -448,8 +448,8 @@ test('Two scenes staged in one place can have different times of day without aff
 
   const script = Object.values(current.nodes).find((n: any) => n.stage === 'script') as any;
   const { sc_day: dayScene, sc_night: nightScene } = await writeScriptScenes(request, base, script.id, [
-    { id: 'sc_day', name: 'Alice crosses the yard by day.', locationId: gate.id },
-    { id: 'sc_night', name: 'Alice crosses the yard at night.', locationId: gate.id },
+    { id: 'sc_day', name: 'Alice crosses the yard by day.' },
+    { id: 'sc_night', name: 'Alice crosses the yard at night.' },
   ]);
 
   const dayShotId = 'shot-day';
@@ -515,15 +515,16 @@ test('Two scenes staged in one place can have different times of day without aff
   };
 
   const openLighting = async (room: Locator) => {
-    await cameraDial(room, 'Light');
+    await selectInScene(room, 'Mood');
+    await cameraField(room, 'Mood');
   };
 
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
 
   // Stage and approve the day scene
   let room = await openShotPrevis(5, 1);
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
-  await expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
+  await expect(room.getByText('Loading 3D set…')).toHaveCount(0, { timeout: 20_000 });
   await room.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(async () => {
     const fresh = await load();
@@ -534,8 +535,8 @@ test('Two scenes staged in one place can have different times of day without aff
 
   // Stage the night scene, switch its lighting to Night, apply, and approve
   room = await openShotPrevis(6, 1);
-  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
-  await expect(room.getByRole('status', { name: 'Loading 3D set…' })).toHaveCount(0, { timeout: 20_000 });
+  await expect(room.locator('[data-camera-field="Shot size"]')).toBeVisible({ timeout: 30_000 });
+  await expect(room.getByText('Loading 3D set…')).toHaveCount(0, { timeout: 20_000 });
 
   await openLighting(room);
   await room.getByRole('button', { name: 'Night', exact: true }).click();
