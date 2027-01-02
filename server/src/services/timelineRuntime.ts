@@ -311,9 +311,21 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         // The prepared source catalog may be reused while timing changes. Capture always installs this exact saved document.
         await page.evaluate(document => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { channel: 'shotgraph-timeline', type: 'document', document } })), doc);
         const rate = rationalFrameRate(doc.fps);
+        // PNG screenshots are RGB. Convert to the same matrix that the file
+        // declares, or the encoder and HD players can choose different defaults.
+        const rec709 = colorSpace === 'rec709';
+        const pad = 'pad=ceil(iw/2)*2:ceil(ih/2)*2';
+        const videoFilters = rec709
+            ? [pad, 'scale=out_color_matrix=bt709:out_range=tv', 'format=yuv420p',
+                'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'].join(',')
+            : pad;
+        const colorTags = rec709
+            ? ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+            : [];
         const codecArgs = isProResMaster
             ? ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
-            : ['-c:v', 'libx264', ...(options.intent === 'master_conform' ? ['-crf', '14'] : []), '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'];
+            : ['-c:v', 'libx264', ...(options.intent === 'master_conform' ? ['-crf', '14'] : []),
+                '-pix_fmt', 'yuv420p', '-vf', videoFilters, ...colorTags, '-movflags', '+faststart'];
         const ffmpegArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', ...codecArgs, output];
         await withSpan('process.exec', 'process', { 'process.command': 'ffmpeg', 'process.command_args': ffmpegArgs, 'process.cwd': project.projectRoot }, async encodeSpan => {
             const ffmpeg = spawn('ffmpeg', ffmpegArgs, { signal, stdio: ['pipe', 'ignore', 'pipe'] });
