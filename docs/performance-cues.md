@@ -27,6 +27,22 @@ node --import tsx scripts/fit-performance-cue.ts < observations.json
 
 The result uses lead frames 4–18 and response frames 0–8 inclusive. The action on response frame 3 lands at frame 18 of the assembled shot.
 
+## Checking a sustained change
+
+A blink or a flash of light may produce more motion than the intended reaction. For an independent check, run `node --import tsx scripts/fit-performance-cue.ts --verify` with this kind of input on standard input.
+
+```json
+{
+  "minimum": 3,
+  "threshold": 0.8,
+  "margin": 0.1,
+  "cuts": [2],
+  "samples": [[0.9,0.6], null, [0.95,0.5], [0.7,0.9], [0.6,0.94], [0.6,0.96]]
+}
+```
+
+Each pair contains similarities to the starting and desired final poses. A missing observation is `null`. The last segment must first show the starting pose and then sustain the final pose through the end for at least `minimum` frames. The stronger score must meet `threshold` and exceed the other by at least `margin`. A cut is the index of the first frame of the next segment. This example returns frame 3. Inconclusive evidence returns `null`. This check evaluates timing only and cannot override failed quality checks.
+
 ## Measurement contract
 
 - Count frames from zero. `cue` is relative to the start of the shot. Set `tolerance` in frames. Use the same frame rate for both sources and the timeline.

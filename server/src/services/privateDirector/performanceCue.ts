@@ -37,6 +37,37 @@ export type PerformanceEdit = {
   difference: number;
 };
 
+const similarity = z.number().finite().min(-1).max(1);
+const targetEvidence = z.object({
+  samples: z.array(z.tuple([similarity, similarity]).nullable()).min(1),
+  minimum: frame.positive(),
+  threshold: similarity,
+  margin: strength.positive(),
+  cuts: z.array(frame).default([]),
+});
+
+/** Verify a sustained change in pose independently of peak motion. The inputs
+ * are similarities to [starting pose, target pose] on each delivered frame.
+ * Require a visible change within a shot, not a new pose introduced by a cut.
+ */
+export function settledTargetFrame(input: unknown): number | undefined {
+  const { samples, minimum, threshold, margin, cuts } = targetEvidence.parse(input);
+  if (cuts.some(cut => cut === 0 || cut >= samples.length)) throw Error('Unexpected cut position.');
+  const lastCut = cuts.reduce((last, cut) => Math.max(last, cut), 0);
+  let start: number | undefined;
+  let sawOrigin = false;
+  for (let i = lastCut; i < samples.length; i++) {
+    const pair = samples[i];
+    if (pair && pair[0] >= threshold && pair[0] - pair[1] >= margin) sawOrigin = true;
+    if (pair && pair[1] >= threshold && pair[1] - pair[0] >= margin) {
+      start ??= i;
+    } else {
+      start = undefined;
+    }
+  }
+  if (sawOrigin && start !== undefined && samples.length - start >= minimum) return start;
+}
+
 // A sample uses a window [i - radius, i + radius]. Ignore any window touching
 // the other shot. An edit can otherwise look like the strongest performance.
 function peak(samples: Sample[], from: number, to: number, radius: number) {

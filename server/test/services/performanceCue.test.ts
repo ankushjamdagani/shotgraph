@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { fitPerformanceCue } from '../../src/services/privateDirector/performanceCue.js';
+import { fitPerformanceCue, settledTargetFrame } from '../../src/services/privateDirector/performanceCue.js';
+
+describe('settledTargetFrame', () => {
+  const away = [0.96, 0.73], toward = [0.72, 0.98];
+  const criteria = { minimum: 3, threshold: 0.8, margin: 0.1 };
+  it('finds the held change after a blink or brief false match', () => {
+    const samples = [away, toward, null, away, toward, toward, toward];
+    expect(settledTargetFrame({ ...criteria, samples })).toBe(4);
+  });
+  it('requires a visible starting pose after the last edit', () => {
+    const samples = [away, away, toward, toward, toward];
+    expect(settledTargetFrame({ ...criteria, samples, cuts: [2] })).toBeUndefined();
+    expect(settledTargetFrame({ ...criteria, samples, cuts: [1] })).toBe(2);
+    expect(() => settledTargetFrame({ ...criteria, samples, cuts: [5] })).toThrow();
+  });
+  it('reports insufficient evidence for ambiguous, partial or missing final poses', () => {
+    for (const uncertain of [null, [0.85, 0.87], [0.2, 0.55]]) {
+      expect(settledTargetFrame({ ...criteria, samples: [away, uncertain, toward, toward] })).toBeUndefined();
+    }
+  });
+});
 
 function example() {
   const samples = (n: number) => Array.from({ length: n }, () => ({ usable: true, motion: 1 as number | null }));
