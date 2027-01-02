@@ -398,8 +398,6 @@ export function SceneFloatingHud({
             previsFor={shotList.previsFor}
             frameIsOutdated={shotList.frameIsOutdated}
             sketchAction={shotList.sketchAction}
-            sketchStyleFor={shotList.sketchStyleFor}
-            onSketchStyleChange={shotList.setSketchStyle}
             breakdownAction={shotList.breakdownAction}
             refineAction={shotList.refineAction}
             generation={shotList.generation}

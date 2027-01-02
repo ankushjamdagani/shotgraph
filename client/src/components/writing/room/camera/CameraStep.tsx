@@ -21,14 +21,14 @@ export interface CameraStepProps {
   project: FilmProject; scene: VersionNode; previs?: VersionNode; shot: SceneShotEntry; planId: string; jobs?: readonly ProjectJob[];
   /** Somebody asked for this shot's camera: it is set up if there is none. One object per opening; nothing when passing by. */
   asked?: object;
-  picture: ReactNode; next?: ReactNode;
+  picture: ReactNode;
   onUpdateProject: (project: FilmProject) => void;
   onFlushSave: () => Promise<boolean>;
   onUndo?: () => void; onGoToFrame: () => void; onNoCamera?: () => void; onNeedsCamera: () => Promise<unknown>; onChangeShot: () => void;
 }
 
 /** The Camera step: which of its screens is shown, and what starts when it is opened. */
-export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, picture, next, onUpdateProject, onFlushSave, onUndo, onGoToFrame, onNoCamera, onNeedsCamera, onChangeShot }: CameraStepProps) {
+export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, picture, onUpdateProject, onFlushSave, onUndo, onGoToFrame, onNoCamera, onNeedsCamera, onChangeShot }: CameraStepProps) {
   const plans = useMemo(() => scene.shotList ?? [], [scene.shotList]);
   const state = cameraStepState({ project, scene, previs, shot, jobs });
   const [dial, setDial] = useState<CameraDial>('close');
@@ -108,7 +108,7 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
 
   if (!previs || waiting) {
     const shown = waiting && running && ['not-set-up', 'failed'].includes(state.kind) ? { kind: 'setting-up' as const, jobId: reserved?.making } : state;
-    return <CameraWaiting state={shown} sets={sets} action={shot.plan?.action} busy={starting.has(planId)} picture={picture} next={next} error={error?.planId === planId ? error.message : undefined}
+    return <CameraWaiting state={shown} sets={sets} action={shot.plan?.action} busy={starting.has(planId)} picture={picture} error={error?.planId === planId ? error.message : undefined}
       act={{
         setUp: () => void setUp(), myself: () => void myself(), noCamera: onNoCamera, cancel, toFrame: onGoToFrame,
         makeSet: makeSet && (() => void makeSet()), follow: () => void follow(), choosePlace: onChangeShot,
@@ -117,6 +117,6 @@ export function CameraStep({ project, scene, previs, shot, planId, jobs, asked, 
   }
   const locatedAt = shotLocation(project, previs, planId);
   return <CameraEditor key={key} sets={sets} makingSet={Boolean(locatedAt && placeJobForAsset(jobs ?? [], { id: locatedAt }))} project={project} node={previs} scene={scene} plans={plans} planId={planId} dial={dial} onDial={setDial} light={ownLight} cameraKey={cameraKey} onLight={setLight}
-    making={running && reserved && shotLocation(project, previs, planId) === reserved.locationId ? `Making camera ${reserved.number}…` : undefined} setChanged={state.kind === 'set-changed'} next={next}
+    making={running && reserved && shotLocation(project, previs, planId) === reserved.locationId ? `Making camera ${reserved.number}…` : undefined} setChanged={state.kind === 'set-changed'}
     onUpdateProject={onUpdateProject} onUndo={onUndo} onGoToFrame={onGoToFrame} onNoCamera={onNoCamera} onChangeShot={onChangeShot} />;
 }

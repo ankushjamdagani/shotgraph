@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  needsNoCamera, canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderDiagramSvg, shotSpecFromPanel,
+  needsNoCamera, canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotFraming, parseShotSize, parseShotType, renderDiagramSvg, shotSpecFromPanel,
   sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
-import type { ShotType } from '../../src/domain/storyboard.js';
+import { SEEN_FROM, SHOT_TYPES, shotFraming, type ShotType } from '../../src/domain/storyboard.js';
 
 const panel = { action: 'She turns.', notes: '', shotType: 'MCU' as const, lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
 
@@ -26,10 +26,22 @@ describe('panel spec', () => {
     expect(['extreme wide', 'wide', 'Medium', 'CU', 'extreme close-up', 'OTS MS', 'POV', 'Insert', 'macro detail'].map(parseShotSize))
       .toEqual(['EWS', 'WS', 'MS', 'CU', 'ECU', 'MS', undefined, 'Insert', 'Insert']);
     expect(['over the shoulder', 'POV', 'two shot', 'Medium Close-Up', 'extreme wide', 'OTS', 'nonsense'].map((text) => parseShotType(text)))
-      .toEqual(['OTS', 'POV', 'Two-shot', 'MCU', 'WS', 'OTS', undefined]);
-    // A shot type names framing and viewpoint at once: OTS and POV stand the camera at a shoulder or eyes, framed medium.
-    expect(shotSpecFromPanel({ ...panel, shotType: 'OTS' }, { viewpointSubject: 'Mara' })).toMatchObject({ viewpoint: 'ots', viewpointSubject: 'Mara', shotSize: 'MS', unparsed: [] });
-    expect(shotSpecFromPanel({ ...panel, shotType: 'POV' })).toMatchObject({ viewpoint: 'pov', shotSize: 'MS', unparsed: [] });
+      .toEqual([undefined, undefined, 'MS', 'MCU', 'EWS', undefined, undefined]);
+    expect(parseShotFraming('over the shoulder close-up')).toEqual({ shotType: 'CU', seenFrom: 'shoulder' });
+    expect(parseShotFraming('two-shot')).toEqual({ shotType: 'MS' });
+    expect(parseShotFraming('POV')).toEqual({ seenFrom: 'eyes' });
+    // Viewpoint and size compose independently; seenFrom without a size frames at medium.
+    expect(shotSpecFromPanel({ ...panel, shotType: 'MS', seenFrom: 'shoulder' }, { viewpointSubject: 'Mara' })).toMatchObject({ viewpoint: 'ots', viewpointSubject: 'Mara', shotSize: 'MS', unparsed: [] });
+    expect(shotSpecFromPanel({ ...panel, shotType: undefined, seenFrom: 'eyes' })).toMatchObject({ viewpoint: 'pov', shotSize: 'MS', unparsed: [] });
+    for (const size of [...SHOT_TYPES, undefined]) {
+      for (const seenFrom of [undefined, 'straight', ...SEEN_FROM] as const) {
+        const expectedViewpoint = seenFrom === 'shoulder' ? 'ots' : seenFrom === 'eyes' ? 'pov' : 'standard';
+        expect(shotFraming(size, seenFrom)).toEqual({
+          shotSize: size ?? (expectedViewpoint !== 'standard' ? 'MS' : undefined),
+          viewpoint: expectedViewpoint,
+        });
+      }
+    }
     expect(['L->R', 'left to right', 'looks screen right', 'R->L', 'looking left', 'to camera', 'up', 'down', 'sideways'].map(parseLook))
       .toEqual(['L->R', 'L->R', 'L->R', 'R->L', 'R->L', 'to_camera', 'up', 'down', undefined]);
     expect(parseLensMm('35mm Prime')).toBe(35);

@@ -155,9 +155,12 @@ test('Adding someone to one shot leaves the other shots of the scene as they wer
   const { load, one, finn, mara } = await film(page, request, project);
   await openShot(page, 1, 2);
   const room = page.getByRole('region', { name: 'Shot room' });
-  await room.getByRole('button', { name: 'Add a person or thing' }).click();
+  await room.getByRole('button', { name: /^In it/ }).click();
+  await page.getByRole('button', { name: 'Somebody or something new…' }).click();
   await page.getByRole('list', { name: 'Cast and places' }).getByRole('button', { name: /^Finn/ }).click();
-  await expect(room.getByRole('checkbox', { name: 'Finn' })).toBeChecked();
+  await room.getByRole('button', { name: /^In it: .*Finn/ }).click();
+  await expect(page.getByRole('checkbox', { name: 'Finn' })).toBeChecked();
+  await page.keyboard.press('Escape');
   const subjects = async () => (await load()).nodes[one.id].shotList.map((plan: any) => plan.subjectAssetIds?.includes(finn.id) ?? 'everyone');
   await expect.poll(subjects).toEqual([false, 'everyone', false]);
   await page.waitForTimeout(AUTOSAVE);
@@ -173,7 +176,7 @@ test('Typing or duplicating a shot while a cast change is being saved keeps both
   await page.reload();
   await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
-  await expect(room.getByRole('textbox', { name: 'What we see' })).toBeVisible();
+  await expect(room.getByRole('textbox', { name: 'What happens' })).toBeVisible();
   let slow = true;
   await page.route('**/cast', async (route) => {
     if (slow) await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -184,7 +187,7 @@ test('Typing or duplicating a shot while a cast change is being saved keeps both
 
   await face('Mara').click();
   await page.getByRole('region', { name: 'Mara' }).getByRole('button', { name: 'Not seen in scene 1' }).click();
-  await room.getByRole('textbox', { name: 'What we see' }).fill('Only the sea.');
+  await room.getByRole('textbox', { name: 'What happens' }).fill('Only the sea.');
   await expect.poll(async () => (await load()).nodes[one.id].shotList[0].action).toBe('Only the sea.');
   expect(await subjects()).toEqual([[], [], []]);
   await page.waitForTimeout(AUTOSAVE);
@@ -225,7 +228,7 @@ test('Deleting someone in a shot asks first, cleans the shot, and later edits st
   expect((await load()).nodes[one.id].shotList[0].subjectAssetIds).toEqual([]);
 
   await openShot(page, 1, 1);
-  await page.getByRole('textbox', { name: 'What we see' }).fill('Empty quay.');
+  await page.getByRole('textbox', { name: 'What happens' }).fill('Empty quay.');
   await expect.poll(async () => (await load()).nodes[one.id].shotList[0].action).toBe('Empty quay.');
 });
 
@@ -260,7 +263,7 @@ test('Escape closes the card, gives the face its focus back and leaves the shot 
   const { face } = await film(page, request, project);
   await openShot(page, 1, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
-  await expect(room.getByRole('textbox', { name: 'What we see' })).toBeVisible();
+  await expect(room.getByRole('textbox', { name: 'What happens' })).toBeVisible();
   await face('Mara').click();
   await page.getByRole('region', { name: 'Mara' }).getByRole('textbox').fill('A red scarf');
   await page.keyboard.press('Escape');

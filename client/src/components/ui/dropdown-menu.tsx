@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 import { DropdownMenu as Primitive } from 'radix-ui';
 import { cn } from './cn';
+import { usePhone } from './usePhone';
 export const DropdownMenu = Primitive.Root;
 export const DropdownMenuTrigger = Primitive.Trigger;
 export function DropdownMenuContent({
@@ -9,10 +10,18 @@ export function DropdownMenuContent({
   sideOffset = 6,
   ...props
 }: React.ComponentProps<typeof Primitive.Content>) {
+  const phone = usePhone();
+  const pressed = React.useRef(false);
   return (
     <Primitive.Portal>
       <Primitive.Content
         data-sheet
+        // A sheet comes up under the press that opened it. Letting go of that press must not choose what lies there.
+        onPointerDownCapture={() => { pressed.current = true; }}
+        onPointerUpCapture={(event) => {
+          if (phone && !pressed.current) event.stopPropagation();
+          pressed.current = false;
+        }}
         sideOffset={sideOffset}
         className={cn(
           'z-[60] min-w-44 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog data-[state=open]:animate-enter motion-reduce:animate-none',

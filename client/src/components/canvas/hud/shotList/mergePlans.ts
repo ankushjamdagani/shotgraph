@@ -12,6 +12,7 @@ export function normalizePlanPayload(plan: ShotPlan): ShotPlan {
   if (plan.aspectRatio) next.aspectRatio = plan.aspectRatio;
   if (plan.label?.trim()) next.label = plan.label.trim();
   if (plan.shotType) next.shotType = plan.shotType;
+  if (plan.seenFrom) next.seenFrom = plan.seenFrom;
   if (plan.lens?.trim()) next.lens = plan.lens.trim();
   if (plan.movement?.trim()) next.movement = plan.movement.trim();
   if (plan.transition?.trim()) next.transition = plan.transition.trim();

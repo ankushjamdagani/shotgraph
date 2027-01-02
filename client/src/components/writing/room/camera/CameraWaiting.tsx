@@ -29,10 +29,10 @@ export interface WaitingActions {
 const sentences = (reason: string | undefined, then: string) => reason ? `${reason.trim().replace(/[^.!?]$/, '$&.')} ${then}` : then;
 
 /** Everything the Camera step says while there is no camera to look at. */
-export function CameraWaiting({ state, action, busy, picture, next, act, error, sets }: {
+export function CameraWaiting({ state, action, busy, picture, act, error, sets }: {
   /** What makes a 3D set. */
   sets: AiActionState;
-  state: CameraStepState; action?: string; busy: boolean; picture: ReactNode; next?: ReactNode; act: WaitingActions; error?: string;
+  state: CameraStepState; action?: string; busy: boolean; picture: ReactNode; act: WaitingActions; error?: string;
 }) {
   const place = 'place' in state ? state.place.name ?? 'this place' : '';
   const setUp = <Button key="set" disabled={busy} onClick={act.setUp}>{busy ? 'Setting up…' : 'Set up the camera'}</Button>;
@@ -82,13 +82,12 @@ export function CameraWaiting({ state, action, busy, picture, next, act, error, 
         <h3 className="text-xs font-semibold text-text-primary">From your plan</h3>
         <p className="text-writing leading-relaxed text-text-secondary">{action?.trim() || 'Nothing is written for this shot yet.'}</p>
       </section>}
+      status={working ? <p className="text-xs text-text-secondary">{state.kind === 'making-set' ? (state.follows ? 'You can leave. This shot’s camera follows by itself.' : 'You can leave. The set is there when it is done.') : 'You can leave. The camera waits here when it is done.'}</p> : undefined}
       action={<>
-        {working && <p className="text-xs text-text-secondary">{state.kind === 'making-set' ? (state.follows ? 'You can leave. This shot’s camera follows by itself.' : 'You can leave. The set is there when it is done.') : 'You can leave. The camera waits here when it is done.'}</p>}
-        {waits ? <Button className="w-full" onClick={act.toFrame}>Go to the frame</Button> : <>
-          {!(state.kind === 'no-set' && state.again) && <Button className="w-full" variant="secondary" disabled={busy || state.kind === 'setting-up'} onClick={act.myself}>Set it up myself</Button>}
-          {act.noCamera && <Button className="w-full" variant="ghost" disabled={busy} onClick={act.noCamera}>No camera needed</Button>}
+        {waits ? <Button onClick={act.toFrame}>Go to the frame</Button> : <>
+          {act.noCamera && <Button variant="ghost" disabled={busy} onClick={act.noCamera}>No camera needed</Button>}
+          {!(state.kind === 'no-set' && state.again) && <Button variant="secondary" disabled={busy || state.kind === 'setting-up'} onClick={act.myself}>Set it up myself</Button>}
         </>}
-        {next}
       </>}
     />
   );

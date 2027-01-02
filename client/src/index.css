@@ -175,9 +175,6 @@ input, textarea { caret-color: var(--accent-primary); }
 
 /* Sonner's portalled markup needs a small integration stylesheet. */
 [data-sonner-toaster] { font-family: inherit; z-index: 100; }
-/* In the shot room the lower right corner holds the main button, so messages go below it, over the row of shots. On a phone they stand above it. */
-body:has([aria-label='Shot room']) [data-sonner-toaster][data-y-position='bottom'] { bottom: 16px !important; }
-@media (max-width: 639px) { body:has([aria-label='Shot room']) [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(148px + env(safe-area-inset-bottom)) !important; } }
 [data-sonner-toast][data-styled='true'] { padding-right: 44px; }
 [data-sonner-toast][data-styled='true'] [data-description] { color: var(--text-primary); opacity: .85; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 [data-sonner-toast][data-styled='true'] [data-close-button] { top: 50%; right: 12px; left: auto; transform: translateY(-50%); width: 24px; height: 24px; border: 0; background: transparent; color: var(--text-muted); border-radius: var(--radius-control); }

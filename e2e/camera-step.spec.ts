@@ -98,7 +98,8 @@ test('opening Camera sets it up once, and passing by sets nothing up', async ({ 
   expect(cameraOf(await shotOf('one'))).toMatchObject({ number: 1, stagedIn: {} });
 
   // The next shot is only looked at on the way past.
-  await room.getByRole('navigation', { name: 'Shots of the scene' }).getByRole('button', { name: /^Shot 2, / }).click();
+  await room.getByRole('button', { name: /shot menu$/ }).click();
+  await page.getByRole('menuitem', { name: 'Next shot' }).click();
   await expect(room.getByRole('heading', { name: 'No camera yet' })).toBeVisible();
   await page.waitForTimeout(1500);
   expect((await shotOf('two'))?.cameras ?? []).toHaveLength(0);
@@ -226,6 +227,8 @@ test('without a 3D set the step says so, and a shot can go on without a camera',
   await tab('Camera').click();
   await room.getByRole('button', { name: 'No camera needed' }).click();
   await expect.poll(async () => (await load()).nodes[scene.id].shotList[1].noCamera).toBe(true);
+  // The shot goes on to its frame by itself.
+  await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true');
   await tab('Camera').click();
   await expect(room.getByRole('heading', { name: 'No camera for this shot' })).toBeVisible();
   await room.getByRole('button', { name: 'Set one up after all' }).click();
@@ -315,7 +318,8 @@ test('a change from another tab stays, a light stays with its camera, and Skip s
   await room.getByRole('button', { name: 'Night', exact: true }).click();
   await expect.poll(async () => Boolean(cameraOf(await shotOf('one')).lightRig)).toBe(true);
   await shoot(page, 'light-own');
-  await room.getByRole('button', { name: 'Skip' }).click();
+  await room.getByRole('button', { name: /shot menu$/ }).click();
+  await page.getByRole('menuitem', { name: 'Next shot' }).click();
   await expect(room.getByRole('heading', { name: 'No camera yet' })).toBeVisible();
   await page.waitForTimeout(1500);
   expect((await shotOf('two'))?.cameras ?? []).toHaveLength(0);
@@ -337,19 +341,22 @@ test('a sketch gives its framing to a new camera, only when somebody asks', asyn
   await tab('Plan').click();
   const sketch = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   await room.getByLabel('Import a sketch').setInputFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch });
-  const tools = room.getByRole('group', { name: 'Sketch' });
-  await expect(tools.getByRole('button', { name: 'Compare' })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Compare' })).toBeVisible();
   // A sketch alone changes nothing.
   expect((await shotOf('one')).cameras).toHaveLength(1);
   expect(model.images.flat()).toEqual([]);
 
-  await tools.getByRole('button', { name: 'Choose model for Use this framing' }).click();
+  await tab('Camera').click();
+  await expect(room.getByRole('group', { name: 'Camera controls' })).toBeVisible({ timeout: 30_000 });
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await page.getByRole('menuitem', { name: 'Choose model for Use this framing' }).hover();
   await expect(page.getByRole('menuitem', { name: /Claude CLI/ })).toBeDisabled();
   await page.getByRole('menuitem', { name: /Codex CLI/ }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(0);
-  await expect(tools.getByRole('button', { name: /^Use this framing/ })).toBeEnabled();
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Use this framing/ })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('use-this-framing.png') });
-  await tools.getByRole('button', { name: /^Use this framing/ }).click();
+  await page.getByRole('menuitem', { name: /^Use this framing/ }).click();
   await expect(tab('Camera')).toHaveAttribute('aria-selected', 'true');
   await expect.poll(async () => (await shotOf('one')).cameras.map((camera: any) => Boolean(camera.making)), { timeout: 30_000 }).toEqual([false, false]);
   const [first, second] = (await shotOf('one')).cameras;
@@ -360,9 +367,9 @@ test('a sketch gives its framing to a new camera, only when somebody asks', asyn
   await loaded();
   await page.screenshot({ path: info.outputPath('framed-camera.png') });
 
-  await tab('Plan').click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(tools.getByRole('button', { name: /^Use this framing/ })).toBeVisible();
+  await room.getByRole('button', { name: 'More for this camera' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Use this framing/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

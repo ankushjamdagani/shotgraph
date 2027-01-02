@@ -114,20 +114,24 @@ test('the room walks the film: one note makes another take, and what fits leads 
     await player.getByRole('slider', { name: 'Time' }).fill('5');
     await expect(player.getByText('0:05 / 0:06')).toBeVisible();
 
-    // The row at the foot holds the shots of the scene; the arrows go on into the next.
-    const strip = room.getByRole('navigation', { name: 'Shots of the scene' });
-    await expect(strip.getByRole('button')).toHaveCount(3);
-    await strip.getByRole('button', { name: 'Shot 2, Her face. Done' }).click();
+    await expect(page.locator('[data-lane-index="0"] [aria-label^="Open shot "]')).toHaveCount(3);
+    // The shot menu navigates between shots of the film.
+    const stepShot = async (item: 'Previous shot' | 'Next shot') => {
+      await room.getByRole('button', { name: /shot menu$/ }).click();
+      await page.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    await stepShot('Next shot');
     await expect(room.getByRole('button', { name: 'Her face, shot menu' })).toBeVisible();
-    await room.getByRole('button', { name: 'Next shot' }).click();
+    await expect(tab('Take')).toHaveAccessibleDescription('Done');
+    await stepShot('Next shot');
     // This one has a camera only.
     await expect(room.getByRole('button', { name: 'The lantern goes out, shot menu' })).toBeVisible();
     await expect(tab('Frame')).toHaveAttribute('aria-selected', 'true');
     await expect(room.getByRole('button', { name: 'Make the frame', exact: true })).toBeVisible();
-    await room.getByRole('button', { name: 'Next shot' }).click();
+    await stepShot('Next shot');
     await expect(tab('Plan')).toHaveAttribute('aria-selected', 'true');
     await expect(tab('Frame')).toHaveAttribute('aria-disabled', 'true');
-    for (let back = 0; back < 2; back += 1) await room.getByRole('button', { name: 'Previous shot' }).click();
+    for (let back = 0; back < 2; back += 1) await stepShot('Previous shot');
     await expect(room.getByRole('button', { name: 'Her face, shot menu' })).toBeVisible();
     await tab('Take').click();
 

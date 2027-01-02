@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Film, MoreHorizontal } from 'lucide-react';
 import { approvedCameraOf } from '../../../../../../server/src/domain/shotCameras';
 import { alignedSourceStart } from '../../../../../../server/src/domain/generationTiming';
@@ -43,7 +43,7 @@ import { useTakeRequest } from './useTakeRequest';
 import { useTakeNote, type LastingWords } from './useTakeWords';
 
 /** The Take step: the shot as it moves. */
-export function TakeStep({ project, node, plan, frames, takes, makes, lasting, shown, flag, frameApproved, nameOf, jobs, lines, next, nextWaiting, onShow, onKeep, onOpenCamera, onOpenFrame, onOpenCodeTake, onPlaceTake, onMediaDrop, onUpdateProject }: {
+export function TakeStep({ project, node, plan, frames, takes, makes, lasting, shown, flag, frameApproved, nameOf, jobs, lines, next, onShow, onKeep, onOpenCamera, onOpenFrame, onOpenCodeTake, onPlaceTake, onMediaDrop, onUpdateProject }: {
   project: FilmProject; node: VersionNode; plan: ShotPlan;
   frames: ReturnType<typeof useShotFrames>; takes: ReturnType<typeof useShotTakes>;
   /** Making a take, which goes on while Frame is open. */
@@ -53,7 +53,7 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
   shown?: VersionNode;
   flag?: ShotFlag; frameApproved: boolean;
   nameOf: (take: VersionNode) => string;
-  jobs?: readonly ProjectJob[]; lines: ReturnType<typeof coveredLines>; next: NextInLine; nextWaiting?: ReactNode;
+  jobs?: readonly ProjectJob[]; lines: ReturnType<typeof coveredLines>; next: NextInLine;
   onShow: (takeId: string) => void;
   /** Leaves what is older as it is. False when that could not be saved. */
   onKeep: () => Promise<boolean>;
@@ -198,8 +198,8 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
   const oldFrame = flag?.kind === 'frame_camera' || flag?.kind === 'frame_plan' ? flag : undefined;
   const oldTake = shown && (flag?.kind === 'take_frame' || flag?.kind === 'take_camera') ? flag : undefined;
   const again = <Button size={phone ? undefined : 'sm'} variant={phone ? 'secondary' : 'primary'} className={phone ? 'w-full' : undefined} disabled={!canStart} onClick={() => void make()}>Make it again</Button>;
-  const makeButton = (label: string, primary: boolean) => (
-    <Button className="w-full" variant={primary ? 'primary' : 'secondary'} disabled={!canStart} onClick={() => void make()}>{label}</Button>
+  const makeButton = (label: string, primary: boolean, full = true) => (
+    <Button className={full ? 'w-full' : undefined} variant={primary ? 'primary' : 'secondary'} disabled={!canStart} onClick={() => void make()}>{label}</Button>
   );
   const info = code ? motionTakeInfo(shown?.artifacts.metadata) : undefined;
 
@@ -294,17 +294,18 @@ export function TakeStep({ project, node, plan, frames, takes, makes, lasting, s
           </>}
         </>}
       </>}
-      action={<>
+      status={<>
         {lost && !making && <Note alert title="It is not clear whether the take was started" actions={<Button size="sm" variant="secondary" disabled={!frameApproved} onClick={() => void make(true)}>It is not there, make it</Button>}>Look at the queue of your video server first. If the take is there, another one costs twice.</Note>}
         {error && <Note alert title={failed ? unsaved ? 'The take was not saved' : 'The take was not made' : 'Takes can’t be made now'}
           actions={failed && <Button size="sm" variant="secondary" disabled={!unsaved && !ready} onClick={() => void retry()}>Try again</Button>}>{error}{failed && !unsaved && ' Your words are safe.'}</Note>}
         {making && <p className="text-xs text-text-secondary">You can leave. The take waits here when it is done.</p>}
-        {main === 'make' && makeButton('Make the take', true)}
-        {main === 'open-code' && <Button className="w-full" onClick={() => onOpenCodeTake(shown!.id)}>Open the code animation</Button>}
-        {main === 'use' && <Button className="w-full" disabled={going || takes.takeBusy || frames.keeping} onClick={() => void use()}>{inFilm ? 'Keep' : 'Use'} {said}, go {next.to}<ArrowRight aria-hidden /></Button>}
-        {main === 'go' && <Button className="w-full" variant={making ? 'secondary' : 'primary'} disabled={going} onClick={next.go}>Go {next.to}<ArrowRight aria-hidden /></Button>}
+      </>}
+      action={<>
+        {main === 'make' && makeButton('Make the take', true, false)}
+        {main === 'open-code' && <Button onClick={() => onOpenCodeTake(shown!.id)}>Open the code animation</Button>}
+        {main === 'use' && <Button disabled={going || takes.takeBusy || frames.keeping} onClick={() => void use()}>{inFilm ? 'Keep' : 'Use'} {said}, go {next.to}<ArrowRight aria-hidden /></Button>}
+        {main === 'go' && <Button variant={making ? 'secondary' : 'primary'} disabled={going} onClick={next.go}>Go {next.to}<ArrowRight aria-hidden /></Button>}
         {phone && oldTake && again}
-        {nextWaiting}
       </>}
     />
   );

@@ -1,10 +1,10 @@
-import { effectivePlan } from '../domain/reframe.js';
+import { cameraViewpointSubject, effectivePlan } from '../domain/reframe.js';
 import { approvedCameraOf, shotCameraOf } from '../domain/shotCameras.js';
 import { previsAt } from '../domain/shotSet.js';
 import { treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
-import { shotViewpointSubject, viewpointWords } from '../domain/storyboard.js';
+import { viewpointWords } from '../domain/storyboard.js';
 import { cameraReport, cameraReportText } from '../domain/cameraReport.js';
 // Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
 import { createHash } from 'node:crypto';
@@ -103,7 +103,7 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction && !moveDirection(move.move) ? DIRECTION_WORDS[move.direction] : '']
       .filter(Boolean).join(' ');
   const base = [
-    viewpointWords({ shotType: spec.viewpoint === 'ots' ? 'OTS' : spec.viewpoint === 'pov' ? 'POV' : undefined }, spec.viewpointSubject),
+    viewpointWords({ seenFrom: spec.viewpoint === 'ots' ? 'shoulder' : spec.viewpoint === 'pov' ? 'eyes' : undefined }, spec.viewpointSubject),
     spec.projection === 'fisheye' ? 'fisheye lens, strong barrel distortion' : undefined,
     words?.cameraElevation.toLowerCase(),
     spec.shotSize ? SIZE_WORDS[spec.shotSize] : undefined,
@@ -138,9 +138,10 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const counting = shotCameraOf(project, previs, panel.id);
   const approvedRehearsalId = approvedCameraOf(project, previs, panel.id)?.approvedRehearsal?.id;
   const words = rehearsal && rehearsalCameraWords(rehearsal);
-  const spec = shotSpecFromPanel(effectivePlan(panel, rehearsal?.camera, rehearsal?.durationSec), {
+  const effective = effectivePlan(panel, rehearsal?.camera, rehearsal?.durationSec);
+  const spec = shotSpecFromPanel(effective, {
     lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
-    viewpointSubject: shotViewpointSubject(project.assets, panel) });
+    viewpointSubject: cameraViewpointSubject(project.assets, effective, rehearsal?.blocking) });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
   const scene = board;
   const sceneId = shot.sceneId ?? scene?.sceneId;

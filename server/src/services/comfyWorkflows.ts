@@ -1,3 +1,6 @@
+import { cameraViewpointSubject, effectivePlan } from '../domain/reframe.js';
+import { resolvePlan } from '../domain/shotPlan.js';
+import { viewpointWords } from '../domain/storyboard.js';
 import { shotRehearsalState } from './shotRehearsalState.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -205,6 +208,13 @@ function planWithParts(project: FilmProject, nodeId: string, promptOverride?: st
     ),
   };
   const shotConcept = lines(...Object.values(parts));
+  const foundPlan = target.stage === 'shot' ? resolvePlan(project, target.id) : undefined;
+  const effective = foundPlan ? effectivePlan(foundPlan.plan, overrides) : undefined;
+  const viewpoint = effective
+    ? viewpointWords(effective, cameraViewpointSubject(project.assets, effective, rehearsal?.blocking))
+    : overrides.seenFrom && overrides.seenFrom !== 'straight'
+      ? viewpointWords({ seenFrom: overrides.seenFrom })
+      : undefined;
   return { parts, plan: resolveCreativePlan({
     shotConcept,
     targetPlatform: 'comfyui',
@@ -212,6 +222,7 @@ function planWithParts(project: FilmProject, nodeId: string, promptOverride?: st
     durationSec,
     fps: rehearsal?.fps ?? project.fps,
     shotType: (overrides.shotType as ShotType | undefined) ?? 'medium_shot',
+    viewpoint,
     lensFocalLength: overrides.lensFocalLength,
     cameraBody: overrides.cameraBody,
     aperture: overrides.aperture,

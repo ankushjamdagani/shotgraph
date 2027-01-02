@@ -17,3 +17,7 @@ it('says what the camera was made from and what the plan says now', () => {
 it('leaves out what no camera is made from', () => {
   expect(rows({ frame: { id: 'sketch' }, label: 'New name', reference: 'assets/a.png' })).toEqual([]);
 });
+
+it('reports where the shot is seen from apart from its size', () => {
+  expect(rows({ seenFrom: 'shoulder' })).toEqual([{ name: 'Seen from', from: 'Straight on', to: 'Over the shoulder' }]);
+});

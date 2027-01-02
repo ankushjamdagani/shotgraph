@@ -1,4 +1,9 @@
 import { expect, it } from 'vitest';
+import { cameraInUseOf } from '../../src/domain/shotCameras.js';
+import { cameraChanges } from '../../src/domain/shotSet.js';
+import { approveCamera } from '../../src/services/cameraApproval.js';
+import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
+import { shotProject } from '../helpers/shotProject.js';
 import { planPrevisCamera } from '../../src/domain/previs/camera.js';
 import { effectivePlan, rebaseFraming, reframe, type ShotCameraSettings } from '../../src/domain/reframe.js';
 import type { ShotPlan } from '../../src/domain/storyboard.js';
@@ -36,7 +41,50 @@ it('no change leaves the framing alone', () => expect(reframe(layout, plan, wide
 it('lays the camera over the plan, and keeps a viewpoint the size already implies', () => {
   expect(effectivePlan(plan, { ...wide, shotType: 'close_up', lensFocalLength: '85mm', cameraMovement: 'push_in' }))
     .toMatchObject({ shotType: 'CU', lens: '85mm', movement: 'push_in' });
-  expect(effectivePlan({ ...plan, shotType: 'OTS' }, { ...wide, shotType: 'medium_shot' }).shotType).toBe('OTS');
+  expect(effectivePlan({ ...plan, shotType: 'MS', seenFrom: 'shoulder' }, { ...wide, shotType: 'medium_shot' })).toMatchObject({ shotType: 'MS', seenFrom: 'shoulder' });
+  expect(effectivePlan({ ...plan, shotType: 'MS', seenFrom: 'shoulder' }, { ...wide, shotType: 'medium_shot', seenFrom: 'straight' }).seenFrom).toBeUndefined();
+});
+it.each(['eyes', 'shoulder'] as const)('approves and prompts from Leon’s %s with Mara first in the plan', seenFrom => {
+  const project = shotProject();
+  const scene = project.nodes.board_1;
+  const previs = project.nodes.previs_1;
+  project.assets!.asset_leon = { ...project.assets!.asset_mara, id: 'asset_leon', name: 'Leon' };
+  const panel = scene.shotList![0];
+  panel.subjectAssetIds = ['asset_mara', 'asset_leon'];
+  delete panel.look;
+  const shot = previs.previsShots![panel.id];
+  const camera = cameraInUseOf(project, previs, panel.id)!;
+  const staged = previsLayoutSchema.parse({
+    objects: [layout.objects[0], { ...layout.objects[0], name: 'Leon', position: [1.5, 0.9, 0] }],
+    camera: { subjects: ['Mara', 'Leon'], angle: 'eye', side: 'left' },
+  });
+  camera.camera = { seenFrom };
+  staged.camera = reframe(staged, panel, {}, camera.camera, project.assets);
+  camera.changes = cameraChanges(project, previs, scene.shotList, panel.id, camera, staged);
+  const { shotId } = approveCamera(project, { scene, previs, plan: panel, shot, camera });
+  const filmed = project.nodes[shotId];
+  expect(filmed.sourceRehearsal?.id).toBe(camera.approvedRehearsal?.id);
+  filmed.sourceRehearsal!.frames = { startUrl: 'assets/start.png', endUrl: 'assets/end.png', capturedAt: '2026-01-01T00:00:00Z' };
+  const composition = resolveShotComposition(project, filmed, 'start');
+  const { prompt } = buildStoryboardFramePrompt({
+    project, node: scene, panel, composition, keyframe: true, style: 'storyboard_sketch', supportedAspectRatios: [],
+  });
+  expect(prompt).toContain(seenFrom === 'eyes' ? 'point of view of Leon' : 'over Leon’s shoulder');
+});
+
+it('reframes when only seenFrom changes', () => {
+  const twoLayout = previsLayoutSchema.parse({
+    objects: [
+      { name: 'Mara', shape: 'box', kind: 'actor', color: '#3366ff', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] },
+      { name: 'Leon', shape: 'box', kind: 'actor', color: '#ff6633', position: [1.5, 0.9, 0], size: [0.5, 1.8, 0.4] },
+    ],
+    camera: { subjects: ['Mara', 'Leon'], angle: 'eye', side: 'left', anchor: 'center', lensMm: 35, fill: 0.5, follow: false },
+  });
+  const otsCamera = reframe(twoLayout, plan, wide, { ...wide, seenFrom: 'shoulder' });
+  expect(otsCamera?.shoulder).toBe(true);
+  const straightCamera = reframe({ ...twoLayout, camera: otsCamera }, { ...plan, seenFrom: 'shoulder' }, { ...wide }, { ...wide, seenFrom: 'straight' });
+  expect(straightCamera?.shoulder).toBeUndefined();
+  expect(straightCamera?.mount).toBeUndefined();
 });
 it('saving the lens the panel shows for a camera without one is no change', () => {
   const open = { ...plan, lens: undefined } as ShotPlan;

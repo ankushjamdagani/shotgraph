@@ -170,7 +170,7 @@ test('a scene, previs, take or cut picked in one view is the one in use in the o
   await expect(page.getByRole('alertdialog')).toContainText('The film will switch to “Scene 1”.');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(variantPill(page, 'Scene', 'scene 1')).toHaveCount(0);
-  expect(await clips()).toEqual(before);
+  await expect.poll(clips).toEqual(before);
 
   // Cuts.
   await linear('Edit');

@@ -74,11 +74,16 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await page.getByRole('button', { name: /^Open shot 3, The lantern/ }).click();
     await expect(page.getByRole('navigation', { name: 'Views' })).toHaveCount(0);
 
-    // Its scene's shots are behind its name.
-    await press(/shots of the scene$/);
-    await sheet(page, 'Shots of the scene').getByRole('button', { name: /^1 Mara waits/ }).click();
-    await expect(room.getByRole('button', { name: /^1 Mara waits, shots/ })).toBeVisible();
-    await press('All shots');
+    // Its shot menu navigates between shots and back to All shots.
+    await press(/shot menu$/);
+    await page.getByRole('menuitem', { name: 'Previous shot' }).click();
+    await expect(room.getByRole('button', { name: '2 Her face', exact: true })).toBeVisible();
+    await press(/shot menu$/);
+    await page.getByRole('menuitem', { name: 'Previous shot' }).click();
+    await expect(room.getByRole('button', { name: '1 Mara waits', exact: true })).toBeVisible();
+    await press(/shot menu$/);
+    await expect(page.getByRole('menuitem', { name: 'Previous shot' })).toBeDisabled();
+    await page.getByRole('menuitem', { name: 'All shots' }).click();
     await page.getByRole('button', { name: 'Scene 1 of 2' }).click();
     await sheet(page, 'Scenes').getByRole('button', { name: /^2/ }).click();
     await page.getByRole('button', { name: /^Open shot 1, Untying the rope/ }).click();
@@ -94,9 +99,10 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     // While somebody writes there is the picture, the field and the way out.
     await room.getByRole('tab', { name: 'Plan', exact: true }).click();
     // Turned on its side, a drawing is still there.
-    await press('Draw');
+    await press('New picture');
+    await page.getByRole('menuitem', { name: 'Draw it myself' }).click();
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect(room.getByRole('button', { name: 'Thin' })).toBeVisible();
+    await expect(room.getByRole('button', { name: 'Thin', exact: true })).toBeVisible();
     await room.locator('canvas').first().evaluate((canvas) => { canvas.dataset.same = 'yes'; });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(room.locator('canvas[data-same]')).toHaveCount(1);

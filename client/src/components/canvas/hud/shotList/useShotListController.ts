@@ -2,7 +2,7 @@ import { needsNoCamera } from '../../../../../../server/src/domain/shotSpec';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
 import { shotPlannerInput, withFreshPlanIds } from '../../../../../../server/src/domain/shotPlannerInput';
-import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
+import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
 import { activePrevis, activeShot } from '../../../../../../server/src/domain/activeChoices';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
@@ -112,11 +112,6 @@ export function useShotListController({
   const setsAction = useAiAction(project, 'place.plan', onUpdateProject);
   const refineAction = useAiAction(project, 'shotList.refine', onUpdateProject);
   const sketchAction = useAiAction(project, 'sketch.generate', onUpdateProject);
-  const [sketchStyles, setSketchStyles] = useState<Record<string, StoryboardFrameStyle>>({});
-  const sketchStyleFor = (plan: Pick<ShotPlan, 'id' | 'frame'>): StoryboardFrameStyle =>
-    sketchStyles[plan.id] ?? plan.frame?.style ?? 'storyboard_sketch';
-  const setSketchStyle = (planId: string, style: StoryboardFrameStyle) =>
-    setSketchStyles((previous) => ({ ...previous, [planId]: style }));
   const generation = useSkillGeneration(
     textModelEngine((plannerAction === 'refine' ? refineAction : breakdownAction).model?.id) ?? 'antigravity-cli',
     'script',
@@ -247,7 +242,6 @@ export function useShotListController({
     }
     const parsed = parseImageModelId(sketchAction.model?.id);
     if (!parsed) return;
-    const style = sketchStyleFor(plan);
     if (isLookShiftDirty) {
       showPanelIssue(plan.id, 'Apply Direction changes before drawing a sketch.');
       return;
@@ -263,6 +257,7 @@ export function useShotListController({
       label: savedInput.label ?? null,
       action: savedInput.action,
       shotType: savedInput.shotType ?? null,
+      seenFrom: savedInput.seenFrom ?? null,
       locationId: savedInput.locationId ?? null,
       lens: savedInput.lens ?? null,
       movement: savedInput.movement ?? null,
@@ -288,7 +283,7 @@ export function useShotListController({
             modelId: parsed.modelId,
             workflowId: parsed.workflowId,
             requestId: crypto.randomUUID(),
-            style,
+            style: 'storyboard_sketch',
             aspectRatio: plan.aspectRatio ?? draft.aspectRatio,
             planSnapshot,
           }),
@@ -599,8 +594,6 @@ export function useShotListController({
     breakdownAction,
     refineAction,
     sketchAction,
-    sketchStyleFor,
-    setSketchStyle,
     generation,
     plannerAction,
     plannerInstruction,

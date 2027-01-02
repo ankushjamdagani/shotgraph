@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { ArrowRight, MoreHorizontal } from 'lucide-react';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { approvedCameraOf } from '../../../../../../server/src/domain/shotCameras';
@@ -33,7 +33,7 @@ import { useFrameInputs } from './useFrameInputs';
 const field = 'mt-2 block w-full resize-none rounded-md border border-control bg-surface p-3 font-normal [field-sizing:content] focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
 
 /** The Frame step: the picture a take starts from, and the one it may end on. */
-export function FrameStep({ project, scene, node, plan, frames, which, flag, approved, jobs, lines, next, onWhich, onMake, onKeep, onOpenCamera, onTake }: {
+export function FrameStep({ project, scene, node, plan, frames, which, flag, approved, jobs, lines, onWhich, onMake, onKeep, onOpenCamera, onTake }: {
   project: FilmProject; scene?: VersionNode; node: VersionNode; plan: ShotPlan;
   /** Shared with Take, which asks about an older frame too. */
   frames: ReturnType<typeof useShotFrames>;
@@ -42,7 +42,7 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   flag?: ShotFlag;
   /** Every frame the shot wants is approved. */
   approved: boolean;
-  jobs?: readonly ProjectJob[]; lines: ReturnType<typeof coveredLines>; next?: ReactNode;
+  jobs?: readonly ProjectJob[]; lines: ReturnType<typeof coveredLines>;
   onWhich: (which: 'start' | 'end') => void;
   onMake: (which: 'start' | 'end') => Promise<void>; onKeep: () => void;
   onOpenCamera: () => void; onTake: () => void;
@@ -123,8 +123,8 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
   const leaveOutEnd = () => { void frames.handleToggleEndIntent(); onWhich('start'); };
   const close = () => setOver(undefined);
 
-  const makeButton = (label: string, main: boolean) => (
-    <Button className="w-full" variant={main ? 'primary' : 'secondary'} disabled={busy || !action.ready || noEndView} onClick={() => void make()}>{label}</Button>
+  const makeButton = (label: string, main: boolean, full = true) => (
+    <Button className={full ? 'w-full' : undefined} variant={main ? 'primary' : 'secondary'} disabled={busy || !action.ready || noEndView} onClick={() => void make()}>{label}</Button>
   );
 
   return (
@@ -192,18 +192,19 @@ export function FrameStep({ project, scene, node, plan, frames, which, flag, app
         {!noEndView && <ModelChoice action={action} />}
         {frame && !noEndView && makeButton(`Make another ${isEnd ? 'end frame' : 'frame'}`, false)}
       </>}
-      action={<>
+      status={<>
         {error && <Note alert title={file ? 'The frame was not imported' : 'The frame was not made'} actions={<Button size="sm" variant="secondary" onClick={() => void (file ? importFile(file) : make())}>Try again</Button>}>{error} Your words are safe.</Note>}
         {making && <p className="text-xs text-text-secondary">You can leave. The frame waits here when it is done.</p>}
         {endWanted && !approved && !making && <p className="text-xs text-text-secondary">Both frames are approved together.</p>}
-        {making ? null : !frame ? noEndView ? <Button className="w-full" variant="secondary" disabled={frames.togglingEndIntent} onClick={leaveOutEnd}>Leave out the end frame</Button>
-          : makeButton(isEnd ? 'Make the end frame' : 'Make the frame', true)
-          : approved ? <Button className="w-full" onClick={onTake}>Go to the take<ArrowRight aria-hidden /></Button>
-            : !start ? <Button className="w-full" onClick={() => onWhich('start')}>Go to how it starts</Button>
-              : endWanted && !end ? <Button className="w-full" onClick={() => onWhich('end')}>Go to how it ends</Button>
-                : conflict ? <Button className="w-full" disabled={busy || frames.selecting || frames.approving} onClick={() => { frames.setStyleConflict(null); void frames.handleApproval(true, { startFrameId: conflict.startFrameId, endFrameId: conflict.endFrameId }); }}>Approve anyway</Button>
-                  : <Button className="w-full" disabled={busy || frames.selecting || frames.approving} onClick={() => void frames.handleApproval(true)}>{endWanted ? 'Approve both, go to the take' : 'Approve, go to the take'}</Button>}
-        {next}
+      </>}
+      action={<>
+        {making ? null : !frame ? noEndView ? <Button variant="secondary" disabled={frames.togglingEndIntent} onClick={leaveOutEnd}>Leave out the end frame</Button>
+          : makeButton(isEnd ? 'Make the end frame' : 'Make the frame', true, false)
+          : approved ? <Button onClick={onTake}>Go to the take<ArrowRight aria-hidden /></Button>
+            : !start ? <Button onClick={() => onWhich('start')}>Go to how it starts</Button>
+              : endWanted && !end ? <Button onClick={() => onWhich('end')}>Go to how it ends</Button>
+                : conflict ? <Button disabled={busy || frames.selecting || frames.approving} onClick={() => { frames.setStyleConflict(null); void frames.handleApproval(true, { startFrameId: conflict.startFrameId, endFrameId: conflict.endFrameId }); }}>Approve anyway</Button>
+                  : <Button disabled={busy || frames.selecting || frames.approving} onClick={() => void frames.handleApproval(true)}>{endWanted ? 'Approve both, go to the take' : 'Approve, go to the take'}</Button>}
       </>}
     />
   );

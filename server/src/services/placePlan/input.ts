@@ -102,6 +102,7 @@ export function placeShotInput(shot: Record<string, unknown> | ShotPlan, camera:
     label: shot.label as string | undefined,
     action: shot.action as string | undefined,
     shotType: shot.shotType as string | undefined,
+    seenFrom: shot.seenFrom as ShotPlan['seenFrom'],
     lens: placeLens(shot.lens, camera, aspectRatio),
     movement: shot.movement as string | undefined,
     travel: shot.travel as string | undefined,

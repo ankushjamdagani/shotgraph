@@ -62,7 +62,7 @@ test('Plan: a diagram follows the words, and a sketch leaves the approved camera
   await open('Plan');
   const diagram = room.getByRole('img', { name: /^Diagram of/ });
   const drawn = async () => decodeURIComponent((await diagram.getAttribute('src'))!);
-  await expect(room.getByText('Diagram', { exact: true })).toBeVisible();
+  await expect(room.getByText('Drawn from your plan', { exact: true })).toBeVisible();
   expect(await drawn()).toMatch(/Mara<.*Tomas</);
   await look(page, 'diagram');
   // It is no sketch: nothing to count, rate or compare.
@@ -89,18 +89,22 @@ test('Plan: a diagram follows the words, and a sketch leaves the approved camera
   await next.getByRole('button', { name: 'Stop comparing' }).click();
 
   // A changed plan names what is different; the camera is kept or made anew.
-  await room.getByRole('checkbox', { name: 'Tomas' }).click();
-  await room.getByRole('button', { name: 'Longer' }).click();
-  const old = (await openWarnings(room)).getByRole('note').filter({ hasText: 'Camera 1 still shows the old plan' });
+  await room.getByRole('button', { name: /^In it/ }).click();
+  await page.getByRole('checkbox', { name: 'Tomas' }).click();
+  await page.keyboard.press('Escape');
+  await room.getByRole('button', { name: /^Length/ }).click();
+  await page.getByRole('button', { name: 'Longer' }).click();
+  await page.keyboard.press('Escape');
+  const old = room.getByRole('note').filter({ hasText: 'Camera 1 still shows the old plan' });
   await expect(old).toContainText('Everyone in the scene');
   await expect(old).toContainText('2.5');
   await look(page, 'changed');
   await old.getByRole('button', { name: 'Keep camera 1' }).click();
-  await expectWarning(room, 'Camera 1 still shows the old plan', false);
+  await expect(old).toHaveCount(0);
   expect((await camera()).approvedRehearsal.id).toBe(approved.approvedRehearsal.id);
 
   // Another place is found by its name, and a new one can be written there.
-  await room.getByRole('combobox', { name: 'Where' }).click();
+  await room.getByRole('combobox', { name: /^Place:/ }).click();
   await look(page, 'where');
   await page.getByRole('textbox', { name: 'Find a place' }).fill('deck');
   await expect(page.getByRole('option')).toHaveCount(1);

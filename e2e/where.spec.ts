@@ -39,7 +39,7 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
   }));
   const room = page.getByRole('region', { name: 'Shot room' });
   const where = async (name: string | RegExp) => {
-    await room.getByRole('combobox', { name: 'Where' }).click();
+    await room.getByRole('combobox', { name: /^Place:/ }).click();
     await page.getByRole('option', { name }).click();
   };
   const step = (name: string) => room.getByRole('tab', { name, exact: true }).click();
@@ -55,17 +55,17 @@ test('a shot at a second place has its own set and light, and changing Where ask
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await openShot(page, 5, 2);
   await step('Plan');
-  await expect(room.getByRole('combobox', { name: 'Where' })).not.toContainText('Diner');
+  await expect(room.getByRole('combobox', { name: /^Place:/ })).not.toContainText('Diner');
   await where('Diner');
   const question = page.getByRole('alertdialog', { name: 'Move the shot to Diner?' });
   await expect(question).toContainText(/Camera 1 was made for .+\. It stays in the list, but cannot be used in Diner\./);
   await question.getByRole('button', { name: 'Leave it' }).click();
-  await expect(room.getByRole('combobox', { name: 'Where' })).not.toContainText('Diner');
+  await expect(room.getByRole('combobox', { name: /^Place:/ })).not.toContainText('Diner');
   expect((await callPlan()).locationId).toBeUndefined();
   await where('Diner');
   await question.getByRole('button', { name: 'Move the shot' }).click();
   await expect.poll(async () => (await callPlan()).locationId).toBe(diner.id);
-  await expect(room.getByRole('combobox', { name: 'Where' })).toContainText('Diner');
+  await expect(room.getByRole('combobox', { name: /^Place:/ })).toContainText('Diner');
   // The camera made for the first place stays with its approval, but it does not count here.
   expect(cameraOf((await stored()).previsShots['p-call'])).toMatchObject({ number: 1, approvedRehearsal: {} });
   expect(cameraOf((await stored()).previsShots['p-call']).locationId).not.toBe(diner.id);

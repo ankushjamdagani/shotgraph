@@ -10,7 +10,7 @@ const PIXEL = Buffer.from(
 const ALLEY = 4;
 const ROOF = 5;
 
-async function setUp(page: Page, request: APIRequestContext, project: any) {
+async function setUp(page: Page, request: APIRequestContext, project: any, openPage = true) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/monitoring', (r) => r.fulfill({ json: { services: [] } }));
   const base = `/api/projects/${project.id}`;
@@ -27,7 +27,7 @@ async function setUp(page: Page, request: APIRequestContext, project: any) {
   });
   expect(planned.ok(), await planned.text()).toBeTruthy();
   const node = async (id: string) => (await (await request.get(base)).json()).nodes[id];
-  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+  if (openPage) await page.goto(`/?projectId=${project.id}&workspace=linear`);
   const room = page.getByRole('region', { name: 'Shot room' });
   return { base, alley, roof, node, room, shots: async () => (await node(alley.id)).shotList as any[] };
 }
@@ -45,13 +45,15 @@ test('Plan: fields save by themselves, and the title menu and arrow keys work on
   await expect(room.getByText('A courier pauses beneath a flickering streetlamp.')).toBeVisible();
   await expect(room.getByText('sc_alley_action')).toHaveCount(0);
 
-  const see = room.getByRole('textbox', { name: 'What we see' });
+  const see = room.getByRole('textbox', { name: 'What happens' });
   await see.fill('Mara steps into the light.');
   // Leaving at once must not lose it.
   await openShot(page, 5, 2);
   await expect(see).toHaveValue('Lantern close-up action.');
   await expect.poll(async () => (await shots())[0].action).toBe('Mara steps into the light.');
-  await room.getByRole('spinbutton', { name: 'Seconds' }).fill('2.5');
+  await room.getByRole('button', { name: /^Length/ }).click();
+  await page.getByRole('spinbutton', { name: 'Seconds' }).fill('2.5');
+  await page.keyboard.press('Escape');
   await expect.poll(async () => (await shots())[1].duration).toBe(2.5);
 
   // Arrows move between shots, but not while typing.
@@ -97,17 +99,28 @@ test('Plan: a sketch can be imported or drawn, and the camera is the next step',
   test.setTimeout(90_000);
   const { room, shots } = await setUp(page, request, project);
   await openShot(page, 5, 1);
-  await expect(room.getByText('Diagram', { exact: true })).toBeVisible();
+  await expect(room.getByText('Drawn from your plan', { exact: true })).toBeVisible();
   await room.locator('input[type="file"]').setInputFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: PIXEL });
   await expect.poll(async () => (await shots())[0].frameTakes?.length).toBe(1);
-  await expect(room.getByText('Diagram', { exact: true })).toHaveCount(0);
+  await expect(room.getByText('Drawn from your plan', { exact: true })).toHaveCount(0);
 
-  await room.getByRole('button', { name: 'Draw', exact: true }).click();
+  await room.getByRole('button', { name: 'New picture' }).click();
+  await page.getByRole('menuitem', { name: 'Draw it myself' }).click();
+  const projectUndo = room.getByRole('group', { name: 'Undo and redo' }).getByRole('button').first();
+  await expect(projectUndo).toBeDisabled();
+  await expect(projectUndo).toHaveAttribute('title', 'Finish the drawing first');
   const paper = room.getByRole('img', { name: 'Sketch pad' });
   const box = (await paper.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.6, { steps: 5 });
+  await page.mouse.up();
+  const drawingUndo = room.getByRole('group', { name: 'Drawing tools' }).getByRole('button', { name: 'Undo' });
+  await expect(drawingUndo).toBeEnabled();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(drawingUndo).toBeDisabled();
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3, { steps: 5 });
   await page.mouse.up();
   // Escape does not throw a drawing away.
   await page.keyboard.press('Escape');
@@ -159,4 +172,46 @@ test('An empty scene is planned on the film page', async ({ page, request, proje
   await page.getByRole('button', { name: 'Add a blank shot' }).click();
   await expect.poll(async () => (await node(roof.id)).shotList?.length).toBe(1);
   await expect(page.locator(`[data-lane-index="${ROOF}"]`).getByRole('button', { name: /Open shot 1/ })).toHaveCount(1);
+});
+
+test('Plan: changing covered lines with the keyboard is saved, and clicking another shot line opens it', async ({ page, request, project }) => {
+  test.setTimeout(90_000);
+  const { base, alley, room, shots } = await setUp(page, request, project, false);
+  const script = Object.values(project.nodes).find((n: any) => n.stage === 'script') as any;
+  const current = (await (await request.get(base)).json()).nodes[script.id];
+  const updatedScript = await request.patch(`${base}/nodes/${script.id}`, {
+    data: {
+      artifacts: {
+        ...current.artifacts,
+        scenes: current.artifacts.scenes.map((s: any) =>
+          s.id === 'sc_alley'
+            ? { ...s, elements: [...s.elements, { id: 'sc_alley_second', kind: 'action', description: 'Second line.' }] }
+            : s,
+        ),
+      },
+    },
+  });
+  expect(updatedScript.ok(), await updatedScript.text()).toBeTruthy();
+  const updatedAlley = await request.patch(`${base}/nodes/${alley.id}`, {
+    data: {
+      shotList: [
+        { id: 'p-wide', label: 'Alley entrance', shotType: 'WS', action: 'First.', notes: '', duration: 4, beatIds: ['sc_alley_action'] },
+        { id: 'p-close', label: 'Lantern close-up', shotType: 'CU', action: 'Second.', notes: '', duration: 4, beatIds: ['sc_alley_action', 'sc_alley_second'] },
+      ],
+    },
+  });
+  expect(updatedAlley.ok(), await updatedAlley.text()).toBeTruthy();
+  await page.goto(`/?projectId=${project.id}&workspace=linear`);
+
+  await openShot(page, 5, 1);
+  const lastHandle = room.getByRole('slider', { name: 'Last line of this shot' });
+  await lastHandle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await shots())[0].beatIds).toEqual(['sc_alley_action', 'sc_alley_second']);
+
+  // Click below the number on the vertical mark of Shot 2 to open it.
+  const shot2Mark = room.getByRole('button', { name: 'Shot 2, Lantern close-up' });
+  const box = (await shot2Mark.boundingBox())!;
+  await shot2Mark.click({ position: { x: box.width / 2, y: Math.max(26, box.height - 8) } });
+  await expect(room.getByRole('textbox', { name: 'What happens' })).toHaveValue('Second.');
 });

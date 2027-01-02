@@ -71,6 +71,7 @@ export interface CreativePlanInput {
   durationSec?: number;
   fps?: number;
   shotType?: ShotType;
+  viewpoint?: string;
   lensFocalLength?: string;
   cameraBody?: CameraBody;
   aperture?: string;
@@ -111,6 +112,7 @@ export interface ResolvedCreativePlan {
   totalFrames: number;
   dimensions: { width: number; height: number; arFlag: string; label: string };
   shotType: ResolvedField<ShotType>;
+  viewpoint?: string;
   lensFocalLength: ResolvedField<string>;
   cameraBody: ResolvedField<CameraBody | undefined>;
   aperture: ResolvedField<string>;
@@ -417,6 +419,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
     totalFrames,
     dimensions: aspectDimensions(aspectRatio),
     shotType: { value: shotType, source: src.shotType ?? (input.shotType ? 'shot' : 'default') },
+    ...(input.viewpoint ? { viewpoint: input.viewpoint } : {}),
     lensFocalLength: {
       value: lensFocalLength,
       source: src.lensFocalLength ?? (input.lensFocalLength ? 'shot' : 'default'),
@@ -519,7 +522,7 @@ export function buildPlatformPromptsFromPlan(
     CAMERA_MOVE_DESCRIPTORS[plan.cameraMovement.value] || CAMERA_MOVE_DESCRIPTORS.slow_dolly_in;
   const path = plan.cameraMoveWords;
   const narrative = path ?? moveDetails.narrative;
-  const shotTypeLabel = SHOT_TYPE_LABELS[plan.shotType.value] || 'cinematic shot';
+  const shotTypeLabel = [SHOT_TYPE_LABELS[plan.shotType.value] || 'cinematic shot', plan.viewpoint].filter(Boolean).join(', ');
   const depthText = plan.deepFocus ? 'deep focus' : 'selective focus';
   // Pace guides cutting and avoid goes to the negative prompt.
   const lookPhrases = treatmentPhrases(plan.treatment).filter(({ field }) => field !== 'pace' && field !== 'avoid');

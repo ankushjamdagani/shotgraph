@@ -6,29 +6,32 @@ import { lineageRefSchema } from './lineageRef.js';
 export const COVERAGE_ROLES = ['master', 'two_shot', 'single', 'ots', 'reaction', 'insert', 'pov'] as const;
 export type CoverageRole = typeof COVERAGE_ROLES[number];
 
-export const SHOT_SIZES = ['EWS', 'WS', 'MS', 'MCU', 'CU', 'ECU', 'Insert'] as const;
-export type StoryboardShotSize = typeof SHOT_SIZES[number];
-
-/** What a shot-list row names: framing and viewpoint in one value. */
-export const SHOT_TYPES = ['WS', 'MS', 'MCU', 'CU', 'ECU', 'OTS', 'POV', 'Insert', 'Two-shot'] as const;
+export const SHOT_TYPES = ['EWS', 'WS', 'MS', 'MCU', 'CU', 'ECU', 'Insert'] as const;
 export type ShotType = typeof SHOT_TYPES[number];
+export const SHOT_SIZES = SHOT_TYPES;
+export type StoryboardShotSize = ShotType;
+
+export const SEEN_FROM = ['shoulder', 'eyes'] as const;
+export type SeenFrom = typeof SEEN_FROM[number];
 export type ShotViewpoint = 'standard' | 'pov' | 'ots';
 
-/** The camera size and viewpoint a shot type implies (OTS, POV and two-shots frame at medium). */
-export function shotFraming(shotType: ShotType | undefined): { shotSize?: StoryboardShotSize; viewpoint: ShotViewpoint } {
-  if (shotType === 'OTS') return { shotSize: 'MS', viewpoint: 'ots' };
-  if (shotType === 'POV') return { shotSize: 'MS', viewpoint: 'pov' };
-  if (shotType === 'Two-shot') return { shotSize: 'MS', viewpoint: 'standard' };
-  return { shotSize: shotType, viewpoint: 'standard' };
+/** The camera size and viewpoint a plan implies (seenFrom without a size frames at medium). */
+export function shotFraming(
+  shotType: ShotType | undefined,
+  seenFrom?: 'straight' | SeenFrom,
+): { shotSize?: StoryboardShotSize; viewpoint: ShotViewpoint } {
+  const viewpoint: ShotViewpoint = seenFrom === 'shoulder' ? 'ots' : seenFrom === 'eyes' ? 'pov' : 'standard';
+  const shotSize = shotType ?? (viewpoint !== 'standard' ? 'MS' : undefined);
+  return { shotSize, viewpoint };
 }
 
-/** Whose shoulder or eyes an OTS/POV shot uses: whose shoulder the plan names, else the first shot subject, by its Asset name. */
+/** Whose shoulder or eyes a shot uses: whose shoulder the plan names, else the first shot subject, by its Asset name. */
 export function shotViewpointSubject(
   assets: Record<string, { name: string }> | undefined,
-  panel: Pick<ShotPlan, 'shotType' | 'subjectAssetIds'> & Partial<Pick<ShotPlan, 'action' | 'notes'>>,
+  panel: Pick<ShotPlan, 'seenFrom' | 'subjectAssetIds'> & Partial<Pick<ShotPlan, 'action' | 'notes'>>,
 ): string | undefined {
-  if (panel.shotType !== 'OTS' && panel.shotType !== 'POV') return undefined;
-  if (panel.shotType === 'OTS') {
+  if (panel.seenFrom !== 'shoulder' && panel.seenFrom !== 'eyes') return undefined;
+  if (panel.seenFrom === 'shoulder') {
     const said = `${panel.action ?? ''}. ${panel.notes ?? ''}`.match(/\bover ([^.,;:]{1,60}?)(?:[’']s?)? shoulder\b/i)?.[1].toLowerCase();
     const named = said && panel.subjectAssetIds?.map((id) => assets?.[id]?.name).find((name) => name && ` ${said} `.includes(` ${name.toLowerCase()} `));
     if (named) return named;
@@ -37,8 +40,14 @@ export function shotViewpointSubject(
   return first ? assets?.[first]?.name : undefined;
 }
 
-const coverageShotTypes: Record<CoverageRole, ShotType> = {
-  master: 'WS', two_shot: 'Two-shot', single: 'MCU', ots: 'OTS', reaction: 'CU', insert: 'Insert', pov: 'POV',
+export const coverageFramingForRole: Record<CoverageRole, { shotType: ShotType; seenFrom?: SeenFrom }> = {
+  master: { shotType: 'WS' },
+  two_shot: { shotType: 'MS' },
+  single: { shotType: 'MCU' },
+  ots: { shotType: 'MS', seenFrom: 'shoulder' },
+  reaction: { shotType: 'CU' },
+  insert: { shotType: 'Insert' },
+  pov: { shotType: 'MS', seenFrom: 'eyes' },
 };
 
 export const STORYBOARD_FRAME_SOURCES = ['generated', 'imported'] as const;
@@ -144,6 +153,7 @@ export const shotPlanSchema = z
     aspectRatio: z.string().trim().min(1).max(40).optional(),
     action: z.string().max(2000).default(''),
     shotType: z.enum(SHOT_TYPES).optional(),
+    seenFrom: z.enum(SEEN_FROM).optional(),
     lens: z.string().trim().max(60).optional(),
     movement: z.string().trim().max(80).optional(),
     transition: z.string().trim().max(40).optional(),
@@ -197,7 +207,7 @@ export function addAngle(panels: ShotPlan[], source: ShotPlan, coverage: Coverag
   const alternate: ShotPlan = {
     id, coverageGroupId, coverage, action: source.action, beatIds: source.beatIds,
     duration: source.duration, aspectRatio: source.aspectRatio, locationId: source.locationId,
-    shotType: coverageShotTypes[coverage], notes: '', label: coverage.replace('_', ' '),
+    ...coverageFramingForRole[coverage], notes: '', label: coverage.replace('_', ' '),
   };
   return panels.flatMap(panel => panel.id !== source.id ? [panel] : [
     panel.coverageGroupId ? panel : { ...panel, coverageGroupId, coverageDefault: true as const }, alternate,
@@ -282,6 +292,7 @@ export function shotPlanSignature(
     | 'coverage'
     | 'action'
     | 'shotType'
+    | 'seenFrom'
     | 'lens'
     | 'movement'
     | 'look' | 'lookTarget' | 'travel'
@@ -298,6 +309,7 @@ export function shotPlanSignature(
     coverage: panel.coverage,
     action: panel.action ?? '',
     shotType: panel.shotType ?? '',
+    seenFrom: panel.seenFrom ?? '',
     lens: panel.lens ?? '',
     movement: panel.movement ?? '',
     look: panel.look ?? '',
@@ -322,7 +334,7 @@ export function shotPlanSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds' | 'locationId'>,
+  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'shotType' | 'seenFrom' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds' | 'locationId'>,
   options: ShotPlanSignatureOptions = {},
 ): boolean {
   return isFrameStale(panel, panel.frame, options);
@@ -345,15 +357,16 @@ export function isFrameStale(
   );
 }
 
-/** Prompt words for a shot type's viewpoint; `subject` names whose shoulder or eyes (the first shot subject). */
-export function viewpointWords(panel: Pick<ShotPlan, 'shotType'>, subject?: string) {
-  if (panel.shotType === 'POV') return subject ? `point of view of ${subject}` : 'point-of-view shot';
-  if (panel.shotType === 'OTS') return subject ? `over ${subject}’s shoulder` : 'over-the-shoulder shot';
-  if (panel.shotType === 'Two-shot') return 'two-shot';
+/** Prompt words for a shot's viewpoint; `subject` names whose shoulder or eyes (the first shot subject). */
+export function viewpointWords(panel: Pick<ShotPlan, 'seenFrom'>, subject?: string) {
+  if (panel.seenFrom === 'eyes') return subject ? `point of view of ${subject}` : 'point-of-view shot';
+  if (panel.seenFrom === 'shoulder') return subject ? `over ${subject}’s shoulder` : 'over-the-shoulder shot';
+  return undefined;
 }
 
-export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'shotType' | 'lens' | 'movement'>): string {
-  const parts = [panel.coverage?.replace('_', ' '), viewpointWords(panel), shotFraming(panel.shotType).shotSize, panel.lens, lensProjection(panel.lens) === 'fisheye' ? 'fisheye lens, strong barrel distortion' : '', panel.movement]
+export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'shotType' | 'seenFrom' | 'lens' | 'movement'>, subject?: string): string {
+  const coverage = panel.coverage === 'ots' || panel.coverage === 'pov' ? undefined : panel.coverage?.replace('_', ' ');
+  const parts = [coverage, viewpointWords(panel, subject), shotFraming(panel.shotType, panel.seenFrom).shotSize, panel.lens, lensProjection(panel.lens) === 'fisheye' ? 'fisheye lens, strong barrel distortion' : '', panel.movement]
     .map((part) => part?.trim())
     .filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'WS · 24mm · Static';

@@ -13,7 +13,7 @@ import { Button } from '../../../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
 
 const FACT_WORDS: Record<keyof PlanFacts, string> = {
-  action: 'action', shotType: 'size', lens: 'lens', movement: 'camera move', look: 'look', lookTarget: 'look target', travel: 'travel',
+  action: 'action', shotType: 'size', seenFrom: 'viewpoint', lens: 'lens', movement: 'camera move', look: 'look', lookTarget: 'look target', travel: 'travel',
   duration: 'length', notes: 'notes', subjectAssetIds: 'people and things', locationId: 'place',
 };
 

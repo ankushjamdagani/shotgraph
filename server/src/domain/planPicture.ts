@@ -36,7 +36,7 @@ export function planPreviewPicture(
 export const diagramSrc = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
 /**
- * The plan drawn by code: size, move, look, who is in it and where. It is no sketch: it is never saved, rated,
+ * The plan drawn by code: size, move, who is in it and where. It is no sketch: it is never saved, rated,
  * compared or sent to a model.
  */
 export function planDiagram(project: PictureProject, sceneId: string, plan: ShotPlan, ratio: string | undefined): string {
@@ -44,7 +44,8 @@ export function planDiagram(project: PictureProject, sceneId: string, plan: Shot
   const cast = scene ? orderedCast(planCast(project, scene, plan)).filter(({ asset }) => asset.category !== 'environment') : [];
   const place = project.assets?.[shotPlaceId(project, scene, plan) ?? '']?.name;
   const time = scene && findScriptSceneForSceneNode(project, scene)?.timeOfDay?.toLowerCase();
-  return renderDiagramSvg(shotSpecFromPanel(plan), plan.aspectRatio ?? ratio,
+  const planOnly = { ...plan, look: undefined, lookTarget: undefined, travel: undefined, transition: undefined, lens: undefined };
+  return renderDiagramSvg(shotSpecFromPanel(planOnly), plan.aspectRatio ?? ratio,
     cast.slice(0, 4).map(({ asset }) => ({ name: asset.name, kind: asset.category === 'character' ? 'actor' : 'prop' })),
     [place, place && time].filter(Boolean).join(', ') || undefined);
 }

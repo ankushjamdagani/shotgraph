@@ -2,9 +2,9 @@ import type { ShotPlan } from './storyboard.js';
 
 /** What a camera was made from in the plan. Sketches and references are not part of it: they never change a camera. */
 export type PlanFacts = Pick<ShotPlan,
-  'action' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'notes' | 'subjectAssetIds' | 'locationId'>;
+  'action' | 'shotType' | 'seenFrom' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'notes' | 'subjectAssetIds' | 'locationId'>;
 
-const FACTS = ['action', 'shotType', 'lens', 'movement', 'look', 'lookTarget', 'travel', 'duration', 'notes', 'subjectAssetIds', 'locationId'] as const satisfies ReadonlyArray<keyof PlanFacts>;
+const FACTS = ['action', 'shotType', 'seenFrom', 'lens', 'movement', 'look', 'lookTarget', 'travel', 'duration', 'notes', 'subjectAssetIds', 'locationId'] as const satisfies ReadonlyArray<keyof PlanFacts>;
 
 /** Always from the plan as written, never as one of its cameras films it. */
 export function planFacts(plan: ShotPlan): PlanFacts {

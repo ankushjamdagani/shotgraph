@@ -6,8 +6,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   Sparkles,
   X,
@@ -24,7 +22,6 @@ import { cn } from "../ui/cn";
 import { usePhone } from "../ui/usePhone";
 import { IconButton } from "../ui/button";
 import { DropdownMenuItem } from "../ui/dropdown-menu";
-import { BranchPill } from "../variants/BranchPill";
 import type { ProjectJob } from "../activity/projectJobs";
 import type { RoomTarget } from "./FilmStage";
 import type { PipelineFlowModel } from "./pipelineFlowModel";
@@ -33,18 +30,14 @@ import { useHudDraft } from "../canvas/graph/HudDraftContext";
 import { mergePlans } from "../canvas/hud/shotList/mergePlans";
 import { useShotListController } from "../canvas/hud/shotList/useShotListController";
 import { closedTab, coveredLines, filmStops, roomTab, shotAngles, TAB_NAME, tabState, takesOfPlan, type RoomTab } from "./shotRoomModel";
-import { FilmMap } from "./FilmMap";
-import { sceneColor } from "./filmMapModel";
+import { UndoButtons } from "../project/UndoButtons";
+import type { ToolHistory } from "./FloatingTools";
 import { stageTones } from "./StageBars";
 import { nextShotInLine, shotStages, STAGE_NAME, type NextShot, type StageState } from "./shotStages";
 import { shotStatus } from "./shotStatus";
-import { Filmstrip } from "./room/Filmstrip";
 import { PlanStep } from "./room/plan/PlanStep";
-import { waitsForYou } from "./shotFilter";
-import { NextWaiting } from "./room/layout/NextWaiting";
 import { CameraStep } from "./room/camera/CameraStep";
 import { FrameAndTake } from "./room/FrameAndTake";
-import { SceneShots } from "./room/SceneShots";
 import { ShotTitleMenu } from "./room/ShotTitleMenu";
 import { useKeyboard } from "./room/useKeyboard";
 import { ShotPicture } from "./ShotFrame";
@@ -65,6 +58,7 @@ interface ShotRoomProps {
   undoing: boolean;
   /** Undoes the last saved change; missing when there is none. */
   onUndo?: () => void;
+  undoHistory?: ToolHistory;
   jobs?: readonly ProjectJob[];
   onAskAi: () => void;
   onFind: () => void;
@@ -142,6 +136,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   onClose,
   undoing,
   onUndo,
+  undoHistory,
   jobs,
   onAskAi,
   onFind,
@@ -158,6 +153,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const previsNode = activeScene?.previsNode;
   const editor = useProjectEditor();
   const [stripOpen, setStripOpen] = useState(false);
+  const [drawing, setDrawing] = useState(false);
   const [changing, setChanging] = useState(false);
   const [retry, setRetry] = useState<() => void>();
   const [failure, setFailure] = useState<{ id: string; error: string }>();
@@ -476,11 +472,15 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
   const activeCodeTake = activeCodeTakeId
     ? project.nodes[activeCodeTakeId]
     : undefined;
-  const title = [`Scene ${sceneIndex + 1}`, activeScene?.scriptScene.slugline]
+  const scenePlace = activeScene?.scriptScene.locationId
+    ? project.assets?.[activeScene.scriptScene.locationId]?.name
+    : undefined;
+  const sceneName = scenePlace || activeScene?.scriptScene.slugline.replace(/^(?:INT\.?\/EXT|INT|EXT)\.\s*/i, '').split(' - ')[0];
+  const title = [`Scene ${sceneIndex + 1}`, sceneName]
     .filter(Boolean)
     .join(" · ");
   const tab = roomTab(step, view, selectedShot);
-  const number = (activeScene?.shots.findIndex((shot) => shot.plan?.id === leadId) ?? -1) + 1;
+  const number = (activeScene?.cutPlans.findIndex((p) => p.id === leadId) ?? -1) + 1;
   const inLine = nextShotInLine(flowModel.scenes, sceneIndex, leadId);
   const goTo = ({ shot, stage, sceneIndex: scene, planId }: NextShot) => {
     const place = closedTab(stage, shot) ? { step: shotStatus(shot).step } : PLACE[stage];
@@ -495,17 +495,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       }
     : { to: "back to all shots", why: "Every shot has its take.", go: onClose };
 
-  // Only a shot with something to decide waits for somebody. Without one, the next thing to make is named, and not called waiting.
-  const waiting = nextShotInLine(flowModel.scenes, sceneIndex, leadId, waitsForYou);
-  const upNext = waiting ?? inLine;
-  const nextShot = upNext && {
-    heading: `${waiting ? "Next waiting" : "Next to do"}${upNext.sceneIndex === sceneIndex ? "" : `, scene ${upNext.sceneIndex + 1}`}`,
-    shot: upNext.shot, number: upNext.number, go: () => goTo(upNext),
-  };
-  // On a phone it is behind the shot's name.
-  const nextWaiting = !phone && nextShot && <NextWaiting heading={nextShot.heading} number={nextShot.number} label={nextShot.shot.plan?.label}
-              picture={<ShotPicture project={project} shot={nextShot.shot} className="size-full object-cover" />} onSkip={nextShot.go} />;
-
   const stages = selectedShot && shotStages(selectedShot);
   const tones = selectedShot && stageTones(selectedShot);
   const titleMenu = selectedPlan && (
@@ -516,15 +505,13 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       plans={scenePlans}
       takes={takesOfPlan(project, sceneNode.id, selectedPlan.id)}
       onDelete={(next) => void deletePlan(selectedPlan.id, next)}
+      onPrevious={before ? () => openShot(before.sceneIndex, before.planId) : undefined}
+      onNext={after ? () => openShot(after.sceneIndex, after.planId) : undefined}
+      onAllShots={onClose}
       disabled={changing}
       rename={(label) => draft.patchPlan(selectedPlan.id, { label })}
       select={(id) => void go({ planId: id })}
       commit={commit}
-      title={phone && activeScene && (
-        <SceneShots project={project} scene={activeScene} number={number} label={selectedPlan.label || "Untitled shot"} planId={leadId} disabled={changing}
-          next={nextShot}
-          onOpen={(id) => openShot(sceneIndex, id)} />
-      )}
     >
       {phone && <>
         <DropdownMenuItem onSelect={onFind}>Find</DropdownMenuItem>
@@ -533,7 +520,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
     </ShotTitleMenu>
   );
 
-  const [ratioWidth, ratioHeight] = (selectedPlan?.aspectRatio ?? project.aspectRatio).split(":").map(Number);
+  const [ratioWidth, ratioHeight] = (selectedPlan?.aspectRatio ?? draft.aspectRatio ?? project.aspectRatio).split(":").map(Number);
   const shotRatio = ratioWidth / ratioHeight || 16 / 9;
 
   const busy = creatingShotPlanId !== null && creatingShotPlanId === planId;
@@ -547,102 +534,82 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
       style={{ viewTransitionName: ROOM_MORPH_NAME, "--shot-ratio": shotRatio } as CSSProperties}
       className="group/room absolute inset-x-0 bottom-0 top-0 isolate z-10 flex flex-col bg-app text-text-primary data-[typing]:fixed data-[typing]:bottom-auto data-[typing]:top-[var(--view-top)] data-[typing]:h-[var(--view-height)]"
     >
-      {!phone && (
-        <div className="shrink-0 px-7 pt-3">
-          <FilmMap project={project} flow={flowModel} current={sceneIndex} planId={leadId} away={changing}
-            onScene={(index) => {
-              const first = flowModel.scenes[index]?.shots.find((shot) => shot.plan)?.plan;
-              if (first) openShot(index, first.id);
-            }}
-            onShot={openShot} />
-        </div>
-      )}
-      {!phone && activeScene && (
-        <div aria-hidden="true" className="absolute -right-[200px] left-0 top-[72px] -z-10 h-[300px]"
-          style={{ background: `linear-gradient(180deg, ${sceneColor(activeScene)}8c 0, ${sceneColor(activeScene)}33 132px, ${sceneColor(activeScene)}00 300px)` }} />
-      )}
       {phone ? (
-        <header className="shrink-0 px-1 pb-1.5 group-has-[[data-compare]]/room:hidden group-data-[typing]/room:hidden"
-          style={activeScene && { background: `linear-gradient(180deg, ${sceneColor(activeScene)}66, ${sceneColor(activeScene)}1f)` }}>
-          <div className="grid h-14 grid-cols-[44px_minmax(0,1fr)_44px] items-center">
-            <IconButton variant="quiet" label="All shots" className="size-11" disabled={changing} onClick={onClose}><ArrowLeft className="size-4" /></IconButton>
-            {titleMenu ?? <span className="col-span-2" />}
+        <header className="shrink-0 border-b border-subtle bg-surface px-1 pb-1.5 group-has-[[data-compare]]/room:hidden group-data-[typing]/room:hidden">
+          <div className="flex h-12 items-center justify-between gap-1 px-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <IconButton variant="quiet" label="All shots" className="size-11 shrink-0" disabled={changing} onClick={onClose}><ArrowLeft className="size-4" /></IconButton>
+              {titleMenu}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {undoHistory && <UndoButtons history={undoHistory} hideRedo disabledReason={drawing ? "Finish the drawing first" : undefined} />}
+              <IconButton size="icon-sm" variant="quiet" label="Ask AI" className="size-11" onClick={onAskAi}><Sparkles className="size-4" /></IconButton>
+            </div>
           </div>
-          <div role="tablist" aria-label="Shot steps" className="grid grid-cols-4 gap-1 px-1.5">
+          <div role="tablist" aria-label="Shot steps" className="grid grid-cols-4 gap-1 rounded-lg bg-card p-1">
             {TABS.map((item) => {
               const closed = item === tab ? undefined : closedTab(item, selectedShot, selectedPlan);
               const state = item === "plan" ? (tabState(item, selectedShot, selectedPlan) === "done" ? "done" : "next") : stages?.[item] ?? "later";
               return (
                 <button key={item} type="button" role="tab" title={closed} disabled={changing} aria-disabled={closed ? true : undefined} aria-selected={tab === item}
                   aria-description={closed ?? STATE_WORDS[state]} onClick={() => { if (!closed) void go(PLACE[item]); }}
-                  className={cn("flex h-11 items-center justify-center gap-1.5 rounded-md text-sm font-semibold focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus", tab === item ? "bg-text-primary/20 text-text-primary" : state === "done" || state === "review" ? "text-text-primary" : "text-text-muted", closed && "opacity-50")}>
-                  {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
+                  className={cn("flex h-11 items-center justify-center gap-1.5 rounded-md text-sm font-semibold focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus", tab === item ? "bg-text-primary text-app" : state === "done" || state === "review" ? "text-text-primary" : "text-text-muted", closed && "opacity-50")}>
                   {TAB_NAME[item]}
+                  {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
                 </button>
               );
             })}
           </div>
         </header>
       ) : (
-        <header className="mt-2 flex shrink-0 flex-wrap items-center gap-x-2 px-5 lg:grid lg:h-[52px] lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
-          <div className="flex h-12 min-w-0 items-center gap-1 max-lg:flex-1">
-            <button className={cn(quietButton, "shrink-0")} disabled={changing} onClick={onClose}>
+        <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-subtle bg-surface px-5">
+          <div className="flex min-w-0 items-center gap-1">
+            <IconButton size="icon-sm" variant="quiet" label="All shots" className="shrink-0" disabled={changing} onClick={onClose}>
               <ArrowLeft className="size-4" />
-              All shots
-            </button>
+            </IconButton>
             <button
-              className="flex min-w-0 items-center gap-1.5 rounded px-2 py-1 font-screenplay text-sm font-bold uppercase hover:bg-hover"
+              className="flex min-w-0 max-w-[min(10vw,160px)] shrink items-center gap-1 rounded px-2 py-1 text-sm font-medium text-text-muted hover:bg-hover hover:text-text-primary"
               aria-label={title}
               aria-expanded={stripOpen}
               onClick={() => (stripOpen ? void closeStrip() : setStripOpen(true))}
             >
-              <span className="truncate">{sceneIndex + 1} <span className="max-sm:hidden">{activeScene?.scriptScene.slugline}</span></span>
-              <ChevronDown className="size-4 shrink-0" />
+              <span className="truncate">{sceneIndex + 1}. {sceneName}</span>
+              <ChevronDown className="size-3.5 shrink-0" />
             </button>
-            {step !== "shots" && (
-              <BranchPill
-                key={step}
-                project={project}
-                node={(step === "previs" && previsNode) || sceneNode}
-                of={`scene ${sceneIndex + 1}`}
-                onUpdateProject={onUpdateProject}
-                className="max-w-40 max-sm:hidden"
-              />
-            )}
+            <div className="min-w-0 flex-1">{titleMenu}</div>
           </div>
-          <div className="flex h-12 min-w-0 items-center gap-1">
-            <IconButton size="icon-sm" variant="quiet" label="Previous shot" disabled={!before || changing} onClick={() => before && openShot(before.sceneIndex, before.planId)}><ChevronLeft /></IconButton>
-            {titleMenu}
-            <IconButton size="icon-sm" variant="quiet" label="Next shot" disabled={!after || changing} onClick={() => after && openShot(after.sceneIndex, after.planId)}><ChevronRight /></IconButton>
+          <div role="tablist" aria-label="Shot steps" className="flex items-center gap-0.5 rounded-lg bg-card p-1">
+            {TABS.map((item) => {
+              const state = tabState(item, selectedShot, selectedPlan);
+              const closed = item === tab ? undefined : closedTab(item, selectedShot, selectedPlan);
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  role="tab"
+                  aria-description={closed ?? (state === "done" ? "Done" : state === "review" ? "Needs a look" : "Not done")}
+                  title={closed}
+                  disabled={changing}
+                  aria-disabled={closed ? true : undefined}
+                  aria-selected={tab === item}
+                  onClick={() => { if (!closed) void go(PLACE[item]); }}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
+                    tab === item ? "bg-text-primary text-app" : closed ? "cursor-default text-text-muted opacity-50" : state === "review" ? "text-text-primary hover:bg-hover" : "text-text-muted hover:text-text-primary",
+                  )}
+                >
+                  {TAB_NAME[item]}
+                  {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex h-11 items-center justify-end gap-1 max-lg:w-full max-lg:justify-between">
-            <div role="tablist" aria-label="Shot steps" className="flex gap-1">
-              {TABS.map((item) => {
-                const state = tabState(item, selectedShot, selectedPlan);
-                const closed = item === tab ? undefined : closedTab(item, selectedShot, selectedPlan);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    role="tab"
-                    aria-description={closed ?? (state === "done" ? "Done" : state === "review" ? "Needs a look" : "Not done")}
-                    title={closed}
-                    disabled={changing}
-                    aria-disabled={closed ? true : undefined}
-                    aria-selected={tab === item}
-                    onClick={() => { if (!closed) void go(PLACE[item]); }}
-                    className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus",
-                      tab === item ? "bg-text-primary/15 text-text-primary" : closed ? "cursor-default text-text-muted opacity-50" : state === "review" ? "text-text-primary hover:bg-hover" : "text-text-muted hover:text-text-primary",
-                    )}
-                  >
-                    {state === "done" ? <Check aria-hidden className="size-3.5" /> : item !== "plan" && tones?.[item] === "waiting" ? <span aria-hidden className="size-[7px] rounded-full bg-warning" /> : null}
-                    {TAB_NAME[item]}
-                  </button>
-                );
-              })}
-            </div>
-            <IconButton size="icon-sm" variant="quiet" label="Ask AI" onClick={onAskAi}><Sparkles /></IconButton>
+          <div className="flex items-center justify-end gap-1.5">
+            {undoHistory && <UndoButtons history={undoHistory} always disabledReason={drawing ? "Finish the drawing first" : undefined} />}
+            <button type="button" onClick={onAskAi} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-subtle bg-card px-2.5 text-xs font-medium text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus">
+              <Sparkles className="size-3.5" />
+              Ask AI
+            </button>
           </div>
         </header>
       )}
@@ -716,10 +683,10 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             busy={busy || creatingPrevis}
             flush={onFlushSave}
             buildError={buildError}
-            next={nextWaiting}
             onCamera={() => void handleInitializePrevis()}
             onFrame={() => void go(PLACE.frame)}
-            onUndo={onUndo}
+            onOpenShot={(id) => openShot(sceneIndex, id)}
+            onDrawingChange={setDrawing}
             onUpdateProject={onUpdateProject}
           />
         ) : step === "previs" && planId && selectedShot ? (
@@ -733,7 +700,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             jobs={jobs}
             asked={target.opened ? target : undefined}
             picture={<ShotPicture project={project} shot={selectedShot} className="size-full object-contain" />}
-            next={nextWaiting}
             onUpdateProject={onUpdateProject}
             onFlushSave={onFlushSave}
             onUndo={onUndo}
@@ -753,7 +719,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
             view={tab === "frame" ? "frame" : "take"}
             onView={(view) => onTargetChange({ sceneIndex, planId, step, view })}
             next={next}
-            nextWaiting={nextWaiting}
             jobs={jobs}
             lines={coveredLines(scriptScenes[sceneIndex]?.elements ?? [], selectedPlan.beatIds)}
             onOpenCamera={() => void go(PLACE.camera)}
@@ -819,7 +784,6 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           </div>
         )}
       </div>
-      {settled && !phone && <Filmstrip project={project} flow={flowModel} sceneIndex={sceneIndex} planId={leadId} onOpen={openShot} />}
 
       {/* Inline Code Take Editor Overlay (MotionWorkspace) */}
       {activeCodeTake && activeCodeTake.type === "source.motion" && (

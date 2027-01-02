@@ -1791,7 +1791,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           });
         }}
         activeTab="linear"
-        undoControl={<UndoButtons history={undo.history} />}
+        undoControl={!room && <UndoButtons history={undo.history} />}
         steps={(!phone || phoneView === 'write') &&
           <StepOutline
             scrollRef={scroll}
@@ -2128,6 +2128,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onClose={() => void closeRoom()}
           undoing={undo.busy}
           onUndo={undo.history.undo?.run}
+          undoHistory={undo.history}
           jobs={projectJobs}
           onAskAi={() => setPartnerExpanded(true)}
           onFind={header.onOpenCommands}

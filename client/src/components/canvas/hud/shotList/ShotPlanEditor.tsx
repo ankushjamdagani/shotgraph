@@ -28,11 +28,15 @@ import {
   COVERAGE_ROLES,
   inCut,
   makeDefault,
+  SEEN_FROM,
   SHOT_TYPES,
+  shotFraming,
   type CoverageRole,
+  type SeenFrom,
   type ShotPlan,
   type ShotType,
 } from '../../../../../../server/src/domain/storyboard';
+import { SEEN_FROM_WORDS } from '../../../../../../server/src/domain/shotSpec';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { WhereField } from '../../../writing/room/plan/WhereField';
 import { planCast, resolveNodeAssets, toggledSubjects } from '../../../../../../server/src/domain/assets';
@@ -42,8 +46,6 @@ import { Button } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import {
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../../ui/dropdown-menu';
@@ -51,9 +53,7 @@ import { DebugBundleLink, GenerationFeedback, OutputRating, TraceLink } from '..
 import { InlineRename } from '../../../ui/inline-rename';
 import { AiActionButton } from '../../../ai/AiActionButton';
 import type { AiActionState } from '../../../ai/useAiAction';
-import type { StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { ShotListProposal } from '../BoardProposal';
-import { FRAME_STYLE_OPTIONS } from '../FrameProviderPicker';
 import { PanelTimingBadge } from '../PanelTimingBadge';
 import {
   StoryboardFieldMenu,
@@ -66,17 +66,15 @@ const menuOptions = (values: readonly string[]) => values.map((id) => ({ id, lab
 const inputClass =
   'w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
-/** Shot types as the crew says them; the row stores the short code. */
+/** Shot sizes as the crew says them; the row stores the short code. */
 export const SHOT_TYPE_LABELS: Record<ShotType, string> = {
+  EWS: 'Very wide',
   WS: 'Wide shot',
   MS: 'Medium shot',
   MCU: 'Medium close-up',
   CU: 'Close-up',
   ECU: 'Extreme close-up',
-  OTS: 'Over the shoulder',
-  POV: 'Point of view',
   Insert: 'Insert',
-  'Two-shot': 'Two-shot',
 };
 
 interface ReferenceAsset {
@@ -216,8 +214,6 @@ export function ShotPlanEditor({
   previsFor,
   frameIsOutdated,
   sketchAction,
-  sketchStyleFor,
-  onSketchStyleChange,
   breakdownAction,
   refineAction,
   generation,
@@ -262,8 +258,6 @@ export function ShotPlanEditor({
   previsFor: (plan: ShotPlan) => VersionNode | undefined;
   frameIsOutdated: (plan: ShotPlan) => boolean;
   sketchAction: AiActionState;
-  sketchStyleFor: (plan: Pick<ShotPlan, 'id' | 'frame'>) => StoryboardFrameStyle;
-  onSketchStyleChange: (planId: string, style: StoryboardFrameStyle) => void;
   breakdownAction: AiActionState;
   refineAction: AiActionState;
   generation: {
@@ -400,7 +394,6 @@ export function ShotPlanEditor({
           const panelJob = panelJobs[plan.id];
           const panelGenerating = panelJob?.status === 'queued' || panelJob?.status === 'running';
           const frameIsStale = frameIsOutdated(plan);
-          const sketchStyle = sketchStyleFor(plan);
 
           return (
             <div className="space-y-4">
@@ -681,22 +674,6 @@ export function ShotPlanEditor({
                     icon={plan.frame ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
                     size="sm"
                     onClick={() => void onGenerateFrame(plan)}
-                    menuExtra={
-                      <DropdownMenuRadioGroup
-                        aria-label="Sketch style"
-                        value={sketchStyle}
-                        onValueChange={(nextStyle) => onSketchStyleChange(plan.id, nextStyle as StoryboardFrameStyle)}
-                      >
-                        <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                          Sketch style
-                        </div>
-                        {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
-                          <DropdownMenuRadioItem key={id} value={id}>
-                            {label}
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    }
                   />
 
                   {diagramSrc && !failedFrameUrls.has(diagramSrc) && (
@@ -758,14 +735,25 @@ export function ShotPlanEditor({
                 </Tabs.List>
 
                 <Tabs.Content value="shot" className="space-y-3 pt-3">
-                  <div className="max-w-56 space-y-1">
-                    <p className="text-xs text-text-muted">Shot type</p>
-                    <StoryboardFieldMenu
-                      label="Shot type"
-                      value={plan.shotType ?? 'WS'}
-                      options={SHOT_TYPES.map((id) => ({ id, label: SHOT_TYPE_LABELS[id] }))}
-                      onChange={(shotType) => onPatchPlan(plan.id, { shotType: shotType as ShotType })}
-                    />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <p className="text-xs text-text-muted">Shot type</p>
+                      <StoryboardFieldMenu
+                        label="Shot type"
+                        value={shotFraming(plan.shotType, plan.seenFrom).shotSize ?? 'WS'}
+                        options={SHOT_TYPES.map((id) => ({ id, label: SHOT_TYPE_LABELS[id] }))}
+                        onChange={(shotType) => onPatchPlan(plan.id, { shotType: shotType as ShotType })}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-text-muted">Seen from</p>
+                      <StoryboardFieldMenu
+                        label="Seen from"
+                        value={plan.seenFrom ?? 'straight'}
+                        options={(['straight', ...SEEN_FROM] as const).map((id) => ({ id, label: SEEN_FROM_WORDS[id] }))}
+                        onChange={(seenFrom) => onPatchPlan(plan.id, { seenFrom: seenFrom === 'straight' ? undefined : seenFrom as SeenFrom })}
+                      />
+                    </div>
                   </div>
                   <label className="block min-w-0 space-y-1 text-xs text-text-muted">
                     <span>What we see</span>

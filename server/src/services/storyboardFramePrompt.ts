@@ -1,4 +1,4 @@
-import { effectivePlan } from '../domain/reframe.js';
+import { cameraViewpointSubject, effectivePlan } from '../domain/reframe.js';
 import { madeWithCamera } from '../domain/shotBundleReadiness.js';
 import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { FIRST_LOOK, orderedCast, planCast, sceneLocationId, shotPlaceId, type ResolvedAssetEntry } from '../domain/assets.js';
 import { framePictures, pictureLines, type FramePicture, type FramePictureInput, type FramePictureRole, type FramePictures } from '../domain/framePictures.js';
 import { canSkipPrevis, shotSpecFromPanel } from '../domain/shotSpec.js';
-import { MAX_REFERENCE_IMAGES, type FrameRefinement } from '../domain/storyboard.js';
+import { MAX_REFERENCE_IMAGES, type FrameRefinement, type SeenFrom } from '../domain/storyboard.js';
 import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
@@ -132,9 +132,9 @@ const STYLE_NEGATIVES: Partial<Record<StoryboardFrameStyle, string>> = {
 const POV_RULE =
   'Point-of-view shot: draw exactly what the character sees through its own eyes, from its eye height. The character itself is not in frame (at most a beak, hand or wingtip at the frame edge), and only what lies in its line of sight appears; places from the scene geography behind it stay out of frame.';
 
-/** The shot type decides: a title or move that mentions POV does not make a panel a point-of-view shot. */
-function isPointOfViewPanel(panel: { shotType?: string }): boolean {
-  return panel.shotType === 'POV';
+/** The shot's viewpoint decides: a title or move that mentions POV does not make a panel a point-of-view shot. */
+function isPointOfViewPanel(panel: { seenFrom?: SeenFrom | 'straight' }): boolean {
+  return panel.seenFrom === 'eyes';
 }
 
 function ratioValue(ratio: string): number | undefined {
@@ -338,7 +338,9 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
   const directionNode = keyframe ? activeShot(project, node.id, panel.id) ?? node : node;
-  const filmed = composition ? effectivePlan(panel, directionNode.sourceRehearsal?.camera) : panel;
+  const rehearsal = composition ? directionNode.sourceRehearsal : undefined;
+  const filmed = effectivePlan(panel, rehearsal?.camera);
+  const viewpointSubject = cameraViewpointSubject(project.assets, filmed, rehearsal?.blocking);
   const referenceLimit = input.referenceLimit ?? MAX_REFERENCE_IMAGES;
   const styleResult = keyframe ? treatmentReferences(project, directionNode) : { images: [] };
   if (keyframe && styleResult.skippedReason) {
@@ -422,9 +424,9 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       source: { stage: 'shot', nodeId: directionNode.id, path: `sourceRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
-    { key: 'framing', text: `Framing: ${formatStoryboardCamera(filmed)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
+    { key: 'framing', text: `Framing: ${formatStoryboardCamera(filmed, viewpointSubject)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,seenFrom,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
-    { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
+    { key: 'pov_rule', text: isPointOfViewPanel(filmed) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'frame_direction', text: keyframe && frameDirection?.trim() ? `Frame direction: ${frameDirection.trim()}` : '', source:{stage:'request',path:'direction'} },
     { key: 'action', text: panel.action ? `Action beat: ${panel.action}.` : '', source: fromPanel('action') },
     { key: 'notes', text: panel.notes ? `Composition notes: ${panel.notes}.` : '', source: fromPanel('notes') },

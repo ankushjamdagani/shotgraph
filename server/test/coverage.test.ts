@@ -7,7 +7,10 @@ const [lead, alternate] = addAngle([source], source, 'pov', 'b');
 it('groups without invalidating the existing frame and signs the coverage role', () => {
   expect(shotPlanSignature(lead)).toBe(shotPlanSignature(source));
   expect(shotPlanSignature({ ...lead, coverage: 'master' })).not.toBe(shotPlanSignature(lead));
-  expect(alternate).toMatchObject({ shotType: 'POV', beatIds: ['turn'], duration: 4, action: 'Turns' });
+  expect(alternate).toMatchObject({ shotType: 'MS', seenFrom: 'eyes', beatIds: ['turn'], duration: 4, action: 'Turns' });
+  expect(addAngle([lead], lead, 'two_shot', 't')[1]).toMatchObject({ shotType: 'MS' });
+  expect(addAngle([lead], lead, 'two_shot', 't')[1].seenFrom).toBeUndefined();
+  expect(addAngle([lead], lead, 'ots', 'o')[1]).toMatchObject({ shotType: 'MS', seenFrom: 'shoulder' });
   expect(angleOptions([lead, alternate], 'b')).toEqual([lead, alternate]);
   expect([lead, alternate].filter(inCut)).toEqual([lead]);
 });

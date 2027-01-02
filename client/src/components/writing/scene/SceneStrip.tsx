@@ -5,6 +5,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { ChipListEditor } from '../../canvas/hud/ChipListEditor';
 import { LookShiftSection } from '../../canvas/hud/LookShiftSection';
 import { SceneSoundSection } from '../../canvas/hud/SceneSoundSection';
+import { BranchPill } from '../../variants/BranchPill';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import type { SceneFlowEntry } from '../pipelineFlowModel';
@@ -261,6 +262,27 @@ function BoundSceneStrip({
             placeholder="What this scene must feel like, what to protect, what to avoid…"
             className={textareaClass}
           />
+        </div>
+
+        {/* Versions of the scene */}
+        <div className="space-y-1.5">
+          <span className={labelClass}>Versions of the scene</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <BranchPill
+              project={project}
+              node={node}
+              of={`scene ${scene.index + 1}`}
+              onUpdateProject={onUpdateProject}
+            />
+            {scene.previsNode && (
+              <BranchPill
+                project={project}
+                node={scene.previsNode}
+                of={`scene ${scene.index + 1}`}
+                onUpdateProject={onUpdateProject}
+              />
+            )}
+          </div>
         </div>
       </div>
 

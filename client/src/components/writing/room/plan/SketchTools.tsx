@@ -1,38 +1,120 @@
-import { useRef } from 'react';
-import { Video } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, ImagePlus, Pencil, Sparkles } from 'lucide-react';
 import type { ShotPlan } from '../../../../../../server/src/domain/storyboard';
-import { AiActionButton } from '../../../ai/AiActionButton';
-import type { AiActionState } from '../../../ai/useAiAction';
 import type { useShotListController } from '../../../canvas/hud/shotList/useShotListController';
 import { Button } from '../../../ui/button';
+import { cn } from '../../../ui/cn';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '../../../ui/dropdown-menu';
 
-/** Making, drawing and importing a sketch, and holding it against something else. */
-export function SketchTools({ plan, controller, busy, onMake, onDraw, onImport, onCompare, framing }: {
-  plan: ShotPlan; controller: ReturnType<typeof useShotListController>; busy: boolean;
-  onMake: () => void; onDraw: () => void; onImport: (file: File) => void;
-  /** Missing while there is nothing to compare with. */
-  onCompare?: () => void;
-  /** Makes a new camera with the framing of the sketch. `blocked` says why it cannot. Missing for a shot without a camera. */
-  framing?: { action: AiActionState; busy: boolean; blocked?: string; onUse: () => void };
+/** "New picture" menu in Plan: Make a sketch (with model list and cost), Draw it myself, Import. */
+export function SketchTools({
+  plan,
+  controller,
+  busy,
+  onMake,
+  onDraw,
+  onImport,
+}: {
+  plan: ShotPlan;
+  controller: ReturnType<typeof useShotListController>;
+  busy: boolean;
+  onMake: () => void;
+  onDraw: () => void;
+  onImport: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const action = controller.sketchAction;
+  const localModels = action.options.filter((o) => o.location === 'local');
+  const hostedModels = action.options.filter((o) => o.location === 'hosted');
+  const unavailable = !action.loading && Boolean(action.unavailableReason);
+
   return (
-    <div role="group" aria-label="Sketch" className={plan.frame ? 'flex flex-wrap items-center gap-1 rounded-lg border border-subtle bg-surface p-1' : 'flex flex-wrap items-center justify-center gap-2'}>
-      <AiActionButton action={controller.sketchAction} label={plan.frame ? 'Make another' : 'Make a sketch'} size="sm" busy={busy} busyLabel="Making…" onClick={onMake} />
-      <Button size="sm" variant={plan.frame ? 'ghost' : 'secondary'} disabled={busy} onClick={onDraw}>Draw</Button>
-      {plan.frame && <>
-        <span aria-hidden className="mx-1 h-4 w-px bg-border-subtle" />
-        <Button size="sm" variant="ghost" disabled={!onCompare} title={onCompare ? undefined : 'There is nothing to compare with yet'} onClick={onCompare}>Compare</Button>
-        {framing && (framing.blocked
-          ? <Button size="sm" variant="ghost" disabled title={framing.blocked}>Use this framing</Button>
-          : <AiActionButton action={framing.action} label="Use this framing" icon={<Video aria-hidden="true" />} size="sm" busy={framing.busy} busyLabel="Starting…" disabled={busy} onClick={framing.onUse} />)}
-      </>}
-      <Button size="sm" variant={plan.frame ? 'ghost' : 'secondary'} disabled={busy} onClick={() => input.current?.click()}>Import</Button>
-      <input hidden ref={input} type="file" aria-label="Import a sketch" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) onImport(file);
-        event.target.value = '';
-      }} />
+    <div className="shrink-0">
+      <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="secondary" disabled={busy}>
+            New picture
+            <ChevronDown aria-hidden className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuItem
+            disabled={busy || action.loading || unavailable}
+            onSelect={() => {
+              if (action.ready) onMake();
+            }}
+            className="justify-between gap-2"
+          >
+            <span className="flex items-center gap-2">
+              <Sparkles aria-hidden className="size-3.5" />
+              <span>{plan.frame ? 'Make another sketch' : 'Make a sketch'}</span>
+            </span>
+            {action.model?.cost && (
+              <span className="font-mono text-xs text-text-muted">{action.model.cost}</span>
+            )}
+          </DropdownMenuItem>
+          {action.options.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <span>Model: {action.model?.label ?? 'Choose'}</span>
+                <ChevronRight />
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-[60vh] w-64 overflow-y-auto">
+                {[...localModels, ...hostedModels].map((option) => (
+                  <DropdownMenuItem
+                    key={option.id}
+                    disabled={!option.available || action.choosing}
+                    onSelect={() => void action.choose(option.id)}
+                    className="justify-between gap-2"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Check
+                        aria-hidden
+                        className={cn('size-3.5 shrink-0', option.id === action.model?.id ? 'opacity-100' : 'opacity-0')}
+                      />
+                      <span className="truncate">{option.label}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-xs text-text-muted">
+                      {option.cost ?? (option.location === 'local' ? 'Local' : 'Hosted')}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={busy} onSelect={onDraw}>
+            <Pencil aria-hidden className="size-3.5" />
+            Draw it myself
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onSelect={() => input.current?.click()}>
+            <ImagePlus aria-hidden className="size-3.5" />
+            Import
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <input
+        hidden
+        ref={input}
+        type="file"
+        aria-label="Import a sketch"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onImport(file);
+          event.target.value = '';
+        }}
+      />
     </div>
   );
 }

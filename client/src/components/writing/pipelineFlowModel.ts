@@ -68,10 +68,15 @@ function frameWork(jobs: readonly ProjectJob[], sceneId: string, planId: string,
   return batch?.state === 'working' ? batch : error ? { state: 'failed', error } : undefined;
 }
 
+export function frameChoices(shot: VersionNode | undefined, which: 'start' | 'end' = 'start') {
+  const frames = shot?.keyframes?.takes?.filter(frame => frame.kind === 'keyframe' && (frame.which ?? 'start') === which) ?? [];
+  const selected = shot?.keyframes?.selection?.[`${which}FrameId`];
+  return { frames, working: frames.find(frame => frame.id === selected) ?? frames.at(-1) };
+}
+
 /** The frame a shot is working with: the one picked, otherwise the newest. */
 export function workingFrame(shot: VersionNode | undefined, which: 'start' | 'end' = 'start') {
-  const frames = shot?.keyframes?.takes?.filter((frame) => frame.kind === 'keyframe' && (frame.which ?? 'start') === which) ?? [];
-  return frames.find((frame) => frame.id === shot?.keyframes?.selection?.[`${which}FrameId`]) ?? frames.at(-1);
+  return frameChoices(shot, which).working;
 }
 
 export interface SceneShotEntry {

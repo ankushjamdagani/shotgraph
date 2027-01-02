@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlacePlan, PlacePlanInput } from '../../src/domain/placePlan.js';
 import type { FilmProject } from '../../src/services/projectService.js';
+import { placeShotInput } from '../../src/services/placePlan/input.js';
 import { planShotCamera } from '../../src/services/shotCamera/plan.js';
 import { makePlacePlan, makeProject } from '../helpers/placeProject.js';
 
@@ -33,6 +34,13 @@ describe('the camera a set was tested with', () => {
   const input = (shot = {}): PlacePlanInput => ({ aspectRatio: '2.39:1', places: [], scenes: [{ shots: [{ ...told, ...shot }] }] });
   const shots = (position: [number, number, number], target: [number, number, number] = [0, 1.4, 0]): PlacePlan['shots'] =>
     [{ id: 'shot-1', why: '', camera: [{ t: 0, position, target, mm: 36 }], marks: [] }];
+
+  it('sends the viewpoint to the set planner and drops its path when only the viewpoint changes', async () => {
+    const original = placeShotInput({ ...told, seenFrom: 'eyes' }, undefined, '2.39:1');
+    expect(original.seenFrom).toBe('eyes');
+    const made = await run([good], { set: { shots: shots([-4, 1.5, 0]) }, input: input(original) }).result;
+    expect(made.path).toBeUndefined();
+  });
 
   it('is used when it sees the person, with the side it films from', async () => {
     const made = await run([good], { set: { shots: shots([-4, 1.5, 0]) }, input: input() }).result;

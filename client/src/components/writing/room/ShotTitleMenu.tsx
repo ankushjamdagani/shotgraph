@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
-import { IconButton } from "../../ui/button";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   addAngle,
   COVERAGE_ROLES,
@@ -18,6 +17,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "../../ui/dropdown-menu";
+import { IconButton } from "../../ui/button";
 import {
   addShotAfter,
   deleteShot,
@@ -34,8 +34,10 @@ export function ShotTitleMenu({
   commit,
   takes,
   onDelete,
+  onPrevious,
+  onNext,
+  onAllShots,
   disabled,
-  title,
   children,
 }: {
   /** Its place in the scene. */
@@ -49,9 +51,10 @@ export function ShotTitleMenu({
   takes: number;
   /** Deletes the shot and goes to `next`. */
   onDelete: (next: string) => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
+  onAllShots?: () => void;
   disabled: boolean;
-  /** Stands beside the menu on a phone, which then hides behind three dots. */
-  title?: ReactNode;
   /** What else belongs in the menu. */
   children?: ReactNode;
 }) {
@@ -85,101 +88,122 @@ export function ShotTitleMenu({
         }}
       />
     );
-  return (<>
-    {title}
-    <DropdownMenu modal={false}>
-      {title ? <DropdownMenuTrigger asChild disabled={disabled}>
-        <IconButton variant="quiet" className="size-11" label={`${plan.label || "Untitled shot"}, shot menu`}><MoreHorizontal /></IconButton>
-      </DropdownMenuTrigger> : <DropdownMenuTrigger
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <button
+        type="button"
         disabled={disabled}
-        aria-label={`${plan.label || "Untitled shot"}, shot menu`}
-        className="flex max-w-full items-center gap-1 rounded px-2 py-1 text-heading font-semibold hover:bg-hover"
+        onClick={() => setOriginal(plan.label ?? "")}
+        className="flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-sm font-medium hover:bg-hover phone:min-h-11 focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
       >
-        {number && <span className="shrink-0 text-text-muted">{number}</span>}
+        {number ? <span className="shrink-0 text-text-muted">{number}</span> : null}
         <span className="truncate">{plan.label || "Untitled shot"}</span>
-        <ChevronDown className="size-4 shrink-0" />
-      </DropdownMenuTrigger>}
-      <DropdownMenuContent
-        align="start"
-        className="max-h-[75vh] max-w-xs overflow-y-auto"
-      >
-        <DropdownMenuItem onSelect={() => setOriginal(plan.label ?? "")}>
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => add((id) => addShotAfter(plans, plan.id, id))}
+      </button>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild disabled={disabled}>
+          <IconButton
+            size="icon-sm"
+            variant="quiet"
+            label={`${plan.label || "Untitled shot"}, shot menu`}
+            className="phone:size-11"
+          >
+            <ChevronDown className="size-4" />
+          </IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[75vh] max-w-xs overflow-y-auto"
         >
-          Add a shot after
-        </DropdownMenuItem>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            Add an alternate angle <ChevronRight />
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {COVERAGE_ROLES.map((role) => (
-              <DropdownMenuItem
-                key={role}
-                onSelect={() => add((id) => addAngle(plans, plan, role, id))}
-              >
-                {["pov", "ots"].includes(role)
-                  ? role.toUpperCase()
-                  : role.replace("_", " ")}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuItem
-          onSelect={() => add((id) => duplicateShot(plans, plan.id, id))}
-        >
-          Duplicate
-        </DropdownMenuItem>
-        {plans.length === 1 ? (
-          <DropdownMenuItem disabled>
-            Delete · Only shot
+          <DropdownMenuItem disabled={!onPrevious} onSelect={() => onPrevious?.()}>
+            Previous shot
           </DropdownMenuItem>
-        ) : (
+          <DropdownMenuItem disabled={!onNext} onSelect={() => onNext?.()}>
+            Next shot
+          </DropdownMenuItem>
+          {onAllShots && (
+            <DropdownMenuItem onSelect={onAllShots}>
+              All shots
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setOriginal(plan.label ?? "")}>
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => add((id) => addShotAfter(plans, plan.id, id))}
+          >
+            Add a shot after
+          </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              Delete <ChevronRight />
+              Add an alternate angle <ChevronRight />
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
-              <DropdownMenuItem destructive onSelect={remove}>
-                {takes ? `Delete this shot and its ${takes === 1 ? "take" : `${takes} takes`}?` : "Delete this shot?"}
-              </DropdownMenuItem>
+              {COVERAGE_ROLES.map((role) => (
+                <DropdownMenuItem
+                  key={role}
+                  onSelect={() => add((id) => addAngle(plans, plan, role, id))}
+                >
+                  {["pov", "ots"].includes(role)
+                    ? role.toUpperCase()
+                    : role.replace("_", " ")}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-        )}
-        {angles.length > 1 && <DropdownMenuSeparator />}
-        {angles.length > 1 &&
-          angles.map((angle) => (
-            <div key={angle.id} className="flex items-center">
-              <DropdownMenuItem
-                className="min-w-0 flex-1"
-                onSelect={() => select(angle.id)}
-              >
-                <span className="truncate">
-                  {angle.label || angle.coverage || "Shot"}
-                </span>
-                {inCut(angle) && (
-                  <span className="shrink-0 text-xs text-text-muted">
-                    In film
-                  </span>
-                )}
-              </DropdownMenuItem>
-              {!inCut(angle) && (
-                <DropdownMenuItem
-                  onSelect={() =>
-                    commit(makeDefault(plans, angle.id), angle.id)
-                  }
-                >
-                  Use in film
+          <DropdownMenuItem
+            onSelect={() => add((id) => duplicateShot(plans, plan.id, id))}
+          >
+            Duplicate
+          </DropdownMenuItem>
+          {plans.length === 1 ? (
+            <DropdownMenuItem disabled>
+              Delete · Only shot
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                Delete <ChevronRight />
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem destructive onSelect={remove}>
+                  {takes ? `Delete this shot and its ${takes === 1 ? "take" : `${takes} takes`}?` : "Delete this shot?"}
                 </DropdownMenuItem>
-              )}
-            </div>
-          ))}
-        {children && <DropdownMenuSeparator />}
-        {children}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  </>);
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          {angles.length > 1 && <DropdownMenuSeparator />}
+          {angles.length > 1 &&
+            angles.map((angle) => (
+              <div key={angle.id} className="flex items-center">
+                <DropdownMenuItem
+                  className="min-w-0 flex-1"
+                  onSelect={() => select(angle.id)}
+                >
+                  <span className="truncate">
+                    {angle.label || angle.coverage || "Shot"}
+                  </span>
+                  {inCut(angle) && (
+                    <span className="shrink-0 text-xs text-text-muted">
+                      In film
+                    </span>
+                  )}
+                </DropdownMenuItem>
+                {!inCut(angle) && (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      commit(makeDefault(plans, angle.id), angle.id)
+                    }
+                  >
+                    Use in film
+                  </DropdownMenuItem>
+                )}
+              </div>
+            ))}
+          {children && <DropdownMenuSeparator />}
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
 }

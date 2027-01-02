@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shot editor prototype</title>
+<meta name="claude:search" content="A clickable 3D prototype of a film shot editor in a dark app design. A person checks the plan, selects a camera, actor or light, moves it, takes walls out, scrubs a timeline and approves the camera.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body data-step="camera">
+<!-- PROTOTYPE, throwaway, round 3. Question: how should somebody set up a shot, and where does every control of today's shot view go? -->
+<nav id="proto" aria-label="Prototype">
+  <b id="protoname">Prototype: Plan</b>
+  <details id="tasks"><summary>What to try</summary><ol data-try="plan">
+    <li>Click another shot’s line in the script’s margin to open it.</li>
+    <li>Drag the ends of the bright line to change which lines the shot covers.</li>
+    <li>Click the words in sand colour: who is in it, size, camera, length, place.</li>
+    <li>Open “Other ways to film it” and take one. Undo brings yours back.</li>
+    <li>Press the arrow beside the shot’s name for the shot before, the next one, or all shots.</li>
+    <li>Open 2.1 for a shot without a picture. Frame and Take are still round 3.</li>
+  </ol><ol data-try="camera" hidden>
+    <li>Press Record above the timeline. The keys stand in the middle of the picture until you move.</li>
+    <li>Record a move with the red button. It then plays again and again.</li>
+    <li>Drag the picture while it plays, where something is wrong: it pauses and the move bends there.</li>
+    <li>Or click a moment in the strip, press red, and stop when it is right again. The rest stays.</li>
+    <li>Press “Record another” for a second version, switch between them, and use one.</li>
+  </ol><ol data-try="frame" hidden>
+    <li>Click the picture where something is wrong, say what, and press “Change it”.</li>
+    <li>Press “New frame” at the end of the list. The panel then belongs to the new one.</li>
+    <li>Choose how many, open “Made from” and “Words sent along”, and make it.</li>
+    <li>Press Compare and drag the line over the picture.</li>
+    <li>Set how it ends.</li>
+  </ol><ol data-try="take" hidden>
+    <li>Play a take, stop where something is wrong, press “Note at…”, and make another take.</li>
+    <li>Drag “She lifts the handset” to where it really happens in this take.</li>
+    <li>Press Compare and drag the line over the picture.</li>
+    <li>Press “Play with 1.1 and 1.3” to see how the take cuts with its neighbours.</li>
+    <li>Press “New take”, choose how many, and change the model beside the cost.</li>
+  </ol></details>
+  <button data-do="pop" data-v="states">Show a state</button>
+  <button id="reset">Start over</button>
+</nav>
+<header>
+  <span class="title"><button class="ib" data-do="board" aria-label="All shots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="tip">All shots<kbd>Esc</kbd></span></button><button id="scenename" data-do="pop" data-v="scene" title="Settings of the scene"></button><span id="shotno"></span><input id="shotname" aria-label="Name of the shot"><button class="ib" data-do="pop" data-v="title" aria-label="More for this shot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></span>
+  <span class="seg" id="steps"><button data-step="plan">Plan</button><button data-step="camera">Camera</button><button data-step="frame">Frame</button><button data-step="take">Take</button></span>
+  <span class="right"><button class="ib" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg><span class="tip">Undo</span></button><button class="ib" id="redo" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></svg><span class="tip">Redo</span></button><button data-do="pop" data-v="ai">Ask AI</button></span>
+</header>
+<div id="fail" role="alert" hidden></div>
+<main id="app">
+  <section id="stage" aria-label="Picture">
+    <canvas id="gl"></canvas>
+    <div id="vset" class="view"><button class="swap">Enlarge</button><i class="tag">In the set</i></div>
+    <div id="vcam" class="view"><button class="swap">Enlarge</button><i class="tag">Through the camera</i></div>
+    <img id="pic" alt="The picture of this step" hidden>
+    <div id="cover" hidden></div>
+    <div id="alert" role="alert" hidden></div>
+    <div id="recui" role="group" aria-label="Record a move" hidden></div>
+    <p id="caption" hidden></p>
+    <div id="compare" hidden></div><div id="pad" hidden></div>
+    <p id="loading">Loading the lift car…</p>
+  </section>
+  <div id="slotset"></div><aside id="slotlist" aria-label="In the scene"></aside><div id="slotpic"></div>
+  <div id="bar"></div>
+  <section id="time" aria-label="Timeline"></section>
+  <div id="lines" hidden></div>
+  <aside id="panel" aria-label="Controls"></aside>
+</main>
+<main id="plan" hidden></main>
+<main id="framer" hidden></main>
+<main id="taker" hidden></main>
+<div id="next" role="toolbar" aria-label="Actions for this shot"></div>
+<div id="pop" role="dialog" aria-label="Menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

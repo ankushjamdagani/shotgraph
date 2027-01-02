@@ -6,6 +6,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
   inCut,
+  SEEN_FROM,
   SHOT_TYPES,
   STORYBOARD_FRAME_STYLES,
   type ShotPlan,
@@ -35,6 +36,7 @@ const planSnapshotSchema = z
     label: z.string().trim().max(160).nullish(),
     action: z.string().max(2000).optional(),
     shotType: z.enum(SHOT_TYPES).nullish(),
+    seenFrom: z.enum(SEEN_FROM).nullish(),
     locationId: z.string().trim().max(120).nullish(),
     lens: z.string().trim().max(60).nullish(),
     movement: z.string().trim().max(80).nullish(),

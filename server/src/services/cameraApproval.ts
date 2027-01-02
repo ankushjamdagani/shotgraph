@@ -7,13 +7,13 @@ import { effectiveOptics, pathFrames, plannedDirections, planPrevisCamera, previ
 import type { PlacePlan } from '../domain/placePlan.js';
 import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
 import { cameraProblemWords, checkShotCamera, type CameraProblem } from './shotCamera/check.js';
-import { effectivePlan } from '../domain/reframe.js';
+import { cameraViewpointSubject, effectivePlan } from '../domain/reframe.js';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { notInSet, planFacts } from '../domain/shotCameras.js';
 import { rehearsalCameraDefaults, rehearsalDuration, snapshotChange, NOT_IN_SET_WORDS } from '../domain/shotRehearsal.js';
 import { shotLayout } from '../domain/shotSet.js';
 import { shotSpecFromPanel } from '../domain/shotSpec.js';
-import { shotViewpointSubject, type ShotPlan } from '../domain/storyboard.js';
+import { type ShotPlan } from '../domain/storyboard.js';
 import { validatePrevisAgainstSpec, type PrevisSpecIssue } from './previsLayout.js';
 import type { FilmProject, PrevisShot, RehearsalSnapshot, ShotCamera, VersionNode } from './projectService.js';
 import { rehearsalAction, resolveRehearsalContext } from './rehearsalContext.js';
@@ -61,7 +61,6 @@ function filmedCamera(project: FilmProject, { previs, scene, plan, camera }: Fil
   }
   const settings = camera.camera;
   const effective = effectivePlan(plan, settings, durationSec);
-  const spec = shotSpecFromPanel(effective, { aperture: settings?.aperture, viewpointSubject: shotViewpointSubject(project.assets, effective) });
   const defaults = rehearsalCameraDefaults(plan, settings);
   const parsed = approvableCamera.safeParse({
     cameraMovement: 'static', lensFocalLength: defaults.lens ?? '35mm Prime', aperture: defaults.aperture, ...settings,
@@ -71,6 +70,7 @@ function filmedCamera(project: FilmProject, { previs, scene, plan, camera }: Fil
   const aspectRatio = rehearsalPanelAspectRatio(plan, filmed.aspectRatio ?? scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
   // Judge the camera that will actually be rendered, not only the layout's side: cutaways can move it across the line.
   const layout = shotLayout(project, previs, scene.shotList, plan.id, camera.id);
+  const spec = shotSpecFromPanel(effective, { aperture: settings?.aperture, viewpointSubject: cameraViewpointSubject(project.assets, effective, layout) });
   const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
   const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
   const frames = filmed.path ? pathFrames(filmed.path, durationSec) : layout && planPrevisCamera(

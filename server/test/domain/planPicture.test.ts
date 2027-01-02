@@ -55,5 +55,7 @@ it('draws the plan as it is written: size, move, who is in it and where', () => 
   expect(draw({ locationId: 'deck' })).toContain('>Ferry deck, dawn<');
   expect(draw({ shotType: 'CU' })).toContain('data-shot-size="CU"');
   expect(draw({ movement: 'pan left' })).toContain('data-move="pan_left"');
-  expect(draw({ look: 'L->R' })).toContain('data-direction="L-&gt;R"'.replace('&gt;', '>'));
+  expect(draw({ look: 'L->R', travel: 'R->L', transition: 'dissolve', lens: '85mm' })).not.toContain('data-role="look"');
+  expect(draw({ transition: 'dissolve' })).not.toContain('dissolve');
+  expect(draw({ lens: '85mm' })).not.toContain('85mm');
 });

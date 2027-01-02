@@ -9,16 +9,19 @@ import type { FilmProject, VersionNode } from '../../../../types';
 import { AssetFace } from '../../../cast/AssetFace';
 import { Popover, PopoverContent, PopoverTrigger, SheetTitle } from '../../../ui/popover';
 import { usePhone } from '../../../ui/usePhone';
+import { EDITABLE_WORD } from '../../BriefSentence';
 import { shotAngles } from '../../shotRoomModel';
 
 const focus = 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus';
 
 /** Where a shot happens: the scene's own place, or another of the project's places. */
-export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateProject }: {
+export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateProject, asWord }: {
   project: FilmProject; scene: VersionNode; plan: ShotPlan; plans: ShotPlan[];
   onPatchPlan: (planId: string, changes: Partial<ShotPlan>) => void;
   /** Lets somebody add a place here. */
   onUpdateProject?: (project: FilmProject) => void;
+  /** Renders as a sand word with a dashed underline (Plan facts). */
+  asWord?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const phone = usePhone();
@@ -51,19 +54,37 @@ export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateP
       setAdding(false);
     }
   };
+  const trigger = asWord ? (
+    <button
+      type="button"
+      role="combobox"
+      aria-label={`Place: ${here?.name ?? 'Choose a place'}`}
+      title={here?.name ?? 'Choose a place'}
+      aria-expanded={open}
+      aria-haspopup="listbox"
+      data-unset={!here ? true : undefined}
+      className={`${EDITABLE_WORD} max-w-full truncate text-left font-medium ${focus}`}
+    >
+      {here?.name ?? 'Choose a place'}
+    </button>
+  ) : (
+    <button type="button" role="combobox" aria-label="Where" aria-expanded={open} aria-haspopup="listbox"
+      className={`mt-1 flex w-full items-center gap-3 rounded-md border border-control bg-surface p-1 pr-3 text-left hover:bg-hover ${focus}`}>
+      {here && <AssetFace project={project} asset={here} className="h-10 w-[72px] text-xs" />}
+      <span className="min-h-10 min-w-0 flex-1 truncate py-2.5 font-medium">{here?.name ?? 'Choose a place'}</span>
+      <ChevronDown aria-hidden className="size-4 shrink-0 text-text-secondary" />
+    </button>
+  );
+
   return (
-    <div>
-      <span className="text-text-secondary">Where</span>
-      <Popover open={open} onOpenChange={(next) => { setOpen(next); setText(''); }}>
-        <PopoverTrigger asChild>
-          <button type="button" role="combobox" aria-label="Where" aria-expanded={open} aria-haspopup="listbox"
-            className={`mt-1 flex w-full items-center gap-3 rounded-md border border-control bg-surface p-1 pr-3 text-left hover:bg-hover ${focus}`}>
-            {here && <AssetFace project={project} asset={here} className="h-10 w-[72px] text-xs" />}
-            <span className="min-h-10 min-w-0 flex-1 truncate py-2.5 font-medium">{here?.name ?? 'Choose a place'}</span>
-            <ChevronDown aria-hidden className="size-4 shrink-0 text-text-secondary" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent sheet side="bottom" align="start" className="w-[var(--radix-popover-trigger-width)] min-w-72 p-2 text-sm"
+    <div className={asWord ? 'grid grid-cols-[64px_minmax(0,1fr)] items-baseline' : undefined}>
+      <span className="text-text-secondary">{asWord ? 'Place' : 'Where'}</span>
+      <div className={asWord ? 'min-w-0' : undefined}>
+        <Popover open={open} onOpenChange={(next) => { setOpen(next); setText(''); }}>
+          <PopoverTrigger asChild>
+            {trigger}
+          </PopoverTrigger>
+          <PopoverContent sheet side="bottom" align={asWord ? 'start' : 'start'} className="w-[min(22rem,90vw)] min-w-72 p-2 text-sm"
           // On a phone the keyboard would cover half of the places at once.
           onOpenAutoFocus={(event) => { if (phone) event.preventDefault(); }}
           onKeyDown={(event) => {
@@ -97,6 +118,7 @@ export function WhereField({ project, scene, plan, plans, onPatchPlan, onUpdateP
           ) : !found.length && <p className="p-2 text-xs text-text-secondary">{onUpdateProject ? 'Write a name to add the first place.' : 'No place found.'}</p>}
         </PopoverContent>
       </Popover>
+      </div>
     </div>
   );
 }

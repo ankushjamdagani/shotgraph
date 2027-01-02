@@ -4,6 +4,7 @@ import type { StyleConflict, StyleConflictSource } from '../../../../../../serve
 import { ApiError, apiFetch, decisionRequired } from '../../../../services/api';
 import { toast } from '../../../../services/toastService';
 import type { FilmProject, VersionNode } from '../../../../types';
+import { frameChoices } from '../../../writing/pipelineFlowModel';
 import { parseImageModelId, useAiAction } from '../../../ai/useAiAction';
 
 export type KeyframeEnd = 'start' | 'end';
@@ -127,12 +128,9 @@ export function useShotFrames({
   }, [fetchStatus, project]);
 
   const keyframes = node.keyframes;
-  const takes = keyframes?.takes ?? [];
   const endWanted = keyframes?.endFrame === 'wanted';
-  const startTakes = takes.filter((t) => (t.which ?? 'start') === 'start');
-  const endTakes = takes.filter((t) => t.which === 'end');
-  const startWorkingTake = startTakes.find((t) => t.id === keyframes?.selection?.startFrameId) ?? startTakes.at(-1);
-  const endWorkingTake = endTakes.find((t) => t.id === keyframes?.selection?.endFrameId) ?? endTakes.at(-1);
+  const { frames: startTakes, working: startWorkingTake } = frameChoices(node);
+  const { frames: endTakes, working: endWorkingTake } = frameChoices(node, 'end');
 
   const pollKeyframeJob = useCallback(
     async (jobId: string, signal?: AbortSignal) => {

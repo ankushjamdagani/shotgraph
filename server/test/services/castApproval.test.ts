@@ -77,7 +77,7 @@ it('does not ask for the camera again when only the cast changed', () => {
 });
 
 it('signs a plan with its lead, and tells everyone from nobody', () => {
-  const sign = (subjectAssetIds?: string[]) => shotPlanSignature({ action: '', notes: '', shotType: 'OTS', subjectAssetIds });
+  const sign = (subjectAssetIds?: string[]) => shotPlanSignature({ action: '', notes: '', shotType: 'MS', seenFrom: 'shoulder', subjectAssetIds });
   expect(sign(['a', 'b'])).not.toBe(sign(['b', 'a']));
   expect(sign(undefined)).not.toBe(sign([]));
 });

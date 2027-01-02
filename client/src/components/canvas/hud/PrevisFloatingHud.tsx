@@ -14,7 +14,8 @@ import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { rehearsalDuration } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
-import { MOVES } from '../../writing/room/camera/dials';
+import { MOVES, seenFromForSide, sideOf, sideStops, toSide } from '../../writing/room/camera/dials';
+import { SEEN_FROM_WORDS } from '../../../../../server/src/domain/shotSpec';
 import { inCut, type ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
@@ -210,7 +211,7 @@ function PrevisShotWorkspace({
   const {
     panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, actionMarks,
     setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
-    history, setHistory, changePath, cameraBody, setCameraBody, shotType, moveType, setMoveType, lens, setLens,
+    history, setHistory, changePath, cameraBody, setCameraBody, shotType, seenFrom, setSeenFrom, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
     lightPreview, placeLight, renderConfig, playing, setPlaying, stage, savingBlocking, blockingError, changeStageBlocking,
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,
@@ -266,8 +267,8 @@ function PrevisShotWorkspace({
 
   const tools = <PrevisTabs recording={recording} tab={tab} locked={lightPreview!==null || blockingDirty || savingBlocking}/>;
   const snapshot = useMemo(() => ({ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, detailLevel: 'look' as const, blocking: proposalBlocking,
-                camera: { path, cameraMovement: moveType, lensFocalLength: lens, aperture, cameraOffset, targetOffset, shotType } }),
-    [node.id,plannedDuration,project.fps,aspectRatio,proposalBlocking,path,moveType,lens,aperture,cameraOffset,targetOffset,shotType]);
+                camera: { path, cameraMovement: moveType, lensFocalLength: lens, aperture, cameraOffset, targetOffset, shotType, ...(seenFrom ? { seenFrom } : {}) } }),
+    [node.id,plannedDuration,project.fps,aspectRatio,proposalBlocking,path,moveType,lens,aperture,cameraOffset,targetOffset,shotType,seenFrom]);
   const differences = useMemo(()=>Object.keys(boardDifferences(panel, snapshot)),[panel,snapshot]);
   const [keyPanel,setKeyPanel] = useState<HTMLDivElement|null>(null);
   const [names,setNames]=useState<'auto'|'all'|'hidden'>('auto');
@@ -459,11 +460,14 @@ function PrevisShotWorkspace({
                         ))}
                       </SelectContent>
                     </Select>
-                    <Select value={framing.side} onValueChange={(side: NonNullable<PrevisLayout['camera']>['side']) => editFraming({ side })}>
+                    <Select value={sideOf(framing) ?? framing.side} onValueChange={(value) => {
+                      editFraming(toSide(stageLayout, framing, value));
+                      setSeenFrom(seenFromForSide(value, panel.seenFrom));
+                    }}>
                       <SelectTrigger aria-label="Camera side" className="h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter'] as const).map(side => (
-                          <SelectItem key={side} value={side}>{side.replace('_three_quarter', ' three-quarter')}</SelectItem>
+                        {sideStops(stageLayout, framing).map(([id, label]) => (
+                          <SelectItem key={id} value={id}>{label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -578,7 +582,7 @@ function PrevisShotWorkspace({
         <div className="space-y-3 px-4 py-3">
           <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{String(plans.indexOf(panel)+1).padStart(2,'0')} · {panel.label || 'Untitled shot'}</h3><span className="shrink-0 text-text-secondary">{shotState}</span></div>
           {intent?.action && <p className="leading-5 text-text-secondary">{intent.action}</p>}
-          <p className="text-text-muted">{[effective.shotType,lens,path?'Custom path':moveType.replaceAll('_',' '),aspectRatio].filter(Boolean).join(' · ')}</p>
+          <p className="text-text-muted">{[effective.shotType,effective.seenFrom && SEEN_FROM_WORDS[effective.seenFrom],lens,path?'Custom path':moveType.replaceAll('_',' '),aspectRatio].filter(Boolean).join(' · ')}</p>
           {!!subjects.length && <div className="flex flex-wrap gap-2">{subjects.map(o=>{
             const asset=links.find(a=>a.id===o.subjectId);
             return <span key={o.name} className="flex items-center gap-1.5 rounded bg-card px-2 py-1">

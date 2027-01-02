@@ -38,6 +38,11 @@ export function shotAngles(plans: ShotPlan[], planId: string) {
   return coverageStacks(plans).find((stack) => stack.some((plan) => plan.id === planId)) ?? [];
 }
 
+export function changeShotLines(plans: ShotPlan[], planId: string, beatIds: string[]) {
+  const angles = new Set(shotAngles(plans, planId));
+  return plans.map(plan => angles.has(plan) ? { ...plan, beatIds } : plan);
+}
+
 function insertAfter(plans: ShotPlan[], planId: string, shot: ShotPlan): ShotPlan[] {
   return coverageStacks(plans).flatMap((stack) =>
     stack.some((plan) => plan.id === planId) ? [...stack, shot] : stack,

@@ -1,5 +1,6 @@
 import type { ShotType } from '../../../../../../server/src/domain/creativePlan';
 import type { RehearsalMove } from '../../../../../../server/src/domain/rehearsalIntent';
+import type { SeenFrom } from '../../../../../../server/src/domain/storyboard';
 import { isPerformer } from '../../../../../../server/src/domain/shotSet';
 import { previsSubjectKey, type PrevisLayout } from '../../../../../../server/src/services/previsLayout';
 
@@ -52,6 +53,9 @@ export function sideStops(layout: PrevisLayout | undefined, framing: Framing | u
 
 export const sideOf = (framing: Framing | undefined): string | undefined =>
   framing?.mount ? framing.mount : framing?.shoulder ? 'shoulder' : framing?.side;
+
+export const seenFromForSide = (stop: string, planSeenFrom?: SeenFrom): 'straight' | SeenFrom | undefined =>
+  stop === 'shoulder' ? 'shoulder' : stop === 'pov' ? 'eyes' : planSeenFrom ? 'straight' : undefined;
 
 /** The framing after a stop of Which side: a side, over a shoulder or someone's eyes, never two of them. */
 export function toSide(layout: PrevisLayout | undefined, framing: Framing, stop: string): Partial<Framing> {

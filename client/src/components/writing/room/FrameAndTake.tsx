@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import { takeFlag } from '../../../../../server/src/domain/takeFreshness';
 import { variantsOf } from '../../../services/variants';
@@ -32,8 +32,6 @@ export interface FrameAndTakeProps {
   view: 'frame' | 'take';
   onView: (view: 'frame' | 'take') => void;
   next: NextInLine;
-  /** The next shot that waits, with its picture. */
-  nextWaiting?: ReactNode;
   jobs?: readonly ProjectJob[];
   lines: ReturnType<typeof coveredLines>;
   onOpenCodeTake: (takeId: string) => void;
@@ -41,7 +39,7 @@ export interface FrameAndTakeProps {
 }
 
 /** What Frame and Take share: the frames, the takes, a take on its way, and what is older than what it was made from. */
-export function FrameAndTake({ project, node, plan, view, onView, next, nextWaiting, jobs, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
+export function FrameAndTake({ project, node, plan, view, onView, next, jobs, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
   const frames = useShotFrames({ project, node, onUpdateProject, onApproved: () => onView('take') });
   const takes = useShotTakes({ project, node, onUpdateProject, onOpenCodeTake });
   const makes = useTakeGeneration({ project, node, onUpdateProject, autoAttach: true });
@@ -110,12 +108,12 @@ export function FrameAndTake({ project, node, plan, view, onView, next, nextWait
 
   if (view === 'frame') return (
     <FrameStep project={project} scene={project.nodes[node.parentId ?? '']} node={node} plan={plan} frames={frames} which={frames.endWanted ? which : 'start'} flag={flag}
-      approved={approved} jobs={jobs} lines={lines} next={nextWaiting} onWhich={setWhich} onMake={makeFrame} onKeep={() => void keep()}
+      approved={approved} jobs={jobs} lines={lines} onWhich={setWhich} onMake={makeFrame} onKeep={() => void keep()}
       onOpenCamera={onOpenCamera} onTake={() => onView('take')} />
   );
   return (
     <TakeStep project={project} node={node} plan={plan} frames={frames} takes={takes} makes={makes} lasting={lasting} shown={shown} flag={flag} frameApproved={approved} nameOf={nameOf}
-      jobs={jobs} lines={lines} next={next} nextWaiting={nextWaiting} onShow={setTakeId} onKeep={keep} onOpenCamera={onOpenCamera} onOpenFrame={() => onView('frame')}
+      jobs={jobs} lines={lines} next={next} onShow={setTakeId} onKeep={keep} onOpenCamera={onOpenCamera} onOpenFrame={() => onView('frame')}
       onOpenCodeTake={onOpenCodeTake} onPlaceTake={onPlaceTake} onMediaDrop={onMediaDrop} onUpdateProject={onUpdateProject} />
   );
 }

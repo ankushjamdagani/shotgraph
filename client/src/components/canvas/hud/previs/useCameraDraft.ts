@@ -10,11 +10,11 @@ import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { shotPlaceId } from '../../../../../../server/src/domain/assets';
 import { shotBuiltPlace } from '../../../../../../server/src/domain/placeStaging';
 import { previsAt, shotLight } from '../../../../../../server/src/domain/shotSet';
-import { effectivePlan, reframe } from '../../../../../../server/src/domain/reframe';
+import { cameraViewpointSubject, effectivePlan, reframe } from '../../../../../../server/src/domain/reframe';
 import { rehearsalChange, rehearsalCameraDefaults, rehearsalDuration } from '../../../../../../server/src/domain/shotRehearsal';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../../../server/src/domain/previsDetail';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, seedPrevisShot } from '../../../../../../server/src/domain/rehearsalIntent';
-import { inCut, shotViewpointSubject, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
+import { inCut, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
 import { shotSpecFromPanel } from '../../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../../server/src/services/previsLayout';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../../../services/rehearsalApproval';
@@ -49,7 +49,7 @@ export function useCameraEditorKey(project: FilmProject, node: VersionNode, plan
 
 type CameraSettings = NonNullable<ShotCamera['camera']>;
 type Settings = {
-  path: CameraPath | undefined; cameraBody: CameraSettings['cameraBody']; plannedDuration: number; shotType: CameraSettings['shotType']; moveType: string;
+  path: CameraPath | undefined; cameraBody: CameraSettings['cameraBody']; plannedDuration: number; shotType: CameraSettings['shotType']; seenFrom: CameraSettings['seenFrom']; moveType: string;
   lens: string; aperture: string; cameraOffset: [number, number, number]; targetOffset: [number, number, number]; actionMarks: ActionMark[];
 };
 /** What the editor shows for a camera. Empty fields fall back to the plan (lens, then a stop that suits it), as on the server. */
@@ -57,7 +57,7 @@ function settingsOf(panel: ShotPlan, record: Partial<ShotCamera>, seed: CameraSe
   const saved: CameraSettings = record.camera ?? seed;
   const defaults = rehearsalCameraDefaults(panel, saved);
   return {
-    path: saved.path, cameraBody: saved.cameraBody, plannedDuration: rehearsalDuration(panel, record) ?? 3.5, shotType: saved.shotType, moveType: saved.cameraMovement || 'static',
+    path: saved.path, cameraBody: saved.cameraBody, plannedDuration: rehearsalDuration(panel, record) ?? 3.5, shotType: saved.shotType, seenFrom: saved.seenFrom, moveType: saved.cameraMovement || 'static',
     lens: saved.lensFocalLength || defaults.lens || '35mm Prime', aperture: saved.aperture || defaults.aperture || 'f/2.8',
     cameraOffset: saved.cameraOffset ?? [0, 0, 0], targetOffset: saved.targetOffset ?? [0, 0, 0], actionMarks: record.actionMarks ?? [],
   };
@@ -110,6 +110,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   };
   const [cameraBody, setCameraBody] = useState(stored.cameraBody);
   const [shotType, setShotType] = useState(stored.shotType);
+  const [seenFrom, setSeenFrom] = useState(stored.seenFrom);
   const [moveType, setMoveType] = useState(stored.moveType);
   const [lens, setLens] = useState(stored.lens);
   const [cameraOffset, setCameraOffset] = useState(stored.cameraOffset);
@@ -132,23 +133,23 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   }, []);
   const stage = useShotSet(project,node,plans,planId,onUpdateProject);
   const {effective:effectiveBlocking,saving:savingBlocking,error:blockingError,change:changeStageBlocking} = stage;
-  const draft: Settings = { path, cameraBody, plannedDuration, shotType, moveType, lens, aperture, cameraOffset, targetOffset, actionMarks };
+  const draft: Settings = { path, cameraBody, plannedDuration, shotType, seenFrom, moveType, lens, aperture, cameraOffset, targetOffset, actionMarks };
   const shotDirty = JSON.stringify(draft) !== JSON.stringify(base.values);
   const [savingPlan, setSavingPlan] = useState(false);
   // Changed in another tab while nothing was being changed here: show that, or the old values would be saved over it.
   if (!shotDirty && !savingPlan && !recording && (project.revision ?? 0) > base.revision && JSON.stringify(stored) !== JSON.stringify(base.values)) {
     setBase({ values: stored, settings: savedSettings(inUse), revision: project.revision ?? 0 });
-    setPath(stored.path); setHistory([]); setCameraBody(stored.cameraBody); setPlannedDuration(stored.plannedDuration); setShotType(stored.shotType);
+    setPath(stored.path); setHistory([]); setCameraBody(stored.cameraBody); setPlannedDuration(stored.plannedDuration); setShotType(stored.shotType); setSeenFrom(stored.seenFrom);
     setMoveType(stored.moveType); setLens(stored.lens); setAperture(stored.aperture); setCameraOffset(stored.cameraOffset); setTargetOffset(stored.targetOffset);
     setActionMarks(stored.actionMarks);
   }
-  const draftCamera = useMemo(() => ({ shotType, lensFocalLength: lens, cameraMovement: moveType }), [shotType, lens, moveType]);
+  const draftCamera = useMemo(() => ({ shotType, seenFrom, lensFocalLength: lens, cameraMovement: moveType }), [shotType, seenFrom, lens, moveType]);
   const stageLayout = useMemo(() => {
     const layout = stage.layout;
     if (!shotDirty || !layout?.camera) return layout;
-    const camera = reframe(layout, panel, initialOverrides, draftCamera);
+    const camera = reframe(layout, panel, initialOverrides, draftCamera, project.assets);
     return camera === layout.camera ? layout : { ...layout, camera };
-  }, [stage.layout, shotDirty, panel, initialOverrides, draftCamera]);
+  }, [stage.layout, shotDirty, panel, initialOverrides, draftCamera, project.assets]);
   const blockingDirty = !!stage.draft;
   const framing:PrevisLayout['camera'] = stageLayout?.camera ?? (stageLayout?.objects.length ? {
     subjects:stageLayout.objects.slice(0,4).map(o=>o.name),angle:'eye' as const,side:'front' as const,
@@ -225,14 +226,14 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
 
   useHudDraft(dirty, savePlan, {
     rebases: true,
-    signature: JSON.stringify({ plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
+    signature: JSON.stringify({ plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, seenFrom }),
     valid: !invalidActionMarks(actionMarks, plannedDuration).length && Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });
 
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ panel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, seenFrom, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const [captureError, setCaptureError] = useState('');
@@ -320,7 +321,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   const cameraAction = useCameraActions({ project, previsId: node.id, planId, onUpdateProject, onBusy: setPosting });
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
   const effective = effectivePlan(panel, draftCamera, plannedDuration);
-  const panelSpec = shotSpecFromPanel(effective, { aperture, viewpointSubject: shotViewpointSubject(project.assets, effective) });
+  const panelSpec = shotSpecFromPanel(effective, { aperture, viewpointSubject: cameraViewpointSubject(project.assets, effective, stageLayout) });
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
     ['Action', intent?.action], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
@@ -357,7 +358,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
   return {
     panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, actionMarks,
     setActionMarks, playheadSec, setPlayheadSec, seekRequest, seekTo, detailLevel, path, setPath,
-    history, setHistory, changePath, cameraBody, setCameraBody, shotType, setShotType, moveType, setMoveType, lens, setLens,
+    history, setHistory, changePath, cameraBody, setCameraBody, shotType, setShotType, seenFrom, setSeenFrom, moveType, setMoveType, lens, setLens,
     cameraOffset, setCameraOffset, targetOffset, setTargetOffset, aperture, setAperture, locationId, place, shotsHere,
     lightPreview, placeLight, renderConfig, playing, setPlaying, stage, savingBlocking, blockingError, changeStageBlocking,
     shotDirty, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, isSaved,

@@ -4,7 +4,7 @@ import { seedPrevisShot } from '../../../../server/src/domain/rehearsalIntent';
 import { emptyTimeline } from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../types';
-import { buildPipelineFlowModel } from './pipelineFlowModel';
+import { buildPipelineFlowModel, frameChoices } from './pipelineFlowModel';
 import { shotStatus } from './shotStatus';
 
 function makeNode(
@@ -254,4 +254,25 @@ describe('a camera that was not set up', () => {
     expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, camera: { ...seed.camera, focalLengthMm: 85 } as never }) }))).label).toBe('Place it in the set');
     expect(shotStatus(first(film({ 'plan-1': oneCamera({ ...seed, stagedIn: { placeId: 'set-1', versionId: 'v1' } }) }))).label).toBe('Check camera');
   });
+});
+
+it('numbers the chosen start independently of approval and falls back to the newest start', () => {
+  const shot = makeNode({
+    id: 's', stage: 'shot', title: 'Door',
+    keyframes: {
+      takes: [
+        { id: 'a', kind: 'keyframe' },
+        { id: 'end', kind: 'keyframe', which: 'end' },
+        { id: 'b', kind: 'keyframe', which: 'start' },
+        { id: 'c', kind: 'keyframe', which: 'start' },
+      ],
+      selection: { startFrameId: 'b' },
+      approval: { startFrameId: 'a' },
+    } as VersionNode['keyframes'],
+  });
+  const { frames, working } = frameChoices(shot);
+  expect(frames.map(frame => frame.id)).toEqual(['a', 'b', 'c']);
+  expect(working).toBe(frames[1]);
+  shot.keyframes!.selection.startFrameId = 'gone';
+  expect(frameChoices(shot).working?.id).toBe('c');
 });

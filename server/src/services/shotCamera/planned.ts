@@ -24,7 +24,7 @@ export function plannedCamera({ set, input, plan, film, aspectRatio }: {
   // The words count, not only the kind of move: an orbit has a direction.
   const move = (value: string | undefined) => (parseRehearsalMove(value) ?? 'static') === 'static' ? 'static' : words(value).toLowerCase();
   const mm = (value: string | undefined) => value?.match(/\d+(?:\.\d+)?/)?.[0];
-  if ((['action', 'shotType', 'travel', 'look', 'lookTarget', 'notes'] as const).some((field) => words(told[field]) !== words(now[field]))
+  if ((['action', 'shotType', 'seenFrom', 'travel', 'look', 'lookTarget', 'notes'] as const).some((field) => words(told[field]) !== words(now[field]))
     || move(told.movement) !== move(now.movement) || mm(told.lens) !== mm(now.lens)) return undefined;
 
   const [width, height] = aspectRatio.split(':').map(Number);

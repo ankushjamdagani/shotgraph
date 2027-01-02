@@ -215,6 +215,7 @@ export interface VersionNode {
   staleReason?: string;
   shotContextOverrides?: {
     shotType?: string;
+    seenFrom?: 'straight' | import('../domain/storyboard.js').SeenFrom;
     lensFocalLength?: string;
     cameraBody?: import('../domain/cameraPackage.js').CameraBody;
     aperture?: string;

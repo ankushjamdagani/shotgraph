@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal, Square } from 'lucide-react';
+import { Check, MoreHorizontal, Square } from 'lucide-react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraMoveWords } from '../../../../../../server/src/domain/previs/cameraWords';
 import { createRehearsalTrajectory } from '../../../../../../server/src/domain/previs/trajectory';
@@ -23,13 +23,15 @@ import { cameraFitWords } from '../../../../../../server/src/services/shotCamera
 import { useSetCameras } from '../../../../services/setCameras';
 import { CHANGED_ELSEWHERE, useCameraDraft } from '../../../canvas/hud/previs/useCameraDraft';
 import { AiActionButton } from '../../../ai/AiActionButton';
-import { textModelEngine, type AiActionState } from '../../../ai/useAiAction';
+import { textModelEngine, useAiAction, type AiActionState } from '../../../ai/useAiAction';
+import { setHasPlan } from '../../../../../../server/src/domain/builtPlace';
+import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button, IconButton } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
 import { Popover, PopoverAnchor } from '../../../ui/popover';
 import { usePhone } from '../../../ui/usePhone';
 import { roughForPhone } from '../../../../../../server/src/domain/builtPlace';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
 import { CompareView } from '../layout/CompareView';
 import { PlayBar } from '../layout/PlayBar';
 import { VersionBar } from '../layout/VersionBar';
@@ -43,7 +45,7 @@ import { Warnings } from '../layout/Warnings';
 import { OtherCamera } from './OtherCamera';
 import { OtherStill } from './OtherStill';
 import { PhoneAsks, PhoneRecorder, useRecordWith, type RecordWith } from './PhoneRecorder';
-import { goAround, HAS_AMOUNT, HEIGHTS, LENSES, MOVES, sideOf, sideStops, sideSubjects, SIZES, toSide } from './dials';
+import { goAround, HAS_AMOUNT, HEIGHTS, LENSES, MOVES, seenFromForSide, sideOf, sideStops, sideSubjects, SIZES, toSide } from './dials';
 import { FineControl } from './FineControl';
 import { cameraProblemWords, moveOut, outOfPicture } from './inSet';
 import { LightPanel, type LightDraft, lightName, lightNamed, LIGHTS, sunName, useCameraLight } from './LightPanel';
@@ -93,20 +95,19 @@ export interface CameraEditorProps {
   setChanged: boolean;
   /** What makes a 3D set, and whether the one of this place is being made. */
   sets: AiActionState; makingSet: boolean;
-  next?: ReactNode;
   onUpdateProject: (project: FilmProject) => void;
   /** Undoes the last saved change of the film. */
   onUndo?: () => void;
   onGoToFrame: () => void; onNoCamera?: () => void; onChangeShot: () => void;
 }
 
-export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, next, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onChangeShot }: CameraEditorProps) {
+export function CameraEditor({ project, node, scene, plans, planId, dial, onDial, light: lightDraft, cameraKey, onLight, making, setChanged, sets, makingSet, onUpdateProject, onUndo, onGoToFrame, onNoCamera, onChangeShot }: CameraEditorProps) {
   // What the picture is lit with. Somebody who only went back to everybody's light sees that one.
   const litWith = lightDraft && lightDraft.rig === null && lightDraft.scope === 'all' ? previsAt(node, lightDraft.locationId).lightRig : lightDraft ? lightDraft.rig : null;
   const camera = useCameraDraft({ project, node, scene, plans, planId, entry: { sec: 0, play: false }, sharedDraft: [litWith, () => {}], onUpdateProject });
   const {
     panel, inUse, record, recording, setRecording, plannedDuration, setPlannedDuration, playheadSec, setPlayheadSec, seekRequest, seekTo, path, setPath, history, setHistory,
-    changePath, shotType, setShotType, moveType, setMoveType, lens, setLens, cameraOffset, setCameraOffset, targetOffset, aperture, shotsHere, placeLight, renderConfig, playing, setPlaying,
+    changePath, shotType, setShotType, setSeenFrom, moveType, setMoveType, lens, setLens, cameraOffset, setCameraOffset, targetOffset, aperture, shotsHere, placeLight, renderConfig, playing, setPlaying,
     stage, savingBlocking, blockingError, stageLayout, blockingDirty, framing, editFraming, posting, failure, post, savingPlan, saveError, dirty, savePlan, approving, warnings,
     specFailure, specBlocked, captureError, approve, viewAspect, aspectRatio, optics, approvedRehearsal, moveClipState, startMoveClip, status, isCurrent, planChanged, cameraAction,
     referenceSrc, stagedPlaceRef, viewportPlace, hasPlaceLights, setViewerOpen, shotDirty, effective, detailLevel, actionMarks, setActionMarks,
@@ -115,6 +116,15 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
   const light = useCameraLight({ project, node, planId, locationId: panel.locationId, camera: inUse, cameraKey, draft: lightDraft, setDraft: onLight, onUpdateProject });
   const recorder = useRef<CameraRecorder>(null);
   const phone = usePhone();
+  const framingModel = useAiAction(project, 'camera.framing', onUpdateProject, { requireReference: true });
+  const framingPlace = project.assets?.[panelLocationId ?? ''];
+  const framingSketch = panel.frame?.mediaUrl ? resolveMediaPreviewSrc(project.id, panel.frame.mediaUrl) : undefined;
+  const framingBlocked = !framingSketch ? 'No sketch for this shot.' : making ? 'A camera is being made for this shot.' : !panel.action.trim() ? 'Say what we see first.' : !framingPlace ? 'Choose where the shot is first.' : !framingPlace.builtPlaceId || !setHasPlan(project.builtPlaces?.[framingPlace.builtPlaceId]) ? `${framingPlace.name} has no 3D set yet.` : undefined;
+  const applySketchFraming = async () => {
+    const engine = textModelEngine(framingModel.model?.id);
+    if (!panel.frame || !engine || !framingModel.ready) return;
+    await cameraAction('', { fromPlan: true, framing: { sketchId: panel.frame.id, engine, ...(framingModel.model?.modelName ? { model: framingModel.model.modelName } : {}) } });
+  };
   /** On a phone: the map takes the place of the picture, which goes into its corner. */
   const [fromAbove, setFromAbove] = useState(false);
   const recordWith = useRecordWith();
@@ -233,7 +243,10 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         add={steps.length < MAX_STEPS ? { label: 'Add a step', onAdd: nextStep } : undefined} onChange={(id) => goToStep(steps[Number(id)].at)} />
       : ownMove ? null
       : shown === 'close' ? <Dial label="How close" value={shotType} stops={SIZES} disabled={dialOff} onChange={anew((value) => setShotType(value as typeof shotType))} />
-      : shown === 'side' && framing ? <Dial label="Which side" value={sideOf(framing)} stops={sideStops(stageLayout, framing)} disabled={dialOff} onChange={anew((value) => editFraming(toSide(stageLayout, framing, value)))} />
+      : shown === 'side' && framing ? <Dial label="Which side" value={sideOf(framing)} stops={sideStops(stageLayout, framing)} disabled={dialOff} onChange={anew((value) => {
+        editFraming(toSide(stageLayout, framing, value));
+        setSeenFrom(seenFromForSide(value, panel.seenFrom));
+      })} />
       : shown === 'high' && framing ? <Dial label="How high" value={framing.angle} stops={HEIGHTS} disabled={dialOff} onChange={anew((value) => editFraming({ angle: value as typeof framing.angle }))} />
       : null);
   const ownPath = ownMove && <p className="text-text-secondary">This camera follows a path of its own.{' '}
@@ -449,6 +462,54 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
               {isCurrent && <DropdownMenuItem disabled={pending || failed || light.dirty || withoutSet} onSelect={() => void approve()}>Take its pictures again</DropdownMenuItem>}
               {onUndo && <DropdownMenuItem disabled={pending} onSelect={onUndo}>Undo</DropdownMenuItem>}
               <DropdownMenuItem disabled={pending || Boolean(making)} onSelect={() => void cameraAction('', { fromPlan: true })}>Start again from the plan</DropdownMenuItem>
+              {panel.frame && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={pending || Boolean(making) || Boolean(framingBlocked) || !framingModel.ready}
+                    onSelect={() => void applySketchFraming()}
+                    className="justify-between gap-2"
+                  >
+                    <span>Use this framing</span>
+                    {framingModel.model?.cost && (
+                      <span className="font-mono text-xs text-text-muted">{framingModel.model.cost}</span>
+                    )}
+                  </DropdownMenuItem>
+                  {(framingBlocked || framingModel.unavailableReason) && (
+                    <p className="px-2 py-1 text-xs text-text-secondary">
+                      {framingBlocked ?? framingModel.unavailableReason}
+                    </p>
+                  )}
+                  {framingModel.options.length > 0 && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        Choose model for Use this framing
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="max-h-[60vh] w-64 overflow-y-auto">
+                        {framingModel.options.map((option) => (
+                          <DropdownMenuItem
+                            key={option.id}
+                            disabled={!option.available || framingModel.choosing}
+                            onSelect={() => void framingModel.choose(option.id)}
+                            className="justify-between gap-2"
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <Check
+                                aria-hidden
+                                className={cn('size-3.5 shrink-0', option.id === framingModel.model?.id ? 'opacity-100' : 'opacity-0')}
+                              />
+                              <span className="truncate">{option.label}</span>
+                            </span>
+                            <span className="shrink-0 font-mono text-xs text-text-muted">
+                              {option.cost ?? (option.location === 'local' ? 'Local' : 'Hosted')}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+                </>
+              )}
               {phone && !approvedRehearsal && onNoCamera && <DropdownMenuItem disabled={pending || dirty || blockingDirty} onSelect={onNoCamera}>No camera needed</DropdownMenuItem>}
               {approvedHere && <><DropdownMenuSeparator /><DropdownMenuItem disabled={pending} onSelect={() => void unapprove()}>Take back approval</DropdownMenuItem></>}
             </DropdownMenuContent>
@@ -463,7 +524,7 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
           : <>{!recording && shown !== 'light' && shown !== 'compare' && ownPath}{recording ? !onPhone && <p className="text-text-secondary">Drag the picture to look around. The arrow keys or the wheel move the camera, Q and E take it down and up.</p> : panels[shown]}{!recording && hint && <p className="text-xs text-text-secondary">{hint}</p>}
             {rough && !recording && <p className="text-xs text-text-secondary">You see the rough version of the set, which is easier on your phone. The approved pictures show the detailed one.</p>}</>}
       </>}
-      action={!recording && <>
+      status={!recording && <>
         {captureError && problem(captureError, () => void act())}
         {saveError && problem(saveError, () => void savePlan(saveError === CHANGED_ELSEWHERE))}
         {blockingError && problem(blockingError, () => void stage.save())}
@@ -472,10 +533,11 @@ export function CameraEditor({ project, node, scene, plans, planId, dial, onDial
         {isCurrent && moveClipState?.kind === 'failed' && problem(moveClipState.message, startMoveClip)}
         {reach}
         {!done && mustFix && <p role="alert" className="text-xs text-danger">{mustFix} <button type="button" className="underline underline-offset-4" onClick={() => setWarned(true)}>Show how to fix it</button></p>}
-        {done ? <Button className="w-full" disabled={pending || dirty} onClick={onGoToFrame}>Go to the frame</Button>
-          : <Button className="w-full" disabled={pending || failed || blockingDirty || light.dirty || specBlocked || blockedBySet || withoutSet || late.length > 0} onClick={() => void act()}>{approving ? 'Approving…' : 'Approve, go to the frame'}</Button>}
-        {!phone && !approvedRehearsal && onNoCamera && <Button className="w-full" variant="ghost" disabled={pending || dirty || blockingDirty} onClick={onNoCamera}>No camera needed</Button>}
-        {next}
+      </>}
+      action={!recording && <>
+        {!phone && !approvedRehearsal && onNoCamera && <Button variant="ghost" disabled={pending || dirty || blockingDirty} onClick={onNoCamera}>No camera needed</Button>}
+        {done ? <Button disabled={pending || dirty} onClick={onGoToFrame}>Go to the frame</Button>
+          : <Button disabled={pending || failed || blockingDirty || light.dirty || specBlocked || blockedBySet || withoutSet || late.length > 0} onClick={() => void act()}>{approving ? 'Approving…' : 'Approve, go to the frame'}</Button>}
       </>}
     />
     {extending && panelLocationId && stagedPlaceRef && <ExtendSetDialog project={project} placeId={stagedPlaceRef.placeId} locationId={panelLocationId} needs={missing.map(({ name }) => name)} onClose={() => setExtending(false)} />}

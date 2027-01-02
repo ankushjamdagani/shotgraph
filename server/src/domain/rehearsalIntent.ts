@@ -57,13 +57,13 @@ const shotTypes: Record<string, string> = {
 };
 
 const planShotTypes: Record<string, ShotType> = {
-  extreme_wide: 'WS', wide_establishing: 'WS', medium_shot: 'MS', medium_close_up: 'MCU',
+  extreme_wide: 'EWS', wide_establishing: 'WS', medium_shot: 'MS', medium_close_up: 'MCU',
   close_up: 'CU', extreme_close_up: 'ECU', macro_detail: 'Insert',
 };
 
 /**
  * The shot plan's type after its Previs camera is reframed to `cameraShotType`. A framing the plan already
- * implies (an OTS, POV or two-shot rehearses as a medium shot) leaves it as it is.
+ * implies leaves it as it is.
  */
 export function planShotTypeForCamera(plan: ShotPlan, cameraShotType: string): ShotType | undefined {
   if (storyboardRehearsalCamera(plan).shotType === cameraShotType) return plan.shotType;
@@ -72,7 +72,7 @@ export function planShotTypeForCamera(plan: ShotPlan, cameraShotType: string): S
 
 export function storyboardRehearsalCamera(panel: ShotPlan) {
   return {
-    shotType: shotTypes[shotFraming(panel.shotType).shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
+    shotType: shotTypes[shotFraming(panel.shotType, panel.seenFrom).shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
     cameraMovement: parseRehearsalMove(panel.movement),
     ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
   };
@@ -103,7 +103,7 @@ export function rehearsalPanelIntent(
     id: panel.id,
     durationSec: panel.duration,
     signature: planFactsSignature(panel),
-    viewpoint: shotFraming(panel.shotType).viewpoint,
+    viewpoint: shotFraming(panel.shotType, panel.seenFrom).viewpoint,
     action: panel.action,
     composition: panel.notes,
     look: panel.look,

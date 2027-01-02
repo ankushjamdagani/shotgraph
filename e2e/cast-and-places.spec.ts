@@ -26,7 +26,7 @@ test('An open shot draft takes changes made elsewhere and never writes the old v
   await page.goto(`/?projectId=${project.id}&workspace=linear`);
   await openShot(page, 5, 1);
   const room = page.getByRole('region', { name: 'Shot room' });
-  const see = room.getByRole('textbox', { name: 'What we see' });
+  const see = room.getByRole('textbox', { name: 'What happens' });
   await expect(see).toHaveValue('Rain.');
 
   // The app hears about a save made elsewhere over its live connection. `typing` happens before autosave can run.
@@ -36,7 +36,7 @@ test('An open shot draft takes changes made elsewhere and never writes the old v
     await patch(alley.id, { shotList: [{ ...first, ...changes }, ...rest] });
   };
   await elsewhere({ duration: 7, subjectAssetIds: [] });
-  await expect(room.getByRole('spinbutton', { name: 'Seconds' })).toHaveValue('7');
+  await expect(room.getByRole('button', { name: /^Length: 7 s/ })).toBeVisible();
   // Longer than autosave waits.
   await page.waitForTimeout(3000);
   expect((await shots())[0]).toMatchObject({ duration: 7, subjectAssetIds: [] });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addAngle, makeDefault, type ShotPlan } from '../../../../server/src/domain/storyboard';
 import type { SceneFlowEntry, SceneShotEntry } from './pipelineFlowModel';
-import { addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, roomTab, shotAngles, tabState } from './shotRoomModel';
+import { changeShotLines, addShotAfter, coveredLines, deleteShot, duplicateShot, filmStops, roomTab, shotAngles, tabState } from './shotRoomModel';
 
 const shot: ShotPlan = { id: 'a', action: 'Door opens', notes: '', shotType: 'MS' };
 const stack = addAngle([shot, { ...shot, id: 'b' }], shot, 'reaction', 'c');
@@ -69,4 +69,13 @@ describe('shot room', () => {
       { id: '3', speaker: 'Jo', text: 'Hi' },
     ]);
   });
+});
+
+it.each(['a', 'c'])('changes the lines of all angles from %s, even after promotion', (id) => {
+  const changed = changeShotLines(stack, id, ['one', 'two']);
+  const promoted = makeDefault(changed, 'c');
+  expect(shotAngles(promoted, 'c').map(plan => [plan.id, plan.beatIds])).toEqual([
+    ['c', ['one', 'two']], ['a', ['one', 'two']],
+  ]);
+  expect(changed[2]).toBe(stack[2]);
 });

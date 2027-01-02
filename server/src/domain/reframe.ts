@@ -6,15 +6,18 @@ import { parseRehearsalMove, planShotTypeForCamera } from './rehearsalIntent.js'
 import { stableStringify } from './shotBundle.js';
 import { shotCameraOf, type CameraOwner, type CameraProject } from './shotCameras.js';
 import { shotSpecFromPanel } from './shotSpec.js';
-import type { ShotPlan } from './storyboard.js';
+import { shotViewpointSubject, type ShotPlan } from './storyboard.js';
 
-export type ShotCameraSettings = Pick<NonNullable<VersionNode['shotContextOverrides']>, 'shotType' | 'lensFocalLength' | 'cameraMovement'>;
+export type ShotCameraSettings = Pick<NonNullable<VersionNode['shotContextOverrides']>, 'shotType' | 'seenFrom' | 'lensFocalLength' | 'cameraMovement'>;
 
 /** The plan as this camera films it, for as long as it films. */
 export function effectivePlan(plan: ShotPlan, camera: ShotCameraSettings | undefined, durationSec?: number): ShotPlan {
   if (!camera && durationSec === undefined) return plan;
+  const seenFrom = camera?.seenFrom === 'straight' ? undefined : (camera?.seenFrom ?? plan.seenFrom);
+  const { seenFrom: _prev, ...base } = plan;
   return {
-    ...plan,
+    ...base,
+    ...(seenFrom ? { seenFrom } : {}),
     ...(durationSec !== undefined ? { duration: durationSec } : {}),
     ...(camera?.shotType ? { shotType: planShotTypeForCamera(plan, camera.shotType) } : {}),
     ...(camera?.lensFocalLength ? { lens: camera.lensFocalLength } : {}),
@@ -29,9 +32,29 @@ export function filmedPlan(project: ChoiceProject<PlanNode & CameraOwner> & Came
   return effectivePlan(plan, camera?.camera, camera?.plannedDurationSec);
 }
 
-/** The layout's framing after a camera choice: whatever depends on size, lens or move is worked out again. */
-export function reframe(layout: PrevisLayout, plan: ShotPlan, before: ShotCameraSettings, after: ShotCameraSettings): PrevisLayout['camera'] {
-  const size = before.shotType !== after.shotType;
+type ViewpointAssets = Parameters<typeof shotViewpointSubject>[0];
+
+export function cameraViewpointSubject(assets: ViewpointAssets, plan: ShotPlan, layout?: PrevisLayout, choosing = false) {
+  if (!plan.seenFrom) return undefined;
+  const camera = layout?.camera;
+  if (camera) {
+    if (plan.seenFrom === 'eyes' && camera.mount === 'pov' && camera.subjects[0]) return camera.subjects[0];
+    if (plan.seenFrom === 'shoulder' && camera.shoulder && camera.subjects[1]) return camera.subjects[1];
+    // When turning the dial, the other person becomes the wearer or foreground shoulder.
+    if (choosing) {
+      const other = camera.subjects[camera.mount === 'pov' ? 0 : 1]
+        ?? layout.objects.find(o => o.kind === 'actor' && o.name !== camera.subjects[0])?.name;
+      if (other) return other;
+    }
+  }
+  return shotViewpointSubject(assets, plan);
+}
+
+/** The layout's framing after a camera choice: whatever depends on size, seenFrom, lens or move is worked out again. */
+export function reframe(layout: PrevisLayout, plan: ShotPlan, before: ShotCameraSettings, after: ShotCameraSettings, assets?: ViewpointAssets): PrevisLayout['camera'] {
+  const seenOf = (camera: ShotCameraSettings) => camera.seenFrom ?? plan.seenFrom ?? 'straight';
+  const seen = seenOf(before) !== seenOf(after);
+  const size = before.shotType !== after.shotType || seen;
   // The panel shows and saves this lens for a camera that names none, so saving it is not a change.
   const lensOf = (camera: ShotCameraSettings) => camera.lensFocalLength?.trim() || plan.lens?.trim() || '35mm Prime';
   const lens = lensOf(before) !== lensOf(after);
@@ -43,16 +66,29 @@ export function reframe(layout: PrevisLayout, plan: ShotPlan, before: ShotCamera
     delete camera.fill;
     delete camera.anchor;
   }
+  if (seen) {
+    delete camera.shoulder;
+    if (camera.mount === 'pov') delete camera.mount;
+  }
   if (lens) delete camera.lensMm;
   if (move) camera.follow = after.cameraMovement === 'tracking' || after.cameraMovement === 'chase';
 
   // Only take the dependent fields back. The layout correction can also redirect or unmount a camera.
-  const spec = shotSpecFromPanel(effectivePlan(plan, after));
+  const effective = effectivePlan(plan, after);
+  const viewpointSubject = cameraViewpointSubject(assets, effective, layout, seen);
+  const spec = shotSpecFromPanel(effective, { viewpointSubject });
   const corrected = constrainPrevisToSpec({ ...layout, camera }, spec).camera!;
   if (size) {
     camera.subjects = corrected.subjects;
     camera.fill = corrected.fill;
     camera.anchor = corrected.anchor;
+  }
+  if (seen) {
+    if (corrected.shoulder) camera.shoulder = corrected.shoulder;
+    else delete camera.shoulder;
+    if (corrected.mount) camera.mount = corrected.mount;
+    else delete camera.mount;
+    camera.angle = corrected.angle;
   }
   if (lens) camera.lensMm = corrected.lensMm;
   return camera;

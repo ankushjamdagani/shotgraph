@@ -129,6 +129,7 @@ function previsPanelBasis(
       id: panel.id,
       action: panel.action,
       shotType: panel.shotType,
+      seenFrom: panel.seenFrom,
       lens: panel.lens,
       movement: panel.movement,
       look: panel.look,

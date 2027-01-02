@@ -47,7 +47,7 @@ async function setup(name = 'sync', framing: { lens?: string; movement?: string 
   const scene = Object.values(saved.nodes).find(node => node.stage === 'scene' && node.artifacts.scriptSceneId === 'hall')!;
   await request('PATCH', `/nodes/${scene.id}`, { shotList: [
     { id: 'wide', label: 'Hall', action: 'She enters.', notes: '', shotType: 'WS', duration: 4, ...framing },
-    { id: 'over', label: 'Over her shoulder', action: 'She reads.', notes: '', shotType: 'OTS', duration: 3 },
+    { id: 'over', label: 'Over her shoulder', action: 'She reads.', notes: '', shotType: 'MS', seenFrom: 'shoulder', duration: 3 },
   ] });
   const previs = (await request('POST', '/nodes', { stage: 'previs', parentId: scene.id, planId: 'wide' })).node;
   await request('POST', '/nodes', { stage: 'previs', parentId: scene.id, planId: 'over' });
@@ -119,14 +119,14 @@ describe('Previs shot record ↔ shot plan', () => {
     expect(filmedPlan(project, sceneId, plan(project, sceneId, 'wide'))).toMatchObject({ shotType: 'CU', duration: 2.5 });
     expect(cameraOf(project.nodes[previsId]!.previsShots!.wide)).toMatchObject({ plannedDurationSec: 2.5, camera: { shotType: 'close_up' } });
 
-    // An OTS rehearses as a medium shot: keeping that size keeps the OTS; a new size replaces it.
+    // An OTS rehearses as a medium shot: keeping that size keeps the seenFrom; a new size replaces the size while keeping seenFrom.
     await request('PATCH', `/nodes/${previsId}/shots/over/cameras/in-use`, { revision: project.revision ?? 0, camera: { shotType: 'medium_shot', cameraMovement: 'static' } });
     project = await load();
-    expect(filmedPlan(project, sceneId, plan(project, sceneId, 'over')).shotType).toBe('OTS');
+    expect(filmedPlan(project, sceneId, plan(project, sceneId, 'over'))).toMatchObject({ shotType: 'MS', seenFrom: 'shoulder' });
     await request('PATCH', `/nodes/${previsId}/shots/over/cameras/in-use`, { revision: project.revision ?? 0, camera: { shotType: 'extreme_close_up', cameraMovement: 'static' } });
     project = await load();
-    expect(filmedPlan(project, sceneId, plan(project, sceneId, 'over')).shotType).toBe('ECU');
-    expect(plan(project, sceneId, 'over').shotType).toBe('OTS');
+    expect(filmedPlan(project, sceneId, plan(project, sceneId, 'over'))).toMatchObject({ shotType: 'ECU', seenFrom: 'shoulder' });
+    expect(plan(project, sceneId, 'over')).toMatchObject({ shotType: 'MS', seenFrom: 'shoulder' });
   });
 
   it('approves at look detail', async () => {
@@ -177,7 +177,7 @@ describe('Previs shot record ↔ shot plan', () => {
     const url = '/nodes/' + previsId;
     const table = { name: 'Desk', kind: 'prop', shape: 'box', color: '#886644', size: [1,1,1], position: [0,0,0] };
     await request('PUT', url + '/previs-blocking', { blocking: {objects:[table]}, revision: (await load()).revision });
-    await request('PATCH', url + '/shots/over/cameras/in-use', { revision: (await load()).revision, camera: { shotType: 'close_up', cameraMovement: 'static' } });
+    await request('PATCH', url + '/shots/over/cameras/in-use', { revision: (await load()).revision, camera: { shotType: 'close_up', seenFrom: 'straight', cameraMovement: 'static' } });
     const seen = await load();
     const base = seen.nodes[previsId].previsBlocking!;
     await request('PUT', url + '/shots/over/cameras/in-use/blocking', { revision: seen.revision, base, blocking: { objects: [] } });

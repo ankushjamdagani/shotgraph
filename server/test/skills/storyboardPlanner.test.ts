@@ -228,13 +228,28 @@ describe('shotListPlanner', () => {
 describe('coverage drafts', () => {
   const source = shotPlanSchema.parse({ id: 'a', action: 'Turn', beatIds: ['b'], duration: 2 });
   const context = { projectRoot: '/tmp', modelEngine: 'antigravity-cli' as const };
+  it('describes the filmed viewpoint without a contradictory coverage label', () => {
+    expect(formatStoryboardCamera({ coverage: 'pov', seenFrom: 'shoulder' })).toBe('over-the-shoulder shot · MS');
+    expect(formatStoryboardCamera({ coverage: 'ots', seenFrom: 'eyes' })).toBe('point-of-view shot · MS');
+    expect(formatStoryboardCamera({ coverage: 'ots', shotType: 'CU' })).toBe('CU');
+  });
+
+  it('keeps the shoulder when a refinement omits the existing ots role', async () => {
+    const currentPanels = [{ ...source, coverage: 'ots' as const, seenFrom: 'shoulder' as const }];
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ id: 'a', duration: 2 }] });
+    const { panels } = await shotListPlanner.execute({
+      fps: 24, aspectRatio: '16:9', currentPanels, instruction: 'Refine', scene: { slugline: '', objective: '', targetDurationSec: 2 },
+    }, context);
+    expect(panels[0]).toMatchObject({ coverage: 'ots', shotType: 'MS', seenFrom: 'shoulder' });
+  });
+
   it('adds only alternate camera proposals and preserves existing IDs and timing', async () => {
     const input = { fps: 24 as const, aspectRatio: '16:9', currentPanels: [source], instruction: 'Suggest coverage', coveragePlanId: 'a' };
     const proposal = { coverageGroupId: 'a', coverage: 'ots', notes: 'Over her shoulder' };
     mockRunModelJson.mockResolvedValueOnce({ panels: [proposal, { ...proposal, coverage: 'reaction' }] });
     const { panels } = await shotListPlanner.execute(input, context);
     expect(panels[0]).toMatchObject({ ...source, coverageDefault: true, coverageGroupId: 'a' });
-    expect(panels[1]).toMatchObject({ ...proposal, action: 'Turn', beatIds: ['b'], duration: 2, shotType: 'OTS' });
+    expect(panels[1]).toMatchObject({ ...proposal, action: 'Turn', beatIds: ['b'], duration: 2, shotType: 'MS', seenFrom: 'shoulder' });
     expect(panels[2].shotType).toBe('CU');
     expect(new Set(panels.map(panel => panel.id)).size).toBe(3);
     mockRunModelJson.mockResolvedValueOnce({ panels: Array(4).fill(proposal) });

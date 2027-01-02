@@ -81,7 +81,7 @@ const ORDERS: Record<string, string> = {
   pov_rule: 'It shows only what this person sees.',
   picture_note: 'It is told what each picture is for.',
 };
-const size = (word: string) => word === 'EWS' ? 'Very wide' : SIZE_WORDS[word as keyof typeof SIZE_WORDS] ?? word;
+const size = (word: string) => SIZE_WORDS[word as keyof typeof SIZE_WORDS] ?? word;
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** One part of the prompt as somebody would say it. What it does not know stays as it is sent. */

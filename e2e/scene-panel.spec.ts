@@ -67,8 +67,12 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   await rename.press('Enter');
   const shotType = inspector.getByRole('button', { name: 'Shot type', exact: true });
   await shotType.click();
+  await page.getByRole('menuitemradio', { name: 'Close-up', exact: true }).click();
+  await expect(shotType).toHaveText('Close-up');
+  const seenFrom = inspector.getByRole('button', { name: 'Seen from', exact: true });
+  await seenFrom.click();
   await page.getByRole('menuitemradio', { name: 'Over the shoulder' }).click();
-  await expect(shotType).toHaveText('Over the shoulder');
+  await expect(seenFrom).toHaveText('Over the shoulder');
   await inspector.getByRole('textbox', { name: 'What we see' }).fill('Mara steps into the rain.');
 
   await apply.click();
@@ -77,7 +81,7 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   expect(saved.artifacts.environment).toMatchObject({ weather: 'Light rain on the skylight', practicals: ['Desk lamp'] });
   expect(saved.artifacts.continuity).toEqual({ enteringState: 'Coat torn at the sleeve', exitingState: 'Soaked through' });
   expect(saved.artifacts.sceneNotes).toBe('Hold the silence before the reveal.');
-  expect(saved.shotList[0]).toMatchObject({ label: 'Opening wide', shotType: 'OTS', action: 'Mara steps into the rain.' });
+  expect(saved.shotList[0]).toMatchObject({ label: 'Opening wide', shotType: 'CU', seenFrom: 'shoulder', action: 'Mara steps into the rain.' });
   await expect(card.getByText('Light rain on the skylight')).toBeVisible();
 
   const upload = inspector.getByLabel('Upload sketch for plan 1');

@@ -261,7 +261,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
       camera.camera = { ...settings, ...(cameraBody ? { cameraBody } : {}) } as NonNullable<ShotCamera['camera']>;
       const layout = shotLayout(project, previs, scene.shotList, planId, camera.id);
       if (layout?.camera) {
-        const framing = reframe(layout, plan, before, camera.camera);
+        const framing = reframe(layout, plan, before, camera.camera, project.assets);
         if (framing !== layout.camera) {
           camera.changes = cameraChanges(project, previs, scene.shotList, planId, camera, { ...layout, camera: framing });
         }

@@ -1,8 +1,9 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { canonicalAspectRatio } from "../../../../../../server/src/domain/aspectRatio";
 import { useProjectEditor } from "../../../../services/projectEditing";
 import { useHudDraft } from "../../../canvas/graph/HudDraftContext";
+import { undoShortcut } from "../../../project/undoKeys";
 import { Button } from "../../../ui/button";
 
 /** The paper lies in the picture; its tools go into the bar over it, and saving into the panel. */
@@ -58,6 +59,21 @@ export function SketchPad({
     if (!dirty) onClose();
     else setDiscard(() => () => {});
   };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const direction = undoShortcut(event, false);
+      if (direction) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (direction === "undo" && dirty && !saving && canvas.current && history.current.length > 0) {
+          canvas.current.getContext('2d')!.putImageData(history.current.pop()!, 0, 0);
+          setDirty(history.current.length > 0);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dirty, saving]);
   const answer = (leave: boolean) => {
     setDiscard(undefined);
     if (leave) onClose();
@@ -165,18 +181,18 @@ export function SketchPad({
           {picture && <Button size="sm" variant="ghost" aria-pressed={trace} className="aria-pressed:bg-hover" onClick={() => setTrace(!trace)}>Trace the old sketch</Button>}
         </div>, tools)}
       {actions && createPortal(
-        <div className="space-y-2">
-          {error && <p role="alert" className="text-danger">{error}</p>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {error && <p role="alert" className="text-xs text-danger">{error}</p>}
           {discard ? (
             <>
-              <p role="alert">Discard this drawing?</p>
-              <Button data-room-cancel autoFocus className="w-full" onClick={() => answer(false)}>Keep drawing</Button>
-              <Button className="w-full" variant="secondary" onClick={() => answer(true)}>Discard</Button>
+              <p role="alert" className="px-1 text-xs font-medium">Discard this drawing?</p>
+              <Button data-room-cancel autoFocus size="sm" onClick={() => answer(false)}>Keep drawing</Button>
+              <Button size="sm" variant="secondary" onClick={() => answer(true)}>Discard</Button>
             </>
           ) : (
             <>
-              <Button className="w-full" disabled={!dirty || saving} onClick={save}>Save sketch</Button>
-              <Button data-room-cancel className="w-full" variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
+              <Button data-room-cancel size="sm" variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
+              <Button size="sm" disabled={!dirty || saving} onClick={save}>Save sketch</Button>
             </>
           )}
         </div>, actions)}

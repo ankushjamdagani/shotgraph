@@ -84,7 +84,8 @@ export async function fromMore(page: Page, item: string | RegExp) {
 }
 export const switchTheme = (page: Page) => fromMore(page, /^(Light|Dark) theme$/);
 /** The undo button of every workspace, in the header. */
-export const undoButton = (page: Page) => page.locator('header.studio-header').getByRole('button', { name: /^(Undo: |Nothing to undo)/ });
+export const undoButton = (page: Page) =>
+  page.locator('header.studio-header, [aria-label="Shot room"] header').last().getByRole('button', { name: /^(Undo: |Nothing to undo)/ });
 
 /** Turns the page to the film stage, whose scenes are only drawn there. */
 export const goToShots = (page: Page) =>

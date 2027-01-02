@@ -3,6 +3,7 @@ export interface PlacePlanInputShot {
   label?: string;
   action?: string;
   shotType?: string;
+  seenFrom?: import('./storyboard.js').SeenFrom;
   lens?: string;
   movement?: string;
   travel?: string;

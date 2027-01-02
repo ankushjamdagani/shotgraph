@@ -2,7 +2,7 @@ import { lensProjection } from './cameraPackage.js';
 // Panel spec: the typed, normalised form of a shot plan's camera intent, plus the pure diagram drawn from it.
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
-import { SHOT_SIZES, SHOT_TYPES, shotFraming, type ShotType, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
+import { SHOT_SIZES, SHOT_TYPES, shotFraming, type SeenFrom, type ShotType, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
 import { parseRehearsalMove } from './rehearsalIntent.js';
 
 export const SPEC_SHOT_SIZES = SHOT_SIZES;
@@ -55,7 +55,7 @@ const sizePatterns: [RegExp, SpecShotSize][] = [
   [/^(insert|detail|macro|cutaway)/, 'Insert'],
   [/^(ws|wide|long|full)/, 'WS'],
   [/^(cu|close)/, 'CU'],
-  [/^(ms|medium|mid)/, 'MS'],
+  [/^(ms|medium|mid|two[ _-]?shot)/, 'MS'],
 ];
 
 export function parseShotSize(value: string | undefined | null): SpecShotSize | undefined {
@@ -64,19 +64,30 @@ export function parseShotSize(value: string | undefined | null): SpecShotSize | 
   return sizePatterns.find(([pattern]) => pattern.test(key))?.[1];
 }
 
-/** A shot type from loose film terms ("over the shoulder", "two shot", "medium close-up", "EWS"). */
+/** Where the shot is seen from in loose film terms ("over the shoulder", "POV", "through their eyes"). */
+export function parseSeenFrom(...texts: (string | undefined | null)[]): SeenFrom | undefined {
+  const text = texts.filter(Boolean).join(' ');
+  if (/\b(shoulder|ots|over[ _-]?the[ _-]?shoulder)\b/i.test(text)) return 'shoulder';
+  if (/\b(eyes|pov|point[ _-]?of[ _-]?view|through (?:their|his|her) eyes)\b/i.test(text)) return 'eyes';
+  return undefined;
+}
+
+/** A shot size from loose film terms ("two shot", "medium close-up", "EWS"). */
 export function parseShotType(...texts: (string | undefined | null)[]): ShotType | undefined {
   const exact = texts.find((text) => (SHOT_TYPES as readonly string[]).includes(text?.trim() ?? '')) as ShotType | undefined;
   if (exact) return exact;
-  const text = texts.filter(Boolean).join(' ');
-  if (/\b(ots|over[ _-]?the[ _-]?shoulder)\b/i.test(text)) return 'OTS';
-  if (/\b(pov|point[ _-]?of[ _-]?view)\b/i.test(text)) return 'POV';
-  if (/\btwo[ _-]?shot\b/i.test(text)) return 'Two-shot';
   for (const value of texts) {
     const size = parseShotSize(value);
-    if (size) return size === 'EWS' ? 'WS' : size;
+    if (size) return size;
   }
   return undefined;
+}
+
+/** Size and viewpoint parsed apart from free text ("over the shoulder close-up" -> CU + shoulder). */
+export function parseShotFraming(...texts: (string | undefined | null)[]): { shotType?: ShotType; seenFrom?: SeenFrom } {
+  const shotType = parseShotType(...texts);
+  const seenFrom = parseSeenFrom(...texts);
+  return { ...(shotType ? { shotType } : {}), ...(seenFrom ? { seenFrom } : {}) };
 }
 
 export function parseLensMm(value: string | undefined | null): number | undefined {
@@ -155,7 +166,7 @@ function specMove(movement: string | undefined | null): SpecMove {
   return move === 'drone_dive' ? 'crane_down' : move;
 }
 
-type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
+type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'shotType' | 'seenFrom' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
 
 /**
  * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
@@ -166,7 +177,7 @@ export function shotSpecFromPanel(
   fallback: { lens?: string; aperture?: string; viewpointSubject?: string } = {},
 ): ShotSpec {
   const unparsed: string[] = [];
-  const { shotSize, viewpoint } = shotFraming(panel.shotType);
+  const { shotSize, viewpoint } = shotFraming(panel.shotType, panel.seenFrom);
   const lensText = panel.lens?.trim() || fallback.lens;
   const lensMm = parseLensMm(lensText);
   if (panel.lens?.trim() && lensMm === undefined && lensProjection(lensText) !== 'fisheye') unparsed.push('lens');
@@ -272,9 +283,14 @@ export function expectedFill(size: SpecShotSize | undefined, kind: string | unde
   return (person ? PERSON_FILL : OBJECT_FILL)[size];
 }
 
-/** What a shot type is called on screen. */
+/** What a shot size is called on screen. */
 export const SIZE_WORDS: Record<ShotType, string> = {
-  WS: 'Wide', MS: 'Medium', MCU: 'Chest up', CU: 'Close-up', ECU: 'Very close', OTS: 'Over the shoulder', POV: 'Point of view', Insert: 'Detail', 'Two-shot': 'Two people',
+  EWS: 'Very wide', WS: 'Wide', MS: 'Medium', MCU: 'Chest up', CU: 'Close-up', ECU: 'Very close', Insert: 'Detail',
+};
+
+/** What a viewpoint is called on screen. */
+export const SEEN_FROM_WORDS: Record<'straight' | SeenFrom, string> = {
+  straight: 'Straight on', shoulder: 'Over the shoulder', eyes: 'Through their eyes',
 };
 
 // ---- Diagram -------------------------------------------------------------------------------------------------
@@ -447,7 +463,7 @@ export function renderDiagramSvg(spec: ShotSpec, aspectRatio: string | undefined
 
   parts.push(cameraGlyph(spec.movement, fx, fy, frameW, frameH));
 
-  const label = [size ? size === 'EWS' ? 'Very wide' : SIZE_WORDS[size] : 'No size yet', spec.viewpoint === 'pov' || spec.viewpoint === 'ots' ? SIZE_WORDS[spec.viewpoint === 'pov' ? 'POV' : 'OTS'] : undefined, spec.viewpointSubject, spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
+  const label = [size ? SIZE_WORDS[size] : 'No size yet', spec.viewpoint === 'pov' ? SEEN_FROM_WORDS.eyes : spec.viewpoint === 'ots' ? SEEN_FROM_WORDS.shoulder : undefined, spec.viewpointSubject, spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
   const text = (role: string, x: number, y: number, words: string, extra = '') =>
     `<text data-role="${role}" x="${n(x)}" y="${n(y)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="${INK}" ${extra}>${escapeXml(words)}</text>`;
   parts.push(text('shot-size', fx + 14, fy + 26, label, 'font-weight="600"'));
