@@ -420,12 +420,17 @@ async function runBakePageTask<T>({
       ? ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu']
       : [];
 
-    browser = await chromium.launch({
+    const launched = await chromium.launch({
       headless: true,
       chromiumSandbox: true,
       args: launchArgs,
     });
-    throwIfAborted(signal);
+    // Cancelled or timed out while it was starting: nobody else knows this browser.
+    if (settled) {
+      await launched.close().catch(() => {});
+      throw new Error('Place bake ended before its browser was ready.');
+    }
+    browser = launched;
 
     const context = await browser.newContext({
       serviceWorkers: 'block',

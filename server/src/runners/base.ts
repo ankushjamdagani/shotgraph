@@ -99,6 +99,7 @@ async function executeProcessUntraced(
         detached: process.platform !== 'win32',
       });
     } catch (err) {
+      options.signal?.removeEventListener('abort', abort);
       return reject(new Error(`Failed to spawn process "${command}": ${(err as Error).message}`));
     }
     // No runner writes to stdin. Close it so CLIs that read piped stdin until EOF (codex exec) do not hang.

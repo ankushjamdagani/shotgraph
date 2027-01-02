@@ -211,7 +211,8 @@ export function BriefSentence({ value, onSave, label, editing, onEditingChange, 
     return () => window.removeEventListener('blur', leave);
   });
 
-  useHudDraft(Boolean(field || Object.keys(changes).length), async () => {
+  // An open menu is no change yet.
+  useHudDraft(Boolean((field && text !== original) || Object.keys(changes).length), async () => {
     if (!commit() || Object.values(changes).some(change => change.failed)) return false;
     return pending.current;
   });

@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import type { CliTelemetry } from '../runners/cliTelemetry.js';
 import { z } from 'zod';
 import { createLocalImageProviders } from './localImageProviders.js';
@@ -331,13 +332,23 @@ export class GeminiImageProvider implements ImageProvider {
   }
 }
 
-function extractImagePathFromCliOutput(text: string, projectRoot: string): string | null {
-  const matches = text.match(/(?:file:\/\/)?(?:\/[^\s"'`<>]+|[A-Za-z0-9_./-]+\.(?:png|jpe?g|webp))/gi);
-  if (!matches || matches.length === 0) return null;
-  for (let i = matches.length - 1; i >= 0; i -= 1) {
-    const raw = matches[i].replace(/^file:\/\//i, '').trim();
+/** Where the command line tools keep what they draw, when they do not copy it to where they were asked to. */
+const CLI_IMAGE_HOMES = [path.join(os.homedir(), '.gemini'), path.join(os.homedir(), '.codex'), os.tmpdir()];
+
+/**
+ * The image a tool says it saved. Only a file in the project or in a folder of the tools counts, and never one of the
+ * pictures it was given: its answer is text a model wrote, which may name any file on this computer.
+ */
+async function imageNamedByCli(text: string, projectRoot: string, given: string[]): Promise<string | null> {
+  const real = (file: string) => fs.realpath(file).catch(() => null);
+  const homes = (await Promise.all([projectRoot, ...CLI_IMAGE_HOMES].map(real))).filter((home) => home !== null);
+  const refused = await Promise.all(given.map(real));
+  const named = text.match(/(?:file:\/\/)?(?:\/[^\s"'`<>]+|[A-Za-z0-9_./-]+\.(?:png|jpe?g|webp))/gi) ?? [];
+  for (const match of named.reverse()) {
+    const raw = match.replace(/^file:\/\//i, '').trim();
     if (!/\.(?:png|jpe?g|webp)$/i.test(raw)) continue;
-    return path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw);
+    const file = await real(path.resolve(projectRoot, raw));
+    if (file && !refused.includes(file) && homes.some((home) => file.startsWith(home + path.sep))) return file;
   }
   return null;
 }
@@ -380,7 +391,8 @@ export class HeadlessCliImageProvider implements ImageProvider {
       const tmpRel = path.posix.join('assets', 'library', safeAssetId, `cli_tmp_${nanoid(6)}.png`);
       const tmpAbs = containedPath(request.projectRoot, tmpRel);
       await fs.mkdir(path.dirname(tmpAbs), { recursive: true });
-      const refLines = (request.referenceImagePaths ?? []).map((p) => `- Reference image: ${containedPath(request.projectRoot, p)}`).join('\n');
+      const given = (request.referenceImagePaths ?? []).map((p) => containedPath(request.projectRoot, p));
+      const refLines = given.map((p) => `- Reference image: ${p}`).join('\n');
       const cliPrompt = [
         `Generate a single image and copy/save the final image file directly to: ${tmpAbs}`,
         `Wait for image generation to finish and ensure ${tmpAbs} exists on disk before replying. Reply with only the saved file path.`,
@@ -397,7 +409,7 @@ export class HeadlessCliImageProvider implements ImageProvider {
           cwd: request.projectRoot,
           signal: abortSignal,
           timeoutMs: 240000,
-          referenceImages: (request.referenceImagePaths ?? []).map((p) => containedPath(request.projectRoot, p)),
+          referenceImages: given,
           ...(request.modelId && request.modelId !== 'default' ? { model: request.modelId } : {}),
         });
         responseModel = model ?? responseModel;
@@ -409,7 +421,7 @@ export class HeadlessCliImageProvider implements ImageProvider {
         let bytes = await fs.readFile(tmpAbs).catch(() => null);
         let format = bytes ? detectImageFormat(bytes) : null;
         if (!format) {
-          const fallbackPath = extractImagePathFromCliOutput(text, request.projectRoot);
+          const fallbackPath = await imageNamedByCli(text, request.projectRoot, given);
           if (fallbackPath) {
             bytes = await fs.readFile(fallbackPath).catch(() => null);
             format = bytes ? detectImageFormat(bytes) : null;

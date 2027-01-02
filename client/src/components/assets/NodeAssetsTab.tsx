@@ -128,7 +128,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) onUpdateProject(data.project);
+      if (data.project) onUpdateProject(data.project);
     } finally {
       setBusy(false);
     }
@@ -160,7 +160,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) {
+      if (data.project) {
         onUpdateProject(data.project);
         if (data.asset?.id) onOpenAsset?.(data.asset.id);
       }
@@ -231,7 +231,7 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) onUpdateProject(data.project);
+      if (data.project) onUpdateProject(data.project);
     } finally {
       setBusy(false);
     }

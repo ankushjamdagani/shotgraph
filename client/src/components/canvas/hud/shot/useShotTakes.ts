@@ -82,7 +82,6 @@ export function useShotTakes({
         ...(input ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) } : {}),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not update the take.');
       onUpdateProject(result.project);
       if (operation === 'add') {
         setTakeId(result.node.id);

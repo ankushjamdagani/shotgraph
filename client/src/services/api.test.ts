@@ -264,4 +264,52 @@ describe('project mutation transport', () => {
     expect(isAuthoringWrite('/api/projects/p/nodes/previs/shots/s/cameras/c/blocking', 'PUT')).toBe(true);
     expect(isAuthoringWrite('/api/projects/p/nodes/previs/previs-blocking', 'PUT')).toBe(true);
   });
+
+  const asking = (answer: (init: RequestInit) => Promise<Response>) => {
+    const sent: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'ask', nodes: {}, revision: 1 });
+      sent.push({ url, init });
+      return url.includes('/writing/') ? answer(init) : json({ id: 'ask', nodes: {}, revision: 2 });
+    }));
+    return sent;
+  };
+  const question = { method: 'POST', body: '{}', errorToast: false };
+  const rename = { method: 'PATCH', body: JSON.stringify({ name: 'New', revision: 1 }), errorToast: false };
+
+  it('leaves the save state alone when a question to a model is stopped or fails', async () => {
+    asking((init) => new Promise((resolve, reject) => {
+      if (!init.signal) return resolve(json({ error: 'Out of quota' }, 502));
+      init.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await apiFetch('/api/projects/ask');
+    const stop = new AbortController();
+    const stopped = apiFetch('/api/projects/ask/writing/next-question', { ...question, signal: stop.signal });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(projectSaveState('ask').getSnapshot().status).toBe('saved');
+    stop.abort();
+    await expect(stopped).rejects.toThrow('Stopped');
+    await expect(apiFetch('/api/projects/ask/writing/next-question', question)).rejects.toMatchObject({ status: 502 });
+    expect(projectSaveState('ask').getSnapshot().status).toBe('saved');
+  });
+
+  it('saves while a model thinks, and asks it only after earlier saves', async () => {
+    let answer!: (response: Response) => void;
+    const sent = asking(() => new Promise((resolve) => { answer = resolve; }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/api/projects/ask');
+    const before = apiFetch('/api/projects/ask', rename);
+    const asked = apiFetch('/api/projects/ask/writing/next-question', question);
+    await before;
+    await vi.waitFor(() => expect(sent.map(({ url }) => url)).toEqual(['/api/projects/ask', '/api/projects/ask/writing/next-question']));
+    // No revision goes along: a save that lands meanwhile must not turn the question away.
+    expect(new Headers(sent[1].init.headers).has('x-project-revision')).toBe(false);
+    await apiFetch('/api/projects/ask', rename);
+    expect(sent).toHaveLength(3);
+    answer(json({ question: 'Why?', options: [] }));
+    await asked;
+  });
 });

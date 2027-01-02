@@ -145,7 +145,7 @@ export function useShotListDraft({
         },
       }));
       const result = await response.json();
-      if (!response.ok || !result.project) {
+      if (!result.project) {
         setSaveIssue({ message: result.error || 'The service did not confirm the save.' });
         return false;
       }
@@ -171,16 +171,14 @@ export function useShotListDraft({
       if (outdated) {
         try {
           const fresh = await apiFetch(`/api/projects/${encodeURIComponent(project.id)}`, { errorToast: false });
-          if (fresh.ok) {
-            const freshProject = await fresh.json();
-            if (freshProject?.id && freshProject?.nodes) {
-              // This draft merges the latest version by itself. Other open drafts cannot: then the project stays locked.
-              if (!lockedBefore && saveState.getSnapshot().dirty <= 1) {
-                saveState.clearFailure();
-                merged = true;
-              }
-              onUpdateProject(freshProject);
+          const freshProject = await fresh.json();
+          if (freshProject?.id && freshProject?.nodes) {
+            // This draft merges the latest version by itself. Other open drafts cannot: then the project stays locked.
+            if (!lockedBefore && saveState.getSnapshot().dirty <= 1) {
+              saveState.clearFailure();
+              merged = true;
             }
+            onUpdateProject(freshProject);
           }
         } catch {
           // Non-fatal: conflict banner still informs the user

@@ -38,18 +38,12 @@ describe('Project integrity', () => {
             await fs.rm(root, { recursive: true, force: true });
         }
     });
-    it('retains project and node files when Trash fails', async () => {
+    it('keeps a project listed when Trash fails', async () => {
         const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-trash-'));
         try {
             const project = await ProjectService.initProject(root, 'Keep me', { initGit: false, basePresetId: 'naturalist_doc' });
             await expect(ProjectRegistry.removeProject(project.id, true)).rejects.toThrow('Trash unavailable');
             expect(await ProjectRegistry.getProjectEntry(project.id)).not.toBeNull();
-            const node = Object.values(project.nodes)[0];
-            node.artifacts.mediaUrl = 'assets/keep.mp4';
-            await fs.writeFile(path.join(root, 'assets/keep.mp4'), 'keep');
-            await expect(ProjectService.deleteVersionNode(project, node.id, true)).rejects.toThrow('Trash unavailable');
-            expect(project.nodes[node.id]).toBeDefined();
-            expect(await fs.readFile(path.join(root, 'assets/keep.mp4'), 'utf8')).toBe('keep');
         }
         finally {
             await fs.rm(root, { recursive: true, force: true });

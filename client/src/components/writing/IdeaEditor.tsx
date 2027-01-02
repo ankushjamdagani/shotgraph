@@ -235,7 +235,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     );
     const uploadData = await uploadRes.json();
     const relative = uploadData?.node?.artifacts?.mediaUrl;
-    if (!uploadRes.ok || !relative) throw new Error(uploadData?.error || 'Could not upload cover image');
+    if (!relative) throw new Error(uploadData?.error || 'Could not upload cover image');
     await saveCover({ coverImageUrl: relative, coverColor: null });
   };
 

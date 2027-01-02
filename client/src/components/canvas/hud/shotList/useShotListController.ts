@@ -146,7 +146,6 @@ export function useShotListController({
       { signal: controller.signal, errorToast: false },
     )
       .then(async (response) => {
-        if (!response.ok) return;
         const data = await response.json();
         if (!controller.signal.aborted) setStaleFrames(data.staleFrames ?? {});
       })
@@ -296,7 +295,7 @@ export function useShotListController({
         },
       );
       const data: any = await response.json().catch(() => ({}));
-      if (!response.ok || !data.job) {
+      if (!data.job) {
         showPanelIssue(plan.id, data.error || 'Could not start sketch generation.');
         return;
       }
@@ -333,7 +332,7 @@ export function useShotListController({
         },
       );
       const data: any = await response.json().catch(() => ({}));
-      if (!response.ok || !data.frame) {
+      if (!data.frame) {
         showPanelIssue(plan.id, data.error || 'Could not import frame.');
         return;
       }
@@ -405,7 +404,7 @@ export function useShotListController({
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.node) {
+      if (!result.node) {
         throw new Error(result.error || 'Could not create Shot for this plan.');
       }
       if (result.project) onUpdateProject(result.project);

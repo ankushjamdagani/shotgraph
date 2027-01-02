@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect, openProjectSettings } from './fixtures';
+import { expectSaved } from './steps';
 const saveShortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
 test('Save project flushes open settings and records an immutable save point without duplicating unchanged saves', async ({ page, project, request, scratch }) => {
@@ -59,7 +60,7 @@ test('failed writes retain the field value and global Save retries the draft', a
   expect((await (await request.get('/api/projects/' + project.id)).json()).name).toBe(project.name);
   await page.keyboard.press(saveShortcut);
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Retained after failed write');
-  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeAttached();
+  await expectSaved(page);
 });
 
 test('revision conflicts preserve local edits and block an explicit Save overwrite', async ({ page, project, request }) => {
@@ -92,7 +93,7 @@ test('global Save includes an open Idea inspector', async ({ page, project, requ
   await page.keyboard.press(saveShortcut);
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).nodes[idea.id].artifacts.pitch)
     .toBe('An editor saves an unfinished film.');
-  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeAttached();
+  await expectSaved(page);
 });
 
 test('footer status fits laptop widths in both themes', async ({ page, project }, info) => {
@@ -146,7 +147,7 @@ test('an edit made during a slow automatic save is also saved', async ({ page, p
   await name.fill('Newer draft title');
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Newer draft title');
   await expect(name).toHaveValue('Newer draft title');
-  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeAttached();
+  await expectSaved(page);
 });
 
 test('the global Save shortcut commits an inline project rename', async ({ page, project, request }) => {

@@ -17,7 +17,6 @@ export function timelineSummary(project: SummaryProject, id: string) {
   return { width: doc.width, height: doc.height, fps: doc.fps, durationSec: framesToSeconds(timelineFrames(doc), doc.fps),
     rows, layerCount: doc.layers.length, missingCount: rows.filter(row => !row.attached).length, staleCount: rows.filter(row => row.stale).length };
 }
-export type TimelineSummary = NonNullable<ReturnType<typeof timelineSummary>>;
 export type VideoDeliveryIntent = 'offline_edit' | 'master_conform';
 
 export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocument | undefined, intent: VideoDeliveryIntent) {

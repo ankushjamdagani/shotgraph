@@ -86,7 +86,7 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
   if ((current.revision ?? 0) !== revision) throw Object.assign(new Error('The project changed. Review the latest state before restoring.'), { statusCode: 409 });
   const snapshot = await readProjectHistorySnapshot(current, historyId);
   const restored = await historyAuthoringState(snapshot, current);
-  await ProjectService.saveProject(restored, undefined, {
+  await ProjectService.saveProject(restored, {
     historyLabel: 'Returned to a saved edit',
     restoredFromId: historyId,
     historyDetail: 'Restored a saved project state. Later versions remain in History.',

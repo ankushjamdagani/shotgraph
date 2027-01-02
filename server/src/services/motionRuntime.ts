@@ -497,7 +497,7 @@ export async function renderMotion(project: FilmProject, nodeId: string, job: Mo
     const mediaUrl = path.relative(fresh.projectRoot, output).split(path.sep).join('/');
     node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: media.video ? { ...media.video, mediaUrl } : undefined, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config } };
     node.isStale = false; delete node.staleReason; node.metadata.status = 'ready';
-    await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Rendered Motion composition' });
+    await ProjectService.saveProject(fresh, { historyLabel: 'Rendered Motion composition' });
     const restore = { video: node.artifacts.metadata?.video, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config };
     await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'motionRender', nodeId, traceId: job.traceId, provider: config.runtime, restore });
     job.message = 'Rendered output is ready on this node.'; return output;

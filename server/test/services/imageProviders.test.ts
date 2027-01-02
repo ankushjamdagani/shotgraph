@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -66,6 +66,21 @@ describe('imageMediaPipeline & imageProviders', () => {
     expect(resolveModelForProvider(cli, 'new-cli-model', 'explicit')).toBe('new-cli-model');
     expect(resolveModelForProvider(gemini, gemini.defaultModelId, 'explicit')).toBe(gemini.defaultModelId);
     expect(() => resolveModelForProvider(gemini, 'new-cli-model', 'explicit')).toThrow(/not supported/);
+  });
+
+  it('takes an image a CLI saved elsewhere, but neither its reference nor a file outside its folders', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'img-cli-'));
+    const outside = await mkdtemp(join(process.cwd(), '.tmp-img-'));
+    temps.push(root, outside);
+    await mkdir(join(root, 'assets'));
+    await writeFile(join(root, 'assets/reference.png'), makeFakePng(1, 1));
+    await writeFile(join(root, 'drawn.png'), makeFakePng(7, 9));
+    await writeFile(join(outside, 'private.png'), makeFakePng(3, 3));
+    const draw = (text: string) => new HeadlessCliImageProvider('cli', 'CLI', async () => ({ text }))
+      .generate({ projectRoot: root, assetId: 'a', prompt: 'p', referenceImagePaths: ['assets/reference.png'] } as never, new AbortController().signal);
+    const { images } = await draw(`Saved ${join(root, 'drawn.png')} after ${join(root, 'assets/reference.png')} and ${join(outside, 'private.png')}`);
+    expect(readImageDimensions(images[0].bytes, 'png')).toEqual({ width: 7, height: 9 });
+    await expect(draw(`Saved ${join(outside, 'private.png')}`)).rejects.toThrow();
   });
 
   it('lists runtime image providers with availability without throwing', async () => {

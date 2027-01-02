@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RehearsalSnapshot } from '../../../server/src/services/projectService';
 import type { FilmProject } from '../types';
+import { ApiError } from './api';
 import { captureMoveClips, getMoveClipState, moveClipKey } from './moveClips';
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+/** Answers as `apiFetch` does: it throws whatever the server refused. */
+const json = (body: unknown, status = 200) => {
+  if (status >= 400) throw new ApiError((body as { error?: string }).error ?? 'Refused', status, undefined, undefined, true, body);
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+};
 
 function makeRehearsal(id = 'reh_1'): RehearsalSnapshot {
   return {

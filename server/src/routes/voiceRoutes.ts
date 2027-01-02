@@ -1,17 +1,13 @@
-import { createHash } from 'node:crypto';
-import { access } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { voiceSettingsSchema } from '../domain/voice.js';
 import type { ScriptDialogueBeat, ScreenplayScene } from '../domain/screenplay.js';
-import { containedPath } from '../services/fileSafety.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import { VoicePipelineError } from '../services/voiceAudioPipeline.js';
 import {
   VoiceGenerationService,
   trashManagedVoiceTakeFile,
 } from '../services/voiceGenerationService.js';
-import { DEFAULT_VOICE_SETTINGS } from '../services/voiceRelationships.js';
 
 export interface VoiceRoutesDeps {
   voiceService: VoiceGenerationService;
@@ -72,47 +68,6 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         .parse(req.query ?? {});
       const voices = await registry.listVoices(providerId, modelId);
       return { success: true, voices };
-    } catch (error) {
-      return sendVoiceError(reply, error);
-    }
-  });
-
-  server.post('/api/projects/:id/voice/rehearsal', async (req, reply) => {
-    try {
-      const { id } = req.params as { id: string };
-      const body = z
-        .object({ scriptId: z.string(), sceneId: z.string(), elementId: z.string() })
-        .strict()
-        .parse(req.body);
-      const { project, projectRoot } = await resolveProjectRoot(id);
-      const script = project?.nodes[body.scriptId];
-      const action =
-        script?.stage === 'script' &&
-        script.artifacts.scenes
-          ?.find((scene) => scene.id === body.sceneId)
-          ?.elements.find((element) => element.id === body.elementId);
-      if (!action || action.kind !== 'action' || !action.description.trim()) {
-        return reply.code(404).send({ error: 'Screenplay action not found.' });
-      }
-      const settings = await voiceService.sceneDefaults(DEFAULT_VOICE_SETTINGS);
-      const provider = registry.get(settings.providerId);
-      const key = createHash('sha256')
-        .update(JSON.stringify([action.description, settings, provider.adapterVersion]))
-        .digest('hex');
-      const audioUrl = `assets/voice/rehearsal/${key}.wav`;
-      const cached = await access(containedPath(projectRoot, audioUrl)).then(
-        () => true,
-        () => false,
-      );
-      if (!cached) {
-        await voiceService.synthesizeInlineTake({
-          projectRoot,
-          transcript: action.description,
-          settings,
-          targetRelPath: audioUrl,
-        });
-      }
-      return { audioUrl };
     } catch (error) {
       return sendVoiceError(reply, error);
     }
@@ -228,7 +183,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
 
       found.beat.voice = voice;
 
-      await ProjectService.saveProject(project, undefined, {
+      await ProjectService.saveProject(project, {
         historyLabel: 'Updated dialogue voice',
         historyDetail: found.beat.speaker,
       });
@@ -279,7 +234,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         }
         found.beat.voice = voice;
 
-        await ProjectService.saveProject(project, undefined, {
+        await ProjectService.saveProject(project, {
           historyLabel: 'Deleted voice take',
           historyDetail: removed.label,
         });

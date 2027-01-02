@@ -177,7 +177,6 @@ export function ShotFloatingHud({
         }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save action alignment.');
       onUpdateProject(result.project);
       toast.success('Action alignment saved.');
     } catch (error) {

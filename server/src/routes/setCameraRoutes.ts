@@ -62,7 +62,7 @@ export function registerSetCameraRoutes(server: FastifyInstance, deps: SetCamera
     });
     if (!keep.length) return reply.code(422).send({ error: 'None of these cameras still fits. Open them to see why.' });
     for (const { previs, plan, camera } of keep) keepCamera(project, previs, plan.id, camera);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, {
+    await ProjectService.saveProject(project, asStep(req.headers, {
       label: `Kept ${keep.length} ${keep.length === 1 ? 'camera' : 'cameras'} in ${project.builtPlaces![placeId].name}`,
     }));
     return { success: true, project, kept: keep.map(keyOfTarget) };

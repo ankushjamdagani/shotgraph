@@ -5,7 +5,6 @@ import { cn } from './cn';
 import { IconButton } from './button';
 export const Dialog = Primitive.Root;
 export const DialogTrigger = Primitive.Trigger;
-export const DialogClose = Primitive.Close;
 export function DialogContent({
   className,
   children,

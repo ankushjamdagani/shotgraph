@@ -78,11 +78,6 @@ export function maxRuleDuration(rule: DurationRule): number {
   return rule.kind === 'list' ? Math.max(...rule.values) : rule.max;
 }
 
-/** Shortest clip the duration rule can produce. */
-export function minRuleDuration(rule: DurationRule): number {
-  return rule.kind === 'list' ? Math.min(...rule.values) : rule.min;
-}
-
 /** Smallest allowed duration that covers `neededSec`; the largest allowed one when none does. */
 export function pickRuleDuration(rule: DurationRule, neededSec: number): { value: number; clamped: 'max' | 'min' | undefined } {
   if (rule.kind === 'list') {

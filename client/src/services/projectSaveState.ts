@@ -5,27 +5,33 @@ export interface ProjectDraft {
   save(): Promise<boolean>;
   /** Its save writes only its own change onto the newest project. */
   rebases?: boolean;
+  /** Saves itself a moment after the last change. */
+  autosaves?: boolean;
   focus?(): void;
 }
 export interface ProjectSaveSnapshot {
   status: ProjectSaveStatus;
   pending: number;
   dirty: number;
+  /** How many of the changed drafts wait for somebody to save them. */
+  byHand: number;
   retryable: boolean;
   error?: string;
   lastSavedAt?: string;
 }
+
+interface SaveFailure { message: string; conflict: boolean; retry?: () => Promise<void> }
 
 /** One persistence boundary per open project, shared by transport and editors. */
 export class ProjectSaveState {
   private drafts = new Map<string, ProjectDraft>();
   private listeners = new Set<() => void>();
   private writes = new Set<Promise<unknown>>();
-  private failure?: { message: string; conflict: boolean; retry?: () => Promise<void> };
+  private failure?: SaveFailure;
   private saving = false;
   private activeSave?: Promise<boolean>;
   private tail: Promise<unknown> = Promise.resolve();
-  private snapshot: ProjectSaveSnapshot = { status: 'saved', pending: 0, dirty: 0, retryable: false };
+  private snapshot: ProjectSaveSnapshot = { status: 'saved', pending: 0, dirty: 0, byHand: 0, retryable: false };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.snapshot;
 
@@ -35,7 +41,7 @@ export class ProjectSaveState {
       : this.failure ? 'error'
       : dirty.some(draft => !draft.valid()) ? 'invalid'
       : this.saving || this.writes.size ? 'saving' : dirty.length ? 'dirty' : 'saved';
-    this.snapshot = { ...this.snapshot, status, pending: this.writes.size, dirty: dirty.length, retryable: Boolean(this.failure?.retry), error: this.failure?.message };
+    this.snapshot = { ...this.snapshot, status, pending: this.writes.size, dirty: dirty.length, byHand: dirty.filter(draft => !draft.autosaves).length, retryable: Boolean(this.failure?.retry), error: this.failure?.message };
     this.listeners.forEach(listener => listener());
   };
   register(key: string, draft?: ProjectDraft) {
@@ -51,7 +57,12 @@ export class ProjectSaveState {
     this.refresh();
   }
   /** Recovery is explicit; unrelated successful requests must not erase a failure. */
-  clearFailure() { this.failure = undefined; this.refresh(); }
+  clearFailure(only = this.failure) {
+    if (only !== this.failure) return;
+    this.failure = undefined;
+    this.refresh();
+  }
+  currentFailure() { return this.failure; }
   hasUnsavedChanges() { return this.snapshot.status !== 'saved'; }
 
   /** Whether a newer project can be taken in without an open draft then overwriting it. */
@@ -67,6 +78,8 @@ export class ProjectSaveState {
     void next.finally(() => { this.writes.delete(next); this.refresh(); }).catch(() => {});
     return next;
   }
+  /** Resolves once the writes sent so far are through, whatever became of them. */
+  async earlierWrites() { await this.tail.catch(() => {}); }
   async waitForWrites() {
     while (this.writes.size) await Promise.allSettled([...this.writes]);
   }

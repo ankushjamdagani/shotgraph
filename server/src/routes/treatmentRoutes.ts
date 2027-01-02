@@ -149,7 +149,7 @@ export function registerTreatmentRoutes(server: FastifyInstance, deps: Treatment
     if (remove) delete project.edges![existing!.id];
     else linkLook(project, source, destination);
     markTreatmentChanges(project, before);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `${remove ? 'Took away' : 'Chose'} the look ${source.title}`, detail: destination.title, owns: ['cut'] }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `${remove ? 'Took away' : 'Chose'} the look ${source.title}`, detail: destination.title, owns: ['cut'] }));
     return { success: true, project };
   });
 

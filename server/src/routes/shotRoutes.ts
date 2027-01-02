@@ -122,7 +122,7 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
     const before = captureShotTreatment(project);
     const { scene, plan } = deleteShotPlan(project, sceneNodeId, planId);
     markTreatmentChanges(project, before);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted ${plan.label || 'a shot'}`, detail: scene.title, owns: ['cut', 'title'] }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Deleted ${plan.label || 'a shot'}`, detail: scene.title, owns: ['cut', 'title'] }));
     return { success: true, project };
   });
 

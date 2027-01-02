@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertCircle, Check, Loader2 } from 'lucide-react';
+import type { ShownSaveState } from '../../services/calmSaveState';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 
 /** The words for each save state, shared with the project menu. */
@@ -8,9 +9,14 @@ export const SAVE_LABELS = {
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
 
+/** Save again helps while something is left to send. Otherwise the change is gone, and the box says so. */
+export const canSaveAgain = (state: ProjectSaveSnapshot) => state.status === 'error' && (state.retryable || state.dirty > 0);
+
+type Shown = ProjectSaveSnapshot & Partial<Pick<ShownSaveState, 'actual'>>;
+
 /** The save state in words, with what to do when saving failed. `short` is for the header. */
 export function SaveState({ state, projectRoot, short, onReviewLatest, onRetry }: {
-  state: ProjectSaveSnapshot;
+  state: Shown;
   projectRoot: string;
   short?: boolean;
   onReviewLatest(): void;
@@ -20,11 +26,11 @@ export function SaveState({ state, projectRoot, short, onReviewLatest, onRetry }
   const label = SAVE_LABELS[state.status];
   const detail = [label, projectRoot, state.lastSavedAt && `Last saved ${new Date(state.lastSavedAt).toLocaleString()}`, state.error].filter(Boolean).join('\n');
   const wide = short ? 'hidden xl:inline' : 'hidden sm:inline';
-  const action = state.status === 'conflict' || (state.status === 'error' && !state.retryable)
-    ? { label: 'Review latest', run: onReviewLatest }
-    : state.status === 'error' ? { label: 'Retry', run: onRetry } : undefined;
+  const action = state.status === 'conflict' ? { label: 'Review latest', run: onReviewLatest }
+    : canSaveAgain(state) ? { label: 'Save again', run: onRetry }
+    : state.status === 'error' ? { label: 'What happened?', run: onReviewLatest } : undefined;
   return <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-text-muted">
-    <span role="status" aria-live="polite" title={detail} className="flex items-center gap-1.5">
+    <span role="status" aria-live="polite" data-save-status={state.actual ?? state.status} title={detail} className="flex items-center gap-1.5">
       <Icon aria-hidden="true" className={state.status === 'saving' ? 'size-3 shrink-0 animate-spin motion-reduce:animate-none' : 'size-3 shrink-0'} />
       {short && state.status === 'saved'
         ? <><span className="sr-only">{label}</span><span aria-hidden="true" className={wide}>Saved</span></>
@@ -36,7 +42,7 @@ export function SaveState({ state, projectRoot, short, onReviewLatest, onRetry }
 
 /** The status bar of the node workspace. */
 export function ProjectSaveControls({ state, projectRoot, checksControl, activityControl, storageControl, statusControl, onReviewLatest, onRetry }: {
-  state: ProjectSaveSnapshot;
+  state: Shown;
   projectRoot: string;
   /** Delivery checks chip (see `ChecksChip`). */
   checksControl?: ReactNode;

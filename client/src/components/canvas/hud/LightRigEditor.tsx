@@ -62,7 +62,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
         body: JSON.stringify({ lightRig: rig ?? null, locationId: place?.id }),
       });
       const result = await response.json();
-      if (!response.ok || !result.project) throw new Error(result.error || 'Could not save the light rig.');
+      if (!result.project) throw new Error(result.error || 'Could not save the light rig.');
       onUpdateProject(result.project);
       setDraft(null);
       return true;

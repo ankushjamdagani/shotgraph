@@ -219,7 +219,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       if (title !== undefined) item.title = title;
       if (spec) item.spec = spec;
     }
-    await ProjectService.saveProject(project!, undefined, asStep(req.headers, { label: `Changed a sound in ${node.title}` }));
+    await ProjectService.saveProject(project!, asStep(req.headers, { label: `Changed a sound in ${node.title}` }));
     return { project };
   });
 
@@ -350,7 +350,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     if (!removed) return reply.code(404).send({ success: false, error: 'Sound take not found.' });
     item.spec.takes = item.spec.takes.filter((take) => take.id !== takeId);
     if (item.spec.selectedTakeId === takeId) item.spec.selectedTakeId = item.spec.takes.at(-1)?.id;
-    await ProjectService.saveProject(project!, undefined, { historyLabel: 'Deleted sound take', historyDetail: removed.label });
+    await ProjectService.saveProject(project!, { historyLabel: 'Deleted sound take', historyDetail: removed.label });
     return { success: true, project };
   });
 }

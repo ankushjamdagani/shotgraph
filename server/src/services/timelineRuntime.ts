@@ -360,7 +360,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         node.isStale = false;
         delete node.staleReason;
         await recordExport(fresh, { format: 'video', detail: isProResMaster ? 'ProRes 422 HQ' : 'MP4 H.264', cutId: nodeId, path: mediaUrl, warnings: delivery?.warnings ?? [] });
-        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported Video ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
+        await ProjectService.saveProject(fresh, { historyLabel: `Exported Video ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
         const { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } = node.artifacts.metadata!;
         await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'export', nodeId, provider: deliveryProfile, restore: { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } });
         job.message = [`${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`, ...(delivery?.warnings ?? [])].join(' ');

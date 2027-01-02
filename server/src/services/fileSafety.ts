@@ -171,6 +171,12 @@ export async function readContainedFile(root: string, relPath: string, opts: { m
         await handle?.close().catch(() => { });
     }
 }
+/** Finder can stop answering (a permission question nobody sees, a busy Mac). Nobody waits longer than this. */
+const FINDER_TIMEOUT_MS = 30_000;
+async function askFinder(script: string, targets: string[]) {
+    await promisify(execFile)('osascript', ['-e', script, ...targets], { timeout: FINDER_TIMEOUT_MS, killSignal: 'SIGKILL' });
+}
+const finderTimedOut = (error: unknown) => Boolean((error as { killed?: boolean } | undefined)?.killed);
 /**
  * Move several files to the system Trash in one Finder call (one call per file costs seconds each).
  * Falls back to one call per file when the batch fails, so callers learn exactly which files were kept.
@@ -182,9 +188,12 @@ export async function moveFilesToTrash(files: string[]): Promise<Array<{ file: s
   try {
     await Promise.all(targets.map(target => fs.access(target)));
     const script = 'on run argv\nset targetItems to {}\nrepeat with targetPath in argv\nset end of targetItems to ((POSIX file (targetPath as text)) as alias)\nend repeat\ntell application "Finder" to delete targetItems\nend run';
-    await promisify(execFile)('osascript', ['-e', script, ...targets]);
+    await askFinder(script, targets);
     return files.map(file => ({ file }));
-  } catch {
+  } catch (cause) {
+    // Asking again for each file would wait as long every time.
+    if (finderTimedOut(cause)) return Promise.all(files.map(async file => await fs.access(file).then(() => true, () => false)
+      ? { file, error: new Error('Finder did not answer, so the file was kept. Try again.', { cause }) } : { file }));
     const results: Array<{ file: string; error?: Error }> = [];
     for (const file of files) {
       const exists = await fs.access(file).then(() => true, () => false);
@@ -204,8 +213,9 @@ export async function moveToTrash(file: string) {
     // Passing an unresolved POSIX-file specifier to Finder fails with -1728.
     const script = 'on run argv\nset targetItem to (POSIX file (item 1 of argv)) as alias\ntell application "Finder" to delete targetItem\nend run';
     try {
-        await promisify(execFile)('osascript', ['-e', script, target]);
+        await askFinder(script, [target]);
     } catch (cause) {
+        if (finderTimedOut(cause)) throw new Error('Finder did not answer, so nothing was moved to Trash. Try again.', { cause });
         throw new Error('Could not move the project to Trash. Its files were kept. Check that Finder can access the folder, then try again.', { cause });
     }
 }

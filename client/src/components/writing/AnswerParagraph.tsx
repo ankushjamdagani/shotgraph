@@ -8,14 +8,13 @@ import type { IdeaQuestions } from './useIdeaQuestions';
 const BOX = 'rounded-lg border border-control';
 
 /** One question with every answer in view: picking one uses it, and the last line takes an answer of the writer's own. */
-function ListCard({ turn, index, questions, canAsk, onAnswer, onRest, onKeep }: {
+function ListCard({ turn, index, questions, canAsk, onAnswer, onKeep }: {
   turn: IdeaTurn;
   index: number;
   questions: IdeaQuestions;
   canAsk: boolean;
   onAnswer: (text: string) => void;
   /** Puts the waiting question away. */
-  onRest?: () => void;
   /** Set while an answer already given is being changed. */
   onKeep?: () => void;
 }) {
@@ -136,8 +135,7 @@ function ListCard({ turn, index, questions, canAsk, onAnswer, onRest, onKeep }: 
           </>
         ) : !onKeep && <MoreAnswers questions={questions} canAsk={canAsk} />}
         <span className="ml-auto">
-          {onKeep ? <button type="button" onClick={onKeep} className={TEXT_BUTTON}>Keep the answer</button>
-            : !work && <button type="button" onClick={onRest} className={TEXT_BUTTON}>That is enough</button>}
+          {onKeep ? <button type="button" onClick={onKeep} className={TEXT_BUTTON}>Keep the answer</button> : null}
         </span>
       </div>
     </div>
@@ -145,14 +143,13 @@ function ListCard({ turn, index, questions, canAsk, onAnswer, onRest, onKeep }: 
 }
 
 /** 11O with 11R on the design canvas: the answers read as one paragraph, and the open question is a list in a box under it. */
-export function AnswerParagraph({ answered, asking, finding, questions, canAsk, onRest }: {
+export function AnswerParagraph({ answered, asking, finding, questions, canAsk }: {
   answered: { turn: IdeaTurn; index: number }[];
   /** The question waiting for an answer. */
   asking?: number;
   finding: boolean;
   questions: IdeaQuestions;
   canAsk: boolean;
-  onRest: () => void;
 }) {
   const { turns, work, answer, remove } = questions;
   const [picked, setPicked] = useState<number | null>(null);
@@ -213,7 +210,7 @@ export function AnswerParagraph({ answered, asking, finding, questions, canAsk, 
       {/* Kept while another answer is being changed, with anything typed. */}
       {asking !== undefined && (
         <div hidden={!!changing}>
-          <ListCard key={asking} turn={turns[asking]} index={asking} questions={questions} canAsk={canAsk} onRest={onRest}
+          <ListCard key={asking} turn={turns[asking]} index={asking} questions={questions} canAsk={canAsk}
             onAnswer={(value) => answer(asking, value)} />
         </div>
       )}

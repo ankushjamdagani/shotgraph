@@ -96,7 +96,6 @@ export function useShotSet(
         },
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Check the names and positions.');
       update(result.project);
       const newer = latest.current;
       if (newer && newer !== draft && newer.set === draft.set) {

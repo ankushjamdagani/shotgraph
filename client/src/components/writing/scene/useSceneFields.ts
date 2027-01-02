@@ -76,7 +76,7 @@ export function useSceneFields({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) {
+      if (data.project) {
         const updatedNode = data.project.nodes?.[currentNode.id];
         acceptSavedValue(
           currentNode.id,

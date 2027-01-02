@@ -2,7 +2,7 @@ import React from 'react';
 import { Film, Search, Users } from 'lucide-react';
 import type { ExportFix } from '../export/ExportPopover';
 import type { FilmProject } from '../../types';
-import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
+import type { ShownSaveState } from '../../services/calmSaveState';
 import { openGenerationsGallery } from '../../services/generations';
 import type { StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ProjectNameMenu } from './ProjectNameMenu';
@@ -29,7 +29,7 @@ export interface ScriptDraftNoticeSummary {
 
 interface WorkspaceHeaderProps {
   project: FilmProject;
-  saveState: ProjectSaveSnapshot;
+  saveState: ShownSaveState;
   scriptDraftNotice?: ScriptDraftNoticeSummary | null;
   onJumpToScriptNotice?: () => void;
   activeTab: WorkspaceTab;

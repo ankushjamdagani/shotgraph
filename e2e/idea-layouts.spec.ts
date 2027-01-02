@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { expectProse } from './prose';
+import { expectSaved } from './steps';
 
 const question = 'Who left the loaf?';
 const options = ['Her old teacher.', 'A boy upstairs.', 'The new owner.'];
@@ -46,6 +47,7 @@ test('the idea puts the title on the cover band once set, keeps answers out of t
   await expect(answers.getByRole('button', { name: options[1] })).toBeVisible();
   await answers.getByRole('button', { name: 'Use this answer' }).click();
   await expect(answers.getByRole('button', { name: `Change: ${question}` })).toContainText(options[1]);
+  await answers.getByRole('button', { name: 'Next question', exact: true }).click();
   await expect(answers.getByRole('heading', { name: 'How does it end?' })).toBeVisible();
   await expectProse(premise, 'A baker finds a warm loaf.');
 
@@ -71,7 +73,7 @@ test('the idea puts the title on the cover band once set, keeps answers out of t
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('a question shows one answer at a time, which can be copied, and can be put away', async ({ page, project, context }, info) => {
+test('a question shows one answer at a time, which can be copied, and the next one is asked for', async ({ page, project, context }, info) => {
   test.setTimeout(90_000);
   const more = ['He owes it a fish.', 'It is his own cat, grown. '.repeat(6).trim()];
   let release = () => {};
@@ -124,12 +126,14 @@ test('a question shows one answer at a time, which can be copied, and can be put
   await expect(answers.getByText('1 answered')).toBeVisible();
 
   const second = answers.getByRole('group', { name: 'How does it end?' });
-  await expect(second).toBeVisible();
-  await answers.getByRole('button', { name: 'That is enough' }).click();
+  // An answer asks for nothing by itself. The way on has the keyboard.
+  const next = answers.getByRole('button', { name: 'Next question', exact: true });
+  await expect(next).toBeFocused();
   await expect(second).toHaveCount(0);
   await shot('answers');
-  await answers.getByRole('button', { name: 'Next question', exact: true }).click();
+  await page.keyboard.press('Enter');
   await expect(second).toBeVisible();
+  await expect(next).toHaveCount(0);
 });
 
 test('in the deck, one card is open and an earlier one can be pulled up and changed', async ({ page, project }, info) => {
@@ -150,6 +154,8 @@ test('in the deck, one card is open and an earlier one can be pulled up and chan
   const shot = async (name: string) => info.attach(name, { body: await page.screenshot({ path: info.outputPath(`${name}.png`) }), contentType: 'image/png' });
   for (const text of asked.slice(0, 2)) {
     await deck.getByRole('group', { name: text }).getByRole('button', { name: 'Use this answer' }).click();
+    await shot(`deck-${asked.indexOf(text) + 1}-answered`);
+    await deck.getByRole('button', { name: 'Next question', exact: true }).click();
   }
   const third = deck.getByRole('group', { name: asked[2] });
   await expect(third).toBeVisible();
@@ -173,15 +179,18 @@ test('in the deck, one card is open and an earlier one can be pulled up and chan
   await expect(deck.getByRole('button', { name: `Open: ${question} ${options[1]}` })).toBeVisible();
 
   // With no question waiting, the last answer is the open card at the front.
-  await deck.getByRole('button', { name: 'That is enough' }).click();
-  await expect(third).toHaveCount(0);
-  await expect(deck.getByRole('group', { name: asked[1] }).getByRole('button', { name: 'Change the answer' })).toBeVisible();
+  await third.getByRole('button', { name: 'Use this answer' }).click();
+  await expect(third.getByRole('button', { name: 'Change the answer' })).toBeVisible();
   await expect(deck.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
   await page.waitForTimeout(350);
   await shot('deck-answered');
+  await deck.getByRole('button', { name: 'Next question', exact: true }).click();
+  const fourth = deck.getByRole('group', { name: 'What else?' });
+  await expect(fourth).toBeVisible();
+  await expectSaved(page);
   await page.evaluate(() => localStorage.setItem('studio_theme', 'paper-ink'));
   await page.reload();
-  await expect(third).toBeVisible();
+  await expect(fourth).toBeVisible();
   await shot('deck-light');
 });
 
@@ -210,6 +219,7 @@ test('in the paragraph, answers read as text and the question under it lists eve
   // Every answer is in view at once, and picking one uses it.
   for (const text of options) await expect(pick(question, text)).toBeVisible();
   await pick(question, options[0]).click();
+  await area.getByRole('button', { name: 'Next question', exact: true }).click();
   await expect(box(asked[1])).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
@@ -218,6 +228,7 @@ test('in the paragraph, answers read as text and the question under it lists eve
   await page.keyboard.press('Enter');
   const said = area.getByRole('group', { name: 'Your answers' });
   await expect(said).toContainText('Three winters.');
+  await area.getByRole('button', { name: 'Next question', exact: true }).click();
 
   // More answers scroll inside the box, and the actions under them stay where they are.
   const third = box(asked[2]);
@@ -244,11 +255,6 @@ test('in the paragraph, answers read as text and the question under it lists eve
   await expect(said).toContainText(options[1]);
   await expect(said).not.toContainText(options[0]);
 
-  await third.getByRole('button', { name: 'That is enough' }).click();
-  await expect(third).toHaveCount(0);
-  await expect(area.getByRole('button', { name: 'Next question', exact: true })).toBeVisible();
-  await area.getByRole('button', { name: 'Next question', exact: true }).click();
-  await expect(third).toBeVisible();
 
   await page.evaluate(() => localStorage.setItem('studio_theme', 'paper-ink'));
   await page.reload();
@@ -258,4 +264,66 @@ test('in the paragraph, answers read as text and the question under it lists eve
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await third.scrollIntoViewIfNeeded();
   await shot('paragraph-phone');
+});
+
+test('typing is saved while a question loads, and stopping it is no failed save', async ({ page, project, request }) => {
+  await page.route('**/ai/models?output=*', (route) => route.fulfill({
+    json: { defaultId: 'engine:codex-cli', models: [{ id: 'engine:codex-cli', available: true, label: 'Test', location: 'local' }] },
+  }));
+  let release = () => {};
+  await page.route('**/writing/next-question', async (route) => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ json: { question, options } }).catch(() => {});
+  });
+  const stored = async () => JSON.stringify((await (await request.get(`/api/projects/${project.id}`)).json()).nodes);
+  await page.goto(`/?projectId=${project.id}`);
+  const premise = page.getByLabel('Premise', { exact: true });
+  const ask = page.getByRole('button', { name: 'Sharpen idea', exact: true });
+  const label = page.locator('header [data-save-status]');
+  await premise.fill('A baker finds a warm loaf.');
+  await expectSaved(page);
+
+  await ask.click();
+  await expect(page.getByText('Thinking of a question…')).toBeVisible();
+  await premise.fill('A baker finds a cold loaf.');
+  await expect.poll(stored).toContain('A baker finds a cold loaf.');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(ask).toBeVisible();
+  await expect(label).toHaveAttribute('data-save-status', 'saved');
+  await premise.fill('A baker finds a burnt loaf.');
+  await expect.poll(stored).toContain('A baker finds a burnt loaf.');
+
+  // A question that arrives after a small change is kept.
+  await ask.click();
+  await premise.fill('A baker finds two burnt loaves.');
+  await expect.poll(stored).toContain('two burnt loaves');
+  release();
+  await expect(page.getByRole('group', { name: question })).toBeVisible();
+  await expectProse(premise, 'A baker finds two burnt loaves.');
+
+  // Looking into the brief changes nothing.
+  await expectSaved(page);
+  await page.getByRole('button', { name: /^Mood: / }).click();
+  await page.waitForTimeout(300);
+  await expect(label).toHaveAttribute('data-save-status', 'saved');
+});
+
+test('a change the server refuses is named, and the next edit saves again', async ({ page, project, request }) => {
+  await page.goto(`/?projectId=${project.id}`);
+  const premise = page.getByLabel('Premise', { exact: true });
+  await premise.fill('A baker finds a warm loaf.');
+  await expectSaved(page);
+  let refuse = true;
+  await page.route(`**/api/projects/${project.id}/nodes/**`, (route) => refuse && route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 400, json: { error: 'The drive is full.' } }) : route.fallback());
+  await page.route(`**/api/projects/${project.id}/ideas`, (route) => refuse ? route.fulfill({ status: 400, json: { error: 'The drive is full.' } }) : route.fallback());
+  await premise.fill('A baker finds a cold loaf.');
+  const label = page.locator('header [data-save-status]');
+  await expect(label).toHaveAttribute('data-save-status', 'error');
+  await expect(page.locator('header').getByRole('button', { name: 'Save again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review latest' })).toHaveCount(0);
+  refuse = false;
+  await premise.fill('A baker finds a burnt loaf.');
+  await expect(label).toHaveAttribute('data-save-status', 'saved');
+  expect(JSON.stringify((await (await request.get(`/api/projects/${project.id}`)).json()).nodes)).toContain('burnt loaf');
 });

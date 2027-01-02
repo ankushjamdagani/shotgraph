@@ -18,13 +18,13 @@ import {
 } from 'lucide-react';
 import { FilmProject, ProjectRegistryEntry } from '../../types.js';
 import { toast } from '../../services/toastService.js';
-import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
+import type { ShownSaveState } from '../../services/calmSaveState';
 import type { ScriptDraftNoticeSummary } from './WorkspaceHeader';
 import { ProjectSaveIcon, projectSaveView } from './projectSaveView';
 
 interface ProjectNameMenuProps {
   project: FilmProject;
-  saveState: ProjectSaveSnapshot;
+  saveState: ShownSaveState;
   scriptDraftNotice?: ScriptDraftNoticeSummary | null;
   onJumpToScriptNotice?: () => void;
   onRetrySave: () => void;
@@ -142,8 +142,9 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
   const saveView = projectSaveView(saveState, scriptDraftNotice);
   const saveAction = {
-    retry: { label: 'Retry', run: onRetrySave },
+    retry: { label: 'Save again', run: onRetrySave },
     review: { label: 'Review latest', run: onReviewLatest },
+    failed: { label: 'What happened?', run: onReviewLatest },
     script: onJumpToScriptNotice && { label: 'Go to screenplay', run: onJumpToScriptNotice },
     none: undefined,
   }[saveView.action];

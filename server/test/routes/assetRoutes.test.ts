@@ -183,7 +183,7 @@ describe('assetRoutes Phase 4', () => {
     await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
-  function buildServer() {
+  function buildServer(voiceService?: unknown) {
     const mockProvider: ImageProvider = {
       id: 'mock',
       modelPolicy: 'catalog',
@@ -205,6 +205,7 @@ describe('assetRoutes Phase 4', () => {
     registerAssetRoutes(server, {
       imageRegistry: new ImageProviderRegistry([mockProvider]),
       resolveProjectRoot: async () => ({ projectRoot: tmpDir, project }),
+      voiceService: voiceService as never,
     });
     return server;
   }
@@ -329,6 +330,22 @@ describe('assetRoutes Phase 4', () => {
     expect(job.error).toBe('The variant was deleted during generation');
     // var_1 must remain untouched
     expect(project.assets!.asset_1.variants[0].media?.mediaUrl).toBe('assets/asset_1/old_var_1.png');
+  });
+
+  it('puts a voice sample onto the newest project, and refuses an outdated one before making it', async () => {
+    const synthesizeInlineTake = vi.fn(async () => {
+      project = { ...structuredClone(project), name: 'Renamed meanwhile', revision: 1 };
+      return { audioUrl: 'assets/voice/samples/new.wav', createdAt: '2026-01-02T00:00:00.000Z' };
+    });
+    const server = buildServer({ synthesizeInlineTake });
+    const audition = (revision: number) => server.inject({ method: 'POST', url: '/api/projects/proj_1/assets/asset_1/voice-sample',
+      payload: { revision, sampleText: 'Hello', settings: { providerId: 'mock', modelId: 'm', voiceId: 'v', language: 'en-US' } } });
+    expect((await audition(9)).statusCode).toBe(409);
+    expect(synthesizeInlineTake).not.toHaveBeenCalled();
+    const made = await audition(0);
+    expect(made.statusCode, made.body).toBe(200);
+    expect(project.name).toBe('Renamed meanwhile');
+    expect(project.assets!.asset_1.voiceProfile?.sampleAudioUrl).toBe('assets/voice/samples/new.wav');
   });
 
   it('saves the project before trashing old media', async () => {
@@ -504,7 +521,7 @@ describe('assetRoutes Phase 4', () => {
     const saved = (await choose(0, link)).json().project;
     expect(saved.assets[kitten.id].aliases).toEqual(['The kitten']);
     expect(resolveNodeAssets(saved, 'scene_n').map((entry) => entry.asset.id)).toEqual([kitten.id]);
-    expect(vi.mocked(ProjectService.saveProject).mock.lastCall?.[2]).toEqual({ historyLabel: 'Linked “The kitten”' });
+    expect(vi.mocked(ProjectService.saveProject).mock.lastCall?.[1]).toEqual({ historyLabel: 'Linked “The kitten”' });
     const other = (await server.inject({ method: 'POST', url: '/api/projects/proj_1/assets', payload: { name: 'The Tiny Kitten' } })).json().asset;
     await choose(0, { kind: 'means', scriptId: 'script_n', sceneId: 'n', words: 'The Tiny Kitten', assetId: other.id });
     project.nodes.script_n.artifacts.scenes![0].elements[0] = { id: 'x', kind: 'action', description: 'The Tiny Kitten sleeps.' };

@@ -426,7 +426,7 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
         },
       );
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.node) {
+      if (!result.node) {
         throw new Error(result.error || "Could not create Shot for this plan.");
       }
       if (result.project) onUpdateProject(result.project);

@@ -305,7 +305,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Failed to save asset');
       const savedProject = data.project as FilmProject | undefined;
       const savedAsset = (data.asset as ProjectAsset | undefined) ?? savedProject?.assets?.[asset.id];
       const savedVariant =
@@ -389,7 +388,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Failed to set default');
       if (data.project) onUpdateProject(data.project);
       toast.success('Updated default variant');
     } catch (err: any) {
@@ -468,7 +466,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Generation failed');
       if (data?.job?.id) {
         generation.follow(data.job.id);
       }

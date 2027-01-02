@@ -105,10 +105,6 @@ export function useShotFrames({
         signal: controller.signal,
         errorToast: false,
       });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || 'Could not load frame status.');
-      }
       const data = (await response.json()) as KeyframesStatusResponse;
       if (!controller.signal.aborted && mountedRef.current) {
         setStatus(data);
@@ -149,11 +145,10 @@ export function useShotFrames({
           signal: signal ?? AbortSignal.timeout(15_000),
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'Could not check frame generation.');
         if (data.job?.status === 'complete') return data;
         if (data.job?.status === 'failed' || data.job?.status === 'cancelled') {
           const fresh = await apiFetch(`/api/projects/${project.id}`, { errorToast: false, signal });
-          return { ...data, project: fresh.ok ? await fresh.json() : undefined };
+          return { ...data, project: await fresh.json() };
         }
       }
       throw new Error('Generation timed out.');
@@ -183,7 +178,7 @@ export function useShotFrames({
     const controller = new AbortController();
     void apiFetch(`/api/projects/${project.id}/jobs`, { signal: controller.signal, errorToast: false })
       .then(async (res) => {
-        if (!res.ok || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
         const data = await res.json().catch(() => ({}));
         const running = (data.jobs ?? []).find(
           (j: { registry?: string; nodeId?: string; kind?: string; status?: string; jobId?: string; which?: KeyframeEnd }) =>
@@ -221,7 +216,6 @@ export function useShotFrames({
         body: JSON.stringify({ endFrame: nextIntent }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not update end frame setting.');
       onEndToggled?.(nextIntent === 'wanted');
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
@@ -261,12 +255,6 @@ export function useShotFrames({
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const message = result.error || `Could not generate ${which} frame.`;
-        if (mountedRef.current) setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-        return;
-      }
       if (result.job?.id) activePollRef.current.add(result.job.id);
       try {
         const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
@@ -310,12 +298,6 @@ export function useShotFrames({
         body: JSON.stringify({ base64, which }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const message = result.error || `Could not import ${which} frame.`;
-        if (mountedRef.current) setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-        return false;
-      }
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
       return true;
@@ -339,7 +321,6 @@ export function useShotFrames({
         body: JSON.stringify({ which, frameId }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not select frame.');
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
     } catch (err) {
@@ -379,7 +360,6 @@ export function useShotFrames({
         ),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not update frame approval.');
       if (approved) onApproved?.();
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
@@ -404,7 +384,6 @@ export function useShotFrames({
         errorToast: false,
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not keep frame.');
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
       return true;

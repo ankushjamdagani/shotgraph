@@ -368,7 +368,7 @@ function SpatialDirectorCanvasInner({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) {
+      if (data.project) {
         onUpdateProject(data.project);
         toast.success(
           idsToBind.length > 1
@@ -509,7 +509,6 @@ function SpatialDirectorCanvasInner({
         body: JSON.stringify({ nodeIds: roots, revision, action: "preview" }),
       },
     );
-    if (!response.ok) return;
     setDeleteError("");
     setDeleteImpact({ ...(await response.json()).impact, roots, revision });
   };
@@ -626,7 +625,7 @@ function SpatialDirectorCanvasInner({
           },
         );
         const data = await res.json();
-        if (res.ok && data.project) {
+        if (data.project) {
           onUpdateProject(data.project);
           toast.success("Color tag updated");
         }
@@ -654,10 +653,8 @@ function SpatialDirectorCanvasInner({
       const response = await apiFetch(
         `/api/projects/${project.id}/nodes/${nodeId}/upstream-review`,
       );
-      if (response.ok) {
-        const { shotId, changes } = await response.json();
-        setUpstreamReview({ nodeId, shotId, changes });
-      }
+      const { shotId, changes } = await response.json();
+      setUpstreamReview({ nodeId, shotId, changes });
     },
     [project.id, project.nodes],
   );
@@ -711,7 +708,7 @@ function SpatialDirectorCanvasInner({
             body: JSON.stringify({ positions, revision: project.revision ?? 0 }),
           },
         );
-        if (response.ok) onUpdateProject((await response.json()).project);
+        onUpdateProject((await response.json()).project);
       } catch (err) {
         console.error("Failed to persist node position:", err);
       }
@@ -828,7 +825,7 @@ function SpatialDirectorCanvasInner({
           body: JSON.stringify(stage === "shot" ? { stage, parentId, planId, position: center } : newNode),
         });
         const result = await response.json();
-        if (response.ok && result.project) {
+        if (result.project) {
           onUpdateProject(result.project);
           justCreatedNode.current = result.node.id;
           if (stage === "shot") {
@@ -876,7 +873,7 @@ function SpatialDirectorCanvasInner({
             body: JSON.stringify({ width }),
           },
         );
-        if (response.ok) onUpdateProject((await response.json()).project);
+        onUpdateProject((await response.json()).project);
       } catch {}
     },
     [project, onUpdateProject],
@@ -893,7 +890,7 @@ function SpatialDirectorCanvasInner({
             body: JSON.stringify(patch),
           },
         );
-        if (response.ok) onUpdateProject((await response.json()).project);
+        onUpdateProject((await response.json()).project);
       } catch {}
     },
     [project.id, onUpdateProject],
@@ -1022,10 +1019,8 @@ function SpatialDirectorCanvasInner({
         body: JSON.stringify({ ...change, revision: latest.revision ?? 0 }),
       },
     );
-    if (response.ok) {
-      onUpdateProject((await response.json()).project);
-      setEdgeInfo(undefined);
-    }
+    onUpdateProject((await response.json()).project);
+    setEdgeInfo(undefined);
   };
   const selected = selectedNodeId ? project.nodes[selectedNodeId] : undefined;
   // The forms of these nodes are filled once, so they open again when an undo brings other values.
@@ -1059,7 +1054,7 @@ function SpatialDirectorCanvasInner({
       },
     );
     const result = await response.json();
-    if (!response.ok || !result.project) return false;
+    if (!result.project) return false;
     onUpdateProject(result.project);
     return true;
   };
@@ -1314,7 +1309,7 @@ function SpatialDirectorCanvasInner({
       })
         .then(async (response) => {
           const result = await response.json();
-          if (response.ok && result.project) onUpdateProject(result.project);
+          if (result.project) onUpdateProject(result.project);
         })
         .catch(() => {});
     },
@@ -2382,7 +2377,6 @@ function SpatialDirectorCanvasInner({
                       },
                     );
                     const data = await response.json();
-                    if (!response.ok) throw new Error(data.error);
                     setStoryIdeas(data.directions);
                   } catch (error) {
                     setStoryError((error as Error).message);
@@ -2478,7 +2472,6 @@ function SpatialDirectorCanvasInner({
                       },
                     );
                     const result = await response.json();
-                    if (!response.ok) throw new Error(result.error);
                     onUpdateProject(result.project);
                     if (activeHudId && !result.project.nodes[activeHudId]) {
                       setActiveHudId(null);
@@ -2553,10 +2546,8 @@ function SpatialDirectorCanvasInner({
                       `/api/projects/${project.id}/nodes/${upstreamReview.nodeId}/resolve-stale`,
                       { method: "POST" },
                     );
-                    if (response.ok) {
-                      onUpdateProject((await response.json()).project);
-                      setUpstreamReview(undefined);
-                    }
+                    onUpdateProject((await response.json()).project);
+                    setUpstreamReview(undefined);
                   } finally {
                     setRelationBusy(false);
                   }
@@ -2577,10 +2568,8 @@ function SpatialDirectorCanvasInner({
                     `/api/projects/${project.id}/nodes/${upstreamReview.shotId}/synthesize-prompt`,
                     { method: "POST" },
                   );
-                  if (response.ok) {
-                    onUpdateProject((await response.json()).project);
-                    setUpstreamReview(undefined);
-                  }
+                  onUpdateProject((await response.json()).project);
+                  setUpstreamReview(undefined);
                 } finally {
                   setRelationBusy(false);
                 }
@@ -2644,10 +2633,8 @@ function SpatialDirectorCanvasInner({
                     }),
                   },
                 );
-                if (response.ok) {
-                  onUpdateProject((await response.json()).project);
-                  setEdgeInfo(undefined);
-                }
+                onUpdateProject((await response.json()).project);
+                setEdgeInfo(undefined);
               }}
             >
               Remove Asset reference
@@ -2715,7 +2702,6 @@ function SpatialDirectorCanvasInner({
                         },
                       );
                       const data = await result.json();
-                      if (!result.ok) throw new Error(data.error);
                       onUpdateProject(data.project);
                       setReuseTake(undefined);
                     } catch (error) {

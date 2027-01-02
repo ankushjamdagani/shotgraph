@@ -165,7 +165,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save changes.');
       onUpdateProject(result.project);
     } catch(e) {setFailure({message:e instanceof Error ? e.message : 'Could not save changes.',retry:()=>void post(action,body)});}
     finally {setPosting(false);}
@@ -209,7 +208,6 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
           });
         }, unchanged);
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not save the shot camera.');
         const kept = inUse ? shotCameraOf(result.project, result.project.nodes[node.id], planId, inUse.id) : cameraInUseOf(result.project, result.project.nodes[node.id], planId);
         if (kept) setBase({ values: settingsOf(panel, kept, seed.camera), settings: savedSettings(kept), revision: result.project.revision ?? 0 });
         onUpdateProject(result.project);
@@ -249,7 +247,7 @@ export function useCameraDraft({ project, node, scene, plans, planId, entry, sha
         existing: isCurrent && shot ? { project, shotId: shot.id } : undefined,
         apiFetch: async (url, init) => {
           const response = await apiFetch(url, init);
-          if (url.endsWith('/approve') && response.ok) {
+          if (url.endsWith('/approve')) {
             setWarnings((await response.clone().json()).warnings ?? []);
           }
           return response;

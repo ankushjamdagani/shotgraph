@@ -121,15 +121,6 @@ describe('line voice routes', () => {
       expect(del.statusCode, del.body).toBe(200);
       expect(del.json().node.artifacts.scenes[0].elements[1].voice.takes).toHaveLength(1);
       await expect(fs.access(path.join(root, take1.audioUrl))).rejects.toThrow();
-
-      // Rehearsal route still works
-      const reh = await app.inject({
-        method: 'POST',
-        url: `/api/projects/${projectId}/voice/rehearsal`,
-        payload: { scriptId, sceneId: 'sc_1', elementId: 'act_1' },
-      });
-      expect(reh.statusCode, reh.body).toBe(200);
-      expect(reh.json().audioUrl).toMatch(/^assets\/voice\/rehearsal\/.+\.wav$/);
     } finally {
       await app.close();
     }

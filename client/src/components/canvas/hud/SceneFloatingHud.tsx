@@ -158,7 +158,7 @@ export function SceneFloatingHud({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) {
+      if (data.project) {
         onUpdateProject(data.project);
         setJustApplied(true);
         setTimeout(() => setJustApplied(false), 2000);

@@ -236,7 +236,7 @@ export function registerWritingPartnerRoutes(
       }
     }
     activateNodeVariant(project, script?.id ?? story.id);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added the draft ${body.name}`, owns: ['cut', 'title'] }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Added the draft ${body.name}`, owns: ['cut', 'title'] }));
     return { project, storyId: story.id, scriptId: script?.id };
   });
 

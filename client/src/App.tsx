@@ -15,6 +15,7 @@ import { detectJobTransitions, jobTitle, type ProjectJob } from './components/ac
 import { toast as sonnerToast } from 'sonner';
 import { backendLabel, type BackendStatus } from './services/systemStatus';
 import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
+import { useCalmSaveState } from './services/calmSaveState';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
 import type { TimelineRequest } from './components/canvas/workingCuts';
@@ -72,6 +73,8 @@ function App() {
   projectRef.current = project;
   const editor = projectSaveState(project?.id ?? '');
   const saveState = useProjectSaveState(project?.id ?? '');
+  /** Only for labels. Anything that decides asks `saveState`. */
+  const shownSaveState = useCalmSaveState(saveState);
   const navigationBypass = useRef(false);
   const historyTransition = useRef(false);
   const removingProject = useRef(false);
@@ -595,7 +598,7 @@ function App() {
   };
   const header: WorkspaceHeaderShared = {
     project,
-    saveState,
+    saveState: shownSaveState,
     onExitToProjects: () => void requestNavigation(handleExitToProjects),
     onUpdateProject: updateProject,
     onSelectProject: (next) => handleSelectProject(next, { workspace: activeWorkspace }),
@@ -654,7 +657,7 @@ function App() {
   const act = (id: string, title: string, run: () => void, more: { icon: LucideIcon; words?: string }): FindItem =>
     ({ id: `app:${id}`, group: 'Do', title, run, words: more.words, picture: { icon: more.icon }, suggested: true });
   const statusBar = (
-      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
+      <ProjectSaveControls state={shownSaveState} projectRoot={project.projectRoot}
         checksControl={<ChecksChip project={project} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} />}
         activityControl={<ActivityChip {...activity} />}
         storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
@@ -822,12 +825,20 @@ function App() {
       </Dialog>
       <Dialog open={reviewLatest} onOpenChange={setReviewLatest}>
         <DialogContent>
-          <DialogTitle>Project changed elsewhere</DialogTitle>
-          <DialogDescription>Your edits remain open. Open the latest saved project in another tab to compare before reapplying them. Reloading this tab discards its unsaved drafts.</DialogDescription>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={() => setReviewLatest(false)}>Keep editing drafts</Button>
-            <Button onClick={() => window.open(`/?projectId=${encodeURIComponent(project.id)}`, '_blank', 'noopener')}>Open latest in new tab</Button>
-          </div>
+          {saveState.status === 'conflict' ? <>
+            <DialogTitle>Project changed elsewhere</DialogTitle>
+            <DialogDescription>Your edits remain open. Open the latest saved project in another tab to compare before reapplying them. Reloading this tab discards its unsaved drafts.</DialogDescription>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setReviewLatest(false)}>Keep editing drafts</Button>
+              <Button onClick={() => window.open(`/?projectId=${encodeURIComponent(project.id)}`, '_blank', 'noopener')}>Open latest in new tab</Button>
+            </div>
+          </> : <>
+            <DialogTitle>One change was not saved</DialogTitle>
+            <DialogDescription>{saveState.error} Check whether that change is missing, and make it again if it is. Saving goes on as usual.</DialogDescription>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button onClick={() => { editor.clearFailure(); setReviewLatest(false); }}>Go on</Button>
+            </div>
+          </>}
         </DialogContent>
       </Dialog>
 

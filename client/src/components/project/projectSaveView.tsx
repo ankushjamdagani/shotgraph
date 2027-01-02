@@ -1,6 +1,6 @@
 import { AlertCircle, Check, CircleDot, Loader2, type LucideIcon } from 'lucide-react';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
-import { SAVE_LABELS } from '../ui/project-save-controls';
+import { canSaveAgain, SAVE_LABELS } from '../ui/project-save-controls';
 import type { ScriptDraftNoticeSummary } from './WorkspaceHeader';
 
 export interface ProjectSaveView {
@@ -9,7 +9,7 @@ export interface ProjectSaveView {
   icon: LucideIcon;
   tone: string;
   busy?: boolean;
-  action: 'retry' | 'review' | 'script' | 'none';
+  action: 'retry' | 'review' | 'failed' | 'script' | 'none';
 }
 
 const MUTED = 'text-text-muted';
@@ -24,7 +24,7 @@ export function projectSaveView(state: ProjectSaveSnapshot, notice?: ScriptDraft
     case 'invalid':
       return { label: SAVE_LABELS.invalid, detail: 'A field has a value that can’t be saved.', icon: AlertCircle, tone: 'text-warning', action: 'none' };
     case 'error':
-      return { label: SAVE_LABELS.error, detail: state.error, icon: AlertCircle, tone: 'text-danger', action: state.retryable ? 'retry' : 'review' };
+      return { label: SAVE_LABELS.error, detail: state.error, icon: AlertCircle, tone: 'text-danger', action: canSaveAgain(state) ? 'retry' : 'failed' };
     case 'conflict':
       return { label: SAVE_LABELS.conflict, detail: state.error, icon: AlertCircle, tone: 'text-danger', action: 'review' };
     case 'saved':

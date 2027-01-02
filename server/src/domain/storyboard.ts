@@ -41,7 +41,6 @@ const coverageShotTypes: Record<CoverageRole, ShotType> = {
   master: 'WS', two_shot: 'Two-shot', single: 'MCU', ots: 'OTS', reaction: 'CU', insert: 'Insert', pov: 'POV',
 };
 
-export const PANEL_TRANSITIONS = ['Cut', 'Match Cut', 'J-Cut', 'L-Cut', 'Dissolve', 'Whip Pan'] as const;
 export const STORYBOARD_FRAME_SOURCES = ['generated', 'imported'] as const;
 export const FRAME_KINDS = ['storyboard', 'keyframe'] as const;
 export const KEYFRAME_ENDS = ['start', 'end'] as const;

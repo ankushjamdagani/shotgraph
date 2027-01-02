@@ -24,6 +24,8 @@ export function useHudDraft(dirty: boolean, save: () => Promise<boolean>, option
   current.current = { dirty, save, valid: options.valid !== false, signature: options.signature };
   const savingSignature = useRef<string | undefined>(undefined);
   const activeSave = useRef<Promise<boolean> | undefined>(undefined);
+  /** The failure this draft's own save left behind. Its next save that works makes up for it. */
+  const ownFailure = useRef<ReturnType<NonNullable<typeof editor>['currentFailure']>>(undefined);
   const commit = async (): Promise<boolean> => {
     if (activeSave.current) {
       const signature = savingSignature.current;
@@ -35,29 +37,46 @@ export function useHudDraft(dirty: boolean, save: () => Promise<boolean>, option
     if (!current.current.dirty) return true;
     if (!current.current.valid) return false;
     savingSignature.current = current.current.signature;
+    const failedBefore = editor?.currentFailure();
+    const noteFailure = () => {
+      const failure = editor?.currentFailure();
+      if (failure !== failedBefore) ownFailure.current = failure;
+    };
     const pending = current.current.save();
     activeSave.current = pending;
-    try { return await pending; }
+    try {
+      const saved = await pending;
+      if (!saved) noteFailure();
+      else if (ownFailure.current) {
+        if (!ownFailure.current.conflict) editor?.clearFailure(ownFailure.current);
+        ownFailure.current = undefined;
+      }
+      return saved;
+    } catch (error) { noteFailure(); throw error; }
     finally { activeSave.current = undefined; editor?.refresh(); }
   };
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  const autosaves = options.signature !== undefined;
   useEffect(() => {
     register?.(key, { dirty: () => current.current.dirty, save: () => commitRef.current(), reviewOnClose: options.reviewOnClose });
     editor?.register(key, {
       dirty: () => current.current.dirty,
       valid: () => current.current.valid,
       rebases: options.rebases,
+      autosaves,
       save: () => commitRef.current(),
       focus: () => document.querySelector<HTMLElement>('input:invalid, textarea:invalid, [aria-invalid="true"]')?.focus(),
     });
     return () => { register?.(key, undefined); editor?.register(key, undefined); };
-  }, [key, register, editor, options.reviewOnClose, options.rebases]);
+  }, [key, register, editor, options.reviewOnClose, options.rebases, autosaves]);
   useEffect(() => {
     editor?.refresh();
     // Drafts with a signature opt into automatic saving. Standalone stories retain explicit controls.
-    if (!editor || !dirty || options.valid === false || options.signature === undefined
-        || ['error', 'conflict'].includes(editor.getSnapshot().status)) return;
+    if (!editor || !dirty || options.valid === false || options.signature === undefined) return;
+    // After a failure the next edit tries again, unless an older write still waits to be sent first.
+    const failure = editor.currentFailure();
+    if (failure && (failure.conflict || (failure.retry && failure !== ownFailure.current))) return;
     const timer = setTimeout(() => { void commitRef.current().catch(() => {}); }, 750);
     return () => clearTimeout(timer);
   }, [dirty, options.signature, options.valid, editor]);

@@ -280,7 +280,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     // The script may already name it, or it may make a name ambiguous.
     syncDownstreamAssetStaleness(project);
 
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added ${asset.name}` }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Added ${asset.name}` }));
     return { success: true, asset, project };
   });
 
@@ -420,7 +420,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         );
       }
     }
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, describeAssetEdit(previous, project.assets![assetId])));
+    await ProjectService.saveProject(project, asStep(req.headers, describeAssetEdit(previous, project.assets![assetId])));
     return { success: true, asset: project.assets![assetId], project };
   });
 
@@ -469,7 +469,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
 
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted ${asset.name}` }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Deleted ${asset.name}` }));
     return { success: true, project };
   });
 
@@ -520,7 +520,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     project.assets = project.assets ?? {};
     project.assets[newAssetId] = cloned;
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Duplicated ${source.name}` }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Duplicated ${source.name}` }));
     return { success: true, asset: cloned, project };
   });
 
@@ -568,7 +568,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       syncDownstreamAssetStaleness(project);
     }
 
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Added the look ${newVariant.label}`, detail: asset.name }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Added the look ${newVariant.label}`, detail: asset.name }));
     return { success: true, variant: newVariant, asset, project };
   });
 
@@ -597,7 +597,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     asset.updatedAt = new Date().toISOString();
 
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Deleted the look ${target.label}`, detail: asset.name }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Deleted the look ${target.label}`, detail: asset.name }));
     return { success: true, asset, project };
   });
 
@@ -623,33 +623,6 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       { model: asset.modelName },
     );
     return { success: true, drafted };
-  });
-
-  server.post('/api/projects/:id/assets/:assetId/propose-variants', async (req, reply) => {
-    const { id, assetId } = req.params as { id: string; assetId: string };
-    const body = z
-      .object({ count: z.number().int().min(2).max(4).default(3), goal: z.string().max(1000).optional() })
-      .strict()
-      .parse(req.body ?? {});
-    const { project } = await deps.resolveProjectRoot(id);
-    const asset = project?.assets?.[assetId];
-    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
-
-    const prompt = [
-      `Propose ${body.count} distinct visual variants for the ${asset.category} asset "${asset.name}".`,
-      `Base description: ${asset.coreDescription}`,
-      body.goal ? `Goal: ${body.goal}` : '',
-      'Return JSON: { "variants": Array<{ "label": string, "angle": "portrait" | "three_quarter" | "full_body" | "macro_detail" | "wide_plate" | "elevation" | "custom", "promptDelta": string }> }',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    const proposed = await runModelJson<{ variants: Array<{ label: string; angle: string; promptDelta: string }> }>(
-      prompt,
-      asset.modelEngine,
-      { model: asset.modelName },
-    );
-    return { success: true, variants: proposed.variants ?? [] };
   });
 
   server.post(
@@ -683,9 +656,9 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       variant.media = media;
       asset.updatedAt = new Date().toISOString();
 
-      await trashIfUnshared(project, projectRoot, oldUrl !== media.mediaUrl ? oldUrl : undefined);
       syncDownstreamAssetStaleness(project);
       await ProjectService.saveProject(project);
+      await trashIfUnshared(project, projectRoot, oldUrl !== media.mediaUrl ? oldUrl : undefined);
       return { success: true, asset, variant, project };
     },
   );
@@ -974,7 +947,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
 
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: `Changed who and what is in ${node.title}` }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: `Changed who and what is in ${node.title}` }));
     return { success: true, node, project };
   });
 
@@ -988,7 +961,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
     applyCastChanges(project, body.changes);
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: describeCastChanges(project, body.changes) }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: describeCastChanges(project, body.changes) }));
     return { success: true, project };
   });
 
@@ -1002,7 +975,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
     applyNameChoice(project, choice);
     syncDownstreamAssetStaleness(project);
-    await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: nameChoiceLabel(choice) }));
+    await ProjectService.saveProject(project, asStep(req.headers, { label: nameChoiceLabel(choice) }));
     return { success: true, project };
   });
 
@@ -1023,6 +996,9 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const asset = project?.assets?.[assetId];
     if (!project || !asset) {
       return reply.code(404).send({ success: false, error: 'Asset not found' });
+    }
+    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project changed. Reload before saving.' });
     }
     if (!deps.voiceService) {
       return reply.code(503).send({ success: false, error: 'Voice service is not configured.' });
@@ -1057,51 +1033,41 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       provider: settings.providerId,
     });
 
-    const previousSample = targetVariant?.sampleAudioUrl ?? asset.voiceProfile?.sampleAudioUrl;
+    // Making the sample takes a while, and it is paid for: it goes onto the newest project.
+    let previousSample: string | undefined;
+    const saved = await ProjectService.mutateProject(projectRoot, (fresh) => {
+      const target = fresh.assets?.[assetId];
+      if (!target) throw Object.assign(new Error('The asset was deleted while its voice was made.'), { statusCode: 409 });
+      const variants = target.voiceVariants ?? [];
+      const variantId = body.voiceVariantId ?? targetVariant?.id;
+      const current = variants.find((v) => v.id === variantId);
+      previousSample = current?.sampleAudioUrl ?? target.voiceProfile?.sampleAudioUrl;
 
-    if (body.voiceVariantId || existingVariants.length > 0) {
-      const variantId = body.voiceVariantId ?? targetVariant?.id ?? `voice_${nanoid(6)}`;
-      const nextVariants = [...existingVariants];
-      const idx = nextVariants.findIndex((v) => v.id === variantId);
-      const updatedVariant = {
-        id: variantId,
-        label: body.label ?? targetVariant?.label ?? 'Default Voice',
-        settings,
-        sampleText,
-        sampleAudioUrl: result.audioUrl,
-        createdAt: targetVariant?.createdAt ?? result.createdAt,
-        updatedAt: result.createdAt,
-      };
-      if (idx >= 0) nextVariants[idx] = updatedVariant;
-      else nextVariants.push(updatedVariant);
-      asset.voiceVariants = nextVariants;
-      if (!asset.defaultVoiceVariantId) asset.defaultVoiceVariantId = variantId;
-    }
+      if (body.voiceVariantId || variants.length > 0) {
+        const updatedVariant = {
+          id: variantId ?? `voice_${nanoid(6)}`,
+          label: body.label ?? current?.label ?? 'Default Voice',
+          settings,
+          sampleText,
+          sampleAudioUrl: result.audioUrl,
+          createdAt: current?.createdAt ?? result.createdAt,
+          updatedAt: result.createdAt,
+        };
+        target.voiceVariants = current ? variants.map((v) => (v === current ? updatedVariant : v)) : [...variants, updatedVariant];
+        target.defaultVoiceVariantId ||= updatedVariant.id;
+      }
 
-    const isDefaultOrSingle =
-      !asset.defaultVoiceVariantId ||
-      !body.voiceVariantId ||
-      asset.defaultVoiceVariantId === body.voiceVariantId;
-    if (isDefaultOrSingle) {
-      asset.voiceProfile = {
-        settings,
-        sampleText,
-        sampleAudioUrl: result.audioUrl,
-        updatedAt: result.createdAt,
-      };
-    }
-    asset.updatedAt = result.createdAt;
-    const stillReferenced = (asset.voiceVariants ?? []).some(
-      (v) => v.sampleAudioUrl === previousSample,
-    );
-    if (previousSample && previousSample !== result.audioUrl && !stillReferenced) {
-      await trashIfUnshared(project, projectRoot, previousSample);
-    }
-
-    await ProjectService.saveProject(project, undefined, {
-      historyLabel: 'Auditioned character voice',
-      historyDetail: asset.name,
-    });
-    return { success: true, asset, audioUrl: result.audioUrl, project };
+      if (!target.defaultVoiceVariantId || !body.voiceVariantId || target.defaultVoiceVariantId === body.voiceVariantId) {
+        target.voiceProfile = {
+          settings,
+          sampleText,
+          sampleAudioUrl: result.audioUrl,
+          updatedAt: result.createdAt,
+        };
+      }
+      target.updatedAt = result.createdAt;
+    }, { historyLabel: 'Auditioned character voice', historyDetail: asset.name });
+    await trashIfUnshared(saved, projectRoot, previousSample !== result.audioUrl ? previousSample : undefined);
+    return { success: true, asset: saved.assets![assetId], audioUrl: result.audioUrl, project: saved };
   });
 }

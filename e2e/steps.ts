@@ -140,3 +140,8 @@ export async function expectWarning(room: Locator, text: string | RegExp, there 
     expect(listed > 0).toBe(there);
   }).toPass({ timeout: 90_000 });
 }
+
+/** Waits until everything is saved. The label itself keeps still during an ordinary save, so its words do not tell. */
+export async function expectSaved(page: Page) {
+  await expect(page.locator('[data-save-status]').first()).toHaveAttribute('data-save-status', 'saved');
+}

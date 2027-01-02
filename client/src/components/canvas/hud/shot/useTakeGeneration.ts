@@ -95,7 +95,6 @@ export function useTakeGeneration({
           : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'ComfyUI request failed.');
       return result;
     },
     [endpoint, kind, project.id],
@@ -119,7 +118,6 @@ export function useTakeGeneration({
         }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'Shot video request failed.');
       return result;
     },
     [kind, project.id, request, review?.reviewId],
@@ -322,8 +320,7 @@ export function useTakeGeneration({
   const cancelJob = async () => {
     if (!job || job.status !== 'waiting') return;
     try {
-      const res = await apiFetch(`/api/projects/${project.id}/jobs/${job.id}/cancel`, { method: 'POST', errorToast: false });
-      if (!res.ok) throw new Error((await res.json()).error || 'Unable to cancel generation');
+      await apiFetch(`/api/projects/${project.id}/jobs/${job.id}/cancel`, { method: 'POST', errorToast: false });
       setJob((old) => (old?.id === job.id ? { ...old, cancellationRequested: true } : old));
     } catch (err) {
       setError((err as Error).message);

@@ -4,6 +4,7 @@ import { Button } from '../../ui/button';
 import { Textarea } from '../../ui/input';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiJson } from '../../../services/api';
+import { afterSave, saveShotBrief, storedBrief, type BriefDraft, type BriefFields } from '../../../services/shotBrief';
 import type { FilmProject, VersionNode } from '../../../types';
 
 export function ShotGenerationReview({
@@ -21,30 +22,24 @@ export function ShotGenerationReview({
 }) {
   const [brief, setBrief] = useState<ShotGenerationBrief>();
   const [error, setError] = useState('');
-  const [draft, setDraft] = useState<{ extraDirection: string; performanceBeatIds: string[] }>();
+  const [draft, setDraft] = useState<BriefDraft>();
   const [saving, setSaving] = useState(false);
   const fields = draft ?? {
     extraDirection: brief?.extraDirection ?? '',
     performanceBeatIds: brief?.selectedBeatIds ?? [],
   };
   const signature = draft ? `${node.id}:${draft.extraDirection}:${draft.performanceBeatIds.join(',')}` : undefined;
-  const save = async () => {
+  const edit = (next: BriefFields) => setDraft({ ...next, base: draft?.base ?? storedBrief(node) });
+  const save = async (over?: unknown) => {
     if (!draft) return false;
     const sent = draft;
     setSaving(true);
     setError('');
     try {
-      const result = await apiJson<{ project: FilmProject; brief: ShotGenerationBrief }>(
-        `/api/projects/${project.id}/nodes/${node.id}/shot-brief`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(sent),
-        },
-      );
+      const result = await saveShotBrief(project, node, sent, over === true);
       setBrief(result.brief);
       // Typing continues while a save is in flight; keep anything newer than what was sent.
-      setDraft((current) => (current === sent ? undefined : current));
+      setDraft((current) => afterSave(current, sent, result.project.nodes[node.id]));
       onUpdateProject(result.project);
       return true;
     } catch (failure) {
@@ -54,7 +49,7 @@ export function ShotGenerationReview({
       setSaving(false);
     }
   };
-  useHudDraft(Boolean(draft), save, { valid: true, signature, reviewOnClose: true });
+  useHudDraft(Boolean(draft), save, { valid: true, rebases: true, signature, reviewOnClose: true });
   useEffect(() => {
     onEditing?.(Boolean(draft) || saving);
   }, [draft, saving, onEditing]);
@@ -101,7 +96,7 @@ export function ShotGenerationReview({
         id={`${node.id}-extra-direction`}
         value={fields.extraDirection}
         maxLength={2000}
-        onChange={(event) => setDraft({ ...fields, extraDirection: event.target.value })}
+        onChange={(event) => edit({ ...fields, extraDirection: event.target.value })}
       />
 
       {performance.length > 0 && (
@@ -117,7 +112,7 @@ export function ShotGenerationReview({
                     type="checkbox"
                     checked={fields.performanceBeatIds.includes(beat.id)}
                     onChange={(event) =>
-                      setDraft({
+                      edit({
                         ...fields,
                         performanceBeatIds: event.target.checked
                           ? [...fields.performanceBeatIds, beat.id]
@@ -140,7 +135,7 @@ export function ShotGenerationReview({
           size="sm"
           variant="secondary"
           onClick={() =>
-            setDraft({
+            edit({
               ...fields,
               performanceBeatIds: fields.performanceBeatIds.filter((id) => performance.some((beat) => beat.id === id)),
             })
@@ -152,7 +147,7 @@ export function ShotGenerationReview({
       {error && (
         <p role="alert" className="text-danger">
           {error}{' '}
-          <button type="button" className="underline" onClick={() => void save()}>
+          <button type="button" className="underline" onClick={() => void save(true)}>
             Retry
           </button>
         </p>

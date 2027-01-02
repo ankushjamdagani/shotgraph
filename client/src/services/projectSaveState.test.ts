@@ -63,4 +63,23 @@ describe('project-wide saving', () => {
     expect(await state.save(async () => {})).toBe(false);
     expect(state.getSnapshot().error).toBe('Drive disconnected');
   });
+
+  it('tells drafts that save themselves from those that wait for a button', () => {
+    const state = new ProjectSaveState();
+    const draft = { dirty: () => true, valid: () => true, save: async () => true };
+    state.register('typing', { ...draft, autosaves: true });
+    expect(state.getSnapshot()).toMatchObject({ status: 'dirty', dirty: 1, byHand: 0 });
+    state.register('form', draft);
+    expect(state.getSnapshot()).toMatchObject({ status: 'dirty', dirty: 2, byHand: 1 });
+  });
+  it('lets an editor clear only the failure it caused itself', () => {
+    const state = new ProjectSaveState();
+    state.fail('Mine');
+    const mine = state.currentFailure();
+    state.fail('Another one');
+    state.clearFailure(mine);
+    expect(state.getSnapshot().error).toBe('Another one');
+    state.clearFailure(state.currentFailure());
+    expect(state.getSnapshot().status).toBe('saved');
+  });
 });

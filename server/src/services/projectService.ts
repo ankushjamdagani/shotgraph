@@ -11,8 +11,6 @@ import { deriveAssetReferenceText } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { syncMotionUsage } from './motionAssembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
-import { collectMediaReferences, hardReferences } from './mediaReferences.js';
-import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { activateNodeVariant, leaveDeletedVariants } from './nodeVariants.js';
@@ -21,7 +19,7 @@ import { captureShotTreatment, markTreatmentChanges } from './directorSequence.j
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
-import { atomicWrite, serialized, containedPath, moveToTrash } from './fileSafety.js';
+import { atomicWrite, serialized } from './fileSafety.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { exec } from 'child_process';
@@ -46,7 +44,7 @@ import { BLACK_AND_WHITE, lookFieldsSchema, type LookFields, type TreatmentField
 import { LOOK_PRESETS } from '../domain/lookPresets.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
-import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './graphDeletion.js';
+import { applyGraphDeletion, previewGraphDeletion } from './graphDeletion.js';
 import { followScriptSceneNames, syncScriptScenes } from './scriptSceneSync.js';
 import { ensureScenePrevis } from './scenePrevisNode.js';
 
@@ -1006,7 +1004,6 @@ export class ProjectService {
   private static async persistProjectLocked(
     existing: FilmProject,
     project: FilmProject,
-    afterPersist?: () => Promise<void>,
     options: SaveOptions = {},
   ): Promise<FilmProject> {
     // Project settings own output FPS and size: every timeline follows them.
@@ -1032,7 +1029,6 @@ export class ProjectService {
     try { options.onCommitted?.(existing, projectV3); }
     catch { console.warn('Project saved, but the edit cannot be undone.'); }
     projectEvents.emit('saved', structuredClone(projectV3));
-    if (afterPersist) await afterPersist();
     if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
     await ProjectRegistry.registerProject(project.projectRoot, project, {
       basePresetId: project.basePresetId, styleOverrides: project.styleOverrides,
@@ -1054,21 +1050,21 @@ export class ProjectService {
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
       const fresh = readProjectFormat(structuredClone(existing));
       if (await updater(fresh) === false) return fresh;
-      return this.persistProjectLocked(existing, fresh, undefined, options);
+      return this.persistProjectLocked(existing, fresh, options);
     });
   }
 
   /**
    * Persists project state to disk.
    */
-  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: SaveOptions = {}): Promise<void> {
+  static async saveProject(project: FilmProject, options: SaveOptions = {}): Promise<void> {
     await serialized(project.projectRoot, async () => {
       const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
       if ((existing.revision || 0) !== (project.revision || 0)) {
         throw Object.assign(new Error('This project changed in another session. Reload before saving.'), { statusCode: 409 });
       }
-      await this.persistProjectLocked(existing, project, afterPersist, options);
+      await this.persistProjectLocked(existing, project, options);
     });
   }
 
@@ -1156,7 +1152,7 @@ export class ProjectService {
   ): Promise<VersionNode> {
     const branch = await this.buildVariant(project, parentNodeId, prompt, modelEngine);
     if (activate) activateNodeVariant(project, branch.id);
-    await this.saveProject(project, undefined, save);
+    await this.saveProject(project, save);
     return branch;
   }
 
@@ -1273,12 +1269,11 @@ export class ProjectService {
 
   /**
    * Deletes a node and safely re-parents downstream child edges.
-   * If deleteFilesFromSystem is true, also deletes or trashes any associated media artifacts on disk.
+   * Its files stay on disk.
    */
   static async deleteVersionNode(
     project: FilmProject,
     nodeId: string,
-    deleteFilesFromSystem = false
   ): Promise<FilmProject> {
     const target = project.nodes[nodeId];
     if (!target) return project;
@@ -1288,7 +1283,6 @@ export class ProjectService {
       applyGraphDeletion(project, impact);
       markTreatmentChanges(project, beforeTreatment);
       await this.saveProject(project);
-      if (deleteFilesFromSystem) await trashGraphDeletionMedia(project.projectRoot, impact.eligible);
       return project;
     }
     if (target.stage === 'previs' &&
@@ -1300,7 +1294,6 @@ export class ProjectService {
     }
     const parentId = target.parentId;
 
-    // If requested, clean up generated media files from system
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
@@ -1309,31 +1302,6 @@ export class ProjectService {
     if (project.activeStoryId === nodeId) project.activeStoryId = undefined;
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
-
-    if (deleteFilesFromSystem) {
-      const mediaFilesToDelete: string[] = [];
-      if (target.artifacts?.mediaUrl) {
-        mediaFilesToDelete.push(target.artifacts.mediaUrl);
-      }
-      if (target.artifacts?.alphaOverlayUrl) {
-        mediaFilesToDelete.push(target.artifacts.alphaOverlayUrl);
-      }
-      if (target.artifacts?.audioUrl) {
-        mediaFilesToDelete.push(target.artifacts.audioUrl);
-      }
-      const root = project.projectRoot;
-      const references = collectMediaReferences(project);
-      const trashed = new Set<string>();
-      for (const relPath of new Set(mediaFilesToDelete)) {
-        if (!relPath) continue;
-        if (hardReferences(references, path.posix.normalize(relPath), nodeId).length) continue;
-        const absPath = containedPath(root, relPath);
-        await moveToTrash(absPath);
-        trashed.add(normalizeProjectPath(relPath));
-      }
-      const ledger = await readLedger(root);
-      await tombstoneGenerations(root, ledger.filter((entry) => isMediaLedgerEntry(entry) && trashed.has(entry.path)).map((entry) => entry.id));
-    }
 
     // Re-link children to parent
     for (const node of Object.values(project.nodes)) {
@@ -1449,7 +1417,7 @@ export class ProjectService {
       });
     }
 
-    await this.saveProject(project, undefined, options?.save);
+    await this.saveProject(project, options?.save);
     return project.nodes[nodeId];
   }
 

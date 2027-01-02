@@ -496,11 +496,10 @@ export class ProjectRegistry {
     await fs.mkdir(presetsDir, { recursive: true });
 
     // Initialize projects index if absent
-    try {
-      await fs.access(this.getIndexFilePath());
-    } catch {
-      await fs.writeFile(this.getIndexFilePath(), JSON.stringify([], null, 2), 'utf-8');
-    }
+    // `wx` never replaces a list that is there but cannot be reached right now.
+    await fs.writeFile(this.getIndexFilePath(), '[]', { encoding: 'utf-8', flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
 
     // Seed default presets if absent
     for (const preset of DEFAULT_STYLE_PRESETS) {
@@ -513,14 +512,25 @@ export class ProjectRegistry {
     }
   }
 
+  /** The list as it is stored. A list that cannot be read is an error, never an empty list: the next save would write that. */
+  private static async readIndex(): Promise<ProjectRegistryEntry[]> {
+    await this.initialize();
+    const file = this.getIndexFilePath();
+    try {
+      const list = JSON.parse(await fs.readFile(file, 'utf-8')) as unknown;
+      if (!Array.isArray(list)) throw new Error('Not a list');
+      return list as ProjectRegistryEntry[];
+    } catch (cause) {
+      throw new Error(`The list of projects could not be read and was left as it is (${file}).`, { cause });
+    }
+  }
+
   /**
-   * List recent projects sorted by last opened time descending
+   * List recent projects sorted by last opened time descending, with what the hub shows of each. Reads every
+   * project file, so use `getProjectEntry` to find one.
    */
   static async listRecentProjects(): Promise<ProjectRegistryEntry[]> {
-    await this.initialize();
-    try {
-      const raw = await fs.readFile(this.getIndexFilePath(), 'utf-8');
-      const list = JSON.parse(raw) as ProjectRegistryEntry[];
+      const list = await this.readIndex();
 
       const enriched = await Promise.all(
         list.map(async (entry) => {
@@ -570,9 +580,6 @@ export class ProjectRegistry {
       );
 
       return enriched.sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0));
-    } catch {
-      return [];
-    }
   }
 
   /**
@@ -588,9 +595,8 @@ export class ProjectRegistry {
     }
   ): Promise<ProjectRegistryEntry> {
     return serialized(this.getIndexFilePath(), async () => {
-    await this.initialize();
     const resolvedPath = path.resolve(projectRoot);
-    const list = await this.listRecentProjects();
+    const list = await this.readIndex();
 
     const existingIdx = list.findIndex(
       (p) => p.id === project.id || path.resolve(p.path) === resolvedPath
@@ -630,18 +636,18 @@ export class ProjectRegistry {
    * Remove a project from the recent index (and optionally move directory to trash)
    */
   static async removeProject(idOrPath: string, moveToTrash = false): Promise<boolean> {
+    const target = await this.getProjectEntry(idOrPath);
+    if (!target) return false;
+    if (moveToTrash) {
+      // Missing can also mean an unplugged drive, so do not claim the files were trashed.
+      await fs.access(target.path).catch(() => {
+        throw Object.assign(new Error('The project folder could not be found. It may have been moved, or its drive is not connected. You can still remove the project from the list.'), { statusCode: 409 });
+      });
+      // Outside the list's lock: every project that is opened waits for that.
+      await trashProject(target.path);
+    }
     return serialized(this.getIndexFilePath(), async () => {
-      const list = await this.listRecentProjects();
-      const resolvedPath = path.resolve(idOrPath);
-      const target = list.find(p => p.id === idOrPath || path.resolve(p.path) === resolvedPath);
-      if (!target) return false;
-      if (moveToTrash) {
-        // Missing can also mean an unplugged drive, so do not claim the files were trashed.
-        await fs.access(target.path).catch(() => {
-          throw Object.assign(new Error('The project folder could not be found. It may have been moved, or its drive is not connected. You can still remove the project from the list.'), { statusCode: 409 });
-        });
-        await trashProject(target.path);
-      }
+      const list = await this.readIndex();
       await atomicWrite(this.getIndexFilePath(), JSON.stringify(list.filter(p => p.id !== target.id), null, 2));
       return true;
     });
@@ -651,7 +657,7 @@ export class ProjectRegistry {
    * Find project entry by ID or path
    */
   static async getProjectEntry(idOrPath: string): Promise<ProjectRegistryEntry | null> {
-    const list = await this.listRecentProjects();
+    const list = await this.readIndex();
     const resolved = path.resolve(idOrPath);
     return list.find((p) => p.id === idOrPath || path.resolve(p.path) === resolved) || null;
   }
@@ -734,26 +740,6 @@ export class ProjectRegistry {
       }
     }
     throw Object.assign(new Error(`Unknown or unavailable style preset "${presetId}".`), { statusCode: 400 });
-  }
-
-  /**
-   * Save or update a global style preset
-   */
-  static async saveStylePreset(preset: GlobalStylePreset): Promise<GlobalStylePreset> {
-    await this.initialize();
-    const presetsDir = this.getPresetsDirPath();
-    const safeId = preset.id.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    const toSave: GlobalStylePreset = {
-      ...preset,
-      id: safeId,
-      updatedAt: Date.now(),
-    };
-    await fs.writeFile(
-      path.join(presetsDir, `${safeId}.json`),
-      JSON.stringify(toSave, null, 2),
-      'utf-8'
-    );
-    return toSave;
   }
 
   /**

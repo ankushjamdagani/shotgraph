@@ -62,7 +62,7 @@ export function registerShotCameraRoutes(server: FastifyInstance, deps: ShotCame
     const placeName = (place: string) => project.assets?.[place]?.name ?? 'another place';
     const name = plan.label || 'a shot';
     const save = (label: string, info: Partial<StepInfo> = {}) =>
-      ProjectService.saveProject(project, undefined, asStep(req.headers, { label, detail: scene.title, ...info }));
+      ProjectService.saveProject(project, asStep(req.headers, { label, detail: scene.title, ...info }));
     return { project, projectRoot, previs, scene, plan, planId, cameraId, shot, locationId, placeName, name, save };
   }
 

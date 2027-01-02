@@ -25,7 +25,7 @@ export function registerTimelineTimingRoutes(server: FastifyInstance,
       panel.duration = change.toSec;
     }
     for (const id of new Set(changed.map(change => change.ownerId))) followPlans(project, project.nodes[id]);
-    if (changed.length) await ProjectService.saveProject(project, undefined, asStep(req.headers, { label: 'Took the shot lengths from the cut' }));
+    if (changed.length) await ProjectService.saveProject(project, asStep(req.headers, { label: 'Took the shot lengths from the cut' }));
     return { changed: changed.map(({ planId, fromSec, toSec, needsReapproval }) =>
       ({ planId, fromSec, toSec, needsReapproval })), ambiguous };
   });

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ShotGenerationBrief } from '../../../../../../server/src/services/shotGenerationBrief';
 import { apiJson } from '../../../../services/api';
+import { afterSave, saveShotBrief, storedBrief, type BriefDraft, type BriefFields } from '../../../../services/shotBrief';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { useHudDraft } from '../../../canvas/graph/HudDraftContext';
 
@@ -37,7 +38,7 @@ export function useTakeNote(shotId: string, nodes: FilmProject['nodes']) {
 /** The words and sounds that go with every take of a shot, saved as they are typed. */
 export function useLastingWords(project: FilmProject, node: VersionNode, onUpdateProject: (project: FilmProject) => void) {
   const [brief, setBrief] = useState<ShotGenerationBrief>();
-  const [draft, setDraft] = useState<{ extraDirection: string; performanceBeatIds: string[] }>();
+  const [draft, setDraft] = useState<BriefDraft>();
   const [error, setError] = useState('');
   const url = `/api/projects/${project.id}/nodes/${node.id}/shot-brief`;
   useEffect(() => {
@@ -51,38 +52,37 @@ export function useLastingWords(project: FilmProject, node: VersionNode, onUpdat
   const fields = draft ?? { extraDirection: node.extraDirection ?? '', performanceBeatIds: node.shotPerformanceBeatIds ?? [] };
   const sounds = brief?.performance ?? [];
   const gone = brief ? fields.performanceBeatIds.filter((id) => !sounds.some((sound) => sound.id === id)) : [];
-  const save = async () => {
+  const edit = (next: BriefFields) => setDraft({ ...next, base: draft?.base ?? storedBrief(node) });
+  const save = async (over?: unknown) => {
     if (!draft) return true;
     const sent = draft;
     setError('');
     try {
       const known = brief ?? (await apiJson<{ brief: ShotGenerationBrief }>(url)).brief;
-      const result = await apiJson<{ project: FilmProject; brief: ShotGenerationBrief }>(url, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, errorToast: false,
-        // What left the script since is dropped, or nothing could be saved any more.
-        body: JSON.stringify({ ...sent, performanceBeatIds: sent.performanceBeatIds.filter((id) => known.performance.some((sound) => sound.id === id)) }),
-      });
+      // What left the script since is dropped, or nothing could be saved any more.
+      const performanceBeatIds = sent.performanceBeatIds.filter((id) => known.performance.some((sound) => sound.id === id));
+      const result = await saveShotBrief(project, node, { ...sent, performanceBeatIds }, over === true);
       setBrief(result.brief);
       onUpdateProject(result.project);
       // Typing goes on while a save runs; anything newer than what was sent is kept.
-      setDraft((current) => (current === sent ? undefined : current));
+      setDraft((current) => afterSave(current, sent, result.project.nodes[node.id]));
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The words could not be saved.');
       return false;
     }
   };
-  useHudDraft(Boolean(draft), save, { valid: true, signature: draft && `${node.id}:${JSON.stringify(draft)}`, reviewOnClose: true });
+  useHudDraft(Boolean(draft), save, { valid: true, rebases: true, signature: draft && `${node.id}:${JSON.stringify(draft)}`, reviewOnClose: true });
   return {
     words: fields.extraDirection,
-    setWords: (extraDirection: string) => setDraft({ ...fields, extraDirection }),
+    setWords: (extraDirection: string) => edit({ ...fields, extraDirection }),
     planned: brief?.action,
     people: brief?.assets ?? [],
     sounds: sounds.map((sound) => ({ ...sound, on: fields.performanceBeatIds.includes(sound.id) })),
-    toggle: (id: string, on: boolean) => setDraft({ ...fields, performanceBeatIds: on ? [...fields.performanceBeatIds, id] : fields.performanceBeatIds.filter((entry) => entry !== id) }),
+    toggle: (id: string, on: boolean) => edit({ ...fields, performanceBeatIds: on ? [...fields.performanceBeatIds, id] : fields.performanceBeatIds.filter((entry) => entry !== id) }),
     /** How many were timed in and are no longer in the script. */
     gone: gone.length,
-    error, retry: save,
+    error, retry: () => save(true),
   };
 }
 export type LastingWords = ReturnType<typeof useLastingWords>;

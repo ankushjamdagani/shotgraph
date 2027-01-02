@@ -86,6 +86,18 @@ describe('ProjectRegistry & Cascading Style System', () => {
     expect(recents[1].aspectRatio).toBe('9:16');
   });
 
+  it('never replaces a list it cannot read, and stores only its own entries', async () => {
+    const project = await ProjectService.initProject(path.join(testStudioHome, 'proj_list'), 'Listed', { initGit: false, basePresetId: 'naturalist_doc' });
+    const index = path.join(testStudioHome, 'projects-index.json');
+    await ProjectRegistry.registerProject(project.projectRoot, project);
+    expect(JSON.parse(await fs.readFile(index, 'utf8'))[0]).not.toHaveProperty('dagNodes');
+
+    await fs.writeFile(index, '[{"id": "half');
+    await expect(ProjectRegistry.registerProject(project.projectRoot, project)).rejects.toThrow('could not be read');
+    await expect(ProjectRegistry.listRecentProjects()).rejects.toThrow('could not be read');
+    expect(await fs.readFile(index, 'utf8')).toBe('[{"id": "half');
+  });
+
   it('removes project from recent index without deleting files by default', async () => {
     const testProjDir = path.join(testStudioHome, 'proj_gamma');
     const proj = await ProjectService.initProject(testProjDir, 'Project Gamma', { initGit: false, basePresetId: 'naturalist_doc' });
@@ -143,7 +155,7 @@ describe('ProjectRegistry & Cascading Style System', () => {
       updatedAt: Date.now(),
     };
 
-    await ProjectRegistry.saveStylePreset(newPreset);
+    await fs.writeFile(path.join(testStudioHome, 'style-presets', 'cyber_neon.json'), JSON.stringify(newPreset));
 
     const fetched = await ProjectRegistry.getStylePreset('cyber_neon');
     expect(fetched).toBeDefined();

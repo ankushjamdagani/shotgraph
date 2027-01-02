@@ -569,7 +569,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
         `/api/projects/${encodeURIComponent(idOrPath)}`,
       );
       const project = await res.json();
-      if (!res.ok || !project.id) {
+      if (!project.id) {
         throw new Error(project.error || 'Failed to load project');
       }
       onSelectProject(project, { workspace });

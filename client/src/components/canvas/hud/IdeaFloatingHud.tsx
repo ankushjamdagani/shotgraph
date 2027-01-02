@@ -172,12 +172,12 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (epoch !== requestEpoch.current) return;
-      if (res.ok && data.result?.done) {
+      if (data.result?.done) {
         setIsLoadingQuestions(false);
         await handleCompleteQuestions([]);
         return;
       }
-      if (res.ok && data.result?.question) {
+      if (data.result?.question) {
         setQuestions([data.result.question]);
         setQuestionIndex(0);
         setActiveTab('pitch');
@@ -225,9 +225,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (epoch !== requestEpoch.current) return 'error';
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not load next question.');
-      }
       if (data.result?.done || !data.result?.question) {
         return 'done';
       }
@@ -274,7 +271,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (epoch !== requestEpoch.current) return;
-      if (res.ok && data.result?.idea) {
+      if (data.result?.idea) {
         const proposed = data.result.idea as Partial<Record<SharpenProposalField, string>>;
         const fields: SharpenProposalField[] = ['pitch', 'logLine', 'dramaticQuestion', 'payoff'];
         const proposals: SharpenProposalItem[] = fields
@@ -366,7 +363,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (epoch !== requestEpoch.current) return false;
-      if (res.ok && data.result?.idea) {
+      if (data.result?.idea) {
         const refined = data.result.idea as Partial<Record<SharpenProposalField, string>>;
         if (targetField === 'all') {
           setIdeaFields((current) => ({

@@ -195,7 +195,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     const controller = new AbortController();
     wizardFetch('/api/projects/default-location', { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error('Location unavailable');
         return response.json();
       })
       .then((data) => {
@@ -419,7 +418,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     const controller = new AbortController();
     wizardFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load style presets');
         return res.json() as Promise<StylePresetSummary[]>;
       })
       .then((presets) => {
@@ -450,7 +448,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.presetId || !data.renderStyle) {
+        if (!data.presetId || !data.renderStyle) {
           throw new Error(data.error || 'Could not derive style preset.');
         }
         if (!controller.signal.aborted) {
@@ -636,7 +634,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       });
       const data = await res.json();
       if (controller.signal.aborted) return;
-      if (res.ok && data.success && Array.isArray(data.moods) && data.moods.length > 0) {
+      if (data.success && Array.isArray(data.moods) && data.moods.length > 0) {
         setAiMoods(data.moods);
         lastMoodSigRef.current = JSON.stringify({ moodContext: textToAnalyze, model: engine });
       } else {
@@ -810,7 +808,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         method: 'POST',
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Folder picker unavailable');
       if (data.path) {
         setFolderPath(data.path);
       }
@@ -1038,7 +1035,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         }),
       });
       const data = await res.json();
-      if (res.ok && data.success && data.project) {
+      if (data.success && data.project) {
         draftActive.current = false;
         try {
           localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -1142,7 +1139,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
           }),
         });
         const data = await res.json();
-        if (res.ok && data.success && data.project) {
+        if (data.success && data.project) {
           setIsExiting(true);
           setTimeout(() => {
             addToProject.onIdeaAdded({ project: data.project, ideaNodeId: data.ideaNodeId });
@@ -1178,7 +1175,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         }),
       });
       const data = await res.json();
-      if (res.ok && data.success && data.project) {
+      if (data.success && data.project) {
         // Clear saved draft since project was successfully created
         draftActive.current = false;
         try {

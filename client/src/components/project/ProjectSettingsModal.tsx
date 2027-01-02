@@ -61,7 +61,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
       });
 
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.project) {
+      if (data.project) {
         onUpdateProject(data.project);
         setSavedSignature(signature);
         return true;

@@ -42,7 +42,6 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
     void apiFetch(bundleUrl(project.id, node.id, workflowId ? { workflowId } : {}), { signal: controller.signal, errorToast: false })
       .then(async response => {
         const body = await response.json();
-        if (!response.ok) throw new Error(body.error || 'Could not build the bundle.');
         if (!controller.signal.aborted) setData(body);
       })
       .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not build the bundle.'); });

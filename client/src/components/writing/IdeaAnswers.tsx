@@ -5,7 +5,7 @@ import { AiModelMenu } from '../ai/AiActionButton';
 import { cn } from '../ui/cn';
 import { AnswerDeck } from './AnswerDeck';
 import { AnswerParagraph } from './AnswerParagraph';
-import { FOCUS, ICON, QuestionCard, ReviewNote, TEXT_BUTTON, useAsk } from './QuestionCard';
+import { FOCUS, ICON, QuestionCard, ReviewNote, useAsk } from './QuestionCard';
 import type { AnswersLayout } from './useIdeaLayout';
 import type { IdeaQuestions } from './useIdeaQuestions';
 
@@ -21,18 +21,17 @@ interface AnswersProps {
 const visible = (turns: IdeaTurn[]) => turns.flatMap((turn, index) => (turn.skipped ? [] : [{ turn, index }]));
 
 /** Asks for a question, with the model behind the arrow at its end. */
-function AskButton({ questions, canAsk, label, onResume }: {
+function AskButton({ questions, canAsk, label }: {
   questions: IdeaQuestions;
   canAsk: boolean;
   label: 'Sharpen idea' | 'Next question';
-  /** Set while a question is already waiting: it is shown again and nothing is asked. */
-  onResume?: () => void;
 }) {
   const { ask, blocked, choosing, model, setChoosing } = useAsk(questions);
   const part = cn('inline-flex min-h-9 items-center transition-colors enabled:hover:bg-[color-mix(in_srgb,var(--bg-hover)_88%,var(--text-primary))] disabled:opacity-40 motion-reduce:transition-none', FOCUS);
   return (
     <span className="inline-flex shrink-0 rounded-lg bg-hover text-sm font-medium">
-      <button type="button" {...ask} {...(onResume && { disabled: false, onClick: onResume })} disabled={!onResume && (!canAsk || ask.disabled)}
+      {/* It takes the place of the card just answered, so the keyboard goes on from here. */}
+      <button type="button" autoFocus={label === 'Next question' && questions.onPage.current} {...ask} disabled={!canAsk || ask.disabled}
         className={cn(part, 'gap-2.5 rounded-l-lg px-4')}>
         {label === 'Sharpen idea' && <Sparkles aria-hidden="true" size={16} />}
         {label}
@@ -54,11 +53,9 @@ const ROW = 'grid gap-x-5 gap-y-1 py-3 [@container_(min-width:620px)]:grid-cols-
 export function IdeaAnswers({ layout, questions, canAsk, premiseChanged, onKeepAll }: AnswersProps) {
   const { turns, open, work, error, answer, remove, stop } = questions;
   const [editing, setEditing] = useState<number | null>(null);
-  // "That is enough" puts the waiting question away until the writer asks for the next one.
-  const [resting, setResting] = useState(false);
   const answered = visible(turns).filter(({ turn }) => turn.answer);
   const last = turns.length - 1;
-  const asking = open && !resting;
+  const asking = open;
   if (!canAsk && !answered.length && !open) return null;
 
   const started = answered.length > 0;
@@ -74,7 +71,7 @@ export function IdeaAnswers({ layout, questions, canAsk, premiseChanged, onKeepA
       {layout === 'deck' ? (
         <AnswerDeck answered={answered} asking={asking ? last : undefined} finding={finding} questions={questions} canAsk={canAsk} />
       ) : layout === 'paragraph' ? (
-        <AnswerParagraph answered={answered} asking={asking ? last : undefined} finding={finding} questions={questions} canAsk={canAsk} onRest={() => setResting(true)} />
+        <AnswerParagraph answered={answered} asking={asking ? last : undefined} finding={finding} questions={questions} canAsk={canAsk} />
       ) : (<>
       {(started || finding) && (
         <ol className="divide-y divide-subtle border-y border-subtle">
@@ -126,10 +123,8 @@ export function IdeaAnswers({ layout, questions, canAsk, premiseChanged, onKeepA
               <button type="button" onClick={stop} className={cn('min-h-9 text-sm', FOCUS)}>Stop</button>
             ) : (
               <>
-                {!resting && !work && <button type="button" onClick={() => setResting(true)} className={TEXT_BUTTON}>That is enough</button>}
                 {!asking && (
-                  <AskButton questions={{ ...questions, request: () => { setResting(false); questions.request(); } }} canAsk={canAsk} label="Next question"
-                    onResume={open ? () => setResting(false) : undefined} />
+                  <AskButton questions={questions} canAsk={canAsk} label="Next question" />
                 )}
               </>
             )}

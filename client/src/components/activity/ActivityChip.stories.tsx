@@ -115,7 +115,7 @@ const renderBar = (props: {
 }) => (
   <div className="flex min-h-[260px] w-full flex-col justify-end bg-app">
     <ProjectSaveControls
-      state={{ status: 'saved', pending: 0, dirty: 0, retryable: false, lastSavedAt: '2026-12-16T11:55:00Z' }}
+      state={{ status: 'saved', pending: 0, dirty: 0, byHand: 0, retryable: false, lastSavedAt: '2026-12-16T11:55:00Z' }}
       projectRoot="/Projects/Station arrival"
       onReviewLatest={() => {}}
       onRetry={() => {}}

@@ -92,15 +92,12 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     void run(open ? 'options' : 'question', async (signal) => {
       const turn = await post<IdeaTurn>('next-question', signal, { more: open });
       if (signal.aborted) return;
-      if (activeVersion.current !== version) {
-        setError('Your draft changed. Try again for suggestions based on the latest text.');
-        return;
-      }
-      onChange(
-        open && last
-          ? [...turns.slice(0, -1), { ...last, options: [...last.options, ...turn.options] }]
-          : [...turns, turn],
-      );
+      // The writer may have gone on typing meanwhile. What came back still goes with the questions there are now.
+      const { turns: now, onChange: change } = latest.current;
+      const waiting = now.at(-1);
+      if (!open) return change([...now, turn]);
+      if (waiting?.question === last.question && !waiting.answer && !waiting.skipped)
+        change([...now.slice(0, -1), { ...waiting, options: [...waiting.options, ...turn.options] }]);
     });
   };
 
@@ -122,15 +119,13 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
       'Automatic review failed. Your change is saved. Check the marked answers.',
     );
 
-  // The follow-up starts once the answer is part of the editor's draft. An effect of an earlier render can still run
-  // after the answer was given, and would ask with the old turns.
-  const next = useRef<{ step: 'question' | 'review'; turns: string } | null>(null);
+  // Later answers are checked once the change is part of the editor's draft. An effect of an earlier render can still run
+  // after the change, and would check the old turns.
+  const toReview = useRef<string | null>(null);
   useEffect(() => {
-    if (!next.current || next.current.turns !== JSON.stringify(turns)) return;
-    const { step } = next.current;
-    next.current = null;
-    if (step === 'question') request();
-    else review();
+    if (toReview.current === null || toReview.current !== JSON.stringify(turns)) return;
+    toReview.current = null;
+    review();
   });
 
   const answer = (index: number, text: string) => {
@@ -140,8 +135,7 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     const current = open && index === turns.length - 1;
     if (!current && turns[index].answer === value) return;
     const revised = reviseIdeaAnswer(turns, index, value);
-    const follow = current ? 'question' : revised.some((turn) => turn.review?.status === 'pending') ? 'review' : null;
-    next.current = follow && { step: follow, turns: JSON.stringify(revised) };
+    toReview.current = !current && revised.some((turn) => turn.review?.status === 'pending') ? JSON.stringify(revised) : null;
     onChange(revised);
   };
 
@@ -150,7 +144,7 @@ export function useIdeaQuestions({ project, onUpdateProject, premise, context, t
     if (pending.current) return;
     const before = turns;
     const revised = reviseIdeaAnswer(turns, index);
-    next.current = revised.some((turn) => turn.review?.status === 'pending') ? { step: 'review', turns: JSON.stringify(revised) } : null;
+    toReview.current = revised.some((turn) => turn.review?.status === 'pending') ? JSON.stringify(revised) : null;
     onChange(revised);
     if (undoToast.current !== undefined) toast.dismiss(undoToast.current);
     undoToast.current = toast.success(before[index].question, 'Question deleted', 6500, {

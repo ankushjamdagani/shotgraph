@@ -21,7 +21,6 @@ export const treatmentFieldsSchema = z
   })
   .strict();
 export type TreatmentFields = z.infer<typeof treatmentFieldsSchema>;
-export const TREATMENT_FIELDS = Object.keys(treatmentFieldsSchema.shape) as (keyof TreatmentFields)[];
 
 export const lookFieldsSchema = treatmentFieldsSchema.omit({ feel: true, pace: true });
 export type LookFields = z.infer<typeof lookFieldsSchema>;

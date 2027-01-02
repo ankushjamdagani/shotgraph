@@ -158,7 +158,7 @@ describe('ProjectService DAG and Folder Management', () => {
     take.artifacts.mediaUrl = relative;
     await ProjectService.saveProject(project);
 
-    await expect(ProjectService.deleteVersionNode(project, take.id, true)).rejects.toThrow('Archive this take');
+    await expect(ProjectService.deleteVersionNode(project, take.id)).rejects.toThrow('Archive this take');
     expect(project.nodes[take.id]).toBeDefined();
     expect(await fs.readFile(absolute, 'utf8')).toBe('fake video content');
   });

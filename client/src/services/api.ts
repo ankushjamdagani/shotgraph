@@ -86,12 +86,35 @@ function projectIdFromRequest(url: string, body: unknown): string | undefined {
 
 const RATINGS_ROUTE_RE = /^\/api\/projects\/[^/]+\/ratings(?:\/|$|\?)/;
 
+/**
+ * Calls that change nothing in the project before they answer: they ask a model, or start a job that saves its own
+ * result. They wait for the saves before them, so they see what was just typed, but no save waits for them, and
+ * stopping one loses nothing. Anything unknown counts as a save; `saveRoutes.test.ts` has every new route sorted.
+ */
+const ASKS = [
+    /\/writing\/(next-question|review-answers|story-part|screenplay|alternatives)$/,
+    /\/ai\/writing-partner$/,
+    /\/assets\/[^/]+\/draft-identity$/,
+];
+const JOB_STARTS = [
+    /\/built-places$/,
+    /\/built-places\/plan$/,
+    /\/built-places\/[^/]+\/(build|parts\/[^/]+\/rebuild)$/,
+    /\/shot-plan-batch$/,
+    /\/take-batch$/,
+    /\/motion\/export$/,
+    /\/exports\/[^/]+\/reveal$/,
+];
+const isOneOf = (list: RegExp[], url: string) => /^\/api\/projects\/[^/]+\//.test(url) && list.some((route) => route.test(url));
+export const waitsForSaves = (url: string) => isOneOf(ASKS, url) || isOneOf(JOB_STARTS, url);
+
 /** Long-running jobs stay outside the authoring write queue. */
 export function isAuthoringWrite(url: string, method: string) {
     if (['GET', 'HEAD'].includes(method)) return false;
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
     if (RATINGS_ROUTE_RE.test(url)) return false;
+    if (method === 'POST' && waitsForSaves(url)) return false;
     // Gallery deletes re-check references in the project lock; an in-use 409 is not a save conflict.
     if (method === 'DELETE' && /\/generations$/.test(url)) return false;
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
@@ -104,7 +127,7 @@ export function isAuthoringWrite(url: string, method: string) {
     // Holds cameras against a 3D set. Its answers are no part of the project.
     if (/\/built-places\/[^/]+\/check-cameras$/.test(url)) return false;
     if (/\/jobs\/[^/]+\/cancel$/.test(url)) return false;
-    if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
+    if (/\/shot-video\/[^/]+\/(review|generate)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
@@ -142,7 +165,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (prepared) headers.set('x-project-revision', String(prepared.revision));
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
-            if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !/\/move-clips\/(frames|encode)$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
+            if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !isOneOf(ASKS, url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !/\/move-clips\/(frames|encode)$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
             // Rebase only the revision of a request queued behind our own writes.
             const requestBody = prepared ? prepared.body : tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
@@ -215,7 +238,9 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             throw error;
         }
     };
-    return state ? state.enqueue(send) : send();
+    if (state) return state.enqueue(send);
+    if (projectId && method === 'POST' && waitsForSaves(url)) await projectSaveState(projectId).earlierWrites();
+    return send();
 }
 export async function apiJson<T = any>(url: string, init?: ApiRequestInit): Promise<T> {
     return (await apiFetch(url, init)).json();

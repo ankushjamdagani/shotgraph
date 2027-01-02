@@ -125,11 +125,7 @@ async function postJson<T>(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError(data?.error || 'Move clip request failed.', response.status, data?.diagnostics, data?.traceId, true, data);
-  }
-  return data as T;
+  return await response.json() as T;
 }
 
 async function withRetries<T>(

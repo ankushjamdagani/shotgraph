@@ -62,7 +62,6 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
     const controller = new AbortController();
     apiFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Could not load style presets.');
         return res.json() as Promise<StylePresetOption[]>;
       })
       .then((list) => {
@@ -87,7 +86,7 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
         body: JSON.stringify(buildProjectStylePatch(project, form)),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.project) {
+      if (data.project) {
         onUpdateProject(data.project);
         setForm(initialProjectStyleForm(data.project));
         setSavedNotice(true);

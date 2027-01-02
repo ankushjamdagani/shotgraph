@@ -2,7 +2,7 @@ import { expectProse } from './prose';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from './fixtures';
-import { actOnVariant, newVariant, openVariants, renameVariant, startScript, startStory, switchTo, variantPill, writeStory } from './steps';
+import { actOnVariant, expectSaved, newVariant, openVariants, renameVariant, startScript, startStory, switchTo, variantPill, writeStory } from './steps';
 
 /** Long enough to open Script. */
 const SYNOPSIS =
@@ -133,10 +133,13 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await click('Use this answer');
   await expect(said(questions[0])).toContainText(choices[1]);
   await expectProse(premise, original);
+  await expect(page.getByText(questions[1])).toHaveCount(0);
+  await click('Next question');
   await expect(page.getByText(questions[1])).toBeVisible();
   await click('Write my own');
   await page.getByLabel('Your answer').fill('The hands disappear.');
   await click('Use my answer');
+  await click('Next question');
   await expect(page.getByText(questions[2])).toBeVisible();
   // A deleted question can be brought back. Once deleted it is not asked again.
   await click('Delete: ' + questions[2]);
@@ -184,7 +187,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
 
   // Wait for 750ms debounce autosave to complete
   await page.waitForTimeout(1200);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expectSaved(page);
 
   // Exercise mocked Writing Partner Insert + Dismiss on Idea
   await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
@@ -217,7 +220,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await expectProse(page.getByLabel(/^Ending: /), choices[2]);
 
   await page.waitForTimeout(1200);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expectSaved(page);
   await captureStage('02-story');
 
   // 4. Switch to Script, add first scene, edit slugline & action, and autosave
@@ -228,7 +231,7 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
     .fill('Brass gears spin counter-clockwise under a single desk lamp.');
 
   await page.waitForTimeout(1200);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expectSaved(page);
   await captureStage('03-script');
 
   // 5. Return to Canvas and reopen Write
@@ -336,7 +339,7 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(premise).not.toContainText('*');
 
   await page.waitForTimeout(1200);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expectSaved(page);
 
   const persistedRes = await request.get(
     `http://127.0.0.1:${ports.api}/api/projects/${encodeURIComponent(projectId)}`,
