@@ -31,6 +31,8 @@ export interface PersistStoryboardFrameOptions {
   prompt?: string;
   negativePrompt?: string;
   promptHash?: string;
+  madeInSec?: number;
+  changedFrom?: StoryboardFrame['changedFrom'];
   refinement?: StoryboardFrame['refinement'];
   panelSignature?: string;
   madeFrom?: StoryboardFrame['madeFrom'];
@@ -60,6 +62,7 @@ export async function persistStoryboardFrame(
   const contentHash = createHash('sha256').update(options.bytes).digest('hex');
 
   const duplicate = options.existingFrames?.find((frame) =>
+    !options.changedFrom && !frame.changedFrom &&
     frame.contentHash === contentHash &&
     frame.source === options.source &&
     frame.providerId === options.providerId &&
@@ -105,6 +108,8 @@ export async function persistStoryboardFrame(
     id: frameId,
     mediaUrl: relPath,
     source: options.source,
+    madeInSec: options.madeInSec,
+    changedFrom: options.changedFrom,
     ...(options.providerId ? { providerId: options.providerId } : {}),
     ...(options.modelId ? { modelId: options.modelId } : {}),
     ...(options.workflowId ? { workflowId: options.workflowId } : {}),
@@ -200,7 +205,7 @@ export { shotFingerprint };
 
 // mutateProject serializes the reload and commit under the project write lock.
 export async function updateShotFrame(root: string, shotId: string, which: 'start' | 'end',
-  result: { frame: StoryboardFrame; fingerprint: string } | { error: string }) {
+  result: { frame: StoryboardFrame; fingerprint: string; selected?: string | null } | { error: string }) {
   let stale = false;
   const project = await ProjectService.mutateProject(root, fresh => {
     const shot = fresh.nodes[shotId];
@@ -213,7 +218,10 @@ export async function updateShotFrame(root: string, shotId: string, which: 'star
     const { frame } = result;
     stale = shotFingerprint(fresh, shotId) !== result.fingerprint;
     if (!keys.takes.some(item => item.id === frame.id)) keys.takes.push(frame);
-    if (!stale) keys.selection[`${which}FrameId`] = frame.id;
+    const field = `${which}FrameId` as const;
+    if (!stale && (result.selected === undefined || result.selected === (keys.selection[field] ?? null))) {
+      keys.selection[field] = frame.id;
+    }
     if (keys.errors) delete keys.errors[which];
     stampTrace(shot, frame.traceId, { action: 'shot.keyframe.generate' });
     syncDownstreamAssetStaleness(fresh);

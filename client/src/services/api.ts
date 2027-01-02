@@ -98,6 +98,7 @@ const ASKS = [
     /\/assets\/[^/]+\/draft-identity$/,
 ];
 const JOB_STARTS = [
+    /\/nodes\/[^/]+\/keyframes(\/change)?$/,
     /\/built-places$/,
     /\/built-places\/plan$/,
     /\/built-places\/[^/]+\/(build|parts\/[^/]+\/rebuild)$/,

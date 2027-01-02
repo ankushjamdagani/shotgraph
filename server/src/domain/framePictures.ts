@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const FRAME_PICTURE_ROLES = ['camera', 'earlier_frame', 'location', 'picked', 'person', 'thing', 'style'] as const;
+export const FRAME_PICTURE_ROLES = ['camera', 'other_end', 'shot_before', 'earlier_frame', 'location', 'picked', 'person', 'thing', 'style'] as const;
 export type FramePictureRole = (typeof FRAME_PICTURE_ROLES)[number];
 
 export const framePictureSchema = z.object({
@@ -28,6 +28,8 @@ export interface FramePictureInput {
   camera?: FramePicture;
   /** Stands in for the camera of a shot without one, so the story's state carries over. */
   earlierFrame?: FramePicture;
+  otherEnd?: FramePicture;
+  shotBefore?: FramePicture;
   location?: FramePicture;
   picked: FramePicture[];
   people: FramePicture[];
@@ -53,7 +55,7 @@ export function framePictures(input: FramePictureInput): FramePictures {
   const own = things.filter((picture) => !isPicked(picture));
   const main = first ?? own.shift();
   const seen = new Set<string>();
-  const inOrder = [camera ?? earlierFrame, place, ...picked, main, second, style, ...others, ...own]
+  const inOrder = [camera ?? earlierFrame, input.otherEnd, place, ...picked, input.shotBefore, main, second, style, ...others, ...own]
     .filter((picture): picture is FramePicture => {
       if (!picture || seen.has(picture.path)) return false;
       seen.add(picture.path);
@@ -63,6 +65,8 @@ export function framePictures(input: FramePictureInput): FramePictures {
 }
 
 const WORDS: Record<Exclude<FramePictureRole, 'camera'>, (name: string) => string> = {
+  other_end: () => 'is how this shot starts: keep the same faces, clothes, place and light. Take the framing and action from the first picture and this prompt.',
+  shot_before: () => 'is the shot before: keep faces, clothes, place and light consistent.',
   earlier_frame: () => 'is an earlier frame of this film: match its rendering, the faces, wardrobe and objects. Take the composition, camera angle and action only from this prompt.',
   location: (name) => `is the place, ${name}: keep its architecture, materials and colours.`,
   picked: (name) => `shows ${name}: follow it closely.`,

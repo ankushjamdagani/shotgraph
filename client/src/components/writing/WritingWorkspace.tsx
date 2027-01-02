@@ -1586,6 +1586,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       flow: flowModel,
       openCard: (assetId, sceneIndex, focus) => { inScene(sceneIndex); setCastView({ kind: 'card', assetId, focus }); },
       openList: (sceneIndex, pick) => { inScene(sceneIndex); setCastView({ kind: 'list', pick }); },
+      editPlace: assetId => setCastView({ kind: 'editor', assetId }),
       openPlace: setOpenPlaceId,
       setPlace: (sceneId, assetId) => scriptTools.current?.setPlace(sceneId, assetId),
       names,

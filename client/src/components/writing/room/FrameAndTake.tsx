@@ -9,6 +9,7 @@ import { useShotFrames } from '../../canvas/hud/shot/useShotFrames';
 import { useShotTakes } from '../../canvas/hud/shot/useShotTakes';
 import { useTakeGeneration } from '../../canvas/hud/shot/useTakeGeneration';
 import type { coveredLines } from '../shotRoomModel';
+import type { Selection } from './frame/frameSelection';
 import { FrameStep } from './frame/FrameStep';
 import { shotFlag } from './shotFlag';
 import { TakeStep } from './take/TakeStep';
@@ -23,6 +24,9 @@ export interface NextInLine {
 }
 
 export interface FrameAndTakeProps {
+  selections: Map<string, Selection>;
+  scene: VersionNode;
+  onPlan: () => void;
   project: FilmProject;
   node: VersionNode;
   plan: ShotPlan;
@@ -39,13 +43,15 @@ export interface FrameAndTakeProps {
 }
 
 /** What Frame and Take share: the frames, the takes, a take on its way, and what is older than what it was made from. */
-export function FrameAndTake({ project, node, plan, view, onView, next, jobs, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
+export function FrameAndTake({ selections, scene, onPlan, project, node, plan, view, onView, next, jobs, lines, onUpdateProject, onMediaDrop, onOpenCamera, onOpenCodeTake, onPlaceTake }: FrameAndTakeProps) {
   const frames = useShotFrames({ project, node, onUpdateProject, onApproved: () => onView('take') });
   const takes = useShotTakes({ project, node, onUpdateProject, onOpenCodeTake });
   const makes = useTakeGeneration({ project, node, onUpdateProject, autoAttach: true });
   // Kept here, so that leaving for Frame does not drop what is not saved yet.
   const lasting = useLastingWords(project, node, onUpdateProject);
-  const [which, setWhich] = useState<'start' | 'end'>('start');
+  useEffect(() => {
+    if (view === 'take') selections.delete(node.id);
+  }, [view, selections, node.id]);
   const [takeId, setTakeId] = useState(takes.currentTake?.id);
 
   // A new take shows itself, and so does the one that was chosen for the film.
@@ -62,17 +68,6 @@ export function FrameAndTake({ project, node, plan, view, onView, next, jobs, li
     if (takes.pickedTakeId && takes.pickedTakeId !== shownPick.current) setTakeId(takes.pickedTakeId);
     shownPick.current = takes.pickedTakeId;
   }, [takes.pickedTakeId]);
-
-  const frameCounts = useRef({ start: frames.startTakes.length, end: frames.endTakes.length });
-  useEffect(() => {
-    const now = { start: frames.startTakes.length, end: frames.endTakes.length };
-    const added = now.end > frameCounts.current.end ? 'end' : now.start > frameCounts.current.start ? 'start' : undefined;
-    frameCounts.current = now;
-    if (added) {
-      setWhich(added);
-      onView('frame');
-    }
-  }, [frames.startTakes.length, frames.endTakes.length]);
 
   const shown = takes.visibleTakes.find((take) => take.id === takeId) ?? takes.currentTake;
   // The names its switcher and Edit give them.
@@ -95,10 +90,10 @@ export function FrameAndTake({ project, node, plan, view, onView, next, jobs, li
   });
 
   /** Draws against the newest approved camera, never the one this shot happened to hold. */
-  const makeFrame = async (which: 'start' | 'end') => {
+  const makeFrame = async (which: 'start' | 'end', count: number) => {
     const rehearsal = frames.status?.rehearsal;
     if (rehearsal?.kind === 'update_available' && rehearsal.rehearsalId && !(await takes.updateTakes('pull', rehearsal.rehearsalId))) return;
-    await frames.handleGenerate(which);
+    await frames.handleGenerate(which, count);
   };
   const keep = async () => {
     if (!flag || flag.kind === 'rehearsal_outdated') return true;
@@ -107,8 +102,8 @@ export function FrameAndTake({ project, node, plan, view, onView, next, jobs, li
   };
 
   if (view === 'frame') return (
-    <FrameStep project={project} scene={project.nodes[node.parentId ?? '']} node={node} plan={plan} frames={frames} which={frames.endWanted ? which : 'start'} flag={flag}
-      approved={approved} jobs={jobs} lines={lines} onWhich={setWhich} onMake={makeFrame} onKeep={() => void keep()}
+    <FrameStep project={project} scene={scene} onPlan={onPlan} selections={selections} node={node} plan={plan} frames={frames} flag={flag}
+      approved={approved} onMake={makeFrame} onKeep={() => void keep()}
       onOpenCamera={onOpenCamera} onTake={() => onView('take')} />
   );
   return (

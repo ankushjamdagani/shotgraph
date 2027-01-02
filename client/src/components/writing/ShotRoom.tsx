@@ -88,6 +88,7 @@ const NEEDS_ACTION = "Describe what this shot shows first.";
 /** One shot at full size: its plan, its camera, its takes. A shot's frame on the board grows into this. */
 export function ShotRoom(props: ShotRoomProps) {
   const { onClose } = props;
+  const selections = useRef(new Map<string, import('./room/frame/frameSelection').Selection>());
   const scene = props.flowModel.scenes[props.target.sceneIndex]?.sceneNode;
   useEffect(() => {
     if (scene) return;
@@ -119,10 +120,11 @@ export function ShotRoom(props: ShotRoomProps) {
         </button>
       </section>
     );
-  return <SceneRoom key={scene.id} {...props} sceneNode={scene} />;
+  return <SceneRoom selections={selections.current} key={scene.id} {...props} sceneNode={scene} />;
 }
 
-const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
+const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode; selections: Map<string, import('./room/frame/frameSelection').Selection> }> = ({
+  selections,
   sceneNode,
   sceneStrip,
   onPlanScene,
@@ -710,6 +712,9 @@ const SceneRoom: React.FC<ShotRoomProps & { sceneNode: VersionNode }> = ({
           />
         ) : step === "shots" && selectedShotNode && selectedPlan ? (
           <FrameAndTake
+            selections={selections}
+            scene={sceneNode}
+            onPlan={() => void go(PLACE.plan)}
             key={selectedShotNode.id}
             plan={selectedPlan}
             node={selectedShotNode}

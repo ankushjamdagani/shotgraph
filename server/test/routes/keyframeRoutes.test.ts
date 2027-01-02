@@ -97,7 +97,7 @@ describe('keyframes', () => {
   const shotUrl = '/api/projects/project_1/nodes/shot_1';
   const base = '/api/projects/project_1/nodes/board_1/plans/panel_1';
   async function generate(payload: object, batch = false) {
-    const start = await app.inject({ method: 'POST', url: batch ? '/api/projects/project_1/nodes/board_1/keyframes/batch' : `${shotUrl}/keyframes`, payload: { which: 'start', ...payload } });
+    const start = await app.inject({ method: 'POST', url: batch ? '/api/projects/project_1/nodes/board_1/keyframes/batch' : `${shotUrl}/keyframes${'frameId' in payload ? '/change' : ''}`, payload: { which: 'start', ...payload } });
     if (start.statusCode !== 202) return start;
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const body = (await app.inject({ url: `/api/projects/project_1/nodes/${batch ? 'board_1' : 'shot_1'}/plan-jobs/${start.json().job.id}` })).json();
@@ -106,6 +106,100 @@ describe('keyframes', () => {
     }
     throw new Error('timed out');
   }
+
+  const notes = [{ x: .22, y: .31, text: 'Fix the lamp' }];
+  const status = async () => (await app.inject({ url: shotUrl + '/keyframes/status' })).json().takes;
+  it.each([1, 4])('changes a frame with limit %i, inheriting freshness and keeping the original', async limit => {
+    provider.capabilities.multiReference = limit > 1;
+    await generate({ providerId: 'fake', style: 'cinematic_frame', refinement: { negative: 'Logos' } });
+    const first = project.nodes.shot_1.keyframes!.takes[0];
+    const result = await generate({ frameId: first.id, providerId: 'fake', notes, marked: PNG_1X1 });
+    expect(result.json().job).toMatchObject({ status: 'complete', changeOf: first.id });
+    const paths = provider.calls[1].referenceImagePaths!;
+    expect(paths[0]).toBe(first.mediaUrl);
+    expect(paths).toHaveLength(limit === 1 ? 1 : 2);
+    if (paths[1]) await expect(fs.access(path.join(root, paths[1]))).rejects.toThrow();
+    const changed = project.nodes.shot_1.keyframes!.takes[1];
+    expect(changed).toMatchObject({ source: 'generated', changedFrom: { frameId: first.id, notes }, madeInSec: expect.any(Number),
+      madeFrom: first.madeFrom, promptHash: first.promptHash, negativePrompt: expect.stringContaining('Logos') });
+    expect((await status())[changed.id]).toBe('fresh');
+    project.nodes.board_1.shotList![0].action = 'Another action';
+    expect((await status())[changed.id]).toBe('stale');
+  });
+
+  it('changes an imported end without a camera and validates its picture and notes', async () => {
+    delete project.nodes.shot_1.sourceRehearsal;
+    const frame = (await app.inject({ method: 'POST', url: shotUrl + '/keyframes/import', payload: { which: 'end', base64: PNG_1X1 } })).json().frame;
+    const body = { providerId: 'fake', which: 'end', frameId: frame.id, notes };
+    expect((await generate({ ...body, which: 'start' })).statusCode).toBe(422);
+    expect((await generate({ ...body, notes: [] })).statusCode).not.toBe(200);
+    expect((await generate({ ...body, marked: 'bad' })).statusCode).toBe(400);
+    const job = (await generate(body)).json().job;
+    expect((await status())[job.frameId]).toBe('imported');
+    provider.capabilities.imageToImage = false;
+    expect((await generate(body)).statusCode).toBe(422);
+    provider.capabilities.imageToImage = true;
+    await fs.unlink(path.join(root, frame.mediaUrl));
+    expect((await generate(body)).statusCode).toBe(422);
+  });
+
+  it.each(['failure', 'cancel'])('removes a marked copy after %s', async outcome => {
+    await generate({ providerId: 'fake' });
+    const frameId = project.nodes.shot_1.keyframes!.selection.startFrameId;
+    let copy = '';
+    provider.generate = async (request, signal) => {
+      copy = path.join(root, request.referenceImagePaths![1]);
+      await fs.access(copy);
+      if (outcome === 'cancel' && !signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve));
+      throw new Error('Stopped');
+    };
+    const job = (await app.inject({ method: 'POST', url: shotUrl + '/keyframes/change',
+      payload: { which: 'start', providerId: 'fake', frameId, notes, marked: PNG_1X1 } })).json().job;
+    await vi.waitFor(() => expect(copy).toBeTruthy());
+    if (outcome === 'cancel') cancelStoryboardJob(project.id, job.id);
+    await vi.waitFor(async () => expect(fs.access(copy)).rejects.toThrow());
+    await vi.waitFor(async () => expect((await app.inject({ url: `${shotUrl}/plan-jobs/${job.id}` })).json().job.status).toMatch(/failed|cancelled/));
+    // The frame it was to change is still there and fine.
+    expect(project.nodes.shot_1.keyframes!.errors?.start).toBeUndefined();
+  });
+
+  it('only promotes the first result and respects a selection made while waiting', async () => {
+    const releases: (() => void)[] = [];
+    const original = provider.generate;
+    provider.generate = async (...args) => {
+      await new Promise<void>(resolve => releases.push(resolve));
+      return original(...args);
+    };
+    const launch = (direction: string) => generate({ providerId: 'fake', direction });
+    const first = launch('one'), second = launch('two');
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[0]();
+    await first;
+    releases[1]();
+    await second;
+    const keys = project.nodes.shot_1.keyframes!;
+    expect(keys.selection.startFrameId).toBe(keys.takes[0].id);
+    const third = launch('three');
+    await vi.waitFor(() => expect(releases).toHaveLength(3));
+    keys.selection.startFrameId = keys.takes[1].id;
+    releases[2]();
+    await third;
+    expect(project.nodes.shot_1.keyframes!.selection.startFrameId).toBe(keys.takes[1].id);
+  });
+
+  it('excludes changing continuity pictures from the hash even when they displace other pictures', async () => {
+    await generate({ providerId: 'fake' });
+    const shot = project.nodes.shot_1, node = project.nodes.board_1;
+    const build = (before: string) => buildStoryboardFramePrompt({ project, node, shot, before, which: 'end',
+      keyframe: true, panel: node.shotList![0], style: 'cinematic_frame', supportedAspectRatios: ['16:9'],
+      composition: resolveShotComposition(project, shot, 'end'), refinement: { shotBefore: true } });
+    const initial = build('before.png');
+    expect(initial.pictures?.sent.map(p => p.role)).toEqual(expect.arrayContaining(['other_end', 'shot_before']));
+    shot.keyframes!.takes[0].mediaUrl = 'another.png';
+    const later = build('redrawn.png');
+    expect(initial.referenceImagePaths).not.toEqual(later.referenceImagePaths);
+    expect(initial.promptHash).toBe(later.promptHash);
+  });
 
   it('the fixture rehearsal counts as current', () => {
     expect(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')?.id).toBe('rehearsal_1');
@@ -193,6 +287,7 @@ describe('keyframes', () => {
     await generate({ providerId: 'fake', style: 'cinematic_frame', which: 'end' });
     const keys = project.nodes.shot_1.keyframes!;
     expect(provider.calls[1]!.referenceImagePaths![0]).toBe('assets/rehearsal/previs_1/end.png');
+    expect(provider.calls[1].referenceImagePaths?.[1]).toBe(start.mediaUrl);
     expect(keys.selection.startFrameId).toBe(start.id);
     expect(keys.takes[1]).toMatchObject({ kind: 'keyframe', which: 'end', compositionSource: { which: 'end', frameUrl: 'assets/rehearsal/previs_1/end.png' } });
     expect(keys.takes).toHaveLength(2);

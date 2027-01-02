@@ -4,7 +4,7 @@ import { isBlackAndWhite, treatmentPhrases } from '../domain/treatmentPrompt.js'
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
-import { activePrevis, activeShot, withPrevis } from '../domain/activeChoices.js';
+import { activeScenes, activePrevis, activeShot, withPrevis } from '../domain/activeChoices.js';
 import { createHash } from 'node:crypto';
 import { FIRST_LOOK, orderedCast, planCast, sceneLocationId, shotPlaceId, type ResolvedAssetEntry } from '../domain/assets.js';
 import { framePictures, pictureLines, type FramePicture, type FramePictureInput, type FramePictureRole, type FramePictures } from '../domain/framePictures.js';
@@ -37,6 +37,9 @@ export interface StoryboardFramePromptInput {
   aspectRatio?: string;
   /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveShotComposition`. */
   keyframe?: boolean;
+  which?: KeyframeEnd;
+  shot?: VersionNode;
+  before?: string;
   frameDirection?: string;
   refinement?: FrameRefinement;
   composition?: KeyframeComposition;
@@ -297,7 +300,7 @@ function keyframePictures({ project, scene, panel, filmed, subjectAssets, compos
 }
 
 const TRACE_KINDS = {
-  camera: 'composition', earlier_frame: 'continuity', location: 'cast', person: 'cast', thing: 'cast', picked: 'explicit', style: 'style',
+  other_end: 'continuity', shot_before: 'continuity', camera: 'composition', earlier_frame: 'continuity', location: 'cast', person: 'cast', thing: 'cast', picked: 'explicit', style: 'style',
 } as const satisfies Record<FramePictureRole, ReferenceImageTrace['kind']>;
 
 function tracePictures({ sent, noRoom, limit }: FramePictures): ReferenceImageTrace[] {
@@ -337,7 +340,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const subjectAssets = orderedCast(planCast(project, node, panel));
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
-  const directionNode = keyframe ? activeShot(project, node.id, panel.id) ?? node : node;
+  const directionNode = keyframe ? input.shot ?? activeShot(project, node.id, panel.id) ?? node : node;
   const rehearsal = composition ? directionNode.sourceRehearsal : undefined;
   const filmed = effectivePlan(panel, rehearsal?.camera);
   const viewpointSubject = cameraViewpointSubject(project.assets, filmed, rehearsal?.blocking);
@@ -356,6 +359,14 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     project, scene: node, panel, filmed, subjectAssets, composition, refinement: input.refinement,
     earlierFrame: candidateFrames[0], stylePath: styleResult.images.map((image) => image.path).find(isLocalProjectPath), limit: referenceLimit,
   }) : undefined;
+  if (pictureInput) {
+    const start = input.which === 'end' && workingPicture(input.shot, 'start');
+    if (start && isLocalProjectPath(start)) pictureInput.otherEnd = { role: 'other_end', name: 'How it starts', path: start };
+    if (input.refinement?.shotBefore && input.before && isLocalProjectPath(input.before)) {
+      pictureInput.shotBefore = { role: 'shot_before', name: 'The shot before', path: input.before };
+      if (pictureInput.earlierFrame?.path === input.before) delete pictureInput.earlierFrame;
+    }
+  }
   const pictures = pictureInput && framePictures(pictureInput);
   const sketch = pictures ? undefined : sketchReferences(panel, subjectAssets, candidateFrames, referenceLimit);
   const referenceImagePaths = pictures ? pictures.sent.map(({ path }) => path) : sketch!.paths;
@@ -494,7 +505,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         // Earlier frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale. So the
         // list is worked out as if there were none, also where one takes a slot.
         referenceImagePaths: pictureInput
-          ? framePictures({ ...pictureInput, earlierFrame: undefined }).sent.map(({ path }) => path)
+          ? framePictures({ ...pictureInput, earlierFrame: undefined, otherEnd: undefined, shotBefore: undefined }).sent.map(({ path }) => path)
           : sketch!.cast.slice(0, MAX_REFERENCE_IMAGES),
         ...(keyframe ? { treatmentNodeId: styleResult.treatmentNodeId ?? null } : {}),
         aspectRatio: requestedRatio,
@@ -560,6 +571,27 @@ function traceReferences(
   return traces;
 }
 
+function workingPicture(shot: VersionNode | undefined, which: KeyframeEnd) {
+  const keys = shot?.keyframes;
+  const list = keys?.takes.filter(frame => frame.which === which) ?? [];
+  return (list.find(frame => frame.id === keys?.selection[`${which}FrameId`]) ?? list.at(-1))?.mediaUrl;
+}
+
+function previousPicture(project: FilmProject, node: VersionNode, panel: ShotPlan) {
+  const order = (board: VersionNode) => project.scenes.find(scene => scene.id === board.sceneId)?.order ?? Infinity;
+  const boards = activeScenes(project, node.parentId ?? '').filter(board => board.sceneId !== node.sceneId);
+  const film = [...boards, node].sort((a, b) => order(a) - order(b))
+    .flatMap(board => (board.shotList ?? []).filter(inCut).map(plan => ({ board, plan })));
+  const index = film.findIndex(row => row.board.id === node.id && (row.plan.id === panel.id ||
+    (panel.coverageGroupId && panel.coverageGroupId === row.plan.coverageGroupId)));
+  if (index <= 0) return;
+  const previous = film[index - 1];
+  const shot = activeShot(project, previous.board.id, previous.plan.id);
+  const approved = approvedKeyframes(shot);
+  return approved?.end?.mediaUrl ?? approved?.start?.mediaUrl ??
+    (shot?.keyframes?.endFrame === 'wanted' ? workingPicture(shot, 'end') : undefined) ?? workingPicture(shot, 'start');
+}
+
 // The prompt uses opening/closing state and earlier frames across boards. For a
 // single alternate render, substitute it at its beat without adding another cut.
 // A Shot's own frame uses the light, cast and cameras of the Shot's Previs, whichever Previs is chosen now.
@@ -572,5 +604,5 @@ export function framePromptCut(source: FilmProject, node: VersionNode, panel: Sh
       board.id === node.id && panel.coverageGroupId && entry.coverageGroupId === panel.coverageGroupId ? panel : entry);
     nodes[board.id] = { ...board, shotList };
   }
-  return { project: { ...project, nodes }, node: nodes[node.id] };
+  return { project: { ...project, nodes }, node: nodes[node.id], shot, before: shot && previousPicture(project, node, panel) };
 }

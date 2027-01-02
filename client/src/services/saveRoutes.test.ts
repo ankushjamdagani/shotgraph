@@ -11,9 +11,9 @@ function projectRoutes() {
   return files.flatMap((file) => {
     const source = readFileSync(path.join(SERVER, file), 'utf8');
     const base = source.match(/const BASE = ['`]([^'`]+)['`]/)?.[1] ?? '';
-    return [...source.matchAll(/server\.(post|put|patch|delete)\s*(?:<[^;]{0,400}?>)?\(\s*(?:['"`]([^'"`]+)['"`]|(\w+))/g)].map(([, method, literal, name]) => {
+    return [...source.matchAll(/server\.(post|put|patch|delete)\s*(?:<[^;]{0,400}?>)?\(\s*(?:['"`]([^'"`]+)['"`]|(\w+)(?:\s*\+\s*['"]([^'"]+)['"])?)/g)].map(([, method, literal, name, suffix]) => {
       const named = name && source.match(new RegExp(`const ${name} = ['\`]([^'\`]+)['\`]`))?.[1];
-      const route = (literal ?? named ?? `unknown:${name} in ${file}`).replace('${BASE}', base);
+      const route = (literal ?? named ?? `unknown:${name} in ${file}`).replace('${BASE}', base) + (suffix ?? '');
       return { method: method.toUpperCase(), route };
     });
   }).filter(({ route }) => route.startsWith('/api/projects/:id') || route.startsWith('unknown:'));
@@ -50,6 +50,8 @@ describe('what counts as a save', () => {
         "POST /nodes/:nodeId/motion/export",
         "POST /nodes/:nodeId/plans/:planId/ways",
         "POST /nodes/:nodeId/take-batch",
+        "POST /nodes/:shotId/keyframes",
+        "POST /nodes/:shotId/keyframes/change",
         "POST /shot-plan-batch",
         "POST /writing/alternatives",
         "POST /writing/next-question",
@@ -116,13 +118,11 @@ describe('what counts as a save', () => {
         "POST /nodes/:previsId/shots/:planId/move-clips/attach",
         "POST /nodes/:previsId/shots/:planId/rehearsal-frames",
         "POST /nodes/:previsId/shots/:planId/unapprove",
-        "POST /nodes/:sceneId/keyframes",
+        "POST /nodes/:sceneId/keyframes/batch",
         "POST /nodes/:shotId/keyframe-approval",
         "POST /nodes/:shotId/keyframe-approval/keep",
-        "POST /nodes/:shotId/keyframes",
-        "POST /nodes/:shotId/keyframes",
-        "POST /nodes/:shotId/keyframes",
-        "POST /nodes/:shotId/keyframes",
+        "POST /nodes/:shotId/keyframes/end-intent",
+        "POST /nodes/:shotId/keyframes/select",
         "POST /nodes/:takeId/keep-video-take",
         "POST /nodes/:takeId/reuse-take",
         "POST /save",

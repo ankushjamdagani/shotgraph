@@ -64,11 +64,21 @@ export type StoryboardFrameStyle = typeof STORYBOARD_FRAME_STYLES[number];
  * frame can be reproduced, versioned, or flagged stale.
  */
 export const frameRefinementSchema = z.object({
+  shotBefore: z.boolean().optional(),
   direction: z.string().trim().max(1000).optional(),
   negative: z.string().trim().max(500).optional(),
   references: z.array(z.object({assetId:z.string().min(1),variantId:z.string().min(1)}).strict()).max(2).optional(),
 }).strict();
 export type FrameRefinement = z.infer<typeof frameRefinementSchema>;
+
+export const frameChangeSchema = z.object({
+  frameId: z.string().min(1),
+  direction: z.string().trim().max(1000).optional(),
+  notes: z.array(z.object({
+    x: z.number().min(0).max(1), y: z.number().min(0).max(1), text: z.string().trim().min(1).max(300),
+  }).strict()).max(8),
+}).strict();
+export type FrameChange = z.infer<typeof frameChangeSchema>;
 
 export const storyboardFrameSchema = z
   .object({
@@ -90,6 +100,8 @@ export const storyboardFrameSchema = z
     refinement: frameRefinementSchema.optional(),
     /** The pictures it was made from. Its files stay deletable: `mediaReferences` skips them. */
     madeFrom: madeFromSchema.optional(),
+    changedFrom: frameChangeSchema.optional(),
+    madeInSec: z.number().nonnegative().optional(),
     /** Signature of the panel inputs used for this frame; drives the stale badge. */
     panelSignature: z.string().max(160).optional(),
     styleHash: z.string().min(1).optional(),
@@ -145,6 +157,10 @@ export const shotKeyframesSchema = z.object({
 export type ShotKeyframes = Omit<z.infer<typeof shotKeyframesSchema>, 'takes'> & { takes: StoryboardFrame[] };
 
 export type StoryboardFrame = z.infer<typeof storyboardFrameSchema>;
+
+// Changes inherit the original's signature. Imports have none, even after successive changes.
+export const basedOnImport = (frame: StoryboardFrame) =>
+  frame.source === 'imported' || Boolean(frame.changedFrom && !frame.panelSignature);
 
 export const shotPlanSchema = z
   .object({
@@ -345,7 +361,7 @@ export function isFrameStale(
   frame: StoryboardFrame | undefined,
   options: ShotPlanSignatureOptions = {},
 ): boolean {
-  if (!frame || frame.source !== 'generated') return false;
+  if (!frame || basedOnImport(frame) || frame.source !== 'generated') return false;
   if (!frame.panelSignature) return true;
   return (
     frame.panelSignature !==

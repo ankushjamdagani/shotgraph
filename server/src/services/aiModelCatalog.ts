@@ -1,3 +1,4 @@
+import { priceFor } from '../observability/pricing.js';
 import type { AiOutputMedia } from '../domain/aiActions.js';
 import type { VoiceProviderDescriptor } from '../domain/voice.js';
 import { DEFAULT_OLLAMA_MODEL, listOllamaModels } from '../runners/ollamaRunner.js';
@@ -229,6 +230,7 @@ export async function getAiModelCatalog(
           location,
           available: !providerUnavailable,
           acceptsReference: Boolean(provider.capabilities?.imageToImage),
+          ...(priceFor('image', provider.id, model.id)?.billing === 'subscription' ? { cost: 'your subscription' } : {}),
           ...(providerUnavailable ? { reason: providerUnavailable } : {}),
         });
       }

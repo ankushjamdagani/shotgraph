@@ -53,3 +53,11 @@ describe('framePictures', () => {
     expect(pictureLines([camera, cabin, mara])).toMatch(/^Reference image 2 is the place, cabin.* Reference image 3 is mara/);
   });
 });
+
+it('puts the start after the camera and the previous shot after explicit picks', () => {
+  const otherEnd = picture('other_end', 'Start'), shotBefore = picture('shot_before', 'Before');
+  expect(make({ location: undefined, otherEnd, shotBefore, picked: [picture('picked', 'hat')] }).sent)
+    .toEqual(['Camera 2', 'Start', 'hat', 'Before']);
+  expect(make({ otherEnd, shotBefore, limit: 1 }).sent).toEqual(['Camera 2']);
+  expect(pictureLines([camera, otherEnd, shotBefore])).toContain('Reference image 2 is how this shot starts');
+});

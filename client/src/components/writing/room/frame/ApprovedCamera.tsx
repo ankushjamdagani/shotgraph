@@ -5,7 +5,7 @@ import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../../../canvas/graph/PrevisViewport3D';
 
 /** The camera a frame is drawn over: its picture, or the set itself while there is none. */
-export function ApprovedCamera({ project, node, still }: { project: FilmProject; node: VersionNode; still?: string }) {
+export function ApprovedCamera({ project, node, still, label = 'Approved camera' }: { project: FilmProject; node: VersionNode; still?: string; label?: string }) {
   const snapshot = node.sourceRehearsal;
   const camera = snapshot?.camera;
   const src = still ?? resolveMediaPreviewSrc(project.id, snapshot?.frames?.startUrl);
@@ -43,7 +43,7 @@ export function ApprovedCamera({ project, node, still }: { project: FilmProject;
           <span>No approved camera yet</span>
         </div>
       )}
-      <span className="absolute left-3 top-3 rounded-md bg-surface px-3 py-2 text-xs font-medium text-text-primary">Approved camera</span>
+      <span className="absolute left-3 top-3 rounded-md bg-surface px-3 py-2 text-xs font-medium text-text-primary">{label}</span>
     </div>
   );
 }

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { changes, directions, draftStore, type Notes } from './frameDrafts';
+import type { ProjectJob } from '../../../activity/projectJobs';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StoryboardFrame } from '../../../../../../server/src/domain/storyboard';
 import type { StyleConflict, StyleConflictSource } from '../../../../../../server/src/domain/styleConflicts';
 import { ApiError, apiFetch, decisionRequired } from '../../../../services/api';
@@ -38,16 +40,18 @@ export interface FrameStyleConflict {
   source: StyleConflictSource;
 }
 
-type Words = Record<string, FrameRefinement>;
-/** What was written for frames that are not made yet, by shot. Outside the component: a frame may be done while another shot is open. */
-const unsentWords = new Map<string, Words>();
-const noWords: Words = {};
-const listeners = new Set<() => void>();
-const onWords = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-function changeWords(shotId: string, change: (words: Words) => Words) {
-  unsentWords.set(shotId, change(unsentWords.get(shotId) ?? noWords));
-  listeners.forEach((listener) => listener());
+interface Waiting {
+  id?: string;
+  which: KeyframeEnd;
+  changeOf?: string;
+  startedAt: number;
+  total: number;
+  model?: string;
+  cancelled?: boolean;
+  received?: () => void;
 }
+const pending = draftStore<Waiting[]>();
+const failed = draftStore<(Waiting & { message: string })[]>();
 
 export function useShotFrames({
   project,
@@ -63,9 +67,9 @@ export function useShotFrames({
   onEndToggled?: (endWanted: boolean) => void;
 }) {
   const [status, setStatus] = useState<KeyframesStatusResponse>();
-  const edits = useSyncExternalStore(onWords, () => unsentWords.get(node.id) ?? noWords);
+  const key = project.id + '/' + node.id + '/';
+  const edits = { start: directions.useValue(key + 'start'), end: directions.useValue(key + 'end') };
   const [statusError, setStatusError] = useState('');
-  const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [selecting, setSelecting] = useState(false);
   const [togglingEndIntent, setTogglingEndIntent] = useState(false);
@@ -88,13 +92,6 @@ export function useShotFrames({
   const endKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
     requireReference: Boolean((status?.next ?? status?.composition)?.end),
   });
-
-  const editKey = (which: KeyframeEnd, take?: StoryboardFrame) => which + ':' + (take?.id ?? 'new');
-  const settings = (which: KeyframeEnd, take?: StoryboardFrame) => edits[editKey(which, take)] ?? take?.refinement ?? {};
-  const updateRefinement = (which: KeyframeEnd, take: StoryboardFrame | undefined, patch: Partial<FrameRefinement>) => {
-    const current = settings(which, take);
-    changeWords(node.id, (old) => ({ ...old, [editKey(which, take)]: { ...current, ...patch } }));
-  };
 
   const statusAbortRef = useRef<AbortController | null>(null);
   const fetchStatus = useCallback(async () => {
@@ -134,7 +131,8 @@ export function useShotFrames({
 
   const pollKeyframeJob = useCallback(
     async (jobId: string, signal?: AbortSignal) => {
-      for (let attempt = 0; attempt < 240; attempt += 1) {
+      // Several frames wait for each other at the provider, so this outlasts a slow model.
+      for (let attempt = 0; attempt < 1500; attempt += 1) {
         if (signal?.aborted) return undefined;
         await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 300 : 1200));
         if (signal?.aborted) return undefined;
@@ -154,54 +152,59 @@ export function useShotFrames({
     [project.id, node.id],
   );
 
-  const activePollRef = useRef<Set<string>>(new Set());
-  const applyJobResult = useCallback(
-    async (which: KeyframeEnd, final: { project?: FilmProject; stale?: boolean; job?: { status?: string; error?: string; stale?: boolean } }) => {
-      if (final.project) onUpdateProject(final.project);
-      if (!mountedRef.current) return;
-      if (final.job?.status === 'failed') {
-        const message = final.job.error || `Could not generate ${which} frame.`;
-        setLocalErrors((prev) => ({ ...prev, [which]: message }));
-        toast.error(message);
-      } else if (final.stale || final.job?.stale) {
-        toast.warning('The shot changed while this frame was drawn. It is kept in history but not picked.');
-      }
-      await fetchStatus();
-    },
-    [fetchStatus, onUpdateProject],
-  );
+  const settings = (which: KeyframeEnd) =>
+    edits[which] ?? (which === 'start' ? startWorkingTake : endWorkingTake)?.refinement ?? {};
+  const updateRefinement = (which: KeyframeEnd, patch: Partial<FrameRefinement>) =>
+    directions.write(key + which, { ...settings(which), ...patch });
 
-  // Resume any running keyframe job for this shot on mount.
+  const jobs = pending.useValue(key) ?? [];
+  const failures = failed.useValue(key) ?? [];
+  const generating = { start: jobs.some(j => j.which === 'start'), end: jobs.some(j => j.which === 'end') };
+  const updateJobs = (fn: (list: Waiting[]) => Waiting[]) => pending.write(key, fn(pending.read(key) ?? []));
+  const cancel = async (job: Waiting) => {
+    job.cancelled = true;
+    if (job.id) await apiFetch(`/api/projects/${project.id}/jobs/${job.id}/cancel`, { method: 'POST' });
+  };
+
+  async function follow(job: Waiting, start?: () => Promise<string>) {
+    updateJobs(list => [...list, job]);
+    try {
+      if (start) job.id = await start();
+      if (!job.id) throw new Error('The frame job could not be started.');
+      if (job.cancelled) await cancel(job);
+      const final = await pollKeyframeJob(job.id);
+      if (final?.project) onUpdateProject(final.project);
+      if (final?.job?.status === 'failed') throw new Error(final.job.error || 'The frame was not made.');
+      if (final?.job?.status === 'complete') {
+        job.received?.();
+        if (final.job.stale) toast.warning('The shot changed while this frame was drawn. It is kept in history but not picked.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The frame was not made.';
+      failed.write(key, [...failed.read(key) ?? [], { ...job, message }]);
+      if (mountedRef.current && !job.changeOf) setLocalErrors(prev => ({ ...prev, [job.which]: message }));
+    } finally {
+      updateJobs(list => list.filter(item => item !== job));
+      if (mountedRef.current) void fetchStatus();
+    }
+  }
+
+  const resume = useRef(follow);
+  resume.current = follow;
   useEffect(() => {
     const controller = new AbortController();
     void apiFetch(`/api/projects/${project.id}/jobs`, { signal: controller.signal, errorToast: false })
-      .then(async (res) => {
+      .then(res => res.json()).then(({ jobs }: { jobs: ProjectJob[] }) => {
         if (controller.signal.aborted) return;
-        const data = await res.json().catch(() => ({}));
-        const running = (data.jobs ?? []).find(
-          (j: { registry?: string; nodeId?: string; kind?: string; status?: string; jobId?: string; which?: KeyframeEnd }) =>
-            j.registry === 'plan' && j.nodeId === node.id && j.kind === 'keyframe' && j.status === 'waiting',
-        );
-        if (!running?.jobId || activePollRef.current.has(running.jobId)) return;
-        activePollRef.current.add(running.jobId);
-        const which: KeyframeEnd = running.which ?? 'start';
-        setGenerating((prev) => ({ ...prev, [which]: true }));
-        try {
-          const final = await pollKeyframeJob(running.jobId, controller.signal);
-          if (final && !controller.signal.aborted) await applyJobResult(which, final);
-        } catch (err) {
-          if (!controller.signal.aborted && mountedRef.current) {
-            const msg = err instanceof Error ? err.message : 'Could not check frame generation.';
-            setLocalErrors((prev) => ({ ...prev, [which]: msg }));
-          }
-        } finally {
-          activePollRef.current.delete(running.jobId);
-          if (mountedRef.current) setGenerating((prev) => ({ ...prev, [which]: false }));
+        const running = jobs.filter(j => j.registry === 'plan' && j.nodeId === node.id && j.kind === 'keyframe' && j.status === 'waiting');
+        for (const j of running) {
+          if (pending.read(key)?.some(item => item.id === j.id || !item.id)) continue;
+          void resume.current({ id: j.id, which: j.which ?? 'start', changeOf: j.changeOf, model: j.modelId,
+            startedAt: j.startedAt, total: running.filter(other => other.which === j.which && other.changeOf === j.changeOf).length });
         }
-      })
-      .catch(() => {});
+      }).catch(() => {});
     return () => controller.abort();
-  }, [project.id, node.id, pollKeyframeJob, applyJobResult]);
+  }, [key, node.id, project.id]);
 
   const handleToggleEndIntent = async () => {
     setTogglingEndIntent(true);
@@ -224,52 +227,33 @@ export function useShotFrames({
     }
   };
 
-  const handleGenerate = async (which: KeyframeEnd) => {
-    const workingTake = which === 'start' ? startWorkingTake : endWorkingTake;
-    const action = which === 'end' ? endKeyframeAction : startKeyframeAction;
-    if (!action.ready) {
+  const changeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, { requireReference: true });
+  const handleGenerate = async (which: KeyframeEnd, count = 1, change?: { frameId: string; draft: Notes; marked?: string }) => {
+    const action = change ? changeAction : which === 'end' ? endKeyframeAction : startKeyframeAction;
+    const parsed = parseImageModelId(action.model?.id);
+    if (!action.ready || !parsed) {
       toast.error(action.unavailableReason || 'Choose a model first.');
       return;
     }
-    const parsed = parseImageModelId(action.model?.id);
-    if (!parsed) return;
-    if (which === 'end' && !(status?.next ?? status?.composition)?.end) return;
-
-    const sent = settings(which, workingTake);
-    setGenerating((prev) => ({ ...prev, [which]: true }));
-    setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
-    try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes`, {
-        method: 'POST',
-        errorToast: false,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          which,
-          refinement: sent,
-          providerId: parsed.providerId,
-          modelId: parsed.modelId,
-          workflowId: parsed.workflowId,
-          style: 'cinematic_frame',
-        }),
+    if (!change && which === 'end' && !(status?.next ?? status?.composition)?.end) return;
+    const sent = settings(which);
+    const received = () => change ? changes.received(change.frameId, change.draft) : directions.received(key + which, sent);
+    const body = change ? {
+      frameId: change.frameId, direction: change.draft.direction, marked: change.marked,
+      notes: change.draft.notes.filter(note => note.text.trim()),
+    } : { refinement: sent };
+    const url = `/api/projects/${project.id}/nodes/${node.id}/keyframes${change ? '/change' : ''}`;
+    failed.write(key, (failed.read(key) ?? []).filter(j => j.which !== which || j.changeOf !== change?.frameId));
+    setLocalErrors(prev => ({ ...prev, [which]: undefined }));
+    await Promise.all(Array.from({ length: count }, () => follow({
+      which, changeOf: change?.frameId, startedAt: Date.now(), model: action.model?.label, total: count, received,
+    }, async () => {
+      const response = await apiFetch(url, {
+        method: 'POST', errorToast: false, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...parsed, which, ...body, style: 'cinematic_frame', requestId: crypto.randomUUID() }),
       });
-      const result = await response.json().catch(() => ({}));
-      if (result.job?.id) activePollRef.current.add(result.job.id);
-      try {
-        const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
-        if (final?.job?.status === 'complete') changeWords(node.id, ({ [editKey(which, workingTake)]: now, ...rest }) =>
-          // The new frame carries these words now. What was typed meanwhile goes on with it.
-          now && now !== sent && final.job.frameId ? { ...rest, [`${which}:${final.job.frameId}`]: now } : rest);
-        await applyJobResult(which, final);
-      } finally {
-        if (result.job?.id) activePollRef.current.delete(result.job.id);
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : `Could not generate ${which} frame.`;
-      if (mountedRef.current) setLocalErrors((prev) => ({ ...prev, [which]: message }));
-      toast.error(message);
-    } finally {
-      if (mountedRef.current) setGenerating((prev) => ({ ...prev, [which]: false }));
-    }
+      return (await response.json()).job.id;
+    })));
   };
 
   /** False when the picture was not kept. */
@@ -403,7 +387,7 @@ export function useShotFrames({
     endTakes,
     startWorkingTake,
     endWorkingTake,
-    generating,
+    generating, jobs, failures, changeAction, cancel,
     importing,
     selecting,
     togglingEndIntent,

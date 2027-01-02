@@ -1,3 +1,4 @@
+import { changePrompt, withMarkedCopy, type PreparedChange } from './frameChange.js';
 import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { captureLineageSafely } from '../observability/lineageSnapshot.js';
 import type { StoryboardFrame, StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
@@ -18,6 +19,7 @@ export interface FrameGenerationOptions {
   style: StoryboardFrameStyle;
   aspectRatio?: string;
   keyframe?: { shot: VersionNode; which: 'start' | 'end'; refinement?:StoryboardFrame['refinement'] };
+  change?: PreparedChange;
   signal?: AbortSignal;
 }
 
@@ -52,9 +54,10 @@ async function generateFrameForPanel(options: {
 async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: ShotPlan, frameOptions: FrameGenerationOptions, provider: ImageProvider): Promise<StoryboardFrame> {
   frameOptions.signal?.throwIfAborted();
   const { shot, which } = frameOptions.keyframe ?? {};
-  const composition = shot && which ? resolveShotComposition(project, shot, which) : undefined;
+  const { change } = frameOptions;
+  const composition = !change && shot && which ? resolveShotComposition(project, shot, which) : undefined;
   const owner = shot ?? node;
-  if (which === 'end' && !composition) {
+  if (!change && which === 'end' && !composition) {
     throw Object.assign(new Error(END_ERROR), { statusCode: 422 });
   }
   if (composition && !provider.capabilities.imageToImage) {
@@ -63,14 +66,21 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
     const built = buildStoryboardFramePrompt({
       ...framePromptCut(project, node, panel, shot),
-      panel, keyframe: !!shot, refinement:frameOptions.keyframe?.refinement,
+      panel, which, keyframe: !!shot, refinement: change?.frame.refinement ?? frameOptions.keyframe?.refinement,
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
       aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
       referenceLimit: referenceLimit(provider.capabilities),
       ...(composition ? { composition } : {}),
     });
-    recordInput({ panel, frameOptions: { ...frameOptions, signal: undefined, keyframe: shot?.id }, composition }, span);
+    if (change) {
+      built.prompt = changePrompt(change.change, Boolean(change.copy));
+      built.referenceImagePaths = change.paths;
+      built.referenceTrace = change.paths.map(path => ({ path, used: true, kind: 'explicit' }));
+      built.sections = [];
+      built.renderAspectRatio = change.frame.renderAspectRatio ?? built.renderAspectRatio;
+    }
+    recordInput({ panel, frameOptions: { ...frameOptions, change: change?.change, signal: undefined, keyframe: shot?.id }, composition }, span);
     recordPrompt({ prompt: built.prompt, negative: built.negativePrompt, sections: built.sections, references: built.referenceTrace }, span);
     setAttrs({ 'studio.prompt.hash': built.promptHash, 'studio.panel.signature': built.panelSignature, 'studio.image.aspect_ratio': built.renderAspectRatio }, span);
     return built;
@@ -78,8 +88,11 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
 
   const modelId = resolveModelForProvider(provider, frameOptions.modelId, 'explicit');
 
-  const result = await provider.generate(
-    {
+  let madeInSec = 0;
+  const result = await withMarkedCopy(change?.copy, async () => {
+    frameOptions.signal?.throwIfAborted();
+    const start = performance.now();
+    const output = await provider.generate({
       projectRoot,
       assetId: `storyboard_${owner.id}`,
       prompt: prompt.prompt,
@@ -89,9 +102,10 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       aspectRatio: prompt.renderAspectRatio,
       count: 1,
       referenceImagePaths: prompt.referenceImagePaths,
-    },
-    frameOptions.signal ?? new AbortController().signal,
-  );
+    }, frameOptions.signal ?? new AbortController().signal);
+    madeInSec = (performance.now() - start) / 1000;
+    return output;
+  });
 
   frameOptions.signal?.throwIfAborted();
   const image = result.images[0];
@@ -108,6 +122,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     planId: panel.id,
     bytes: image.bytes,
     source: 'generated',
+    madeInSec,
     providerId: provider.id,
     modelId,
     workflowId: frameOptions.workflowId,
@@ -129,6 +144,12 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     ...(composition && which ? {
       compositionSource: { kind: 'previs' as const, rehearsalId: composition.rehearsalId, ...(composition.cameraId ? { cameraId: composition.cameraId, cameraNumber: composition.cameraNumber } : {}), previsNodeId: composition.previsNodeId, frameUrl: composition.path, which },
     } : {}),
+    ...(change && {
+      changedFrom: change.change, style: change.frame.style, refinement: change.frame.refinement,
+      madeFrom: change.frame.madeFrom, compositionSource: change.frame.compositionSource,
+      aspectRatio: change.frame.aspectRatio, renderAspectRatio: change.frame.renderAspectRatio,
+      promptHash: change.frame.promptHash, panelSignature: change.frame.panelSignature, styleHash: change.frame.styleHash,
+    }),
   }));
 }
 

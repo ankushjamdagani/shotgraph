@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { Tooltip } from '../ui/tooltip';
+import { shortModel } from './modelCost';
 import type { AiActionState, AiModelOption } from './useAiAction';
 
 export interface AiActionButtonProps {
@@ -70,7 +71,7 @@ export function AiModelMenu({ action, open, onOpenChange, align = 'end', extra, 
                 />
                 <span className="min-w-0">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-text-primary">
-                    <span className="truncate">{option.label}</span>
+                    <span className="break-words">{/^default\b/i.test(option.label) ? shortModel(option.label) : option.label}</span>
                     {isDefault && (
                       <span className="shrink-0 rounded border border-subtle bg-card px-1.5 py-0.5 text-xs font-normal text-text-muted">
                         Default
@@ -86,7 +87,7 @@ export function AiModelMenu({ action, open, onOpenChange, align = 'end', extra, 
               </span>
               <span className="shrink-0 text-right font-mono text-xs text-text-muted">
                 <span>{option.location === 'local' ? 'Local' : 'Hosted'}</span>
-                {option.cost ? <span className="ml-1.5">{option.cost}</span> : null}
+                {option.cost ? <span className="block">{option.cost}</span> : null}
               </span>
             </DropdownMenuItem>
           );

@@ -152,8 +152,8 @@ test('Frame and take: one button walks from frame to take, and a new camera asks
     const main = (name: string) => room.getByRole('button', { name, exact: true });
     await expect(main('Make the frame')).toBeVisible();
     await room.getByLabel('Import a frame').setInputFiles({ name: 'start.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1X1, 'base64') });
-    await expect(room.getByRole('group', { name: 'Frames of this shot' })).toHaveText('Frame 1');
-    await main('Approve, go to the take').click();
+    await expect(main('Frame 1')).toHaveAttribute('aria-pressed', 'true');
+    await main('Approve frame 1, go to the take').click();
     await expect(main('Make the take')).toBeEnabled();
 
     // The words for every take are added to the plan, and saved before leaving.

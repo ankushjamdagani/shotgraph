@@ -4,7 +4,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { cameraOf } from './cameras';
 import { test, expect, writeScriptScenes, PNG_1X1 } from './fixtures';
 import { fakeLanguageModel } from './languageModel';
-import { expectSaved, undoButton, cameraControls, openShot, switchTheme, openWarnings, expectWarning } from './steps';
+import { expectSaved, undoButton, cameraControls, openShot, switchTheme } from './steps';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -118,7 +118,7 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
   test.setTimeout(180_000);
   // A server that takes one picture, and remembers what it was given.
   const uploads: string[] = [], prompts: string[] = [], jobs = new Set<string>();
-  let release = true, made = 0;
+  let release = true, made = 0, failNext = false;
   const provider = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const json = (value: unknown) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
@@ -129,6 +129,7 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     if (url.pathname === '/upload/image') { uploads.push(body.toString('latin1')); return json({ name: 'sent.png', subfolder: '', type: 'input' }); }
     if (url.pathname === '/prompt') {
       prompts.push(JSON.parse(body.toString()).prompt.text.inputs.text);
+      if (failNext) { failNext = false; res.statusCode = 400; return json({ error: 'No image' }); }
       const id = randomUUID();
       jobs.add(id);
       return json({ prompt_id: id });
@@ -163,7 +164,7 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     // Before the first frame: the camera's picture, and what the frame will be made from.
     const madeFrom = room.getByRole('region', { name: 'Made from' });
     const tiles = madeFrom.getByRole('listitem');
-    await expect(room.getByText('Approved camera', { exact: true })).toBeVisible();
+    await expect(room.getByText('What the camera sees', { exact: true })).toBeVisible();
     await expect(tiles).toHaveText(['Camerathe framing', 'Ferry cabinthe place', 'Marain the shot', 'Tomasin the shot']);
     await expect(madeFrom).toContainText('Made without a 3D set, so surroundings may not match other shots.');
     await look(page, 'frame-first');
@@ -190,14 +191,12 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     // Everything the model gets, numbered as it is sent.
     await room.getByLabel('What should it look like?').fill('Blue night, one warm lamp');
     await room.getByLabel('Leave out').fill('Logos');
-    await madeFrom.getByRole('button', { name: 'See all' }).click();
-    const all = room.getByRole('region', { name: 'What the model gets' });
-    await expect(all.getByRole('list', { name: 'Pictures' }).getByRole('listitem')).toHaveCount(5);
-    await expect(all).toContainText('Mara, no room');
+    const all = room.locator('details').filter({ hasText: 'Words sent along' });
+    await all.locator('summary').click();
     await expect(all).toContainText('Blue night, one warm lamp');
     await expect(all).toContainText('Logos');
     await look(page, 'frame-sent');
-    await all.getByRole('button', { name: 'Close' }).click();
+    await all.locator('summary').click();
 
     // The server's own model takes the camera's picture only. The screen says so, and that is what it gets.
     await useModel(`workflow:${workflow.id}`);
@@ -206,13 +205,14 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     release = false;
     const main = (name: string) => room.getByRole('button', { name, exact: true });
     await main('Make the frame').click();
-    await expect(room.getByText('Making frame 1')).toBeVisible();
+    await expect(room.getByText(/Making a frame with/)).toBeVisible();
     await look(page, 'frame-making');
+    await expect.poll(() => prompts.length).toBe(1);
     await main('Cancel').click();
     await expect(main('Make the frame')).toBeEnabled({ timeout: 15_000 });
     await expect(room.getByLabel('What should it look like?')).toHaveValue('Blue night, one warm lamp');
     await main('Make the frame').click();
-    await expect(room.getByText('Making frame 1')).toBeVisible();
+    await expect(room.getByText(/Making a frame with/)).toBeVisible();
     // Words typed meanwhile go on with the new frame, also when it is done while another shot is open.
     await room.getByLabel('What should it look like?').fill('Colder than that');
     await openShot(page, 5, 2);
@@ -220,8 +220,11 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await expect.poll(async () => (await shot()).keyframes?.takes.length, { timeout: 30_000 }).toBe(1);
     await openShot(page, 5, 1);
     await tab(room, 'Frame').click();
-    await expect(room.getByLabel('What should be different?')).toHaveValue('Colder than that', { timeout: 15_000 });
-    await expect(room.getByRole('group', { name: 'Frames of this shot' })).toHaveText('Frame 1', { timeout: 30_000 });
+    await expect(main('Frame 1')).toHaveAttribute('aria-pressed', 'true');
+    const starts = room.getByRole('region', { name: 'How it starts' });
+    const newStart = starts.getByRole('button', { name: 'New frame' });
+    await newStart.click();
+    await expect(room.getByLabel('What should be different?')).toHaveValue('Colder than that');
     // Once for the one that was cancelled.
     expect(uploads).toHaveLength(2);
     expect(prompts[1]).toContain('Blue night, one warm lamp');
@@ -232,39 +235,62 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
 
     // Another one, held against the first.
     await room.getByLabel('What should be different?').fill('Warmer light from the corridor');
-    await main('Make another frame').click();
-    const versions = room.getByRole('group', { name: 'Frames of this shot' });
-    await expect(versions).toContainText('Frame 2 of 2', { timeout: 30_000 });
-    await expect(room.getByLabel('What should be different?')).toHaveValue('Warmer light from the corridor');
-    await versions.getByRole('button', { name: 'Frame 2 of 2' }).click();
+    await room.getByRole('radio', { name: '2' }).check();
+    failNext = true;
+    await main('Make 2 frames').click();
+    await expect(main('Frame 2')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(room.getByRole('alert')).toContainText('1 of 2 frames was not made');
+    await main('Try again').click();
+    await expect(main('Frame 3')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    expect(prompts).toHaveLength(5);
+    await main('Frame 1').click();
+    await expect(main('Frame 1')).toHaveAttribute('aria-pressed', 'true');
+    await main('Frame 2').click();
+    await expect(main('Frame 2')).toHaveAttribute('aria-pressed', 'true');
     await look(page, 'frame-list');
-    await page.getByRole('menuitemradio', { name: /Frame 1 Blue night, one warm lamp/ }).click();
-    await expect(versions).toContainText('Frame 1 of 2');
-    await versions.getByRole('button', { name: 'Next frame' }).click();
-    await expect(versions).toContainText('Frame 2 of 2');
     await main('Compare').click();
-    await expect(room.getByRole('group', { name: 'Frame 2 next to' }).getByRole('button', { name: 'Camera 1' })).toHaveAttribute('aria-pressed', 'true');
+    const line = room.getByRole('slider', { name: 'Move the line' });
+    await line.press('ArrowRight');
+    await expect(line).toHaveAttribute('aria-valuenow', '52');
+    await line.press('Home');
+    await expect(line).toHaveAttribute('aria-valuenow', '0');
+    await line.press('End');
+    await expect(line).toHaveAttribute('aria-valuenow', '100');
     await look(page, 'frame-compare');
-    await main('Stop comparing').click();
-    await room.getByRole('button', { name: 'More for this frame' }).click();
-    await page.getByRole('menuitem', { name: 'What this frame was sent' }).click();
-    await expect(room.getByRole('region', { name: 'What frame 2 was sent' })).toContainText('Warmer light from the corridor');
-    await expect(room.getByRole('region', { name: 'What frame 2 was sent' })).toContainText('text, watermark');
     await page.keyboard.press('Escape');
+    await expect(line).toHaveCount(0);
+    await all.locator('summary').click();
+    await expect(all).toContainText('Warmer light from the corridor');
+    await expect(all).toContainText('text, watermark');
+    await room.getByRole('img', { name: 'Frame 2' }).click();
+    const pin = room.getByLabel('Note 1', { exact: true });
+    await expect(pin).toBeFocused();
+    await pin.fill('Brighten the lamp');
+    await main('Change it').click();
+    await expect(main('Frame 4')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(main('Frame 2')).toBeVisible();
+    expect(prompts.at(-1)).toContain('Brighten the lamp');
+    expect(prompts.at(-1)).toContain('% from the left');
+    expect(uploads.at(-1)).toContain(png.buffer.toString('latin1'));
+    await main('Frame 2').click();
+    await expect(main('Frame 2')).toHaveAttribute('aria-pressed', 'true');
 
     // How it ends: both are approved together, or the end is left out again.
     await main('Set how it ends').click();
-    await expect(main('How it ends')).toHaveAttribute('aria-pressed', 'true');
+    await expect(room.getByRole('region', { name: 'How it ends' }).getByRole('button', { name: 'New frame' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(madeFrom).toContainText('Not sent: How it starts');
     await look(page, 'frame-end');
-    await room.getByLabel('Import a frame').setInputFiles({ ...png, buffer: Buffer.concat([png.buffer, Buffer.from('end')]) });
-    await expect(room.getByRole('group', { name: 'Ends of this shot' })).toHaveText('End 1');
+    await room.getByRole('radio', { name: '1' }).check();
+    await main('Make the end frame').click();
+    await expect(main('End 1')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    const takes = (await shot()).keyframes.takes;
+    expect(takes.at(-1).madeFrom.noRoom[0]).toMatchObject({ role: 'other_end', path: takes[1].mediaUrl });
     await main('Approve both, go to the take').click();
     await expect(tab(room, 'Take')).toHaveAttribute('aria-selected', 'true');
     expect((await shot()).keyframes.approval.endFrameId).toBeTruthy();
     // Taken out again, no take may end on it. The start stays approved.
     await tab(room, 'Frame').click();
-    await main('How it ends').click();
-    await main('Remove').click();
+    await main('Leave out').click();
     await expect(main('Set how it ends')).toBeVisible();
     expect((await shot()).keyframes.approval.endFrameId).toBeUndefined();
     await main('Go to the take').click();
@@ -275,14 +301,14 @@ test('Frame: it is made from the pictures it names, starts and ends, and an olde
     await ok(await request.patch(`${base}/nodes/${previs.id}/shots/p-two/cameras/in-use`, { data: { revision: (await read()).revision, plannedDurationSec: 5 } }));
     await ok(await request.post(`${base}/nodes/${previs.id}/shots/p-two/cameras/in-use/approve`));
     await open('Frame');
-    const old = (await openWarnings(room)).getByRole('note').filter({ hasText: 'Frame 2 still shows the old camera' });
+    const old = room.getByRole('note').filter({ hasText: 'Frame 2 still shows the old camera' });
     await expect(old.getByRole('button', { name: 'Make it again' })).toBeEnabled();
     await look(page, 'frame-older');
     await old.getByRole('button', { name: 'Keep frame 2' }).click();
-    await expectWarning(room, 'Frame 2 still shows the old camera', false);
+    await expect(old).toHaveCount(0);
     await expect(main('Go to the take')).toBeVisible();
     expect((await shot()).keyframes.approval.startFrameId).toBe(approved);
-    expect((await shot()).keyframes.takes.filter((take: any) => take.which === 'start')).toHaveLength(2);
+    expect((await shot()).keyframes.takes.filter((take: any) => take.which === 'start')).toHaveLength(4);
   } finally {
     await new Promise<void>((resolve) => provider.close(() => resolve()));
   }

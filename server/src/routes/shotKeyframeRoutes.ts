@@ -3,7 +3,9 @@ import { planSignature, shotCastSignature } from '../domain/shotBundleReadiness.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { frameRefinementSchema, inCut, type KeyframeEnd, type ShotKeyframes } from '../domain/storyboard.js';
+import { listWorkflows } from '../services/comfyWorkflows.js';
+import { prepareChange, type PreparedChange } from '../services/frameChange.js';
+import { basedOnImport, frameChangeSchema, frameRefinementSchema, inCut, type KeyframeEnd, type ShotKeyframes } from '../domain/storyboard.js';
 import { planById, resolvePlan } from '../domain/shotPlan.js';
 import { currentTraceId } from '../observability/trace.js';
 import { shotApprovalState, shotKeyframeFreshness } from '../services/frameFreshness.js';
@@ -24,6 +26,8 @@ import {
 
 const whichSchema = z.enum(['start', 'end']);
 const generate = frameOptionsSchema.extend({ which: whichSchema, direction:z.string().trim().max(1000).optional(), refinement:frameRefinementSchema.optional(), requestId: z.string().min(1).max(120).optional() });
+const change = generate.extend({ ...frameChangeSchema.shape, marked: z.string().optional() })
+  .refine(input => input.direction || input.notes.length, 'Write a direction or a note.');
 const batch = generate.extend({
   scope: z.enum(['default', 'selected', 'all']), planIds: z.array(z.string().min(1)).optional(),
   onlyMissing: z.boolean().default(true), which: z.enum(['start', 'end', 'both']).optional(),
@@ -70,7 +74,7 @@ function batchPlan(project: FilmProject, sceneId: string, input: Batch) {
       const selected = keys.takes.find(t => t.which === which && t.id === keys.selection[field]);
       const approved = keys.takes.find(t => t.which === which && t.id === keys.approval?.[field]);
       const fresh = (frame: typeof selected) => shotKeyframeFreshness(project, shot, frame, which) === 'fresh';
-      return !(selected?.source === 'imported' || approved?.source === 'imported' || fresh(approved) || (input.onlyMissing && fresh(selected)));
+      return !((selected && basedOnImport(selected)) || (approved && basedOnImport(approved)) || fresh(approved) || (input.onlyMissing && fresh(selected)));
     });
     skipped += requested.length - ends.length;
     return { planId: panel.id, shotId: shot?.id, willCreateShot: !shot, ends };
@@ -118,14 +122,15 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     const project = withNewestCamera(loaded, params.shotId);
     const { shot, plan, planOwner } = target(project, params.shotId);
     const capabilities = input.providerId ? deps.imageRegistry.get(input.providerId).capabilities : undefined;
+    const cut = framePromptCut(project, planOwner, plan, shot);
     const built = buildStoryboardFramePrompt({
-      ...framePromptCut(project, planOwner, plan, shot), panel: plan, style: 'cinematic_frame', keyframe: true,
+      ...cut, which: input.which, panel: plan, style: 'cinematic_frame', keyframe: true,
       supportedAspectRatios: capabilities?.aspectRatios ?? [], aspectRatio: plan.aspectRatio, refinement: input.refinement,
       composition: resolveShotComposition(project, shot, input.which),
       ...(capabilities ? { referenceLimit: referenceLimit(capabilities) } : {}),
     });
     return {
-      pictures: built.pictures!, prompt: built.prompt, negative: built.negativePrompt,
+      before: cut.before, pictures: built.pictures!, prompt: built.prompt, negative: built.negativePrompt,
       sections: built.sections.map(({ key, text }) => ({ key, text })),
     };
   });
@@ -240,13 +245,22 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     return { panels: batchPlan(project, params.sceneId, input).panels };
   });
 
-  async function enqueue(id: string, nodeId: string, input: Batch | z.infer<typeof generate>) {
+  async function enqueue(id: string, nodeId: string, input: Batch | z.infer<typeof generate> | z.infer<typeof change>) {
     const multiple = 'scope' in input;
-    const key = JSON.stringify([id, nodeId, input.which, input.requestId ?? input]);
+    const key = JSON.stringify([id, nodeId, input.which, 'frameId' in input ? 'change' : 'make', input.requestId ?? ('frameId' in input ? nanoid() : input)]);
     const existing = findStoryboardJob(key);
     if (existing) return existing;
     const { project, projectRoot } = await load(id);
-    if (!multiple) {
+    let prepared: PreparedChange | undefined;
+    if ('frameId' in input) {
+      const { shot } = target(project, nodeId);
+      const frame = shot.keyframes?.takes.find(t => t.id === input.frameId && t.which === input.which);
+      const { frameId, direction, notes } = input;
+      if (input.providerId === 'comfyui' && !(await listWorkflows(project)).some(workflow =>
+        workflow && workflow.id === input.workflowId && workflow.kind === 'image' && workflow.reference)) fail('Choose a workflow that takes pictures.');
+      prepared = await prepareChange(projectRoot, frame, { frameId, direction, notes },
+        referenceLimit(deps.imageRegistry.get(input.providerId).capabilities), input.marked);
+    } else if (!multiple) {
       const { shot } = target(project, nodeId);
       if (cameraWithdrawn(project, shot)) fail(NO_CAMERA);
       if (input.which === 'end' && !resolveShotComposition(project, shot, 'end')) {
@@ -290,7 +304,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     const job: KeyframeJob = {
       id: 'sbj_' + nanoid(8), projectId: id, nodeId, kind: multiple ? 'keyframe-batch' : 'keyframe',
       status: 'queued', createdAt: now, updatedAt: now, traceId: currentTraceId(), requestId: input.requestId,
-      which: input.which, options: { providerId, modelId, workflowId, style, aspectRatio },
+      changeOf: prepared?.frame.id, which: input.which, options: { providerId, modelId, workflowId, style, aspectRatio },
       counts: { skipped, failed: 0, completed: 0, stale: 0 },
       ...(multiple ? { items: [...new Set(tasks.map(task => task.plan.id))].map(planId => ({ nodeId, planId, status: 'queued' as const })) } : {}),
     };
@@ -303,10 +317,10 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         try {
           const frame = await generateFrame({
             projectRoot, project: snapshot, node: planOwner, panel: plan, provider,
-            frameOptions: { ...job.options, keyframe: { shot, which, refinement:input.refinement ?? (input.direction ? {direction:input.direction}:undefined) }, signal },
+            frameOptions: { ...job.options, change: prepared, keyframe: { shot, which, refinement:input.refinement ?? (input.direction ? {direction:input.direction}:undefined) }, signal },
           });
           if (signal.aborted) return;
-          const { stale } = await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint });
+          const { stale } = await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint, selected: shot.keyframes?.selection[`${which}FrameId`] ?? null });
           job.counts[stale ? 'stale' : 'completed']++;
           // The last of a shot's frames settles it, unless one failed.
           if (item && item.status !== 'failed' && tasks.filter(task => task.plan.id === plan.id).at(-1)?.which === which) item.status = 'done';
@@ -316,7 +330,8 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
           job.counts.failed++;
           job.error = (error as Error).message;
           if (item) Object.assign(item, { status: 'failed', error: job.error });
-          await updateShotFrame(projectRoot, shot.id, which, { error: job.error }).catch(() => undefined);
+          // The error kept with the shot speaks of a frame that is missing; a change that failed leaves its frame as it was.
+          if (!prepared) await updateShotFrame(projectRoot, shot.id, which, { error: job.error }).catch(() => undefined);
           await recordFailedAttemptSafely(projectRoot, { attemptId: job.id + '-' + shot.id + '-' + which,
             kind: 'frame', nodeId: shot.id, ref: { planId: plan.id, which }, traceId: job.traceId,
             provider: providerId, error: job.error, target: which });
@@ -334,6 +349,8 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     return job;
   }
 
+  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframes/change', { bodyLimit: 9 * 1024 * 1024 }, async ({ params, body }, reply) =>
+    reply.code(202).send({ success: true, job: await enqueue(params.id, params.shotId, change.parse(body)) }));
   server.post<{ Params: Params }>(url, async ({ params, body }, reply) =>
     reply.code(202).send({ success: true, job: await enqueue(params.id, params.shotId, generate.parse(body)) }));
   server.post<{ Params: SceneParams }>(sceneUrl + '/batch', async ({ params, body }, reply) =>

@@ -25,6 +25,7 @@ export interface RoomLayoutProps {
   badge?: ReactNode;
   /** Play and scrub, right under the picture. */
   playBar?: ReactNode;
+  lists?: ReactNode;
   fields: ReactNode;
   /** Two texts under the picture and facts (Plan step). */
   texts?: ReactNode;
@@ -67,7 +68,7 @@ function RoomAction({ className, children }: { className: string; children: Reac
 const FLOATING_ACTION =
   "pointer-events-auto absolute bottom-5 right-5 z-30 flex items-center gap-1 rounded-xl border border-subtle bg-surface p-1.5 shadow-[0_12px_36px_rgb(0_0_0/0.45)] empty:hidden [&_button]:min-h-9 [&_button]:whitespace-nowrap";
 
-function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, fields, texts, status, action }: RoomLayoutProps) {
+function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
   if (script) {
     return (
       <div className="relative h-full min-h-0">
@@ -110,15 +111,18 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
   return (
     <div className="relative h-full min-h-0">
       <div className="grid h-full grid-cols-[minmax(0,1fr)] gap-x-7 overflow-y-auto px-7 pb-[var(--action-space,7rem)] min-[900px]:grid-cols-[minmax(0,1fr)_320px] min-[900px]:grid-rows-1 min-[900px]:pb-0">
-        <div className="flex min-w-0 flex-col min-[900px]:min-h-0">
-          <div className="relative min-h-60 flex-1 overflow-hidden rounded-lg bg-black min-[900px]:min-h-0">
-            {picture}
+        <div className={`flex min-w-0 flex-col min-[900px]:min-h-0 ${lists ? "min-[900px]:[container-type:size]" : ""}`}>
+          <div className={lists ? "shrink-0" : "relative min-h-60 flex-1 overflow-hidden rounded-lg bg-black min-[900px]:min-h-0"}>
+            {/* The name row and the lists under it take 184 px. */}
+            {lists && <div className="relative aspect-[var(--shot-ratio,1.78)] w-full overflow-hidden rounded-lg min-[900px]:max-w-[calc((100cqh-184px)*var(--shot-ratio,1.78))]">{picture}</div>}
+            {!lists && picture}
             {(bar || versions || warnings || badge) && <div style={OVER_PICTURE} className="on-cover pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-center gap-2 p-3 text-text-primary [container-type:inline-size] [&>*]:pointer-events-auto">
               {(warnings || badge) && <div className="flex items-start gap-2 empty:hidden [@container_(min-width:900px)]:absolute [@container_(min-width:900px)]:left-3 [@container_(min-width:900px)]:top-3">{warnings}{badge}</div>}
               {bar}{versions}
             </div>}
           </div>
           {playBar && <div className="shrink-0 py-2">{playBar}</div>}
+          {lists && <div className="shrink-0 pb-4">{lists}</div>}
         </div>
         <div className="flex flex-col min-[900px]:min-h-0">
           <div className="flex-1 space-y-5 py-1 pb-[var(--action-space,7rem)] text-sm min-[900px]:-mr-2 min-[900px]:pr-2 min-[900px]:overflow-y-auto">
@@ -136,7 +140,7 @@ function WideLayout({ script, picture, bar, versions, warnings, badge, playBar, 
  * The picture stays on top while what is under it scrolls, unless the phone is too low for both. While somebody writes,
  * only the picture and what they write in are left; while two pictures are compared, only those.
  */
-function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar, fields, texts, status, action }: RoomLayoutProps) {
+function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar, lists, fields, texts, status, action }: RoomLayoutProps) {
   return (
     <div className="group/phone flex h-full flex-col [@media(max-height:699px)]:block [@media(max-height:699px)]:overflow-y-auto">
       {script && (
@@ -147,7 +151,7 @@ function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar,
       <div
         data-room-picture
         className={
-          script
+          lists ? "relative mx-auto aspect-[var(--shot-ratio,1.78)] w-[min(100%,calc(46dvh*var(--shot-ratio,1.78)))] shrink-0 overflow-hidden group-data-[typing]/room:max-h-[38%]" : script
             ? "relative mx-auto mt-3 aspect-[var(--shot-ratio,1.78)] w-[min(calc(100%-32px),calc(46dvh*var(--shot-ratio,1.78)))] has-[[data-compare]]:w-full has-[[data-compare]]:aspect-auto shrink-0 overflow-hidden rounded-lg bg-black group-data-[typing]/room:h-[38%] has-[[data-compare]]:mx-0 has-[[data-compare]]:mt-0 has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:rounded-none has-[[data-compare]]:overflow-y-auto"
             : "relative h-[clamp(200px,calc(100vw/var(--shot-ratio,1.78)),46dvh)] shrink-0 overflow-hidden bg-black group-data-[typing]/room:h-[38%] has-[[data-compare]]:h-auto has-[[data-compare]]:max-h-full has-[[data-compare]]:overflow-y-auto"
         }
@@ -159,6 +163,7 @@ function PhoneLayout({ script, picture, bar, versions, warnings, badge, playBar,
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [@media(max-height:699px)]:overflow-visible">
         {playBar && <div className={`px-4 pt-2 group-data-[typing]/room:hidden ${TOUCH}`}>{playBar}</div>}
+        {lists && <div className={`px-4 group-data-[typing]/room:hidden ${TOUCH}`}>{lists}</div>}
         {bar && <div className={`px-4 pt-2 group-data-[typing]/room:hidden group-has-[[data-compare]]/phone:hidden ${TOUCH} ${TOOL_ROWS}`}>{bar}</div>}
         <div data-room-fields className={`space-y-5 p-4 text-sm ${TOUCH}`}>
           {/* Plan is written in its texts. In the other steps the field somebody writes in is among these. */}

@@ -205,7 +205,12 @@ test('a shot goes from its plan to a take, with the phone as its camera', async 
     await expect(room.getByRole('tab', { name: 'Frame', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 40_000 });
     await room.getByLabel('Import a frame').setInputFiles({ name: 'start.png', mimeType: 'image/png', buffer: PNG });
     await shoot(page, 'frame');
-    await press('Approve, go to the take');
+    await room.getByRole('img', { name: 'Frame 1' }).tap();
+    await expect(room.getByLabel('Note 1', { exact: true })).toBeFocused();
+    await expect(room.getByRole('img', { name: 'Frame 1' })).toBeInViewport();
+    await room.getByLabel('Note 1', { exact: true }).fill('Brighten');
+    await room.getByLabel('Note 1', { exact: true }).blur();
+    await press('Approve frame 1, go to the take');
     await press('Make the take');
     await expect.poll(() => provider.prompts.length, { timeout: 20_000 }).toBe(1);
     provider.release();

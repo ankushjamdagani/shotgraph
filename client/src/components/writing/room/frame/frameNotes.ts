@@ -4,6 +4,7 @@ import type { SentPicture } from '../layout/WhatIsSent';
 
 /** What the server answers when asked what a frame would be made from. */
 export interface FrameInputs {
+  before?: string;
   pictures: FramePictures;
   prompt: string;
   negative: string;
@@ -13,6 +14,8 @@ export interface FrameInputs {
 /** What a picture is there for, under its name. */
 export function pictureWords({ role, name, detail }: FramePicture): { name: string; why: string } {
   switch (role) {
+    case 'other_end': return { name: 'How it starts', why: 'so both match' };
+    case 'shot_before': return { name: 'The shot before', why: 'so both match' };
     case 'camera': return { name: 'Camera', why: 'the framing' };
     case 'earlier_frame': return { name: 'Earlier frame', why: 'the look so far' };
     case 'location': return { name, why: 'the place' };
@@ -28,6 +31,8 @@ export const sentPictures = ({ sent, noRoom }: FramePictures, srcOf: (path: stri
   ...noRoom.map((picture) => ({ key: picture.path, src: srcOf(picture.path), name: `${pictureWords(picture).name}, no room`, detail: picture.detail, sent: false })),
 ];
 
+export const ROUGH_SET = 'The set is rough, so surroundings may vary between shots.';
+
 /** Things to know before a frame is made. None of them stops anybody. */
 export function frameNotes({ set, inputs }: {
   /** The set the approved camera stands in; missing for a shot without a camera. */
@@ -35,7 +40,7 @@ export function frameNotes({ set, inputs }: {
   inputs?: Pick<FrameInputs, 'pictures' | 'sections'>;
 }): string[] {
   const notes: string[] = [];
-  if (set === 'rough') notes.push('The set is rough, so surroundings may vary between shots.');
+  if (set === 'rough') notes.push(ROUGH_SET);
   if (set === 'none') notes.push('Made without a 3D set, so surroundings may not match other shots.');
   if (!inputs) return notes;
   const { limit, sent, noRoom } = inputs.pictures;
@@ -117,6 +122,8 @@ export function sentRows({ sections, negative, pictures }: FrameInputs): Array<{
       name: row.name, ...('from' in row && row.from ? { from: row.from } : {}),
       text: written.filter((section) => rowOf(section) === row).map(inPlainWords).join(' '),
     })),
+    ...pictures.sent.filter(p => p.role === 'other_end' || p.role === 'shot_before')
+      .map(p => ({ name: pictureWords(p).name, text: 'So both match.' })),
     { name: 'Leave out', text: negative },
     { name: 'Left out', text: pictures.noRoom.length ? `${pictures.noRoom.map(said).join(', ')}. ${limitWords(pictures.limit)}` : '' },
   ].filter(({ text }) => text);

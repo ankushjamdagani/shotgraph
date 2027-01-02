@@ -127,8 +127,8 @@ export function ShotFramesPanel({
     const generateDisabled = greyed || busy || noEndComposition;
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
-    const refinement = settings(which, workingTake);
-    const update = (patch: Partial<Refinement>) => updateRefinement(which, workingTake, patch);
+    const refinement = settings(which);
+    const update = (patch: Partial<Refinement>) => updateRefinement(which, patch);
     const refs = refinement.references ?? [];
     const showReference = Boolean(previsSrc && (!workingSrc || (active && reference)));
     const snapshot = !isEnd ? node.sourceRehearsal : undefined;

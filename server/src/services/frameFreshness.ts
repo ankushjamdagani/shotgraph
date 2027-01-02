@@ -1,7 +1,7 @@
 import { castChanged, planSignature, shotFingerprint, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { keyframeStyleGate } from './styleConflictInputs.js';
-import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type ShotPlan } from '../domain/storyboard.js';
+import { basedOnImport, isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type ShotPlan } from '../domain/storyboard.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { resolveStoryboardContext } from './storyboardContext.js';
@@ -15,13 +15,13 @@ export function frameFreshness(
   options: { style?: string; aspectRatio?: string }, shot?: VersionNode,
 ): FrameFreshness {
   if (!frame) return 'missing';
-  if (frame.source === 'imported') return 'imported';
+  if (basedOnImport(frame)) return 'imported';
   const aspectRatio = panel.aspectRatio || options.aspectRatio || resolveStoryboardContext(project, board).aspectRatio;
   const style = STORYBOARD_FRAME_STYLES.find(value => value === options.style) ?? frame.style ?? 'storyboard_sketch';
   if (isFrameStale(panel, frame, { aspectRatio, style, styleHash: computeStyleHash(project.styleTokens) }) || !frame.promptHash) return 'stale';
   const current = buildStoryboardFramePrompt({
     ...framePromptCut(project, board, panel, shot),
-    panel, style, aspectRatio,
+    panel, style, aspectRatio, which,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
     refinement:frame.refinement, keyframe: !!shot, referenceLimit: frame.madeFrom?.limit, composition: shot && resolveShotComposition(project, shot, which),
   });
@@ -30,7 +30,7 @@ export function frameFreshness(
 
 export function shotKeyframeFreshness(project: FilmProject, shot: VersionNode, frame: StoryboardFrame | undefined, which: KeyframeEnd): FrameFreshness {
   if (!frame || frame.kind !== 'keyframe' || frame.which !== which) return 'missing';
-  if (frame.source === 'imported') return 'imported';
+  if (basedOnImport(frame)) return 'imported';
   const found = resolvePlan(project, shot.id);
   if (!found || frame.compositionSource?.rehearsalId !== shot.sourceRehearsal?.id) return 'stale';
   return frameFreshness(project, found.planOwner, found.plan, frame, which, {}, shot);

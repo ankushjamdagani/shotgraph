@@ -18,6 +18,7 @@ export interface CastLinks {
   openCard: (assetId: string, sceneIndex?: number, focus?: 'looks') => void;
   openList: (sceneIndex: number, pick?: { sceneNodeId: string; planId: string }) => void;
   /** Opens the 3D view of a built place. */
+  editPlace?: (assetId: string) => void;
   openPlace: (builtPlaceId: string) => void;
   /** Sets a scene in another place, or with null leads to its heading to write a new one. */
   setPlace: (sceneId: string, assetId: string | null) => void;

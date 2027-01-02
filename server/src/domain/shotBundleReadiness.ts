@@ -4,7 +4,7 @@ import { resolveGenerationAssets } from '../services/rehearsalContext.js';
 import { castSignature, resolveNodeAssets } from './assets.js';
 import { storyboardAspectRatio } from './aspectRatio.js';
 import { computeStyleHash } from './styleTreatment.js';
-import { isFrameStale, shotPlanSignature } from './storyboard.js';
+import { basedOnImport, isFrameStale, shotPlanSignature } from './storyboard.js';
 
 import type { FilmProject, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
 import { ADAPTER_CAPABILITIES } from '../services/videoAdapters/capabilities.js';
@@ -74,7 +74,7 @@ export function currentInputs(project: FilmProject, shot: VersionNode, board: Ve
   const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   return [frames.start, frames.end].every(frame => {
     if (!frame) return true;
-    if (frame.source === 'imported') return approval.planSignature === planSignature(project, board, panel) && approval.rehearsalId === shot.sourceRehearsal?.id;
+    if (basedOnImport(frame)) return approval.planSignature === planSignature(project, board, panel) && approval.rehearsalId === shot.sourceRehearsal?.id;
     return !!frame.promptHash && frame.compositionSource?.rehearsalId === shot.sourceRehearsal?.id &&
       !isFrameStale(panel, frame, { aspectRatio, style: frame.style ?? 'storyboard_sketch', styleHash: computeStyleHash(project.styleTokens) });
   });

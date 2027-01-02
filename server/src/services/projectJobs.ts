@@ -36,6 +36,8 @@ export interface NormalizedProjectJob {
   kind?: 'keyframe' | 'keyframe-batch' | 'treatment-images' | 'place';
   /** Which end of its shot a frame shows. */
   which?: 'start' | 'end';
+  changeOf?: string;
+  modelId?: string;
   counts?: import('../routes/storyboardRoutes.js').KeyframeJob['counts'];
   /** Where each part of a batch stands: a scene being planned, or a shot whose camera, frame or take is being made. */
   items?: ProjectJobItem[];
@@ -168,7 +170,7 @@ export async function listProjectJobs(
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
       ...(job.error ? { error: job.error } : {}),
       ...(job.traceId ? { traceId: job.traceId } : {}),
-      ...(job.kind === 'keyframe' && job.which && job.which !== 'both' ? { which: job.which } : {}),
+      ...(job.kind === 'keyframe' && job.which && job.which !== 'both' ? { which: job.which, changeOf: job.changeOf, modelId: job.options.modelId } : {}),
       ...('counts' in job ? { kind: job.kind, counts: job.counts, ...('items' in job && job.items ? { items: job.items } : {}) } : {}),
       title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.planIds.length})`
         : job.kind === 'treatment-images' ? 'Look images'
